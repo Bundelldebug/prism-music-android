@@ -1,0 +1,440 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pm_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/widget_glass_bg"
+    android:paddingStart="15dp"
+    android:paddingEnd="15dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="11dp">
+
+    <!-- Top Now Playing Row (Clear Liquid Glass Widget Layout) -->
+    <LinearLayout
+        android:id="@+id/pm_header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <ImageView
+            android:id="@+id/pm_art"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="@drawable/widget_art_bg"
+            android:scaleType="centerCrop"
+            android:src="@drawable/ic_stat_note"
+            android:contentDescription="@string/app_name" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="11dp"
+            android:layout_marginEnd="8dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/pm_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/w_fg"
+                android:textSize="14.5sp"
+                android:textStyle="bold"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:shadowColor="@color/w_shadow"
+                android:shadowDy="1"
+                android:shadowRadius="2.5" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:id="@+id/pm_src_ic"
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:src="@drawable/ic_w_spotify"
+                    android:contentDescription="@string/music_service" />
+
+                <TextView
+                    android:id="@+id/pm_artist"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="5dp"
+                    android:textColor="@color/w_fg2"
+                    android:textSize="12sp"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:shadowColor="@color/w_shadow"
+                    android:shadowDy="1"
+                    android:shadowRadius="2" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/pm_wave"
+            android:layout_width="21dp"
+            android:layout_height="21dp"
+            android:src="@drawable/ic_w_wave"
+            android:contentDescription="@string/app_name" />
+    </LinearLayout>
+
+    <!-- Luminous White Scrubber Row -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="7dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/pm_time_cur"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/w_fg2"
+            android:textSize="10.5sp"
+            android:textStyle="bold"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:shadowColor="@color/w_shadow"
+            android:shadowDy="1"
+            android:shadowRadius="2" />
+
+        <ProgressBar
+            android:id="@+id/pm_progress"
+            style="@android:style/Widget.DeviceDefault.ProgressBar.Horizontal"
+            android:layout_width="0dp"
+            android:layout_height="5dp"
+            android:layout_weight="1"
+            android:layout_marginStart="9dp"
+            android:layout_marginEnd="9dp"
+            android:max="1000"
+            android:progressDrawable="@drawable/widget_progress_glass" />
+
+        <TextView
+            android:id="@+id/pm_time_dur"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/w_fg2"
+            android:textSize="10.5sp"
+            android:textStyle="bold"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:shadowColor="@color/w_shadow"
+            android:shadowDy="1"
+            android:shadowRadius="2" />
+    </LinearLayout>
+
+    <!-- 5-Button Transport Row -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <ImageView
+            android:id="@+id/pm_like"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:padding="6dp"
+            android:src="@drawable/ic_w_star"
+            android:contentDescription="@string/like" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageView
+            android:id="@+id/pm_prev"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:padding="5dp"
+            android:src="@drawable/ic_stat_prev"
+            android:contentDescription="@string/play" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageView
+            android:id="@+id/pm_play"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:padding="4dp"
+            android:src="@drawable/ic_stat_pause"
+            android:contentDescription="@string/play" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageView
+            android:id="@+id/pm_next"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:padding="5dp"
+            android:src="@drawable/ic_stat_next"
+            android:contentDescription="@string/play" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageView
+            android:id="@+id/pm_queue"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/widget_glass_orb"
+            android:padding="7dp"
+            android:src="@drawable/ic_w_queue"
+            android:contentDescription="@string/up_next" />
+    </LinearLayout>
+
+    <!-- Hairline Glass Divider -->
+    <TextView
+        android:id="@+id/pm_mid_sep"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="7dp"
+        android:layout_marginBottom="5dp"
+        android:background="@color/w_divider" />
+
+    <!-- Playing Next Section -->
+    <TextView
+        android:id="@+id/pm_up_next_hdr"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="4dp"
+        android:text="@string/widget_up_next"
+        android:textColor="@color/w_fg"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:includeFontPadding="false"
+        android:shadowColor="@color/w_shadow"
+        android:shadowDy="1"
+        android:shadowRadius="2" />
+
+    <!-- Queue Row 0 -->
+    <LinearLayout
+        android:id="@+id/pm_q0"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingTop="1dp"
+        android:paddingBottom="1dp">
+
+        <ImageView
+            android:id="@+id/pm_q0_art"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:background="@drawable/widget_art_bg"
+            android:scaleType="centerCrop"
+            android:src="@drawable/ic_stat_note"
+            android:contentDescription="@string/app_name" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="9dp"
+            android:layout_marginEnd="6dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/pm_q0_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/w_fg"
+                android:textSize="12.5sp"
+                android:textStyle="bold"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:shadowColor="@color/w_shadow"
+                android:shadowDy="1"
+                android:shadowRadius="2" />
+
+            <TextView
+                android:id="@+id/pm_q0_artist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:textColor="@color/w_fg2"
+                android:textSize="11sp"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:shadowColor="@color/w_shadow"
+                android:shadowDy="1"
+                android:shadowRadius="2" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/pm_q0_src"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:src="@drawable/ic_w_spotify"
+            android:contentDescription="@string/music_service" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/pm_q_sep1"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginStart="39dp"
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="2dp"
+        android:background="@color/w_divider" />
+
+    <!-- Queue Row 1 -->
+    <LinearLayout
+        android:id="@+id/pm_q1"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingTop="1dp"
+        android:paddingBottom="1dp">
+
+        <ImageView
+            android:id="@+id/pm_q1_art"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:background="@drawable/widget_art_bg"
+            android:scaleType="centerCrop"
+            android:src="@drawable/ic_stat_note"
+            android:contentDescription="@string/app_name" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="9dp"
+            android:layout_marginEnd="6dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/pm_q1_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/w_fg"
+                android:textSize="12.5sp"
+                android:textStyle="bold"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:shadowColor="@color/w_shadow"
+                android:shadowDy="1"
+                android:shadowRadius="2" />
+
+            <TextView
+                android:id="@+id/pm_q1_artist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:textColor="@color/w_fg2"
+                android:textSize="11sp"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:shadowColor="@color/w_shadow"
+                android:shadowDy="1"
+                android:shadowRadius="2" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/pm_q1_src"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:src="@drawable/ic_w_spotify"
+            android:contentDescription="@string/music_service" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/pm_q_sep2"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginStart="39dp"
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="2dp"
+        android:background="@color/w_divider" />
+
+    <!-- Queue Row 2 -->
+    <LinearLayout
+        android:id="@+id/pm_q2"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingTop="1dp"
+        android:paddingBottom="1dp">
+
+        <ImageView
+            android:id="@+id/pm_q2_art"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:background="@drawable/widget_art_bg"
+            android:scaleType="centerCrop"
+            android:src="@drawable/ic_stat_note"
+            android:contentDescription="@string/app_name" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="9dp"
+            android:layout_marginEnd="6dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/pm_q2_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/w_fg"
+                android:textSize="12.5sp"
+                android:textStyle="bold"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:shadowColor="@color/w_shadow"
+                android:shadowDy="1"
+                android:shadowRadius="2" />
+
+            <TextView
+                android:id="@+id/pm_q2_artist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:textColor="@color/w_fg2"
+                android:textSize="11sp"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:shadowColor="@color/w_shadow"
+                android:shadowDy="1"
+                android:shadowRadius="2" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/pm_q2_src"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:src="@drawable/ic_w_spotify"
+            android:contentDescription="@string/music_service" />
+    </LinearLayout>
+</LinearLayout>

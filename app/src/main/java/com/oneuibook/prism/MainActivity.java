@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1A1";
+    static final String VERSION = "9.5 A1A2";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -321,6 +321,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         Player.activity = this;
         Player.start(this);
         syncAutoAodReceiver();
+        PrismWidget.refreshAll(this);
     }
 
     @Override protected void onPause() {
@@ -344,7 +345,25 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     private void handleIntent(Intent i) {
-        Uri d = i == null ? null : i.getData();
+        if (i == null) return;
+        if (i.getBooleanExtra("open_queue", false)) {
+            if (Player.track != null && np != null) root.post(() -> np.openPanel(2));
+            return;
+        }
+        int qi = i.getIntExtra("open_queue_index", -1);
+        if (qi >= 0) {
+            List<Player.Track> q = PrismWidget.upcomingQueue();
+            if (qi < q.size()) {
+                Player.playFromActiveQueue(q, qi);
+            }
+            if (Player.track != null && np != null) root.post(() -> np.openPanel(2));
+            return;
+        }
+        if (i.getBooleanExtra("open_player", false)) {
+            if (Player.track != null && np != null) root.post(() -> np.open());
+            return;
+        }
+        Uri d = i.getData();
         if (d == null || !"prismmusic".equals(d.getScheme())) return;
         Spotify.handleRedirect(d, () -> {
             Toast.makeText(this, getString(R.string.connected_as, Widgets.nonEmpty(Spotify.userName, "Spotify")), Toast.LENGTH_SHORT).show();

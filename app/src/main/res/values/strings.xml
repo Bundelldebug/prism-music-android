@@ -502,4 +502,7 @@
     <string name="upl_sync_note">Mixed playlists span different services with no shared cloud storage. Export a JSON backup to Google Drive or Quick Share and import it on another device to merge safely.</string>
     <string name="rate_limit_wait">Rate limit resets in %1$ds</string>
     <string name="aod_output">Output</string>
+    <string name="widget_prism_desc">Prism Liquid Glass player &amp; up-next widget</string>
+    <string name="widget_up_next">Playing Next</string>
+    <string name="widget_empty">Tap to choose a song</string>
 </resources>

@@ -89,12 +89,12 @@ final class NowPlaying extends FrameLayout {
     private boolean aodFrozen;
     private long aodFrozenMs;
     private float aodHideControls;
-    private final Icons.IconView chipIcon;
+    private final Icons.IconView chipIcon, sourceBadge;
     private final Icons.IconView star, more, aodBtn, prev, play, next, lyricsBtn, shuffleBtn, repeatBtn, queueBtn;
     private final Seek seek;
     private final Icons.IconView outBtn;
     private final VolumeBar vol;
-    /** Player style setting: false = Prism (default), true = One UI (media player card look). */
+    /** Player style setting: false = A style (glass, default), true = G style (flat card look). */
     private boolean oneui;
     private final FrameLayout panelHost;
     private final LyricsView lyrics;
@@ -151,6 +151,9 @@ final class NowPlaying extends FrameLayout {
         content.addView(title);
         content.addView(artist);
         artist.setOnClickListener(v -> goArtist());
+        sourceBadge = new Icons.IconView(m, Icons.SPOTIFY, 13.5f, 0xFF1DB954);
+        sourceBadge.setBackground(Ui.round(0x2EFFFFFF, 100));
+        content.addView(sourceBadge);
 
         star = icon(Icons.HEART, 25, 0xFFFFFFFF, v -> Player.toggleLike());
         more = icon(Icons.MORE, 24, 0xFFFFFFFF, v -> moreMenu(v));
@@ -471,7 +474,8 @@ final class NowPlaying extends FrameLayout {
             int titleW = oneui ? colWi : Math.max(Ui.dp(80), colWi - Ui.dp(88));
             baseTitleW = titleW;
             exact(title, titleW, Ui.dp(30));
-            exact(artist, titleW, Ui.dp(24));
+            exact(sourceBadge, Ui.dp(20), Ui.dp(20));
+            exact(artist, oneui ? titleW : Math.max(Ui.dp(60), titleW - Ui.dp(25)), Ui.dp(24));
             for (View v : new View[]{star, more, aodBtn}) exact(v, Ui.dp(38), Ui.dp(38));
             exact(seek, colWi + Ui.dp(16), Ui.dp(26));
             int timeW = oneui ? Ui.dp(52) : Ui.dp(70);
@@ -489,8 +493,8 @@ final class NowPlaying extends FrameLayout {
                 exact(next, btnS, btnS);
                 // the wave needs height above the line
                 exact(seek, colWi + Ui.dp(16), Ui.dp(40));
-                int rightBtnsW = Ui.dp(38) * (Player.local() ? 2 : 3) + Ui.dp(12);
-                chip.measure(MeasureSpec.makeMeasureSpec(Math.max(Ui.dp(84), colWi - rightBtnsW), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(Ui.dp(32), MeasureSpec.EXACTLY));
+                int rightBtnsW = Ui.dp(38) * (Player.local() ? 2 : 3) + Ui.dp(38);
+                chip.measure(MeasureSpec.makeMeasureSpec(Math.max(Ui.dp(76), colWi - rightBtnsW), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(Ui.dp(32), MeasureSpec.EXACTLY));
             } else {
                 int btnS = wide ? Math.min(Ui.dp(64), Math.max(Ui.dp(44), (int) (colWi * 0.22f))) : Ui.dp(72);
                 int playS = wide ? Math.min(Ui.dp(74), Math.max(Ui.dp(52), (int) (colWi * 0.26f))) : Ui.dp(84);
@@ -526,7 +530,8 @@ final class NowPlaying extends FrameLayout {
             int side = Ui.dp(28);
             place(handle, (W - handle.getMeasuredWidth()) / 2, Ui.statusInset + Ui.dp(Ui.cover() ? 7 : 14));
             place(title, side, (int) titleBigY);
-            place(artist, side, (int) titleBigY + Ui.dp(30));
+            place(sourceBadge, side, (int) titleBigY + Ui.dp(32));
+            place(artist, side + Ui.dp(25), (int) titleBigY + Ui.dp(30));
             place(star, W - side - Ui.dp(76), (int) titleBigY + Ui.dp(6));
             place(more, W - side - Ui.dp(36), (int) titleBigY + Ui.dp(6));
             place(seek, side - Ui.dp(8), (int) seekY - Ui.dp(13));
@@ -573,9 +578,10 @@ final class NowPlaying extends FrameLayout {
         private void layoutOneUi(int W) {
             int side = Ui.dp(28);
             place(handle, (W - handle.getMeasuredWidth()) / 2, Ui.statusInset + Ui.dp(Ui.cover() ? 7 : 14));
-            // output-device pill on left, AOD / like / more on right
+            // output-device pill + platform source badge on left, AOD / like / more on right
             int devY = (int) (artBig.bottom + Ui.dpf(Ui.cover() ? 20 : 26));
             place(chip, side, devY - chip.getMeasuredHeight() / 2);
+            place(sourceBadge, side + chip.getMeasuredWidth() + Ui.dp(6), devY - Ui.dp(10));
             int rightX = W - side;
             place(more, rightX - more.getMeasuredWidth(), devY - more.getMeasuredHeight() / 2);
             rightX -= more.getMeasuredWidth() + Ui.dp(2);
@@ -619,6 +625,7 @@ final class NowPlaying extends FrameLayout {
             if (oneui) {
                 int devY = (int) (artBig.bottom + Ui.dpf(22));
                 place(chip, x, devY - chip.getMeasuredHeight() / 2);
+                place(sourceBadge, x + chip.getMeasuredWidth() + Ui.dp(6), devY - Ui.dp(10));
                 int rx = x + cw;
                 place(more, rx - more.getMeasuredWidth(), devY - more.getMeasuredHeight() / 2);
                 rx -= more.getMeasuredWidth() + Ui.dp(2);
@@ -634,7 +641,8 @@ final class NowPlaying extends FrameLayout {
                 place(seek, x - Ui.dp(8), (int) seekY - seek.getMeasuredHeight() + Ui.dp(10));
             } else {
                 place(title, x, (int) titleBigY);
-                place(artist, x, (int) titleBigY + Ui.dp(30));
+                place(sourceBadge, x, (int) titleBigY + Ui.dp(32));
+                place(artist, x + Ui.dp(25), (int) titleBigY + Ui.dp(30));
                 place(star, x + cw - Ui.dp(80), (int) titleBigY + Ui.dp(6));
                 place(more, x + cw - Ui.dp(38), (int) titleBigY + Ui.dp(6));
                 place(seek, x - Ui.dp(8), (int) seekY - seek.getMeasuredHeight() / 2);
@@ -694,10 +702,11 @@ final class NowPlaying extends FrameLayout {
             title.layout(l, t, l + targetW, t + h);
             title.setSelected(true);
         }
-        if (artist.getWidth() != targetW) {
+        int artistW = oneui ? targetW : Math.max(Ui.dp(50), targetW - Ui.dp(25));
+        if (artist.getWidth() != artistW) {
             int l = artist.getLeft(), t = artist.getTop(), h = Math.max(Ui.dp(24), artist.getHeight());
-            artist.measure(MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
-            artist.layout(l, t, l + targetW, t + h);
+            artist.measure(MeasureSpec.makeMeasureSpec(artistW, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+            artist.layout(l, t, l + artistW, t + h);
             artist.setSelected(true);
         }
     }
@@ -709,10 +718,11 @@ final class NowPlaying extends FrameLayout {
             applyTitleBoundsWidth(baseTitleW);
             title.setGravity(wantGrav);
             artist.setGravity(wantGrav);
-            for (View v : new View[]{title, artist, star, more, aodBtn}) {
+            for (View v : new View[]{title, artist, sourceBadge, star, more, aodBtn}) {
                 v.setTranslationX(0); v.setTranslationY(0);
                 if (!GlassMenu.isSourceHidden(v)) { v.setScaleX(1f); v.setScaleY(1f); }
             }
+            sourceBadge.setAlpha(1f); sourceBadge.setVisibility(VISIBLE);
             if (!GlassMenu.isSourceHidden(chip)) { chip.setAlpha(1f); chip.setVisibility(VISIBLE); }
             if (!GlassMenu.isSourceHidden(aodBtn)) aodBtn.setAlpha(1f);
             panelHost.setTranslationY(0);
@@ -726,6 +736,12 @@ final class NowPlaying extends FrameLayout {
         if (!GlassMenu.isSourceHidden(chip)) {
             chip.setAlpha(rowA);
             chip.setVisibility(rowA < 0.02f ? INVISIBLE : VISIBLE);
+        }
+        if (oneui) {
+            sourceBadge.setAlpha(rowA);
+            sourceBadge.setVisibility(rowA < 0.02f ? INVISIBLE : VISIBLE);
+            sourceBadge.setTranslationX(0); sourceBadge.setTranslationY(0);
+            sourceBadge.setScaleX(1f); sourceBadge.setScaleY(1f);
         }
         if (!GlassMenu.isSourceHidden(audioBadge) && audioBadge.hasText()) {
             float badgeA = oneui ? 1f : (1f - Ui.clamp(k * 1.6f, 0f, 1f));
@@ -766,8 +782,15 @@ final class NowPlaying extends FrameLayout {
         title.setScaleX(s); title.setScaleY(s);
         artist.setScaleX(s); artist.setScaleY(s);
         title.setTranslationX(tx); title.setTranslationY(ty);
-        artist.setTranslationX(tx); artist.setTranslationY(ty - Ui.dpf(6) * k);
+        artist.setTranslationX(oneui ? tx : tx - Ui.dpf(25) * (1f - s));
+        artist.setTranslationY(ty - Ui.dpf(6) * k);
         if (!oneui) {
+            sourceBadge.setVisibility(VISIBLE);
+            sourceBadge.setAlpha(1f);
+            sourceBadge.setPivotX(0); sourceBadge.setPivotY(0);
+            sourceBadge.setScaleX(s); sourceBadge.setScaleY(s);
+            sourceBadge.setTranslationX(tx);
+            sourceBadge.setTranslationY(ty - Ui.dpf(6) * k);
             star.setTranslationY(ty + Ui.dpf(2) * k);
             more.setTranslationY(ty + Ui.dpf(2) * k);
         } else {
@@ -1166,9 +1189,17 @@ final class NowPlaying extends FrameLayout {
     }
 
     // ---------------------------------------------------------------- state
+    private void refreshSourceBadge() {
+        if (Player.track == null || sourceBadge == null) return;
+        String src = UnifiedPlaylist.sourceOf(Player.track);
+        sourceBadge.set(UnifiedPlaylist.sourceIcon(src), false);
+        sourceBadge.setColor(UnifiedPlaylist.sourceColor(src));
+    }
+
     private void onTrack() {
         Player.Track t = Player.track;
         if (t == null) return;
+        refreshSourceBadge();
         if (Settings.pref(getContext(), "lyrics", true)) Lyrics.prefetch(t);
         crossfade(title, t.name);
         crossfade(artist, t.artist);
@@ -1357,6 +1388,7 @@ final class NowPlaying extends FrameLayout {
             artist.setSelected(true);
         }
         chipText.setText(Player.outputName(getContext()));
+        refreshSourceBadge();
         refreshAudioBadge();
         showTotal = Settings.pref(getContext(), "show_total", false);
         boolean shrink = Settings.pref(getContext(), "shrink_paused", true);

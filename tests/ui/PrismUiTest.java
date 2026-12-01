@@ -758,8 +758,10 @@ public class PrismUiTest {
         assertEquals("Galaxy Buds On icon", Icons.BUDS_ON, AudioInfo.deviceIconForName("Galaxy Buds On", true, false, false));
         assertEquals("Galaxy Buds Able icon", Icons.BUDS_ON, AudioInfo.deviceIconForName("Galaxy Buds Able", true, false, false));
         assertEquals("Korean Buds On icon", Icons.BUDS_ON, AudioInfo.deviceIconForName("갤럭시 버즈 온", true, false, false));
-        assertEquals("Headphones icon", Icons.HEADPHONES, AudioInfo.deviceIconForName("Sony WH-1000XM5", true, false, false));
-        assertEquals("Third-party earbuds icon", Icons.EARBUDS, AudioInfo.deviceIconForName("AirPods Pro", true, false, false));
+        assertEquals("Headphones icon", Icons.HEADPHONES, AudioInfo.deviceIconForName("Sennheiser Momentum 4", true, false, false));
+        assertEquals("Third-party earbuds icon", Icons.EARBUDS, AudioInfo.deviceIconForName("Nothing Ear (a)", true, false, false));
+        assertEquals("Sony WH-1000XM5 icon", Icons.SONY_WH_XM5, AudioInfo.deviceIconForName("Sony WH-1000XM5", true, false, false));
+        assertEquals("AirPods Pro icon", Icons.AIRPODS_PRO, AudioInfo.deviceIconForName("AirPods Pro", true, false, false));
         assertEquals("USB DAC icon", Icons.DAC, AudioInfo.deviceIconForName("FiiO KA13", false, true, false));
 
         // Friendly SoC marketing names & exact 27 supported chipsets check (9.5.31: + Dimensity 8500 / 8600) (including MT6993M for Dimensity 9600M)
@@ -2145,9 +2147,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1A1", MainActivity.VERSION);
-        assertEquals("9.5 A1A2", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1A2", MainActivity.VERSION));
+        assertEquals("9.5 A1A2", MainActivity.VERSION);
+        assertEquals("9.5 A1A3", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1A3", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2286,5 +2288,241 @@ public class PrismUiTest {
         Ui.ACCENT = Ui.ACCENT_DEFAULT;
         Player.deviceId = null;
         Player.track = null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void seedTestArt(String key, int c1, int c2) {
+        try {
+            Bitmap b = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
+            Canvas cv = new Canvas(b);
+            android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{c1, c2});
+            gd.setBounds(0, 0, 128, 128);
+            gd.draw(cv);
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            p.setColor(0x44FFFFFF);
+            cv.drawCircle(92, 36, 26, p);
+            cv.drawCircle(42, 88, 34, p);
+            java.lang.reflect.Field f = Img.class.getDeclaredField("MEM");
+            f.setAccessible(true);
+            ((android.util.LruCache<String, Bitmap>) f.get(null)).put(key, b);
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+    }
+
+    private static void renderPrismWidgetShot(android.content.Context baseCtx, boolean night, String outName) throws Exception {
+        android.content.res.Configuration cfg = new android.content.res.Configuration(baseCtx.getResources().getConfiguration());
+        cfg.uiMode = (cfg.uiMode & ~android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                | (night ? android.content.res.Configuration.UI_MODE_NIGHT_YES : android.content.res.Configuration.UI_MODE_NIGHT_NO);
+        android.content.Context themed = baseCtx.createConfigurationContext(cfg);
+
+        int w = 1080, h = 960;
+        android.widget.FrameLayout wall = new android.widget.FrameLayout(themed);
+        int[] cols = night ? new int[]{0xFF171336, 0xFF2B2270, 0xFF1A3A7A} : new int[]{0xFF3A2EC2, 0xFF5647F0, 0xFF1D62E8};
+        wall.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR, cols));
+        int pad = 66;
+        wall.setPadding(pad, pad, pad, pad);
+
+        android.widget.RemoteViews rv = PrismWidget.buildRemoteViews(themed);
+        View v = rv.apply(themed, wall);
+        wall.addView(v, new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        wall.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        wall.layout(0, 0, w, h);
+
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        wall.draw(new Canvas(b));
+        OUT.mkdirs();
+        try (FileOutputStream o = new FileOutputStream(new File(OUT, outName))) {
+            assertTrue(b.compress(Bitmap.CompressFormat.PNG, 100, o));
+        }
+    }
+
+    @Test public void a1a2_platformBadgesHeadsetIconsAndWidget() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+
+        // 1) Verify all 30 brand/model mappings in AudioInfo.deviceIconForName
+        Object[][] models = new Object[][]{
+                {"AirPods (2nd Gen)", Icons.AIRPODS_CLASSIC},
+                {"AirPods 4", Icons.AIRPODS_GEN3},
+                {"AirPods Pro 2", Icons.AIRPODS_PRO},
+                {"AirPods Max", Icons.AIRPODS_MAX},
+                {"Beats Studio Pro", Icons.BEATS_OVER},
+                {"Beats Fit Pro", Icons.BEATS_FIT},
+                {"Beats Studio Buds +", Icons.BEATS_STUDIO_BUDS},
+                {"Powerbeats Pro 2", Icons.BEATS_POWERBEATS},
+                {"WH-1000XM5", Icons.SONY_WH_XM5},
+                {"WH-1000XM4", Icons.SONY_WH_XM4},
+                {"WF-1000XM5", Icons.SONY_WF},
+                {"LinkBuds Open", Icons.SONY_LINKBUDS},
+                {"JBL Tour Pro 3", Icons.JBL_TOUR_PRO},
+                {"JBL Tour One M2", Icons.JBL_TOUR_ONE},
+                {"AKG N5 Hybrid", Icons.AKG_N_BUDS},
+                {"AKG N9 Hybrid", Icons.AKG_N_OVER},
+                {"Beoplay H100", Icons.BO_OVER},
+                {"Beoplay EX", Icons.BO_EX},
+                {"Beoplay EQ", Icons.BO_EQ},
+                {"Bowers & Wilkins Px8", Icons.BW_PX},
+                {"Pi8 by B&W", Icons.BW_PI},
+                {"OnePlus Buds Pro 3", Icons.ONEPLUS_BUDS_PRO},
+                {"OnePlus Nord Buds 3", Icons.ONEPLUS_NORD_BUDS},
+                {"OPPO Enco X3", Icons.OPPO_ENCO_X},
+                {"OPPO Enco Air4 Pro", Icons.OPPO_ENCO_AIR},
+                {"vivo TWS 4", Icons.VIVO_TWS},
+                {"HUAWEI FreeBuds Pro 4", Icons.HUAWEI_FREEBUDS_PRO},
+                {"HUAWEI FreeBuds 6i", Icons.HUAWEI_FREEBUDS_DROP},
+                {"HUAWEI FreeClip", Icons.HUAWEI_FREECLIP},
+                {"FreeBuds Studio", Icons.HUAWEI_STUDIO},
+        };
+        assertEquals(30, models.length);
+        for (Object[] m : models) {
+            String name = (String) m[0];
+            int expected = (Integer) m[1];
+            assertEquals("Mismatch for " + name, expected, AudioInfo.deviceIconForName(name, true, false, false));
+        }
+
+        // Render gallery PNG showing all 30 Bluetooth headset/earbud icons clearly labeled
+        {
+            int cols = 5, rows = 6, cw = 216, ch = 160, gw = cols * cw, gh = rows * ch;
+            Bitmap gb = Bitmap.createBitmap(gw, gh, Bitmap.Config.ARGB_8888);
+            Canvas gc = new Canvas(gb);
+            gc.drawColor(0xFF10131C);
+            android.graphics.Paint cardP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            cardP.setColor(0xFF1C2130);
+            android.graphics.Paint lblP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            lblP.setColor(0xFFEAEFF8);
+            lblP.setTextSize(20f);
+            lblP.setTextAlign(android.graphics.Paint.Align.CENTER);
+            for (int i = 0; i < models.length; i++) {
+                int r = i / cols, c = i % cols;
+                float x = c * cw, y = r * ch;
+                gc.drawRoundRect(new RectF(x + 8, y + 8, x + cw - 8, y + ch - 8), 22, 22, cardP);
+                Icons.draw(gc, (Integer) models[i][1], x + cw * 0.5f, y + ch * 0.43f, 64f, 0xFFFFFFFF);
+                gc.drawText((String) models[i][0], x + cw * 0.5f, y + ch - 22f, lblP);
+            }
+            OUT.mkdirs();
+            try (FileOutputStream o = new FileOutputStream(new File(OUT, "a1a2_01_bt_icons_gallery.png"))) {
+                assertTrue(gb.compress(Bitmap.CompressFormat.PNG, 100, o));
+            }
+        }
+
+        // 2) Prepare artwork, queue & player state for collapsed/expanded platform icons & widget
+        seedTestArt("mem://art_ytm_1", 0xFFE91E63, 0xFF673AB7);
+        seedTestArt("mem://art_sp_1", 0xFF1DB954, 0xFF0E4D28);
+        seedTestArt("mem://art_loc_1", 0xFF3E63FF, 0xFF14B8A6);
+        seedTestArt("mem://art_ytm_2", 0xFFFF7043, 0xFFAD1457);
+
+        Player.Track tYtm = new Player.Track();
+        tYtm.id = "ytm_a1a2_1"; tYtm.uri = "ytm:track:ytm_a1a2_1";
+        tYtm.name = "Whiplash"; tYtm.artist = "aespa"; tYtm.album = "Whiplash - The 5th Mini Album";
+        tYtm.art = "mem://art_ytm_1"; tYtm.artSmall = "mem://art_ytm_1"; tYtm.duration = 183000;
+
+        Player.Track tSp = new Player.Track();
+        tSp.id = "sp_a1a2_1"; tSp.uri = "spotify:track:sp_a1a2_1";
+        tSp.name = "Nosebleeds"; tSp.artist = "Doechii"; tSp.album = "Alligator Bites Never Heal";
+        tSp.art = "mem://art_sp_1"; tSp.artSmall = "mem://art_sp_1"; tSp.duration = 135000;
+
+        Player.Track tLoc = new Player.Track();
+        tLoc.id = "loc_a1a2_1"; tLoc.uri = "content://media/external/audio/media/991";
+        tLoc.name = "Supernova"; tLoc.artist = "aespa"; tLoc.album = "Armageddon";
+        tLoc.art = "mem://art_loc_1"; tLoc.artSmall = "mem://art_loc_1"; tLoc.duration = 179000;
+
+        seedTestArt("mem://art_sp_2", 0xFF8B5CF6, 0xFF1E1B4B);
+
+        Player.Track tYtm2 = new Player.Track();
+        tYtm2.id = "ytm_a1a2_2"; tYtm2.uri = "ytm:track:ytm_a1a2_2";
+        tYtm2.name = "APT."; tYtm2.artist = "ROSE & Bruno Mars"; tYtm2.album = "rosie";
+        tYtm2.art = "mem://art_ytm_2"; tYtm2.artSmall = "mem://art_ytm_2"; tYtm2.duration = 170000;
+
+        Player.Track tSp2 = new Player.Track();
+        tSp2.id = "sp_a1a2_2"; tSp2.uri = "spotify:track:sp_a1a2_2";
+        tSp2.name = "Die With A Smile"; tSp2.artist = "Lady Gaga & Bruno Mars"; tSp2.album = "Mayhem";
+        tSp2.art = "mem://art_sp_2"; tSp2.artSmall = "mem://art_sp_2"; tSp2.duration = 251000;
+
+        android.content.SharedPreferences sp = MainActivity.prefs(app);
+        sp.edit().putString("source", "spotify").putString("player_style", "apple").commit();
+        Ui.gStyle = false;
+
+        AudioInfo.OutputSpec airPodsSpec = new AudioInfo.OutputSpec();
+        airPodsSpec.deviceName = "AirPods Pro 2";
+        airPodsSpec.codec = "AAC 24bit/48kHz";
+        airPodsSpec.bits = 24;
+        airPodsSpec.khz = 48.0f;
+        airPodsSpec.external = true;
+        airPodsSpec.isBt = true;
+        AudioInfo.testSpec = airPodsSpec;
+        ActivityController<MainActivity> ctrl = launch("ko-w393dp-h851dp-xxhdpi");
+        MainActivity a = ctrl.get();
+
+        a.setSource("spotify");
+        Player.setActiveQueue(java.util.Arrays.asList(tYtm, tSp, tLoc, tYtm2, tSp2));
+        Player.track = tYtm;
+        Player.playing = true;
+        Player.liked = false;
+        Player.progress = 91000;
+        Player.stamp = android.os.SystemClock.elapsedRealtime();
+        Player.notifyAll0();
+        for (Runnable r : new java.util.ArrayList<>(Player.trackListeners)) r.run();
+        idle(400);
+
+        // Collapsed mini player showing inline YTM platform icon
+        shot(a, "a1a2_04_mini_platform_icons");
+
+        // Expanded A-style player showing YTM badge + AirPods Pro 2 icon
+        a.np.open();
+        idle(650);
+        shot(a, "a1a2_02_expanded_platform_ytm");
+
+        // Switch to G-style + Spotify track + Sony WH-1000XM5 icon
+        sp.edit().putString("player_style", "oneui").commit();
+        Ui.gStyle = true;
+        AudioInfo.OutputSpec sonySpec = new AudioInfo.OutputSpec();
+        sonySpec.deviceName = "WH-1000XM5";
+        sonySpec.codec = "LDAC 24bit/96kHz";
+        sonySpec.bits = 24;
+        sonySpec.khz = 96.0f;
+        sonySpec.external = true;
+        sonySpec.isBt = true;
+        AudioInfo.testSpec = sonySpec;
+        Player.track = tSp;
+        Player.notifyAll0();
+        for (Runnable r : new java.util.ArrayList<>(Player.trackListeners)) r.run();
+        a.np.applyStyle();
+        idle(450);
+        shot(a, "a1a2_03_expanded_platform_spotify_g");
+        a.np.close();
+        idle(500);
+
+        // 3) Render & inspect Clear Liquid Glass PrismWidget (light & dark) + app launcher icon
+        renderPrismWidgetShot(a, false, "widget-prism-light.png");
+        renderPrismWidgetShot(a, true, "widget-prism-dark.png");
+        {
+            android.graphics.drawable.Drawable ic = a.getDrawable(R.mipmap.ic_launcher);
+            Bitmap ib = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888);
+            Canvas icv = new Canvas(ib);
+            android.graphics.Path sq = new android.graphics.Path();
+            sq.addRoundRect(new RectF(4f, 4f, 252f, 252f), 64f, 64f, android.graphics.Path.Direction.CW);
+            icv.clipPath(sq);
+            if (ic != null) { ic.setBounds(0, 0, 256, 256); ic.draw(icv); }
+            try (FileOutputStream o = new FileOutputStream(new File(OUT, "icon.png"))) {
+                assertTrue(ib.compress(Bitmap.CompressFormat.PNG, 100, o));
+            }
+        }
+
+        // Verify PrismWidget upcoming queue & intent construction cleanly
+        java.util.List<Player.Track> up = PrismWidget.upcomingQueue();
+        assertEquals(3, up.size());
+        assertNotNull(PrismWidget.buildRemoteViews(a));
+
+        // Cleanup state
+        sp.edit().remove("player_style").remove("source").apply();
+        Ui.gStyle = false;
+        AudioInfo.testSpec = null;
+        Player.track = null;
+        Player.setActiveQueue(new java.util.ArrayList<>());
     }
 }

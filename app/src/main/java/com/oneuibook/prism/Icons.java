@@ -19,7 +19,18 @@ final class Icons {
             DOWNLOAD = 31, STORAGE = 32, INFO = 33, LOGOUT = 34, ALBUM = 35, ARTIST = 36, CLOSE = 37,
             REPEAT_ONE = 38, PLAY_SMALL = 39, HEADPHONES = 40, KEY = 41, LINK = 42, CHEVRON_UP = 43, INFINITY = 44, DRAG = 45, SIDEBAR = 46, VOLUME = 47, VOLUME_LOW = 48, OUTPUT = 49, AOD = 50,
             BUDS = 51, EARBUDS = 52, DAC = 53, BUDS4 = 54, BUDS_ON = 55, BUDS2 = 56, BUDS_LIVE = 57,
-            VIDEO = 58, RECAP = 59, YTM = 60, SLIDERS = 61, PLAYLIST_GO = 62, SPOTIFY = 63, PRISM = 64;
+            VIDEO = 58, RECAP = 59, YTM = 60, SLIDERS = 61, PLAYLIST_GO = 62, SPOTIFY = 63, PRISM = 64,
+            AIRPODS_CLASSIC = 65, AIRPODS_GEN3 = 66, AIRPODS_PRO = 67, AIRPODS_MAX = 68,
+            BEATS_OVER = 69, BEATS_FIT = 70, BEATS_STUDIO_BUDS = 71, BEATS_POWERBEATS = 72,
+            SONY_WH_XM5 = 73, SONY_WH_XM4 = 74, SONY_WF = 75, SONY_LINKBUDS = 76,
+            JBL_TOUR_PRO = 77, JBL_TOUR_ONE = 78,
+            AKG_N_BUDS = 79, AKG_N_OVER = 80,
+            BO_OVER = 81, BO_EX = 82, BO_EQ = 83,
+            BW_PX = 84, BW_PI = 85,
+            ONEPLUS_BUDS_PRO = 86, ONEPLUS_NORD_BUDS = 87,
+            OPPO_ENCO_X = 88, OPPO_ENCO_AIR = 89,
+            VIVO_TWS = 90,
+            HUAWEI_FREEBUDS_PRO = 91, HUAWEI_FREEBUDS_DROP = 92, HUAWEI_FREECLIP = 93, HUAWEI_STUDIO = 94;
 
     private static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final CornerPathEffect ROUND2 = new CornerPathEffect(2.2f);
@@ -750,6 +761,420 @@ final class Icons {
                 p.close();
                 c.drawPath(p, P);
                 p.setFillType(Path.FillType.WINDING);
+                break;
+            }
+            case AIRPODS_CLASSIC: {
+                // AirPods 1 / 2: mirrored rounded heads + long slender stems
+                stroke(1.5f);
+                c.drawCircle(6.7f, 7.6f, 3.3f, P);
+                R.set(6.7f, 10.6f, 9.1f, 20.6f); c.drawRoundRect(R, 1.2f, 1.2f, P);
+                c.drawCircle(17.3f, 7.6f, 3.3f, P);
+                R.set(14.9f, 10.6f, 17.3f, 20.6f); c.drawRoundRect(R, 1.2f, 1.2f, P);
+                fill();
+                c.drawCircle(6.2f, 7.6f, 0.9f, P);
+                c.drawCircle(17.8f, 7.6f, 0.9f, P);
+                break;
+            }
+            case AIRPODS_GEN3: {
+                // AirPods 3 / 4: sculpted contoured open head + short tilted stem
+                stroke(1.5f);
+                p.moveTo(4.0f, 8.2f);
+                p.cubicTo(4.0f, 5.2f, 9.6f, 4.8f, 10.2f, 8.0f);
+                p.lineTo(9.4f, 18.6f);
+                p.cubicTo(9.2f, 19.8f, 7.2f, 19.8f, 7.1f, 18.6f);
+                p.lineTo(7.1f, 11.8f);
+                p.cubicTo(5.0f, 11.8f, 4.0f, 10.2f, 4.0f, 8.2f);
+                c.drawPath(p, P);
+                p.reset();
+                p.moveTo(20.0f, 8.2f);
+                p.cubicTo(20.0f, 5.2f, 14.4f, 4.8f, 13.8f, 8.0f);
+                p.lineTo(14.6f, 18.6f);
+                p.cubicTo(14.8f, 19.8f, 16.8f, 19.8f, 16.9f, 18.6f);
+                p.lineTo(16.9f, 11.8f);
+                p.cubicTo(19.0f, 11.8f, 20.0f, 10.2f, 20.0f, 8.2f);
+                c.drawPath(p, P);
+                fill();
+                c.drawCircle(6.0f, 8.1f, 0.85f, P);
+                c.drawCircle(18.0f, 8.1f, 0.85f, P);
+                break;
+            }
+            case AIRPODS_PRO: {
+                // AirPods Pro 1 / 2 / 3: wider in-ear head + flared silicone tip + vent pill + short curved stem
+                stroke(1.5f);
+                R.set(4.1f, 5.2f, 10.5f, 12.2f); c.drawRoundRect(R, 3.2f, 3.2f, P);
+                p.moveTo(4.1f, 7.4f); p.cubicTo(1.7f, 7.8f, 1.7f, 11.4f, 4.1f, 11.6f); c.drawPath(p, P);
+                p.reset();
+                p.moveTo(6.8f, 12.2f); p.lineTo(6.8f, 19.2f); p.lineTo(9.1f, 19.2f); p.lineTo(9.4f, 12.1f); c.drawPath(p, P);
+                R.set(13.5f, 5.2f, 19.9f, 12.2f); c.drawRoundRect(R, 3.2f, 3.2f, P);
+                p.reset();
+                p.moveTo(19.9f, 7.4f); p.cubicTo(22.3f, 7.8f, 22.3f, 11.4f, 19.9f, 11.6f); c.drawPath(p, P);
+                p.reset();
+                p.moveTo(17.2f, 12.2f); p.lineTo(17.2f, 19.2f); p.lineTo(14.9f, 19.2f); p.lineTo(14.6f, 12.1f); c.drawPath(p, P);
+                fill();
+                R.set(6.5f, 7.2f, 8.4f, 9.8f); c.drawRoundRect(R, 0.9f, 0.9f, P);
+                R.set(15.6f, 7.2f, 17.5f, 9.8f); c.drawRoundRect(R, 0.9f, 0.9f, P);
+                break;
+            }
+            case AIRPODS_MAX: {
+                // AirPods Max: wide breathable mesh canopy arch + sleek stems + tall rounded-rectangular earcups
+                stroke(1.7f);
+                p.moveTo(4.8f, 12.6f);
+                p.cubicTo(4.8f, 5.2f, 7.8f, 3.2f, 12.0f, 3.2f);
+                p.cubicTo(16.2f, 3.2f, 19.2f, 5.2f, 19.2f, 12.6f);
+                c.drawPath(p, P);
+                stroke(1.2f);
+                p.reset();
+                p.moveTo(7.4f, 6.2f); p.quadTo(12.0f, 4.9f, 16.6f, 6.2f);
+                c.drawPath(p, P);
+                stroke(1.55f);
+                R.set(3.2f, 12.2f, 7.6f, 20.6f); c.drawRoundRect(R, 2.2f, 2.2f, P);
+                R.set(16.4f, 12.2f, 20.8f, 20.6f); c.drawRoundRect(R, 2.2f, 2.2f, P);
+                break;
+            }
+            case BEATS_OVER: {
+                // Beats Studio Pro / Solo 4: continuous arch tapering cleanly into oval cups + center ring dot
+                stroke(1.85f);
+                p.moveTo(4.4f, 13.0f);
+                p.cubicTo(4.2f, 6.0f, 7.6f, 3.4f, 12.0f, 3.4f);
+                p.cubicTo(16.4f, 3.4f, 19.8f, 6.0f, 19.6f, 13.0f);
+                c.drawPath(p, P);
+                stroke(1.55f);
+                R.set(3.0f, 12.0f, 7.8f, 20.2f); c.drawRoundRect(R, 2.4f, 3.6f, P);
+                R.set(16.2f, 12.0f, 21.0f, 20.2f); c.drawRoundRect(R, 2.4f, 3.6f, P);
+                fill();
+                c.drawCircle(5.4f, 16.1f, 1.05f, P);
+                c.drawCircle(18.6f, 16.1f, 1.05f, P);
+                break;
+            }
+            case BEATS_FIT: {
+                // Beats Fit Pro: rounded capsule body + curved secure wingtip fin
+                stroke(1.55f);
+                R.set(3.6f, 10.6f, 10.0f, 18.2f); c.drawRoundRect(R, 3.2f, 3.2f, P);
+                p.moveTo(5.6f, 10.8f); p.cubicTo(5.4f, 6.2f, 8.8f, 4.6f, 10.2f, 7.2f); p.lineTo(8.8f, 11.2f); c.drawPath(p, P);
+                R.set(14.0f, 10.6f, 20.4f, 18.2f); c.drawRoundRect(R, 3.2f, 3.2f, P);
+                p.reset();
+                p.moveTo(18.4f, 10.8f); p.cubicTo(18.6f, 6.2f, 15.2f, 4.6f, 13.8f, 7.2f); p.lineTo(15.2f, 11.2f); c.drawPath(p, P);
+                break;
+            }
+            case BEATS_STUDIO_BUDS: {
+                // Beats Studio Buds / + / Solo Buds: stemless compact bud + flat signature oblong pill cap
+                stroke(1.55f);
+                R.set(3.6f, 7.6f, 10.2f, 16.6f); c.drawRoundRect(R, 3.3f, 3.8f, P);
+                p.moveTo(3.6f, 10.8f); p.cubicTo(1.7f, 11.4f, 1.7f, 14.8f, 3.8f, 15.2f); c.drawPath(p, P);
+                R.set(13.8f, 7.6f, 20.4f, 16.6f); c.drawRoundRect(R, 3.3f, 3.8f, P);
+                p.reset();
+                p.moveTo(20.4f, 10.8f); p.cubicTo(22.3f, 11.4f, 22.3f, 14.8f, 20.2f, 15.2f); c.drawPath(p, P);
+                stroke(1.8f);
+                c.drawLine(6.9f, 9.6f, 7.9f, 14.4f, P);
+                c.drawLine(17.1f, 9.6f, 16.1f, 14.4f, P);
+                break;
+            }
+            case BEATS_POWERBEATS: {
+                // Powerbeats Pro / 2: sporty over-ear hook loop + angled housing
+                stroke(1.6f);
+                p.moveTo(5.6f, 11.2f);
+                p.cubicTo(3.2f, 8.8f, 3.6f, 4.2f, 7.2f, 4.4f);
+                p.cubicTo(10.0f, 4.6f, 10.8f, 8.6f, 8.8f, 11.4f);
+                c.drawPath(p, P);
+                R.set(5.2f, 10.8f, 10.4f, 18.8f); c.drawRoundRect(R, 2.4f, 2.4f, P);
+                p.reset();
+                p.moveTo(18.4f, 11.2f);
+                p.cubicTo(20.8f, 8.8f, 20.4f, 4.2f, 16.8f, 4.4f);
+                p.cubicTo(14.0f, 4.6f, 13.2f, 8.6f, 15.2f, 11.4f);
+                c.drawPath(p, P);
+                R.set(13.6f, 10.8f, 18.8f, 18.8f); c.drawRoundRect(R, 2.4f, 2.4f, P);
+                break;
+            }
+            case SONY_WH_XM5: {
+                // Sony WH-1000XM5 / XM6 / ULT: slim seamless tubular band + straight thin sliders + flush oval cups
+                stroke(1.55f);
+                p.moveTo(5.2f, 12.2f);
+                p.cubicTo(5.0f, 5.4f, 8.0f, 3.4f, 12.0f, 3.4f);
+                p.cubicTo(16.0f, 3.4f, 19.0f, 5.4f, 18.8f, 12.2f);
+                c.drawPath(p, P);
+                R.set(2.8f, 12.0f, 7.4f, 20.6f); c.drawRoundRect(R, 2.3f, 3.8f, P);
+                R.set(16.6f, 12.0f, 21.2f, 20.6f); c.drawRoundRect(R, 2.3f, 3.8f, P);
+                break;
+            }
+            case SONY_WH_XM4: {
+                // Sony WH-1000XM4 / XM3: wider headband + fork yoke swivel gripping tilted oval cups
+                stroke(1.75f);
+                p.moveTo(4.6f, 11.4f);
+                p.cubicTo(4.6f, 5.2f, 7.8f, 3.4f, 12.0f, 3.4f);
+                p.cubicTo(16.2f, 3.4f, 19.4f, 5.2f, 19.4f, 11.4f);
+                c.drawPath(p, P);
+                stroke(1.45f);
+                c.drawLine(4.6f, 11.4f, 3.6f, 13.8f, P);
+                c.drawLine(4.6f, 11.4f, 6.2f, 13.2f, P);
+                c.drawLine(19.4f, 11.4f, 20.4f, 13.8f, P);
+                c.drawLine(19.4f, 11.4f, 17.8f, 13.2f, P);
+                R.set(2.8f, 13.0f, 7.6f, 20.4f); c.drawRoundRect(R, 2.4f, 3.2f, P);
+                R.set(16.4f, 13.0f, 21.2f, 20.4f); c.drawRoundRect(R, 2.4f, 3.2f, P);
+                break;
+            }
+            case SONY_WF: {
+                // Sony WF-1000XM5 / XM4 / C700N: compact pebble bud + iconic circular mic ring
+                stroke(1.55f);
+                R.set(3.4f, 7.4f, 10.6f, 16.8f); c.drawRoundRect(R, 3.6f, 4.2f, P);
+                c.drawCircle(7.0f, 10.6f, 1.45f, P);
+                R.set(13.4f, 7.4f, 20.6f, 16.8f); c.drawRoundRect(R, 3.6f, 4.2f, P);
+                c.drawCircle(17.0f, 10.6f, 1.45f, P);
+                break;
+            }
+            case SONY_LINKBUDS: {
+                // Sony LinkBuds / Open: iconic figure-8 open donut ring + battery housing sphere
+                stroke(1.6f);
+                c.drawCircle(6.8f, 8.8f, 2.6f, P);
+                c.drawCircle(6.8f, 15.2f, 3.3f, P);
+                c.drawCircle(6.8f, 15.2f, 1.15f, P);
+                c.drawCircle(17.2f, 8.8f, 2.6f, P);
+                c.drawCircle(17.2f, 15.2f, 3.3f, P);
+                c.drawCircle(17.2f, 15.2f, 1.15f, P);
+                break;
+            }
+            case JBL_TOUR_PRO: {
+                // JBL Tour Pro 2 / 3: faceted rectangular stem with chamfer trim + silicone tip
+                stroke(1.5f);
+                R.set(4.0f, 5.4f, 10.4f, 11.8f); c.drawRoundRect(R, 3.0f, 3.0f, P);
+                p.moveTo(4.0f, 7.2f); p.cubicTo(1.8f, 7.8f, 1.8f, 10.8f, 4.0f, 11.2f); c.drawPath(p, P);
+                R.set(6.5f, 11.8f, 9.7f, 19.6f); c.drawRoundRect(R, 1.1f, 1.1f, P);
+                R.set(13.6f, 5.4f, 20.0f, 11.8f); c.drawRoundRect(R, 3.0f, 3.0f, P);
+                p.reset();
+                p.moveTo(20.0f, 7.2f); p.cubicTo(22.2f, 7.8f, 22.2f, 10.8f, 20.0f, 11.2f); c.drawPath(p, P);
+                R.set(14.3f, 11.8f, 17.5f, 19.6f); c.drawRoundRect(R, 1.1f, 1.1f, P);
+                fill();
+                c.drawCircle(8.1f, 14.5f, 0.75f, P);
+                c.drawCircle(15.9f, 14.5f, 0.75f, P);
+                break;
+            }
+            case JBL_TOUR_ONE: {
+                // JBL Tour One M2 / M3: padded arch + stepped swivel collar + rounded-rect cups
+                stroke(1.7f);
+                p.moveTo(4.8f, 11.6f);
+                p.cubicTo(4.8f, 5.4f, 7.8f, 3.4f, 12.0f, 3.4f);
+                p.cubicTo(16.2f, 3.4f, 19.2f, 5.4f, 19.2f, 11.6f);
+                c.drawPath(p, P);
+                stroke(1.5f);
+                c.drawLine(3.8f, 12.0f, 6.2f, 12.0f, P);
+                c.drawLine(17.8f, 12.0f, 20.2f, 12.0f, P);
+                R.set(2.8f, 12.6f, 7.4f, 20.6f); c.drawRoundRect(R, 2.0f, 2.6f, P);
+                R.set(16.6f, 12.6f, 21.2f, 20.6f); c.drawRoundRect(R, 2.0f, 2.6f, P);
+                break;
+            }
+            case AKG_N_BUDS: {
+                // AKG N5 Hybrid / N400NC: metallic oval faceplate with ring + clean short stem
+                stroke(1.5f);
+                R.set(3.8f, 5.6f, 10.6f, 12.6f); c.drawRoundRect(R, 3.3f, 3.3f, P);
+                c.drawCircle(7.2f, 9.1f, 1.7f, P);
+                R.set(6.7f, 12.6f, 9.2f, 19.4f); c.drawRoundRect(R, 1.1f, 1.1f, P);
+                R.set(13.4f, 5.6f, 20.2f, 12.6f); c.drawRoundRect(R, 3.3f, 3.3f, P);
+                c.drawCircle(16.8f, 9.1f, 1.7f, P);
+                R.set(14.8f, 12.6f, 17.3f, 19.4f); c.drawRoundRect(R, 1.1f, 1.1f, P);
+                break;
+            }
+            case AKG_N_OVER: {
+                // AKG N9 Hybrid / N700NC: circular studio earcups + inner rotary accent ring
+                stroke(1.65f);
+                p.moveTo(5.0f, 12.2f);
+                p.cubicTo(5.0f, 5.4f, 8.0f, 3.4f, 12.0f, 3.4f);
+                p.cubicTo(16.0f, 3.4f, 19.0f, 5.4f, 19.0f, 12.2f);
+                c.drawPath(p, P);
+                stroke(1.55f);
+                c.drawCircle(5.4f, 16.0f, 3.6f, P);
+                c.drawCircle(18.6f, 16.0f, 3.6f, P);
+                stroke(1.1f);
+                c.drawCircle(5.4f, 16.0f, 1.8f, P);
+                c.drawCircle(18.6f, 16.0f, 1.8f, P);
+                break;
+            }
+            case BO_OVER: {
+                // Bang & Olufsen Beoplay H95 / H100 / HX / Portal: brushed circular aluminum disc cups + thin rods
+                stroke(1.6f);
+                p.moveTo(5.6f, 11.4f);
+                p.cubicTo(5.8f, 5.4f, 8.4f, 3.4f, 12.0f, 3.4f);
+                p.cubicTo(15.6f, 3.4f, 18.2f, 5.4f, 18.4f, 11.4f);
+                c.drawPath(p, P);
+                c.drawCircle(5.4f, 16.2f, 3.9f, P);
+                c.drawCircle(18.6f, 16.2f, 3.9f, P);
+                fill();
+                c.drawCircle(5.4f, 16.2f, 1.4f, P);
+                c.drawCircle(18.6f, 16.2f, 1.4f, P);
+                break;
+            }
+            case BO_EX: {
+                // Bang & Olufsen Beoplay EX / Eleven: large circular glass medallion disc + slim stem
+                stroke(1.5f);
+                c.drawCircle(7.0f, 9.0f, 3.6f, P);
+                c.drawCircle(7.0f, 9.0f, 1.6f, P);
+                R.set(6.4f, 12.6f, 8.9f, 20.0f); c.drawRoundRect(R, 1.2f, 1.2f, P);
+                c.drawCircle(17.0f, 9.0f, 3.6f, P);
+                c.drawCircle(17.0f, 9.0f, 1.6f, P);
+                R.set(15.1f, 12.6f, 17.6f, 20.0f); c.drawRoundRect(R, 1.2f, 1.2f, P);
+                break;
+            }
+            case BO_EQ: {
+                // Bang & Olufsen Beoplay EQ / E8: stemless circular disc medallion buds
+                stroke(1.55f);
+                c.drawCircle(6.8f, 12.0f, 4.0f, P);
+                c.drawCircle(6.8f, 12.0f, 1.8f, P);
+                c.drawCircle(17.2f, 12.0f, 4.0f, P);
+                c.drawCircle(17.2f, 12.0f, 1.8f, P);
+                break;
+            }
+            case BW_PX: {
+                // Bowers & Wilkins Px8 / Px7 S2e / S3: die-cast sweeping aluminum fork arms + oval leather cups
+                stroke(1.65f);
+                p.moveTo(5.2f, 10.8f);
+                p.cubicTo(5.4f, 5.0f, 8.2f, 3.4f, 12.0f, 3.4f);
+                p.cubicTo(15.8f, 3.4f, 18.6f, 5.0f, 18.8f, 10.8f);
+                c.drawPath(p, P);
+                stroke(1.45f);
+                // Die-cast outer arm spine sweeping onto center plate of oval earcup
+                c.drawLine(5.2f, 10.8f, 5.2f, 16.4f, P);
+                c.drawLine(18.8f, 10.8f, 18.8f, 16.4f, P);
+                R.set(3.0f, 12.4f, 7.6f, 20.8f); c.drawRoundRect(R, 2.3f, 3.8f, P);
+                R.set(16.4f, 12.4f, 21.0f, 20.8f); c.drawRoundRect(R, 2.3f, 3.8f, P);
+                break;
+            }
+            case BW_PI: {
+                // Bowers & Wilkins Pi8 / Pi7 / Pi6 / Pi5: organic pebble body + raised elliptical acoustic top-plate
+                stroke(1.55f);
+                R.set(3.2f, 7.2f, 10.6f, 17.0f); c.drawRoundRect(R, 3.6f, 4.4f, P);
+                R.set(4.8f, 9.0f, 9.2f, 14.4f); c.drawRoundRect(R, 2.1f, 2.6f, P);
+                R.set(13.4f, 7.2f, 20.8f, 17.0f); c.drawRoundRect(R, 3.6f, 4.4f, P);
+                R.set(14.8f, 9.0f, 19.2f, 14.4f); c.drawRoundRect(R, 2.1f, 2.6f, P);
+                break;
+            }
+            case ONEPLUS_BUDS_PRO: {
+                // OnePlus Buds Pro 2 / 3 & Buds 3 / 4: dual-tone glossy/matte stem with divider seam + ear tip
+                stroke(1.5f);
+                R.set(4.0f, 5.2f, 10.4f, 12.0f); c.drawRoundRect(R, 3.2f, 3.2f, P);
+                p.moveTo(4.0f, 7.2f); p.cubicTo(1.7f, 7.8f, 1.7f, 10.8f, 4.0f, 11.2f); c.drawPath(p, P);
+                R.set(6.8f, 12.0f, 9.4f, 19.8f); c.drawRoundRect(R, 1.3f, 1.3f, P);
+                c.drawLine(6.8f, 15.6f, 9.4f, 15.6f, P);
+                R.set(13.6f, 5.2f, 20.0f, 12.0f); c.drawRoundRect(R, 3.2f, 3.2f, P);
+                p.reset();
+                p.moveTo(20.0f, 7.2f); p.cubicTo(22.3f, 7.8f, 22.3f, 10.8f, 20.0f, 11.2f); c.drawPath(p, P);
+                R.set(14.6f, 12.0f, 17.2f, 19.8f); c.drawRoundRect(R, 1.3f, 1.3f, P);
+                c.drawLine(14.6f, 15.6f, 17.2f, 15.6f, P);
+                break;
+            }
+            case ONEPLUS_NORD_BUDS: {
+                // OnePlus Nord Buds series: wider flat paddle stem + circular touch dimple dot
+                stroke(1.55f);
+                R.set(4.8f, 5.2f, 10.0f, 19.6f); c.drawRoundRect(R, 2.4f, 2.4f, P);
+                c.drawCircle(7.4f, 8.6f, 1.3f, P);
+                R.set(14.0f, 5.2f, 19.2f, 19.6f); c.drawRoundRect(R, 2.4f, 2.4f, P);
+                c.drawCircle(16.6f, 8.6f, 1.3f, P);
+                break;
+            }
+            case OPPO_ENCO_X: {
+                // Oppo Enco X / X2 / X3 / Free: sleek curved housing + tapered oval stem + ear tip
+                stroke(1.5f);
+                R.set(4.0f, 5.2f, 10.4f, 12.0f); c.drawRoundRect(R, 3.2f, 3.2f, P);
+                p.moveTo(4.0f, 7.4f); p.cubicTo(1.8f, 7.8f, 1.8f, 11.0f, 4.0f, 11.2f); c.drawPath(p, P);
+                p.reset();
+                p.moveTo(6.9f, 12.0f); p.quadTo(7.4f, 19.8f, 8.8f, 19.8f); p.quadTo(9.8f, 19.8f, 9.6f, 12.0f); c.drawPath(p, P);
+                R.set(13.6f, 5.2f, 20.0f, 12.0f); c.drawRoundRect(R, 3.2f, 3.2f, P);
+                p.reset();
+                p.moveTo(20.0f, 7.4f); p.cubicTo(22.2f, 7.8f, 22.2f, 11.0f, 20.0f, 11.2f); c.drawPath(p, P);
+                p.reset();
+                p.moveTo(17.1f, 12.0f); p.quadTo(16.6f, 19.8f, 15.2f, 19.8f); p.quadTo(14.2f, 19.8f, 14.4f, 12.0f); c.drawPath(p, P);
+                break;
+            }
+            case OPPO_ENCO_AIR: {
+                // Oppo Enco Air: lightweight open-fit half-in-ear contoured head + smooth tapering stem
+                stroke(1.5f);
+                p.moveTo(4.0f, 8.2f);
+                p.cubicTo(4.0f, 5.0f, 9.8f, 4.8f, 10.2f, 8.4f);
+                p.lineTo(9.4f, 19.2f);
+                p.cubicTo(9.1f, 20.2f, 7.5f, 20.2f, 7.3f, 19.2f);
+                p.lineTo(7.2f, 11.6f);
+                p.cubicTo(5.0f, 11.6f, 4.0f, 10.2f, 4.0f, 8.2f);
+                c.drawPath(p, P);
+                p.reset();
+                p.moveTo(20.0f, 8.2f);
+                p.cubicTo(20.0f, 5.0f, 14.2f, 4.8f, 13.8f, 8.4f);
+                p.lineTo(14.6f, 19.2f);
+                p.cubicTo(14.9f, 20.2f, 16.5f, 20.2f, 16.7f, 19.2f);
+                p.lineTo(16.8f, 11.6f);
+                p.cubicTo(19.0f, 11.6f, 20.0f, 10.2f, 20.0f, 8.2f);
+                c.drawPath(p, P);
+                break;
+            }
+            case VIVO_TWS: {
+                // Vivo TWS 3 / 4 / Air: ultra-slim tapering teardrop stem + compact angled bud
+                stroke(1.5f);
+                R.set(4.2f, 5.4f, 10.2f, 11.6f); c.drawRoundRect(R, 3.0f, 3.0f, P);
+                p.moveTo(6.8f, 11.6f); p.lineTo(7.8f, 19.8f); p.lineTo(9.2f, 19.6f); p.lineTo(9.6f, 11.6f); c.drawPath(p, P);
+                R.set(13.8f, 5.4f, 19.8f, 11.6f); c.drawRoundRect(R, 3.0f, 3.0f, P);
+                p.reset();
+                p.moveTo(17.2f, 11.6f); p.lineTo(16.2f, 19.8f); p.lineTo(14.8f, 19.6f); p.lineTo(14.4f, 11.6f); c.drawPath(p, P);
+                break;
+            }
+            case HUAWEI_FREEBUDS_PRO: {
+                // Huawei FreeBuds Pro 1/2/3/4: geometric flat-sided rectangular prism stem + pinch ridge
+                stroke(1.5f);
+                R.set(4.0f, 5.2f, 10.4f, 11.6f); c.drawRoundRect(R, 3.0f, 3.0f, P);
+                p.moveTo(4.0f, 7.2f); p.cubicTo(1.8f, 7.6f, 1.8f, 10.6f, 4.0f, 11.0f); c.drawPath(p, P);
+                R.set(6.5f, 11.6f, 9.9f, 19.6f); c.drawRoundRect(R, 0.7f, 0.7f, P);
+                R.set(13.6f, 5.2f, 20.0f, 11.6f); c.drawRoundRect(R, 3.0f, 3.0f, P);
+                p.reset();
+                p.moveTo(20.0f, 7.2f); p.cubicTo(22.2f, 7.6f, 22.2f, 10.6f, 20.0f, 11.0f); c.drawPath(p, P);
+                R.set(14.1f, 11.6f, 17.5f, 19.6f); c.drawRoundRect(R, 0.7f, 0.7f, P);
+                break;
+            }
+            case HUAWEI_FREEBUDS_DROP: {
+                // Huawei FreeBuds 5 / 6: sweeping S-curve water-droplet open-fit stem
+                stroke(1.55f);
+                p.moveTo(4.2f, 8.0f);
+                p.cubicTo(4.2f, 5.0f, 9.6f, 5.0f, 9.8f, 8.6f);
+                p.cubicTo(10.0f, 12.4f, 8.2f, 14.8f, 7.2f, 18.8f);
+                p.cubicTo(6.6f, 20.2f, 4.6f, 19.2f, 5.2f, 17.4f);
+                p.cubicTo(6.2f, 14.4f, 6.4f, 11.8f, 4.2f, 8.0f);
+                c.drawPath(p, P);
+                p.reset();
+                p.moveTo(19.8f, 8.0f);
+                p.cubicTo(19.8f, 5.0f, 14.4f, 5.0f, 14.2f, 8.6f);
+                p.cubicTo(14.0f, 12.4f, 15.8f, 14.8f, 16.8f, 18.8f);
+                p.cubicTo(17.4f, 20.2f, 19.4f, 19.2f, 18.8f, 17.4f);
+                p.cubicTo(17.8f, 14.4f, 17.6f, 11.8f, 19.8f, 8.0f);
+                c.drawPath(p, P);
+                break;
+            }
+            case HUAWEI_FREECLIP: {
+                // Huawei FreeClip: C-Bridge open-ear cuff (Acoustic Ball + C-Bridge arc + Comfort Bean)
+                stroke(1.6f);
+                // Left cuff
+                p.moveTo(7.4f, 15.2f);
+                p.cubicTo(3.2f, 15.2f, 2.8f, 6.2f, 7.8f, 6.2f);
+                p.cubicTo(10.2f, 6.2f, 10.6f, 8.4f, 9.6f, 10.6f);
+                c.drawPath(p, P);
+                fill();
+                c.drawCircle(7.4f, 15.2f, 2.6f, P);
+                R.set(7.4f, 8.2f, 10.4f, 12.2f); c.drawRoundRect(R, 1.5f, 1.5f, P);
+                // Right cuff
+                stroke(1.6f);
+                p.reset();
+                p.moveTo(16.6f, 15.2f);
+                p.cubicTo(20.8f, 15.2f, 21.2f, 6.2f, 16.2f, 6.2f);
+                p.cubicTo(13.8f, 6.2f, 13.4f, 8.4f, 14.4f, 10.6f);
+                c.drawPath(p, P);
+                fill();
+                c.drawCircle(16.6f, 15.2f, 2.6f, P);
+                R.set(13.6f, 8.2f, 16.6f, 12.2f); c.drawRoundRect(R, 1.5f, 1.5f, P);
+                break;
+            }
+            case HUAWEI_STUDIO: {
+                // Huawei FreeBuds Studio: minimalist thin wire-arm headband clamping onto tall rounded-rect cups
+                stroke(1.45f);
+                p.moveTo(5.2f, 12.0f);
+                p.cubicTo(5.2f, 5.2f, 8.0f, 3.4f, 12.0f, 3.4f);
+                p.cubicTo(16.0f, 3.4f, 18.8f, 5.2f, 18.8f, 12.0f);
+                c.drawPath(p, P);
+                stroke(1.6f);
+                R.set(2.8f, 11.8f, 7.6f, 20.6f); c.drawRoundRect(R, 2.2f, 2.2f, P);
+                R.set(16.4f, 11.8f, 21.2f, 20.6f); c.drawRoundRect(R, 2.2f, 2.2f, P);
                 break;
             }
             default:

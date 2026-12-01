@@ -211,7 +211,7 @@ final class Header extends View {
         }
         if (contentAlpha <= 0.01f) return;
         int fg = Ui.text();
-        // back button: in G style a clean borderless chevron (<) like One UI 9.x; in A style a glass circle
+        // back button: in G style a clean borderless chevron (<); in A style a glass circle
         float bp = backP.value;
         float titleX = Ui.lerp(Ui.dpf(Ui.gStyle ? 22 : 16), backRect.right + Ui.dpf(Ui.gStyle ? 6 : 12), Ui.clamp(bp, 0f, 1f));
         if (bp > 0.01f) {
@@ -232,7 +232,7 @@ final class Header extends View {
                 c.drawOval(br, fill);
             }
         }
-        // small title (20sp Bold in G style, matching One UI 9.x collapsed header / sub-page bar)
+        // small title (20sp Bold in G style collapsed header / sub-page bar)
         if (titleAlpha > 0.01f && title.length() > 0) {
             titlePaint.setColor(Ui.alpha(fg, titleAlpha * contentAlpha));
             int rw = getRootView().getWidth() > 0 ? getRootView().getWidth() : Ui.screenW;

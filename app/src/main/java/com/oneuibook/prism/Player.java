@@ -100,7 +100,11 @@ final class Player {
         return Math.max(0, p);
     }
 
-    static void notifyAll0() { for (Runnable r : new ArrayList<>(listeners)) r.run(); }
+    static void notifyAll0() {
+        for (Runnable r : new ArrayList<>(listeners)) r.run();
+        android.content.Context ctx = activity != null ? activity : LocalMusic.app;
+        if (ctx != null) PrismWidget.refreshThrottled(ctx);
+    }
 
     static boolean local() { return LocalMusic.isLocal(track); }
     static boolean ytm() { return YouTubeMusic.isYtm(track); }

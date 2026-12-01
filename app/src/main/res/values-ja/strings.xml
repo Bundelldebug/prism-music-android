@@ -495,4 +495,7 @@
     <string name="upl_sync_note">異なるサービスの楽曲を含むため、Google Drive や Quick Share 等で JSON バックアップファイルを共有してインポートすると安全に統合できます。</string>
     <string name="rate_limit_wait">Spotify のリクエスト制限解除まであと %1$d 秒です</string>
     <string name="aod_output">出力デバイス</string>
+    <string name="widget_prism_desc">プリズム Liquid Glass プレーヤー＆次に再生ウィジェット</string>
+    <string name="widget_up_next">次に再生</string>
+    <string name="widget_empty">タップして音楽を再生</string>
 </resources>

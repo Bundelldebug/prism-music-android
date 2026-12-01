@@ -778,9 +778,15 @@ final class Dock extends FrameLayout {
                 float timeW = (!timeStr.isEmpty() && avail > Ui.dpf(180)) ? (sub.measureText(timeStr) + Ui.dpf(12)) : 0f;
                 float textAvail = Math.max(Ui.dpf(24), avail - timeW);
                 CharSequence t = TextUtils.ellipsize(Player.track.name, title, textAvail, TextUtils.TruncateAt.END);
-                CharSequence s = TextUtils.ellipsize(showAd ? adLbl : Player.track.artist, sub, textAvail, TextUtils.TruncateAt.END);
+                float srcW = showAd ? 0f : Ui.dpf(15);
+                if (!showAd) {
+                    String pSrc = UnifiedPlaylist.sourceOf(Player.track);
+                    Icons.draw(c, UnifiedPlaylist.sourceIcon(pSrc), tx + Ui.dpf(5.5f), mini.centerY() + Ui.dpf(9.2f),
+                            Ui.dpf(11.5f), Ui.alpha(UnifiedPlaylist.sourceColor(pSrc), show));
+                }
+                CharSequence s = TextUtils.ellipsize(showAd ? adLbl : Player.track.artist, sub, Math.max(Ui.dpf(16), textAvail - srcW), TextUtils.TruncateAt.END);
                 c.drawText(t, 0, t.length(), tx, mini.centerY() - Ui.dpf(2.5f), title);
-                c.drawText(s, 0, s.length(), tx, mini.centerY() + Ui.dpf(13.5f), sub);
+                c.drawText(s, 0, s.length(), tx + srcW, mini.centerY() + Ui.dpf(13.5f), sub);
                 if (timeW > 0f) {
                     sub.setColor(Ui.alpha(Ui.text2(), show * 0.82f));
                     c.drawText(timeStr, rightLimit - sub.measureText(timeStr), mini.centerY() + Ui.dpf(4.5f), sub);
@@ -816,9 +822,15 @@ final class Dock extends FrameLayout {
             boolean showAd = !adLbl.isEmpty();
             sub.setColor(Ui.alpha(showAd ? 0xFFE69A00 : Ui.text2(), show));
             CharSequence t = TextUtils.ellipsize(Player.track.name, title, avail, TextUtils.TruncateAt.END);
-            CharSequence s = TextUtils.ellipsize(showAd ? adLbl : Player.track.artist, sub, avail, TextUtils.TruncateAt.END);
+            float srcW = showAd ? 0f : Ui.dpf(15);
+            if (!showAd) {
+                String pSrc = UnifiedPlaylist.sourceOf(Player.track);
+                Icons.draw(c, UnifiedPlaylist.sourceIcon(pSrc), tx + Ui.dpf(5.5f), mini.centerY() + Ui.dpf(9.2f),
+                        Ui.dpf(11.5f), Ui.alpha(UnifiedPlaylist.sourceColor(pSrc), show));
+            }
+            CharSequence s = TextUtils.ellipsize(showAd ? adLbl : Player.track.artist, sub, Math.max(Ui.dpf(16), avail - srcW), TextUtils.TruncateAt.END);
             c.drawText(t, 0, t.length(), tx, mini.centerY() - Ui.dpf(2.5f), title);
-            c.drawText(s, 0, s.length(), tx, mini.centerY() + Ui.dpf(13.5f), sub);
+            c.drawText(s, 0, s.length(), tx + srcW, mini.centerY() + Ui.dpf(13.5f), sub);
         }
         if (miniPress.value > 0.01f && !Glass.shadersOk) {
             fill.setColor(Ui.alpha(Ui.pressed(), miniPress.value));

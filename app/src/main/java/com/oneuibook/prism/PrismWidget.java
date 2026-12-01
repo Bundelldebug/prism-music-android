@@ -1,0 +1,245 @@
+package com.oneuibook.prism;
+
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProvider;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.RectF;
+import android.os.SystemClock;
+import android.view.View;
+import android.widget.RemoteViews;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Clear Liquid Glass home-screen widget for Prism Music:
+ * - Current track artwork, title, inline platform badge + artist, luminous scrubber
+ * - 5-button transport row (Like, Prev, Play/Pause, Next, Queue)
+ * - Up to 3 "다음 재생" (Playing Next) rows with platform badges
+ */
+public final class PrismWidget extends AppWidgetProvider {
+    static final String ACTION_TOGGLE = "com.oneuibook.prism.WIDGET_TOGGLE";
+    static final String ACTION_NEXT = "com.oneuibook.prism.WIDGET_NEXT";
+    static final String ACTION_PREV = "com.oneuibook.prism.WIDGET_PREV";
+    static final String ACTION_LIKE = "com.oneuibook.prism.WIDGET_LIKE";
+
+    private static long lastRefreshMs;
+
+    @Override public void onUpdate(Context context, AppWidgetManager mgr, int[] appWidgetIds) {
+        RemoteViews rv = buildRemoteViews(context);
+        for (int id : appWidgetIds) {
+            mgr.updateAppWidget(id, rv);
+        }
+    }
+
+    @Override public void onReceive(Context context, Intent intent) {
+        super.onReceive(context, intent);
+        if (intent == null || intent.getAction() == null) return;
+        String act = intent.getAction();
+        if (ACTION_TOGGLE.equals(act)) {
+            if (Player.track != null || Player.hasDevice) Player.toggle();
+            else openMain(context);
+            refreshAll(context);
+        } else if (ACTION_NEXT.equals(act)) {
+            if (Player.track != null || Player.hasDevice) Player.next();
+            refreshAll(context);
+        } else if (ACTION_PREV.equals(act)) {
+            if (Player.track != null || Player.hasDevice) Player.prev();
+            refreshAll(context);
+        } else if (ACTION_LIKE.equals(act)) {
+            if (Player.track != null && !Player.local()) Player.toggleLike();
+            refreshAll(context);
+        }
+    }
+
+    private static void openMain(Context c) {
+        try {
+            Intent i = new Intent(c, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            c.startActivity(i);
+        } catch (Throwable ignored) {}
+    }
+
+    static void refreshThrottled(Context c) {
+        if (c == null) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastRefreshMs < 1500L) return;
+        lastRefreshMs = now;
+        refreshAll(c);
+    }
+
+    static void refreshAll(Context c) {
+        if (c == null) return;
+        try {
+            AppWidgetManager mgr = AppWidgetManager.getInstance(c);
+            if (mgr == null) return;
+            int[] ids = mgr.getAppWidgetIds(new ComponentName(c, PrismWidget.class));
+            if (ids != null && ids.length > 0) {
+                mgr.updateAppWidget(ids, buildRemoteViews(c));
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    static List<Player.Track> upcomingQueue() {
+        List<Player.Track> all;
+        if (UnifiedPlaylist.isActive()) {
+            all = UnifiedPlaylist.fullQueue();
+        } else if (Player.local()) {
+            all = LocalMusic.fullQueue();
+        } else if (Player.ytm()) {
+            all = YouTubeMusic.fullQueue();
+        } else {
+            all = new ArrayList<>(Player.activeQueue);
+        }
+        if (all == null) return new ArrayList<>();
+        if (Player.track == null || Player.track.uri == null) return all;
+        int curIdx = -1;
+        for (int i = 0; i < all.size(); i++) {
+            Player.Track t = all.get(i);
+            if (t != null && Player.track.uri.equals(t.uri)) {
+                curIdx = i;
+                break;
+            }
+        }
+        if (curIdx >= 0 && curIdx + 1 < all.size()) {
+            return new ArrayList<>(all.subList(curIdx + 1, all.size()));
+        }
+        List<Player.Track> out = new ArrayList<>();
+        for (Player.Track t : all) {
+            if (t != null && !Player.track.uri.equals(t.uri)) out.add(t);
+        }
+        return out;
+    }
+
+    static RemoteViews buildRemoteViews(Context c) {
+        RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget_prism);
+        Player.Track cur = Player.track;
+
+        rv.setOnClickPendingIntent(R.id.pm_root, openPlayerIntent(c, 400, false, -1));
+        rv.setOnClickPendingIntent(R.id.pm_header, openPlayerIntent(c, 401, false, -1));
+        rv.setOnClickPendingIntent(R.id.pm_queue, openPlayerIntent(c, 402, true, -1));
+
+        rv.setOnClickPendingIntent(R.id.pm_like, actionIntent(c, 410, ACTION_LIKE));
+        rv.setOnClickPendingIntent(R.id.pm_prev, actionIntent(c, 411, ACTION_PREV));
+        rv.setOnClickPendingIntent(R.id.pm_play, actionIntent(c, 412, ACTION_TOGGLE));
+        rv.setOnClickPendingIntent(R.id.pm_next, actionIntent(c, 413, ACTION_NEXT));
+
+        if (cur != null) {
+            rv.setTextViewText(R.id.pm_title, cur.name == null || cur.name.isEmpty() ? c.getString(R.string.app_name) : cur.name);
+            rv.setTextViewText(R.id.pm_artist, cur.artist == null ? "" : cur.artist);
+            rv.setImageViewResource(R.id.pm_src_ic, sourceDrawable(UnifiedPlaylist.sourceOf(cur)));
+            rv.setViewVisibility(R.id.pm_src_ic, View.VISIBLE);
+
+            Bitmap rawArt = Img.cached(cur.art);
+            if (rawArt == null) rawArt = Img.cached(cur.artSmall);
+            Bitmap rounded = roundBitmap(rawArt, 128, 22);
+            if (rounded != null) {
+                rv.setImageViewBitmap(R.id.pm_art, rounded);
+            } else {
+                rv.setImageViewResource(R.id.pm_art, R.drawable.ic_stat_note);
+            }
+
+            long pos = Player.position();
+            long dur = cur.duration;
+            int prog = dur > 0 ? Math.min(1000, Math.max(0, (int) Math.round((pos * 1000.0) / dur))) : 0;
+            rv.setTextViewText(R.id.pm_time_cur, Ui.time(pos));
+            rv.setTextViewText(R.id.pm_time_dur, dur > 0 ? Ui.time(dur) : "--:--");
+            rv.setProgressBar(R.id.pm_progress, 1000, prog, false);
+            rv.setImageViewResource(R.id.pm_play, Player.playing ? R.drawable.ic_stat_pause : R.drawable.ic_stat_play);
+            rv.setImageViewResource(R.id.pm_like, Player.liked ? R.drawable.ic_w_star_fill : R.drawable.ic_w_star);
+        } else {
+            rv.setTextViewText(R.id.pm_title, c.getString(R.string.app_name));
+            rv.setTextViewText(R.id.pm_artist, c.getString(R.string.widget_empty));
+            rv.setViewVisibility(R.id.pm_src_ic, View.GONE);
+            rv.setImageViewResource(R.id.pm_art, R.drawable.ic_stat_note);
+            rv.setTextViewText(R.id.pm_time_cur, "0:00");
+            rv.setTextViewText(R.id.pm_time_dur, "0:00");
+            rv.setProgressBar(R.id.pm_progress, 1000, 0, false);
+            rv.setImageViewResource(R.id.pm_play, R.drawable.ic_stat_play);
+            rv.setImageViewResource(R.id.pm_like, R.drawable.ic_w_star);
+        }
+
+        List<Player.Track> queue = upcomingQueue();
+        int[] rowIds = {R.id.pm_q0, R.id.pm_q1, R.id.pm_q2};
+        int[] artIds = {R.id.pm_q0_art, R.id.pm_q1_art, R.id.pm_q2_art};
+        int[] titleIds = {R.id.pm_q0_title, R.id.pm_q1_title, R.id.pm_q2_title};
+        int[] artistIds = {R.id.pm_q0_artist, R.id.pm_q1_artist, R.id.pm_q2_artist};
+        int[] srcIds = {R.id.pm_q0_src, R.id.pm_q1_src, R.id.pm_q2_src};
+        int[] sepIds = {R.id.pm_q_sep1, R.id.pm_q_sep2};
+
+        if (queue.isEmpty()) {
+            rv.setViewVisibility(R.id.pm_mid_sep, View.GONE);
+            rv.setViewVisibility(R.id.pm_up_next_hdr, View.GONE);
+            for (int id : rowIds) rv.setViewVisibility(id, View.GONE);
+            for (int id : sepIds) rv.setViewVisibility(id, View.GONE);
+        } else {
+            rv.setViewVisibility(R.id.pm_mid_sep, View.VISIBLE);
+            rv.setViewVisibility(R.id.pm_up_next_hdr, View.VISIBLE);
+            int shown = Math.min(3, queue.size());
+            for (int i = 0; i < 3; i++) {
+                if (i < shown) {
+                    Player.Track qt = queue.get(i);
+                    rv.setViewVisibility(rowIds[i], View.VISIBLE);
+                    rv.setTextViewText(titleIds[i], qt.name == null ? "" : qt.name);
+                    rv.setTextViewText(artistIds[i], qt.artist == null ? "" : qt.artist);
+                    rv.setImageViewResource(srcIds[i], sourceDrawable(UnifiedPlaylist.sourceOf(qt)));
+                    Bitmap qb = Img.cached(qt.artSmall);
+                    if (qb == null) qb = Img.cached(qt.art);
+                    Bitmap qr = roundBitmap(qb, 96, 16);
+                    if (qr != null) rv.setImageViewBitmap(artIds[i], qr);
+                    else rv.setImageViewResource(artIds[i], R.drawable.ic_stat_note);
+                    rv.setOnClickPendingIntent(rowIds[i], openPlayerIntent(c, 420 + i, false, i));
+                } else {
+                    rv.setViewVisibility(rowIds[i], View.GONE);
+                }
+            }
+            rv.setViewVisibility(sepIds[0], shown >= 2 ? View.VISIBLE : View.GONE);
+            rv.setViewVisibility(sepIds[1], shown >= 3 ? View.VISIBLE : View.GONE);
+        }
+        return rv;
+    }
+
+    private static int sourceDrawable(String src) {
+        if (UnifiedPlaylist.SRC_YTM.equals(src)) return R.drawable.ic_w_ytm;
+        if (UnifiedPlaylist.SRC_LOCAL.equals(src)) return R.drawable.ic_w_prism;
+        return R.drawable.ic_w_spotify;
+    }
+
+    private static Bitmap roundBitmap(Bitmap src, int sizePx, int radiusPx) {
+        if (src == null || src.isRecycled() || src.getWidth() <= 0 || src.getHeight() <= 0) return null;
+        try {
+            Bitmap out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(out);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            RectF r = new RectF(0, 0, sizePx, sizePx);
+            c.drawRoundRect(r, radiusPx, radiusPx, p);
+            p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
+            c.drawBitmap(src, null, r, p);
+            return out;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static PendingIntent actionIntent(Context c, int req, String action) {
+        Intent i = new Intent(c, PrismWidget.class).setAction(action);
+        return PendingIntent.getBroadcast(c, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private static PendingIntent openPlayerIntent(Context c, int req, boolean openQueue, int queueIdx) {
+        Intent i = new Intent(c, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if (openQueue) i.putExtra("open_queue", true);
+        else if (queueIdx >= 0) i.putExtra("open_queue_index", queueIdx);
+        else i.putExtra("open_player", true);
+        return PendingIntent.getActivity(c, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+}

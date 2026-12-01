@@ -1,149 +1,157 @@
 <div align="center">
 
-<img src="docs/hero.jpg" alt="Prism — 리퀴드 글래스 음악 플레이어" width="100%">
+<img src="docs/images/icon.png" width="96" alt="Prism icon">
 
 # Prism
 
-**Spotify · YouTube Music · 내 기기 음악을 한 앱에서 듣는 안드로이드 음악 플레이어**
+**A Liquid Glass Android music player for Spotify, YouTube Music, and on-device audio with mixed playlists, synced lyrics, Hi-Res DSP, 30+ Bluetooth device icons, and home-screen widget**
 
-유리처럼 빛을 굴절시키는 리퀴드 글래스 UI, 세 서비스를 섞는 공용 플레이리스트, 싱크 가사, Hi-Res·비트퍼펙트 재생까지.
+Java · Android 12+ · AGSL Liquid Glass · Spotify SDK · YouTube Music · Bit-Perfect DSP
 
-[![Release](https://img.shields.io/github/v/release/Bundelldebug/prism-music-android?label=%EC%B5%9C%EC%8B%A0%20%EB%B2%84%EC%A0%84&color=e94b6f)](https://github.com/Bundelldebug/prism-music-android/releases/latest)
-![Android](https://img.shields.io/badge/Android-12%2B-3ddc84?logo=android&logoColor=white)
-![Languages](https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4%20%C2%B7%20English%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-8a63d2)
-[![License](https://img.shields.io/github/license/Bundelldebug/prism-music-android?color=555)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/Bundelldebug/prism-music-android?label=latest)](https://github.com/Bundelldebug/prism-music-android/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Bundelldebug/prism-music-android/total)](https://github.com/Bundelldebug/prism-music-android/releases)
+[![License](https://img.shields.io/github/license/Bundelldebug/prism-music-android)](LICENSE)
 
-### [⬇ 최신 APK 받기](https://github.com/Bundelldebug/prism-music-android/releases/latest)
+[**Download APK**](https://github.com/Bundelldebug/prism-music-android/releases/latest) · [All releases](https://github.com/Bundelldebug/prism-music-android/releases) · [한국어](README-ko.md)
+
+<table>
+<tr>
+<td width="20%"><img src="docs/images/home.png" alt="Prism home"></td>
+<td width="20%"><img src="docs/images/player.png" alt="Prism player"></td>
+<td width="20%"><img src="docs/images/sources.png" alt="Source menu"></td>
+<td width="20%"><img src="docs/images/artist.png" alt="Artist page"></td>
+<td width="20%"><img src="docs/images/mixed-playlist.png" alt="Mixed playlist"></td>
+</tr>
+<tr>
+<td align="center">Home</td>
+<td align="center">Player</td>
+<td align="center">Source Switcher</td>
+<td align="center">Artist View</td>
+<td align="center">Unified Playlist</td>
+</tr>
+</table>
 
 </div>
 
----
+> The five screens above are real-device captures; the `9.5 A1A2` feature previews, foldable/tablet views, and widget cards below are rendered from Robolectric tests (`PrismUiTest`) using host fallback blur/tint drawing and sample tracks. Playback across Bluetooth hardware and live launcher widgets has not been verified on physical devices for `9.5 A1A2`.
 
-## 둘러보기
+## Contents
 
-<table>
-  <tr>
-    <td align="center" width="20%"><img src="docs/screens/home.png" alt="홈"><br><sub><b>홈</b><br>최근 들은 앨범 · 추천 곡</sub></td>
-    <td align="center" width="20%"><img src="docs/screens/player.png" alt="재생 화면"><br><sub><b>재생 화면</b><br>앨범 아트 배경 · HI-RES 배지</sub></td>
-    <td align="center" width="20%"><img src="docs/screens/sources.png" alt="음악 소스 선택"><br><sub><b>소스 전환</b><br>버튼에서 자라나는 글래스 메뉴</sub></td>
-    <td align="center" width="20%"><img src="docs/screens/artist.png" alt="아티스트"><br><sub><b>아티스트</b><br>인기 곡 · 앨범 · 팔로우</sub></td>
-    <td align="center" width="20%"><img src="docs/screens/mixed-playlist.png" alt="공용 플레이리스트"><br><sub><b>공용 플레이리스트</b><br>Spotify + YouTube Music 섞기</sub></td>
-  </tr>
-</table>
+[Features](#features) · [9.5 A1A2 Platform Badges &amp; Bluetooth Icons](#95-a1a2-platform-badges--bluetooth-icons) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and network](#privacy-and-network) · [Build](#build)
 
-<sub>위 다섯 장은 실기기(Galaxy) 화면입니다.</sub>
+## Features
 
-## 주요 기능
+- **Three Music Sources in One App**:
+  - **Spotify**: Embedded Web Playback SDK (no external app required), Connect device control, playlist editing, artist following, and offline-resilient caching (Spotify Premium required).
+  - **YouTube Music**: Native Google sign-in cookies stored in Keystore-encrypted `SecureVault`, enriched Home/Artist feeds, structured search separation, and built-in region routing (`US`/`JP`) or custom proxy.
+  - **On-Device Audio**: High-res FLAC/WAV playback, multi-disc album grouping, custom cover art, and shared unified queues.
+- **Unified Mixed Playlists**: Blend Spotify, YouTube Music, and local tracks in a single playlist with source badges and automatic cross-engine handoff.
+- **Two Styles + Fullscreen OLED AOD**: Switch between **A Style** (AGSL refractive Liquid Glass) and **G Style** (flat rounded translucent pills), set per-source accent colors, and toggle a low-power pixel-shifting OLED Always-On Display ([AOD preview](docs/images/aod-fullscreen.png)).
+- **Synced Lyrics & Translation**: Supports LRCLIB, NetEase (word-by-word YRC + translation), QQ, Kugou, SimpMusic, Musixmatch (user key), Namuwiki (lyrics-section extraction), and lyrics.ovh with configurable priority and opt-in machine translation (`On-Device`, DeepL, Google Cloud Translation, Papago).
+- **Audio & Bit-Perfect DSP**: Hi-Res codec badges, Android 14+ USB DAC bit-perfect audio, 10-band EQ, and flagship SoC **Bit-Perfect Assist** ([preview](docs/images/bitperfect-assist.png)).
 
-### 🎧 세 가지 음악 소스, 하나의 앱
-- **Spotify** — 앱 안의 플레이어로 바로 재생(Spotify 앱 불필요), Spotify Connect 기기 제어, 플레이리스트 만들기·편집, 아티스트 팔로우. *Premium 필요.*
-- **YouTube Music** — Google 계정으로 로그인해 보관함·검색·재생.
-- **내 기기 음악** — 휴대폰에 저장된 음악을 바로 재생. FLAC/WAV 고해상도 파일, 여러 디스크 앨범 묶기, 앨범 커버 직접 지정.
-- **공용 플레이리스트** — 세 소스의 곡을 한 플레이리스트에 섞어 담고 이어서 재생. 곡마다 출처 배지가 붙습니다.
-
-### 💧 리퀴드 글래스 UI
-- 떠 있는 유리 탭바, 손가락으로 끌면 확대·굴절되는 **선택 렌즈**, 버튼에서 자라나는 **글래스 메뉴**.
-- 미니 플레이어가 전체 재생 화면으로 이어지는 변형 애니메이션, 앨범 아트로 칠한 배경.
-- **두 가지 스타일**: Prism 스타일과 One UI 스타일(웨이브 재생바), 강조 색상 8종, 글래스 투명도 조절, 라이트/다크.
-- 전체 화면 **저전력 AOD**(번인 방지 픽셀 이동).
-
-### 📝 가사
-- 싱크 가사를 단어·줄 단위로 채워 가며 표시.
-- 제공처: LRCLIB · NetEase · QQ Music · Kugou · SimpMusic · Musixmatch · 나무위키 · lyrics.ovh — 하나씩 켜고 끄고, **우선 제공처**를 고를 수 있습니다.
-- 외국어 가사의 한국어 번역 줄(가사 자체 번역), 원하면 기계 번역(기기 내 번역 · DeepL · Google · Papago, 기본 꺼짐).
-
-### 🔊 소리
-- **Hi-Res 판정 배지**와 블루투스/USB DAC 코덱·비트·샘플레이트 표시.
-- **비트퍼펙트**(Android 14+ · USB DAC), **10밴드 이퀄라이저**, 플래그십 칩셋용 **비트퍼펙트 어시스트**(보정·하모닉·다이내믹, 길게 눌러 원음과 A/B 비교).
-
-### 📱 폰 · 폴더블 · 태블릿
-- 폴더블을 펼치면 오른쪽 아래 세로 탭 알약과 두 칸 재생 화면. 가사·대기열을 열면 커버가 옆으로 미끄러집니다.
-- 태블릿은 위쪽 탭 + 사이드바 + 넓은 하단 플레이어 바.
-- 한국어 · English · 日本語.
-
-## 더 많은 화면
+### 9.5 A1A2 Platform Badges & Bluetooth Icons
 
 <table>
-  <tr>
-    <td align="center" width="25%"><img src="docs/screens/queue.jpg" alt="대기열"><br><sub><b>대기열</b> · 셔플/반복/자동 재생</sub></td>
-    <td align="center" width="25%"><img src="docs/screens/player-oneui.jpg" alt="One UI 스타일"><br><sub><b>One UI 스타일</b> 재생 화면</sub></td>
-    <td align="center" width="25%"><img src="docs/screens/player-dark.jpg" alt="다크 모드 재생 화면"><br><sub><b>다크 모드</b> 재생 화면</sub></td>
-    <td align="center" width="25%"><img src="docs/screens/home-dark.jpg" alt="다크 모드 홈"><br><sub><b>다크 모드</b> 홈</sub></td>
-  </tr>
+<tr>
+<td width="25%"><img src="docs/images/mini-platform.png" alt="Mini player platform icon"></td>
+<td width="25%"><img src="docs/images/player-a-ytm.png" alt="Expanded player A style platform badge"></td>
+<td width="25%"><img src="docs/images/player-g-spotify.png" alt="Expanded player G style platform badge"></td>
+<td width="25%"><img src="docs/images/aod-fullscreen.png" alt="Fullscreen OLED AOD"></td>
+</tr>
+<tr>
+<td align="center">Collapsed Mini Player Badge</td>
+<td align="center">A Style Player + YTM Badge</td>
+<td align="center">G Style Player + Spotify Badge</td>
+<td align="center">Fullscreen OLED AOD</td>
+</tr>
 </table>
+
+<div align="center">
+<img src="docs/images/bt-icons-gallery.png" width="760" alt="30 dedicated Bluetooth earphone and headphone icons">
+</div>
+
+- Added inline platform source icons on both the collapsed bottom music bar (`Dock`) and expanded players (`NowPlaying`).
+- Added **30 brand & model-specific Bluetooth icons** covering AirPods (`Classic`, `3/4`, `Pro`, `Max`), Beats (`Studio/Solo`, `Fit Pro`, `Studio Buds`, `Powerbeats`), Sony (`WH-1000XM5/XM6`, `WH-1000XM4`, `WF-1000XM`, `LinkBuds Open`), JBL (`Tour Pro`, `Tour One`), AKG (`N5/N400`, `N9/N700`), Bang & Olufsen (`Beoplay H`, `EX`, `EQ`), Bowers & Wilkins (`Px`, `Pi`), OnePlus (`Buds Pro`, `Nord Buds`), OPPO (`Enco X`, `Enco Air`), vivo (`TWS`), and Huawei (`FreeBuds Pro`, `5/6`, `FreeClip`, `Studio`).
+
+### Responsive Layouts
 
 <table>
-  <tr>
-    <td align="center" width="50%"><img src="docs/screens/fold-player.jpg" alt="폴더블 재생 화면"><br><sub><b>폴더블 펼침</b> · 가운데 정렬 재생 화면</sub></td>
-    <td align="center" width="50%"><img src="docs/screens/fold-queue.jpg" alt="폴더블 대기열"><br><sub><b>폴더블 펼침</b> · 대기열을 열면 두 칸으로</sub></td>
-  </tr>
-  <tr>
-    <td align="center" width="50%"><img src="docs/screens/tablet-home.jpg" alt="태블릿 홈"><br><sub><b>태블릿</b> · 위쪽 탭 + 넓은 플레이어 바</sub></td>
-    <td align="center" width="50%"><img src="docs/screens/tablet-queue.jpg" alt="태블릿 재생 화면"><br><sub><b>태블릿</b> · 두 칸 재생 화면</sub></td>
-  </tr>
+<tr>
+<td width="25%"><img src="docs/images/home-dark.jpg" alt="Dark home"></td>
+<td width="25%"><img src="docs/images/queue.jpg" alt="Playback queue"></td>
+<td width="25%"><img src="docs/images/fold-player.jpg" alt="Foldable player"></td>
+<td width="25%"><img src="docs/images/tablet-home.jpg" alt="Tablet home"></td>
+</tr>
+<tr>
+<td align="center">Dark Home</td>
+<td align="center">Queue &amp; Loop</td>
+<td align="center">Unfolded Foldable</td>
+<td align="center">Tablet Workspace</td>
+</tr>
 </table>
 
-<sub>이 표의 화면은 Robolectric 화면 검사로 그린 것이라, 실기기의 유리 굴절 효과 대신 흐림 효과로 표시됩니다.</sub>
+## Home-screen Widget
 
-## 설치 · 업데이트
+<table>
+<tr>
+<td width="50%"><img src="docs/images/widget-prism-light.png" alt="Prism Clear Liquid Glass widget light"></td>
+<td width="50%"><img src="docs/images/widget-prism-dark.png" alt="Prism Clear Liquid Glass widget dark"></td>
+</tr>
+<tr>
+<td align="center">Clear Liquid Glass Widget (Light)</td>
+<td align="center">Clear Liquid Glass Widget (Dark)</td>
+</tr>
+</table>
 
-1. [Releases](https://github.com/Bundelldebug/prism-music-android/releases/latest)에서 `PrismMusic_Android.apk`를 받아 설치합니다. (Android 12 이상)
-2. 이후 업데이트는 앱에서: **설정 → 정보 → 업데이트 확인**. 하루 한 번 자동으로도 확인하며, 받은 APK의 서명을 확인한 뒤 설치합니다.
+Displays current track artwork, platform source badge, luminous scrubber, 5-button transport row (`Like`, `Prev`, `Play/Pause`, `Next`, `Queue`), and up to 3 `Playing Next` tracks with platform badges.
 
-> 버전 표기: `9.5.31`까지는 숫자, 그다음부터는 `9.5 A1A1` → `9.5 A1A2` … 형식입니다.
+## Install
 
-## 음악 서비스 연결
+**Requires:** Android 12 (API 31) or newer
+
+1. Download `PrismMusic_Android.apk` from the [latest release](https://github.com/Bundelldebug/prism-music-android/releases/latest) (or update via **State** / in-app **Settings → About → Check for updates**).
+2. Allow installing from your browser or file manager when prompted.
+
+> **Self-signed APK.** Play Protect may ask you to confirm installation because the APK is signed with the project's own key. In-app updates verify GitHub Releases HTTPS URLs and match the installed signing certificate SHA-256 before launching the installer.
+
+## Music Services
 
 <details>
-<summary><b>Spotify 연결 (최초 1회)</b></summary>
+<summary><b>Spotify Setup (One-time)</b></summary>
 
-1. <https://developer.spotify.com/dashboard>에서 앱을 만들고 **Web API**를 선택합니다.
-2. Redirect URI에 `prismmusic://callback`을 추가합니다.
-3. (개발 모드) User Management에 본인 Spotify 계정을 추가합니다.
-4. 앱 → 설정 → Spotify → Client ID 입력 → Spotify 연결 (PKCE 방식, Client Secret 불필요)
+1. Create an app in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and enable **Web API**.
+2. Add `prismmusic://callback` to Redirect URIs.
+3. Add your Spotify account under User Management (while in Development Mode).
+4. In Prism: **Settings → Spotify → Enter Client ID → Connect** (uses PKCE; no Client Secret needed; Spotify Premium required).
 
-Spotify 곡은 앱 안의 "Prism" 플레이어(Spotify 공식 Web Playback SDK)에서 재생되므로 Spotify 앱을 설치하지 않아도 됩니다. 최근 앱 목록에서 앱을 닫아도 계속 재생되고, 알림·잠금 화면에서 제어할 수 있습니다. **Spotify Premium이 필요합니다.**
 </details>
 
 <details>
-<summary><b>YouTube Music</b></summary>
+<summary><b>YouTube Music &amp; On-Device Music</b></summary>
 
-설정 → YouTube Music에서 Google 계정으로 로그인합니다. 한국에서는 YouTube Music 무료 재생이 제공되지 않으므로, 요금제가 없다면 VPN이 필요할 수 있습니다.
+- Sign in under **Settings → YouTube Music**; optional region VPN routing (`US`/`JP`) or custom proxy can be enabled when free YouTube Music streaming is restricted by IP.
+- Grant media permission to scan and play on-device FLAC/WAV/MP3 tracks.
+
 </details>
 
-<details>
-<summary><b>내 기기 음악</b></summary>
+## Privacy and network
 
-음악 파일 접근 권한만 허용하면 됩니다. 홈 오른쪽 위 소스 버튼에서 언제든 전환할 수 있습니다.
-</details>
+- **No telemetry**: Playback history, mixed playlists, and DSP settings remain on your device.
+- **Encrypted credentials**: Spotify OAuth tokens, YouTube Music cookies, and optional lyrics translation API keys are stored in Android Keystore AES-256-GCM (`SecureVault`) with strict HTTPS `network_security_config`.
 
-## 직접 빌드하기
+## Build
 
-Gradle 없이 JDK 21 + Android build-tools 35.0.0 + platform android-35로 빌드합니다. 외부 라이브러리 없이 안드로이드 기본 API만 사용하고, 아이콘과 그래픽도 모두 코드로 그렸습니다.
-
-툴체인 폴더(안에 `jdk21\jdk-21.0.13+9`, `build-tools-35.0.0\android-15`, `platforms-android-35\android-35\android.jar`)를 환경 변수 `PRISM_TOOLCHAIN`으로 주거나, 프로젝트 폴더의 `toolchain.path` 파일 첫 줄에 적어 두세요(커밋되지 않음). 서명 키 `keystore.jks`는 첫 빌드 때 자동으로 만들어지며 저장소에는 올라가지 않습니다.
+Requires JDK 21 and Android SDK Build-Tools 35 (`aapt2`, `d8`, `zipalign`, `apksigner`). Zero Gradle dependencies.
 
 ```powershell
-.\build.ps1              # → dist\PrismMusic_Android.apk (minSdk 31, targetSdk 35)
-.\tests\ui\run.ps1       # Robolectric 네이티브 그래픽 화면 검사 → tests\ui\output\
+powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-<details>
-<summary><b>코드 구성</b></summary>
+Outputs `dist/PrismMusic_Android.apk`. Run Robolectric verification with `.\tests\ui\run.ps1`.
 
-| 화면 요소 | 구현 |
-|---|---|
-| 떠 있는 글래스 탭바 · 검색 버블 · 선택 렌즈 | `Dock.java`, `Glass.java` (AGSL 셰이더: 굴절 · 색 분산 · 테두리 빛 · 부드러운 합치기) |
-| 미니 플레이어 → 전체 재생 화면, 가사 · 대기열 | `NowPlaying.java` |
-| 큰 제목 → 상단 작은 제목 + 점진 블러 | `Page.java`, `Header.java` |
-| 버튼에서 자라나는 글래스 메뉴 | `GlassMenu.java` |
-| 태블릿 사이드바 · 폴더블 레일 | `Sidebar.java`, `Dock.railFor` |
-| 홈 / 탐색 / 보관함 / 설정 | `Pages.java`, `Settings.java` |
-| 가사 엔진 · 번역 | `Lyrics.java`, `LyricsTranslate.java` |
-| 공용 플레이리스트 | `UnifiedPlaylist.java` |
-| 앱 안 업데이트 | `Updater.java` |
-</details>
+## License
 
----
+[MIT License](LICENSE)
 
-<sub>Spotify는 Spotify AB의, YouTube Music은 Google LLC의 상표이며, 이 앱은 두 회사와 제휴 관계가 없습니다. 스크린샷에 나오는 곡 정보와 앨범 아트의 권리는 각 권리자에게 있으며, 앱 화면 예시로만 쓰였습니다.</sub>
+An independent open-source project, not affiliated with Samsung Electronics, Apple Inc., Spotify AB, or Google LLC. Album art and track titles in screenshots belong to their respective rights holders and appear strictly as sample content.

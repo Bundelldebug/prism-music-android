@@ -38,7 +38,7 @@ final class Ui {
     static final TimeInterpolator DECEL = new PathInterpolator(0.05f, 0.7f, 0.1f, 1f);
     static final TimeInterpolator STANDARD = new PathInterpolator(0.2f, 0f, 0f, 1f);
     static final TimeInterpolator ACCEL = new PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
-    // One UI 9.x official motion curves (from SESL / memory & incallui reference APKs)
+    // Flat G-style motion curves
     static final TimeInterpolator ONEUI_RECOIL_PRESS = new PathInterpolator(0f, 0f, 1f, 1f);
     static final TimeInterpolator ONEUI_RECOIL_RELEASE = new PathInterpolator(0.22f, 0.25f, 0f, 1f);
     static final TimeInterpolator ONEUI_SINE_80 = new PathInterpolator(0.33f, 0f, 0.20f, 1f);
@@ -136,7 +136,7 @@ final class Ui {
     static float dpf(float v) { return v * density; }
     static float sp(float v) { return v * density * fontScale; }
 
-    // ---- palette (G style matches One UI 8.5/9.x recording & reference APKs) ----
+    // ---- palette (Style A & Flat G) ----
     static int bg() { return dark ? (gStyle ? 0xFF010102 : 0xFF000000) : (gStyle ? 0xFFF2F2F5 : 0xFFFFFFFF); }
     static int groupedBg() { return dark ? (gStyle ? 0xFF010102 : 0xFF000000) : (gStyle ? 0xFFF2F2F5 : 0xFFF2F2F7); }
     static int card() { return dark ? (gStyle ? 0xFF17171A : 0xFF1C1C1E) : (gStyle ? 0xFFFFFFFF : 0xFFFFFFFF); }
@@ -169,7 +169,7 @@ final class Ui {
      */
     static boolean gStyle;
 
-    /** G style fill: One UI 9.x basic_token_effect_blur_surface (#CCFCFCFF light / #CC3A3A3D dark), responsive to glassT. */
+    /** G style fill: frosted blur surface (#CCFCFCFF light / #CC3A3A3D dark), responsive to glassT. */
     static int gTint(int t) {
         int a = t >>> 24;
         if (a >= 242) return t;
@@ -231,7 +231,7 @@ final class Ui {
         return g;
     }
 
-    /** Press feedback: in G style uses One UI 9.x SESL Recoil (100ms linear press, 350ms cubic 0.22,0.25,0,1 release). */
+    /** Press feedback: in G style uses linear press (100ms) and cubic spring release (350ms). */
     static void press(View v, float scale) {
         v.setOnTouchListener((view, e) -> {
             switch (e.getActionMasked()) {

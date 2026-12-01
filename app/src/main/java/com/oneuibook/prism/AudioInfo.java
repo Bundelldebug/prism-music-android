@@ -121,6 +121,86 @@ final class AudioInfo {
 
     static int deviceIconForName(String name, boolean isBt, boolean isUsbDac, boolean isWired) {
         String n = name == null ? "" : name.toLowerCase(Locale.US);
+        // Apple AirPods series
+        if (n.contains("airpods max") || n.contains("에어팟 맥스")) return Icons.AIRPODS_MAX;
+        if (n.contains("airpods pro") || n.contains("에어팟 프로")) return Icons.AIRPODS_PRO;
+        if (n.contains("airpods 3") || n.contains("airpods 4") || n.contains("airpods (3") || n.contains("airpods (4")
+                || n.contains("에어팟 3") || n.contains("에어팟 4")) {
+            return Icons.AIRPODS_GEN3;
+        }
+        if (n.contains("airpods") || n.contains("에어팟")) return Icons.AIRPODS_CLASSIC;
+
+        // Beats series
+        if (n.contains("powerbeats") || n.contains("파워비츠")) return Icons.BEATS_POWERBEATS;
+        if (n.contains("beats fit") || n.contains("비츠 핏")) return Icons.BEATS_FIT;
+        if (n.contains("beats studio buds") || n.contains("beats solo buds") || n.contains("studio buds") || n.contains("solo buds")) {
+            return Icons.BEATS_STUDIO_BUDS;
+        }
+        if (n.contains("beats studio") || n.contains("beats solo") || n.contains("studio3") || n.contains("solo3") || n.contains("solo4")) {
+            return Icons.BEATS_OVER;
+        }
+
+        // Sony WH & WF & LinkBuds series
+        if (n.contains("linkbuds") || n.contains("링크버즈")) return Icons.SONY_LINKBUDS;
+        if (n.contains("wh-1000xm5") || n.contains("wh-1000xm6") || n.contains("wh1000xm5") || n.contains("wh1000xm6") || n.contains("ult wear")) {
+            return Icons.SONY_WH_XM5;
+        }
+        if (n.contains("wh-1000xm") || n.contains("wh1000xm") || n.contains("wh-ch") || n.contains("wh-xb") || n.contains("wh-")) {
+            return Icons.SONY_WH_XM4;
+        }
+        if (n.contains("wf-1000") || n.contains("wf1000") || n.contains("wf-c") || n.contains("wf-")) {
+            return Icons.SONY_WF;
+        }
+
+        // JBL Tour series
+        if (n.contains("tour pro") || n.contains("투어 프로")) return Icons.JBL_TOUR_PRO;
+        if (n.contains("tour one") || n.contains("투어 원")) return Icons.JBL_TOUR_ONE;
+
+        // AKG N series
+        if (n.contains("akg n5") || n.contains("n5 hybrid") || n.contains("n400")) return Icons.AKG_N_BUDS;
+        if (n.contains("akg n9") || n.contains("akg n700") || n.contains("n9 hybrid") || n.contains("n700") || n.contains("akg n")
+                || (n.contains("akg") && !n.contains("galaxy"))) {
+            return Icons.AKG_N_OVER;
+        }
+
+        // Bang & Olufsen Beoplay series
+        if (n.contains("beoplay ex") || n.contains("beoplay eleven")) return Icons.BO_EX;
+        if (n.contains("beoplay eq") || n.contains("beoplay e8") || n.contains("e8 sport")) return Icons.BO_EQ;
+        if (n.contains("beoplay h") || n.contains("beoplay portal") || n.contains("beoplay") || n.contains("b&o") || n.contains("bang & olufsen")) {
+            return Icons.BO_OVER;
+        }
+
+        // Bowers & Wilkins Pi / Px series
+        if (n.contains("b&w pi") || n.contains("pi8") || n.contains("pi7") || n.contains("pi6") || n.contains("pi5")
+                || (n.contains("bowers") && n.contains("pi"))) {
+            return Icons.BW_PI;
+        }
+        if (n.contains("b&w px") || n.contains("px8") || n.contains("px7") || n.contains("bowers")) {
+            return Icons.BW_PX;
+        }
+
+        // OnePlus Buds series
+        if (n.contains("nord buds") || n.contains("원플러스 노드")) return Icons.ONEPLUS_NORD_BUDS;
+        if (n.contains("oneplus buds") || n.contains("원플러스 버즈")) return Icons.ONEPLUS_BUDS_PRO;
+
+        // Oppo Enco series
+        if (n.contains("enco air") || n.contains("엔코 에어")) return Icons.OPPO_ENCO_AIR;
+        if (n.contains("enco") || n.contains("oppo buds") || n.contains("엔코")) return Icons.OPPO_ENCO_X;
+
+        // Vivo TWS series
+        if (n.contains("vivo tws") || n.contains("tws 3") || n.contains("tws 4") || n.contains("tws air") || n.contains("iqoo tws")) {
+            return Icons.VIVO_TWS;
+        }
+
+        // Huawei FreeBuds series
+        if (n.contains("freeclip") || n.contains("프리클립")) return Icons.HUAWEI_FREECLIP;
+        if (n.contains("freebuds studio")) return Icons.HUAWEI_STUDIO;
+        if (n.contains("freebuds 5") || n.contains("freebuds 6") || n.contains("프리버즈 5") || n.contains("프리버즈 6")) {
+            return Icons.HUAWEI_FREEBUDS_DROP;
+        }
+        if (n.contains("freebuds") || n.contains("프리버즈")) return Icons.HUAWEI_FREEBUDS_PRO;
+
+        // Samsung Galaxy Buds series
         if (n.contains("buds on") || n.contains("budson") || n.contains("buds able")
                 || n.contains("budsable") || n.contains("버즈 온") || n.contains("버즈온")
                 || n.contains("버즈 에이블") || n.contains("버즈에이블")) {
@@ -144,27 +224,26 @@ final class AudioInfo {
                 || n.contains("buds core") || n.contains("버즈 코어")
                 || n.contains("sm-r170") || n.contains("sm-r175") || n.contains("sm-r177")
                 || n.contains("sm-r190") || n.contains("sm-r400") || n.contains("sm-r510")
-                || n.contains("galaxy buds") || n.contains("갤럭시 버즈") || n.contains("sm-r") || n.contains("버즈")) {
+                || n.contains("galaxy buds") || n.contains("갤럭시 버즈") || n.contains("sm-r")) {
             return Icons.BUDS2;
         }
-        if (n.contains("headphone") || n.contains("wh-1000") || n.contains("wh-")
-                || n.contains("quietcomfort") || n.contains("airpods max")
+
+        if (n.contains("버즈")) return Icons.BUDS2;
+        if (n.contains("headphone") || n.contains("quietcomfort")
                 || (n.contains("momentum") && !n.contains("tw") && !n.contains("true wireless"))
                 || n.contains("hd 6") || n.contains("hd 8") || n.contains("hd 5")
                 || n.contains("dt 7") || n.contains("dt 9") || n.contains("dt 19")
                 || n.contains("ath-") || n.contains("bose nc") || n.contains("bose 700")
-                || n.contains("marshall") || n.contains("beats studio") || n.contains("beats solo")
+                || n.contains("marshall")
                 || n.contains("space one") || n.contains("space q") || n.contains("q30") || n.contains("q45")
-                || n.contains("xm4") || n.contains("xm5") || n.contains("akg") || n.contains("meze")
+                || n.contains("xm4") || n.contains("xm5") || n.contains("meze")
                 || n.contains("focal") || n.contains("hifiman") || n.contains("sundara")
                 || n.contains("헤드폰") || n.contains("헤드셋")) {
             return Icons.HEADPHONES;
         }
-        if (n.contains("airpods") || n.contains("earbuds") || n.contains("wf-")
-                || n.contains("freebuds") || n.contains("pixel buds") || n.contains("nothing ear")
-                || n.contains("ear (") || n.contains("beats fit") || n.contains("studio buds")
-                || n.contains("jabra") || n.contains("linkbuds") || n.contains("az80") || n.contains("az60")
-                || n.contains("tour pro") || n.contains("liberty") || n.contains("pods")
+        if (n.contains("earbuds") || n.contains("pixel buds") || n.contains("nothing ear")
+                || n.contains("ear (") || n.contains("jabra") || n.contains("az80") || n.contains("az60")
+                || n.contains("liberty") || n.contains("pods")
                 || n.contains("buds") || n.contains("earphone") || n.contains("iem") || n.contains("tws")
                 || n.contains("이어폰") || n.contains("이어버드")) {
             return Icons.EARBUDS;

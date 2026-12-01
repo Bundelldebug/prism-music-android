@@ -1,4 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="window_bg">#000000</color>
+    <color name="w_glass_top">#42101526</color>
+    <color name="w_glass_mid">#380D1120</color>
+    <color name="w_glass_bot">#2E0B0E1A</color>
+    <color name="w_glass_rim">#59FFFFFF</color>
+    <color name="w_glass_sheen">#1EFFFFFF</color>
+    <color name="w_fg">#FFFFFFFF</color>
+    <color name="w_fg2">#CCFFFFFF</color>
+    <color name="w_fg3">#8CFFFFFF</color>
+    <color name="w_divider">#1FFFFFFF</color>
+    <color name="w_orb_bg">#24FFFFFF</color>
+    <color name="w_orb_rim">#3DFFFFFF</color>
+    <color name="w_track">#33FFFFFF</color>
+    <color name="w_fill">#F2FFFFFF</color>
+    <color name="w_shadow">#4D000000</color>
 </resources>

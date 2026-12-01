@@ -502,4 +502,7 @@
     <string name="upl_sync_note">Spotify · YouTube Music · 로컬 혼합 플레이리스트는 계정 서버가 서로 다르므로 JSON 백업 파일을 클라우드 드라이브(Google Drive 등)나 Quick Share로 공유해 여러 기기에서 가져오면 안전하게 합칠 수 있어요.</string>
     <string name="rate_limit_wait">Spotify 요청 제한 해제까지 %1$d초 남았어요</string>
     <string name="aod_output">출력 기기</string>
+    <string name="widget_prism_desc">프리즘 애플 리퀴드 글래스 플레이어 및 다음 재생 위젯</string>
+    <string name="widget_up_next">다음 재생</string>
+    <string name="widget_empty">터치하여 음악 재생</string>
 </resources>

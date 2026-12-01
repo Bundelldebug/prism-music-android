@@ -3,7 +3,7 @@
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- One UI style: single vivid gradient, no texture -->
+    <!-- Squircle style: single vivid gradient, no texture -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient android:type="linear" android:startX="20" android:startY="8" android:endX="88" android:endY="100">
