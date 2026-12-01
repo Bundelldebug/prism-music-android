@@ -288,6 +288,68 @@ final class UnifiedPlaylist {
         clearActive();
     }
 
+    /** Exports all unified playlists as formatted JSON for SAF backup/sharing across devices. */
+    static synchronized String exportJson(Context c) {
+        if (c == null) return "[]";
+        if (cache == null) loadLocked(c);
+        try {
+            JSONArray a = new JSONArray();
+            for (Playlist p : cache) a.put(p.toJson());
+            return a.toString(2);
+        } catch (Throwable ignored) {
+            return "[]";
+        }
+    }
+
+    /**
+     * Imports unified playlists from a JSON array (4MB / 200 playlists / 2000 tracks cap) and merges cleanly
+     * with existing playlists by id or name without creating duplicate track URIs. Returns merged playlist count.
+     */
+    static synchronized int importJsonMerge(Context c, String rawJson) {
+        if (c == null || rawJson == null || rawJson.length() > 4 * 1024 * 1024) return 0;
+        String tr = rawJson.trim();
+        if (tr.isEmpty()) return 0;
+        if (cache == null) loadLocked(c);
+        int touched = 0;
+        try {
+            JSONArray a = tr.startsWith("{") ? new JSONObject(tr).optJSONArray("playlists") : new JSONArray(tr);
+            if (a == null) return 0;
+            int maxPls = Math.min(a.length(), 200);
+            for (int i = 0; i < maxPls; i++) {
+                Playlist inc = Playlist.fromJson(a.optJSONObject(i));
+                if (inc == null) continue;
+                if (inc.tracks.size() > 2000) inc.tracks.subList(2000, inc.tracks.size()).clear();
+                Playlist existing = null;
+                for (Playlist cur : cache) {
+                    if (inc.id.equals(cur.id)) { existing = cur; break; }
+                }
+                if (existing == null) {
+                    for (Playlist cur : cache) {
+                        if (inc.name.equalsIgnoreCase(cur.name)) { existing = cur; break; }
+                    }
+                }
+                if (existing == null) {
+                    if (cache.size() >= 200) break;
+                    cache.add(0, inc);
+                    touched++;
+                } else {
+                    if (existing.desc.isEmpty() && !inc.desc.isEmpty()) existing.desc = inc.desc;
+                    java.util.HashSet<String> seen = new java.util.HashSet<>();
+                    for (Entry curE : existing.tracks) seen.add(curE.uri);
+                    for (Entry incE : inc.tracks) {
+                        if (existing.tracks.size() >= 2000) break;
+                        if (seen.add(incE.uri)) existing.tracks.add(incE);
+                    }
+                    touched++;
+                }
+            }
+            if (touched > 0) saveLocked(c);
+        } catch (Throwable ignored) {
+            return 0;
+        }
+        return touched;
+    }
+
     private static void loadLocked(Context c) {
         cache = new ArrayList<>();
         File f = storeFile(c);

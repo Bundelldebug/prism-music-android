@@ -249,8 +249,8 @@
     <string name="aod_title">Full-screen AOD</string>
     <string name="aod_open">Open full-screen AOD</string>
     <string name="aod_dim">Dim screen in AOD</string>
-    <string name="aod_hint">Double-tap buttons to control · Double-tap background or swipe up to exit</string>
-    <string name="aod_note">Freezes and gently dims the expanded player backdrop in place while subtly shifting the UI to prevent burn-in. Press power, double-tap, or swipe up to exit.</string>
+    <string name="aod_hint">Double-tap background or swipe up to exit</string>
+    <string name="aod_note">Shows clock, album art, and frosted media control card over an album-tinted backdrop while subtly shifting the UI to prevent burn-in. Press power, double-tap, or swipe up to exit.</string>
     <string name="pl_create">New playlist</string>
     <string name="pl_edit">Edit playlist</string>
     <string name="pl_name_hint">Playlist name</string>
@@ -492,4 +492,14 @@
     <string name="mt_key_help_papago">From NAVER Cloud Platform (Papago Translation). Stored encrypted and sent only to NAVER Cloud.</string>
     <string name="mt_device_unavailable">This phone has no on-device translation service, so nothing will be translated. Choose another engine.</string>
     <string name="mt_note">Off by default. When on, lyrics lines whose source has no translation of their own are machine-translated into the app\'s language and shown under each line. On-device translation keeps everything on the phone; DeepL, Google and Papago send the lyrics text to that service with your own key. YouTube Music\'s in-app lyrics translation has no public API, so it can\'t be used here.</string>
+    <string name="accent_per_source_note">Customize separate accent colors for Local, Spotify, and YouTube Music. Switching sources automatically applies its accent.</string>
+    <string name="bpa_bt_deess">Bluetooth sibilance soften (Auto)</string>
+    <string name="bpa_bt_deess_sub">Smooths harsh 5–10 kHz treble peaks automatically when Bluetooth earphones are connected.</string>
+    <string name="upl_backup_export">Export to JSON</string>
+    <string name="upl_backup_import">Import from JSON (Merge)</string>
+    <string name="upl_export_ok">Shared playlists exported</string>
+    <string name="upl_import_ok">Imported and merged %1$d shared playlist(s)</string>
+    <string name="upl_sync_note">Mixed playlists span different services with no shared cloud storage. Export a JSON backup to Google Drive or Quick Share and import it on another device to merge safely.</string>
+    <string name="rate_limit_wait">Rate limit resets in %1$ds</string>
+    <string name="aod_output">Output</string>
 </resources>

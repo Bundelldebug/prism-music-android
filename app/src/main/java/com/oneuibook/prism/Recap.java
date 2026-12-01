@@ -216,6 +216,21 @@ final class Recap {
         Collections.sort(s.topTracks, (a, b) -> Integer.compare(b.plays, a.plays));
         Collections.sort(s.topArtists, (a, b) -> Integer.compare(b.plays, a.plays));
         Collections.sort(s.topAlbums, (a, b) -> Integer.compare(b.plays, a.plays));
+        for (Entry t : s.topTracks) {
+            if (t.art != null && !t.art.isEmpty()) continue;
+            String vid = YouTubeMusic.videoIdOf(t.uri != null && t.uri.startsWith("ytm:") ? t.uri : t.id);
+            if ((t.uri != null && t.uri.startsWith("ytm:")) || (t.id != null && t.id.startsWith("ytm:"))) {
+                if (!vid.isEmpty()) t.art = "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg";
+                continue;
+            }
+            for (Player.Track lt : LocalMusic.songs) {
+                if ((t.uri != null && t.uri.equals(lt.uri))
+                        || (t.name != null && t.name.equalsIgnoreCase(lt.name) && (t.artist == null || t.artist.equalsIgnoreCase(lt.artist)))) {
+                    t.art = lt.artSmall != null && !lt.artSmall.isEmpty() ? lt.artSmall : lt.art;
+                    break;
+                }
+            }
+        }
         return s;
     }
 

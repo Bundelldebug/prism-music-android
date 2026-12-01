@@ -130,6 +130,9 @@ final class Header extends View {
     void setContentAlpha(float a) { contentAlpha = a; invalidate(); }
 
     private RenderEffect blurFx;
+    private LinearGradient washGrad, maskGrad;
+    private int washW, washH, washBg, maskW, maskH;
+    private float maskAlpha = -1f;
 
     /** True while any of the header's own springs is moving (it must redraw even if the page is idle). */
     boolean animating() { return morph.running || backP.running || press.running; }
@@ -186,11 +189,19 @@ final class Header extends View {
             } finally { blurNode.endRecording(); }
             c.drawRenderNode(blurNode);
             int bg = onDarkContent ? 0xFF000000 : Ui.bg();
-            wash.setShader(new LinearGradient(0, 0, 0, h, new int[]{Ui.alpha(bg, 0.72f), Ui.alpha(bg, 0.35f), Ui.alpha(bg, 0f)},
-                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            if (washGrad == null || washW != w || washH != h || washBg != bg) {
+                washW = w; washH = h; washBg = bg;
+                washGrad = new LinearGradient(0, 0, 0, h, new int[]{Ui.alpha(bg, 0.72f), Ui.alpha(bg, 0.35f), Ui.alpha(bg, 0f)},
+                        new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+            }
+            wash.setShader(washGrad);
             c.drawRect(0, 0, w, h, wash);
-            mask.setShader(new LinearGradient(0, 0, 0, h, new int[]{Ui.alpha(0xFF000000, blurAlpha), Ui.alpha(0xFF000000, blurAlpha), 0},
-                    new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+            if (maskGrad == null || maskW != w || maskH != h || Math.abs(maskAlpha - blurAlpha) > 0.004f) {
+                maskW = w; maskH = h; maskAlpha = blurAlpha;
+                maskGrad = new LinearGradient(0, 0, 0, h, new int[]{Ui.alpha(0xFF000000, blurAlpha), Ui.alpha(0xFF000000, blurAlpha), 0},
+                        new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP);
+            }
+            mask.setShader(maskGrad);
             c.drawRect(0, 0, w, h, mask);
             c.restoreToCount(sc);
         } else if (blurAlpha > 0.01f) {

@@ -38,8 +38,19 @@ final class Img {
     private static final Map<String, List<Consumer<Bitmap>>> PENDING = new HashMap<>();
 
     static Context appContext;
-    /** Images get their own threads so artwork never queues behind API calls. */
-    private static final java.util.concurrent.ExecutorService POOL = java.util.concurrent.Executors.newFixedThreadPool(8);
+    /** Capped thread pool so image decoding never starves the UI thread. */
+    private static final java.util.concurrent.ExecutorService POOL = java.util.concurrent.Executors.newFixedThreadPool(
+            Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors())));
+    private static final LruCache<Bitmap, int[]> PAL_CACHE = new LruCache<>(16);
+
+    static void trimMemory(int level) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            MEM.evictAll();
+            PAL_CACHE.evictAll();
+        } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            MEM.trimToSize(Math.max(1, MEM.maxSize() / 2));
+        }
+    }
 
     static void init(Context c) {
         appContext = c.getApplicationContext();
@@ -91,16 +102,21 @@ final class Img {
             try {
                 File f = new File(dir, hash(url));
                 if (!f.exists()) {
-                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-                    c.setConnectTimeout(15000);
-                    c.setReadTimeout(20000);
-                    File tmp = new File(dir, f.getName() + ".part");
-                    try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
-                        byte[] buf = new byte[16384];
-                        int n;
-                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    HttpURLConnection c = null;
+                    try {
+                        c = (HttpURLConnection) new URL(url).openConnection();
+                        c.setConnectTimeout(15000);
+                        c.setReadTimeout(20000);
+                        File tmp = new File(dir, f.getName() + ".part");
+                        try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
+                            byte[] buf = new byte[16384];
+                            int n;
+                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        }
+                        tmp.renameTo(f);
+                    } finally {
+                        if (c != null) c.disconnect();
                     }
-                    tmp.renameTo(f);
                 }
                 // decode no larger than ~640px: smaller bitmaps upload faster and keep scrolling smooth
                 BitmapFactory.Options probe = new BitmapFactory.Options();
@@ -167,25 +183,36 @@ final class Img {
 
     /** Four representative colours (TL, TR, BL, BR) used for the now-playing gradient. */
     static int[] palette(Bitmap b) {
+        if (b == null) return new int[]{0xFF5B4B8A, 0xFF8A4B7A, 0xFF3B5B8A, 0xFF6A3B6A};
+        int[] cached = PAL_CACHE.get(b);
+        if (cached != null) return cached;
         int[] out = new int[4];
-        if (b == null) { out[0] = 0xFF5B4B8A; out[1] = 0xFF8A4B7A; out[2] = 0xFF3B5B8A; out[3] = 0xFF6A3B6A; return out; }
         Bitmap s = Bitmap.createScaledBitmap(b, 2, 2, true);
-        for (int i = 0; i < 4; i++) {
-            int c = s.getPixel(i % 2, i / 2);
-            float[] hsv = new float[3];
-            Color.colorToHSV(c, hsv);
-            hsv[1] = Math.min(1f, hsv[1] * 1.15f + 0.05f);
-            hsv[2] = Math.max(0.28f, Math.min(0.72f, hsv[2]));
-            out[i] = Color.HSVToColor(hsv);
+        try {
+            for (int i = 0; i < 4; i++) {
+                int c = s.getPixel(i % 2, i / 2);
+                float[] hsv = new float[3];
+                Color.colorToHSV(c, hsv);
+                hsv[1] = Math.min(1f, hsv[1] * 1.15f + 0.05f);
+                hsv[2] = Math.max(0.28f, Math.min(0.72f, hsv[2]));
+                out[i] = Color.HSVToColor(hsv);
+            }
+        } finally {
+            if (s != b) s.recycle();
         }
+        PAL_CACHE.put(b, out);
         return out;
     }
 
     static boolean isDark(Bitmap b) {
         if (b == null) return true;
         Bitmap s = Bitmap.createScaledBitmap(b, 1, 1, true);
-        int c = s.getPixel(0, 0);
-        return (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000 < 150;
+        try {
+            int c = s.getPixel(0, 0);
+            return (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000 < 150;
+        } finally {
+            if (s != b) s.recycle();
+        }
     }
 
     /** Rounded, center-cropped artwork with a placeholder and a short fade-in. */

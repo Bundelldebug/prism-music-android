@@ -16,6 +16,7 @@ abstract class Page extends FrameLayout {
     int[] headerIcons = {Icons.QUEUE, Icons.PROFILE};
     boolean back;
     boolean grouped;
+    boolean dirty;
     private boolean started;
     Runnable onPullRefresh;
     private TextView pullBadge;
@@ -208,9 +209,15 @@ abstract class Page extends FrameLayout {
         setBackgroundColor(g ? Ui.groupedBg() : Ui.bg());
     }
 
-    /** Called when the page becomes visible; builds content once. */
+    /** Called when the page becomes visible; builds content once or lazily rebuilds if marked dirty. */
     void show() {
+        if (dirty && started) {
+            dirty = false;
+            rebuild();
+            return;
+        }
         if (!started) {
+            dirty = false;
             started = true;
             if (Ui.gStyle && back && !(this instanceof Pages.LocalListPage) && bigTitle != null && bigTitle.getVisibility() == VISIBLE) {
                 bigTitle.setVisibility(GONE);
@@ -221,10 +228,13 @@ abstract class Page extends FrameLayout {
         }
     }
 
+    void markDirty() { dirty = true; }
+
     /** Where {@link #slot()} puts new blocks (a side column in two-pane layouts); null = the page itself. */
     LinearLayout slotHost;
 
     void rebuild() {
+        dirty = false;
         started = false;
         slotHost = null;
         content.removeAllViews();

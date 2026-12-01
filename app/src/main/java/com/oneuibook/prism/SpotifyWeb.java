@@ -38,6 +38,8 @@ final class SpotifyWeb {
     static boolean failed;
     static String error;
     private static final List<Runnable> waiting = new ArrayList<>();
+    private static int reconnectAttempts;
+    private static long lastReconnectMs;
 
     static boolean ready() { return deviceId != null; }
 
@@ -333,6 +335,10 @@ final class SpotifyWeb {
     private static boolean fadeInPending;
     private static int fadeSeq;
     private static String lastStateId = "", fadeFromId = "";
+    private static String prevSdkId = "";
+    private static long prevSdkPos, prevSdkDur;
+    private static boolean prevSdkPaused = true;
+    private static Player.Track prevSdkTrack;
 
     static void switchTrack(Runnable send) { switchTrack(Player.playing, send); }
 
@@ -430,6 +436,9 @@ final class SpotifyWeb {
         @JavascriptInterface public void onReady(String nonce, String id) {
             if (!verifyBridgeNonce(nonce)) return;
             Spotify.MAIN.post(() -> {
+                reconnectAttempts = 0;
+                failed = false;
+                error = null;
                 deviceId = id;
                 activate();
                 if (web != null) NpuAudio.apply(web.getContext());
@@ -442,14 +451,37 @@ final class SpotifyWeb {
 
         @JavascriptInterface public void onNotReady(String nonce, String id) {
             if (!verifyBridgeNonce(nonce)) return;
-            Spotify.MAIN.post(() -> { if (id.equals(deviceId)) deviceId = null; });
+            Spotify.MAIN.post(() -> {
+                if (id.equals(deviceId)) deviceId = null;
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (web != null && !failed && Spotify.loggedIn() && reconnectAttempts < 3 && now - lastReconnectMs > 3000L) {
+                    reconnectAttempts++;
+                    lastReconnectMs = now;
+                    Spotify.MAIN.postDelayed(() -> {
+                        if (web != null && deviceId == null && Spotify.loggedIn()) {
+                            web.evaluateJavascript("window.prismPlayer && window.prismPlayer.connect()", null);
+                        }
+                    }, 3500L);
+                }
+            });
         }
 
         @JavascriptInterface public void onError(String nonce, String msg) {
             if (!verifyBridgeNonce(nonce)) return;
             Spotify.MAIN.post(() -> {
                 error = msg;
-                if (msg.startsWith("initialization") || msg.startsWith("account") || msg.startsWith("authentication")) failed = true;
+                if (msg != null && msg.startsWith("authentication") && Spotify.loggedIn() && reconnectAttempts < 2) {
+                    reconnectAttempts++;
+                    if (Spotify.prefs != null) Spotify.prefs.edit().putLong("expires_at", 0L).apply();
+                    Spotify.prewarm();
+                    Spotify.MAIN.postDelayed(() -> {
+                        if (web != null && Spotify.loggedIn()) {
+                            web.evaluateJavascript("window.prismPlayer && window.prismPlayer.connect()", null);
+                        }
+                    }, 2200L);
+                    return;
+                }
+                if (msg != null && (msg.startsWith("initialization") || msg.startsWith("account") || msg.startsWith("authentication"))) failed = true;
             });
         }
 
@@ -469,10 +501,44 @@ final class SpotifyWeb {
                         Player.deviceId = deviceId;
                         Player.hasDevice = true;
                         boolean wasPlaying = Player.playing;
-                        Player.playing = !o.optBoolean("paused");
-                        Player.progress = o.optLong("position");
-                        Player.stamp = android.os.SystemClock.elapsedRealtime();
+                        boolean pausedNow = o.optBoolean("paused");
+                        long posNow = o.optLong("position");
+                        long durNow = o.optLong("duration", 0);
+                        int rm = o.optInt("repeat_mode", 0);
+                        String sdkRepeat = rm == 2 ? "track" : (rm == 1 ? "context" : "off");
+                        long nowMs = android.os.SystemClock.elapsedRealtime();
+
+                        // Single-track repeat safety net if Spotify SDK finishes/skips a track while repeat_mode drifted
+                        if ("track".equals(Player.wantedRepeat()) && rm != 2 && !UnifiedPlaylist.isActive()
+                                && nowMs - Player.lastUserSkipMs > 3000L && !prevSdkId.isEmpty() && prevSdkDur > 5000L) {
+                            boolean endedHere = pausedNow && posNow == 0L && !prevSdkPaused && prevSdkPos >= prevSdkDur - 3500L && sid.equals(prevSdkId);
+                            boolean autoSkipped = !sid.isEmpty() && !sid.equals(prevSdkId) && prevSdkPos >= prevSdkDur - 4000L
+                                    && prevSdkTrack != null && prevSdkTrack.uri != null;
+                            if (endedHere) {
+                                prevSdkPos = 0L;
+                                seekTo(0);
+                                togglePlay();
+                                Player.applyWantedRepeat();
+                                return;
+                            }
+                            if (autoSkipped) {
+                                Player.Track loopTr = prevSdkTrack;
+                                prevSdkPos = 0L;
+                                prevSdkPaused = true;
+                                Player.playUris(java.util.Collections.singletonList(loopTr.uri), 0, loopTr);
+                                return;
+                            }
+                        }
+                        prevSdkId = sid;
+                        prevSdkPaused = pausedNow;
+                        prevSdkPos = posNow;
+                        prevSdkDur = durNow;
+
+                        Player.playing = !pausedNow;
+                        Player.progress = posNow;
+                        Player.stamp = nowMs;
                         Player.shuffle = o.optBoolean("shuffle", Player.shuffle);
+                        Player.onSpotifyRepeatObserved(sdkRepeat);
                         String ctxUri = o.optString("context_uri", "");
                         if (!ctxUri.isEmpty()) Player.contextUri = ctxUri;
                         boolean trackChanged = false;
@@ -481,7 +547,7 @@ final class SpotifyWeb {
                             t.id = sid;
                             t.uri = o.optString("uri", "spotify:track:" + sid);
                             t.name = o.optString("name", "");
-                            t.duration = o.optLong("duration", 0);
+                            t.duration = durNow;
                             t.album = o.optString("album_name", "");
                             String aUri = o.optString("album_uri", "");
                             t.albumUri = aUri.isEmpty() ? null : aUri;
@@ -506,15 +572,16 @@ final class SpotifyWeb {
                             Player.track = t;
                             Player.liked = false;
                             trackChanged = true;
-                        } else if (Player.track != null && o.optLong("duration", 0) > 0 && Player.track.duration <= 0) {
-                            Player.track.duration = o.optLong("duration");
+                        } else if (Player.track != null && durNow > 0 && Player.track.duration <= 0) {
+                            Player.track.duration = durNow;
                         }
+                        if (Player.track != null && sid.equals(Player.track.id)) prevSdkTrack = Player.track;
                         if (trackChanged) {
                             for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
                             Spotify.MAIN.postDelayed(Player::checkLiked, 800);
                         }
                         Player.notifyAll0();
-                        UnifiedPlaylist.onSpotifyWebState(sid, o.optBoolean("paused"), o.optLong("position"), o.optLong("duration"));
+                        UnifiedPlaylist.onSpotifyWebState(sid, pausedNow, posNow, durNow);
                         if (ctx != null && (Player.playing || wasPlaying)) {
                             LocalMusic.PlaybackService.claimControl(ctx.getApplicationContext());
                         }

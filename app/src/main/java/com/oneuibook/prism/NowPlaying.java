@@ -866,9 +866,9 @@ final class NowPlaying extends FrameLayout {
         }
         c.restoreToCount(save);
         super.dispatchDraw(c);
-        // morphing: every frame; fully open: freeze when AOD is open, else gentle ~15 fps drift
+        // morphing: every frame; fully open: freeze when AOD is open, paused, or hidden to save GPU/battery
         if (p > 0 && p < 1 || dragY > 0) postInvalidateOnAnimation();
-        else if (bgMix > 0 && !aodFrozen) postInvalidateDelayed(66);
+        else if (bgMix > 0 && !aodFrozen && isShown() && (Player.playing || palMix < 0.999f)) postInvalidateDelayed(90);
     }
 
     private final Paint artBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -886,6 +886,9 @@ final class NowPlaying extends FrameLayout {
         Bitmap mid = Bitmap.createScaledBitmap(tiny, 96, 96, true);
         Bitmap tiny2 = Bitmap.createScaledBitmap(mid, 32, 32, true);
         softArt = Bitmap.createScaledBitmap(tiny2, 160, 160, true);
+        if (tiny != artBmp && tiny != softArt) tiny.recycle();
+        if (mid != artBmp && mid != softArt) mid.recycle();
+        if (tiny2 != artBmp && tiny2 != softArt) tiny2.recycle();
         softFor = artBmp;
         android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
         cm.setSaturation(1.45f);
@@ -905,7 +908,7 @@ final class NowPlaying extends FrameLayout {
         float w = rect.width(), h = rect.height();
         if (w <= 0 || h <= 0) return false;
         double time = bgClockMs() / 1000.0;
-        int sc = c.saveLayerAlpha(rect.left, rect.top, rect.right, rect.bottom, (int) (255 * alpha));
+        int sc = alpha >= 0.999f ? c.save() : c.saveLayerAlpha(rect.left, rect.top, rect.right, rect.bottom, (int) (255 * alpha));
         c.clipRect(rect);
         float cover = Math.max(w, h) / src.getWidth() * 1.9f;
         artBgM.reset();
@@ -941,7 +944,8 @@ final class NowPlaying extends FrameLayout {
         int[] p = new int[4];
         for (int i = 0; i < 4; i++) p[i] = Ui.mix(palFrom[i], pal[i], palMix);
         float W = rect.width(), H = rect.height();
-        int sc = c.saveLayerAlpha(rect.left, rect.top, rect.right, rect.bottom, (int) (255 * alpha));
+        int sc = alpha >= 0.999f ? c.save() : c.saveLayerAlpha(rect.left, rect.top, rect.right, rect.bottom, (int) (255 * alpha));
+        if (alpha >= 0.999f) c.clipRect(rect);
         bgPaint.setColor(0xFF000000); // paint alpha multiplies into shaders: reset after last frame's overlay
         bgPaint.setShader(new LinearGradient(rect.left, rect.top, rect.right, rect.bottom, p[0], p[3], Shader.TileMode.CLAMP));
         c.drawRect(rect, bgPaint);

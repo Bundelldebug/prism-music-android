@@ -47,7 +47,37 @@ final class Ui {
 
     static Typeface regular, medium, semibold, bold, heavy;
 
-    static String accentKey(SharedPreferences p) { return p.getString("accent_color", "red"); }
+    static String accentPrefKey(String source) {
+        if ("local".equals(source)) return "accent_color_local";
+        if ("ytm".equals(source)) return "accent_color_ytm";
+        return "accent_color_spotify";
+    }
+
+    static String accentKey(SharedPreferences p, String source) {
+        if (p == null) return "red";
+        String k = p.getString(accentPrefKey(source), null);
+        if (k != null && !k.isEmpty()) return k;
+        return p.getString("accent_color", "red");
+    }
+
+    static String accentKey(SharedPreferences p) {
+        if (p == null) return "red";
+        String src = p.getString("source", Spotify.loggedIn() ? "spotify" : "local");
+        return accentKey(p, src);
+    }
+
+    static void setAccentForSource(Context c, String source, String key) {
+        if (c == null || key == null) return;
+        String src = (source == null || source.isEmpty()) ? MainActivity.source(c) : source;
+        SharedPreferences p = MainActivity.prefs(c);
+        p.edit().putString(accentPrefKey(src), key).apply();
+        if (src.equals(MainActivity.source(c))) ACCENT = resolveAccent(c, key);
+    }
+
+    static void syncAccent(Context c) {
+        if (c == null) return;
+        ACCENT = resolveAccent(c, accentKey(MainActivity.prefs(c), MainActivity.source(c)));
+    }
 
     static int resolveAccent(Context c, String key) {
         if ("dynamic".equals(key)) {

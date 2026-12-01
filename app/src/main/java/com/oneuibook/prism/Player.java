@@ -60,7 +60,10 @@ final class Player {
     static final List<Runnable> listeners = new ArrayList<>();
     static final List<Runnable> trackListeners = new ArrayList<>();
     private static boolean polling, fast;
-    private static long lastCommand, lastRepeatFix;
+    private static long lastCommand, lastRepeatFix, lastRepeatCmdMs;
+    static long lastUserSkipMs;
+    private static String repeatFixTrackId = "";
+    private static int repeatFixAttempts;
 
     private static final Runnable POLL = new Runnable() {
         @Override public void run() {
@@ -166,12 +169,7 @@ final class Player {
         stamp = SystemClock.elapsedRealtime();
         shuffle = o.optBoolean("shuffle_state");
         String serverRepeat = o.optString("repeat_state", "off");
-        repeat = wantedRepeat();
-        // Only sync repeat on an actual track change (never hammer PUT /me/player/repeat every 3s!)
-        if (changed && !serverRepeat.equals(repeat) && !Spotify.isRateLimited() && SystemClock.elapsedRealtime() - lastRepeatFix > 15000) {
-            lastRepeatFix = SystemClock.elapsedRealtime();
-            applyWantedRepeat();
-        }
+        onSpotifyRepeatObserved(serverRepeat);
         JSONObject ctx = o.optJSONObject("context");
         contextUri = ctx == null ? null : ctx.optString("uri", null);
         JSONObject d = o.optJSONObject("device");
@@ -208,6 +206,7 @@ final class Player {
 
     static void next() {
         if (UnifiedPlaylist.isActive()) { UnifiedPlaylist.next(); return; }
+        lastUserSkipMs = SystemClock.elapsedRealtime();
         if (local()) { LocalMusic.next(); return; }
         if (ytm()) { YouTubeMusic.next(); return; }
         if (SpotifyWeb.active()) {
@@ -221,6 +220,7 @@ final class Player {
 
     static void prev() {
         if (UnifiedPlaylist.isActive()) { UnifiedPlaylist.prev(); return; }
+        lastUserSkipMs = SystemClock.elapsedRealtime();
         if (local()) { LocalMusic.prev(); return; }
         if (ytm()) { YouTubeMusic.prev(); return; }
         if (position() > 3000) { seek(0); return; }
@@ -252,12 +252,42 @@ final class Player {
         command("PUT", "/me/player/shuffle?state=" + shuffle, null, null);
     }
 
+    static String activeDeviceId() {
+        return SpotifyWeb.ready() ? SpotifyWeb.deviceId : deviceId;
+    }
+
+    static String repeatPath(String state) {
+        String dev = activeDeviceId();
+        return "/me/player/repeat?state=" + state + (dev != null && !dev.isEmpty() ? "&device_id=" + Spotify.enc(dev) : "");
+    }
+
     static void cycleRepeat() {
         repeat = "off".equals(repeat) ? "context" : ("context".equals(repeat) ? "track" : "off");
         Spotify.prefs.edit().putString("repeat", repeat).apply();
+        lastRepeatCmdMs = SystemClock.elapsedRealtime();
+        repeatFixAttempts = 0;
         optimistic();
         if (local() || ytm()) return;
-        command("PUT", "/me/player/repeat?state=" + repeat, null, null);
+        sendRepeatState(repeat, true);
+    }
+
+    private static void sendRepeatState(String state, boolean retryOn404) {
+        if (local() || ytm() || !Spotify.loggedIn()) return;
+        Spotify.sendPlay("PUT", repeatPath(state), null, new Spotify.Cb() {
+            @Override public void ok(JSONObject o) { }
+            @Override public void err(int code, String message) {
+                if (!state.equals(wantedRepeat()) || local() || ytm()) return;
+                if (code == 404 && retryOn404) {
+                    Spotify.MAIN.postDelayed(() -> {
+                        if (state.equals(wantedRepeat()) && !local() && !ytm() && !Spotify.isRateLimited()) {
+                            sendRepeatState(state, false);
+                        }
+                    }, 700);
+                } else if (code == 404) {
+                    recoverNoDevice("PUT", "/me/player/repeat?state=" + state, null, null);
+                }
+            }
+        });
     }
 
     static void playContext(String contextUri, String offsetUri, Track preview) {
@@ -340,8 +370,14 @@ final class Player {
             if (!outputWatch) {
                 outputWatch = true;
                 am.registerAudioDeviceCallback(new android.media.AudioDeviceCallback() {
-                    @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] d) { notifyAll0(); }
-                    @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] d) { notifyAll0(); }
+                    @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] d) {
+                        NpuAudio.apply(c.getApplicationContext(), true);
+                        notifyAll0();
+                    }
+                    @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] d) {
+                        NpuAudio.apply(c.getApplicationContext(), true);
+                        notifyAll0();
+                    }
                 }, Spotify.MAIN);
             }
             android.media.AudioDeviceInfo best = null;
@@ -446,6 +482,7 @@ final class Player {
 
     private static void startPlay(JSONObject body, Track preview, String openUri, String fallbackBody) {
         final int seq = ++playSeq;
+        lastUserSkipMs = SystemClock.elapsedRealtime();
         UnifiedPlaylist.clearActive();
         final boolean wasPlaying = playing && !local() && !ytm();
         LocalMusic.stopForOther();
@@ -472,7 +509,6 @@ final class Player {
             String dev = SpotifyWeb.deviceId;
             SpotifyWeb.switchTrack(wasPlaying, () -> commandPlay(seq, "PUT", "/me/player/play?device_id=" + Spotify.enc(dev), body.toString(), openUri, fallbackBody, true, true));
             deviceId = dev;
-            if (!"off".equals(wantedRepeat())) Spotify.MAIN.postDelayed(Player::applyWantedRepeat, 900);
             later();
         }, () -> {
             if (seq != playSeq) return;
@@ -484,14 +520,37 @@ final class Player {
     }
 
     // ---- repeat survives track/context changes ----
-    static String wantedRepeat() { return Spotify.prefs.getString("repeat", "off"); }
+    static String wantedRepeat() { return Spotify.prefs == null ? "off" : Spotify.prefs.getString("repeat", "off"); }
 
-    /** Spotify resets repeat when a new context starts; re-apply the user's choice. */
+    /** Spotify resets repeat when a new context/URI starts; re-apply the user's choice over PLAY_IO with device_id. */
     static void applyWantedRepeat() {
         String w = wantedRepeat();
         repeat = w;
-        if (local() || !Spotify.loggedIn()) return;
-        Spotify.send("PUT", "/me/player/repeat?state=" + w, null, null);
+        if (local() || ytm() || !Spotify.loggedIn()) return;
+        sendRepeatState(w, true);
+    }
+
+    /** Self-heals Spotify server/SDK repeat drift (including track repeat) while capping retries cleanly. */
+    static void onSpotifyRepeatObserved(String observedRepeat) {
+        if (local() || ytm() || !Spotify.loggedIn()) return;
+        String want = wantedRepeat();
+        repeat = want;
+        String tid = track == null || track.id == null ? "" : track.id;
+        if (!tid.equals(repeatFixTrackId)) {
+            repeatFixTrackId = tid;
+            repeatFixAttempts = 0;
+        }
+        if (observedRepeat != null && observedRepeat.equals(want)) {
+            repeatFixAttempts = 0;
+            return;
+        }
+        if (Spotify.isRateLimited()) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastRepeatCmdMs > 1800L && now - lastRepeatFix > 4500L && repeatFixAttempts < 2) {
+            lastRepeatFix = now;
+            repeatFixAttempts++;
+            applyWantedRepeat();
+        }
     }
 
     private static void later() {
@@ -526,7 +585,13 @@ final class Player {
     private static void commandPlay(int seq, String method, String path, String body, String openUri, String fallbackBody, boolean allowFastRetry, boolean allowSingleFallback) {
         if (!Spotify.loggedIn()) { toast(R.string.login_needed); return; }
         Spotify.sendPlay(method, path, body, new Spotify.Cb() {
-            @Override public void ok(JSONObject o) { }
+            @Override public void ok(JSONObject o) {
+                if (seq == playSeq && !"off".equals(wantedRepeat())) {
+                    Spotify.MAIN.postDelayed(() -> {
+                        if (seq == playSeq && !local() && !ytm()) applyWantedRepeat();
+                    }, 250);
+                }
+            }
             @Override public void err(int code, String message) {
                 if (seq != playSeq) return;
                 if (code == 404) {
@@ -751,7 +816,7 @@ final class Player {
             String m = now ? "PUT" : "DELETE";
             try {
                 Spotify.call(m, "/me/library?uris=" + Spotify.enc("spotify:track:" + id), null);
-                Spotify.invalidateUserCache();
+                Spotify.invalidateCachePrefix("/me/tracks", "/me/library");
             } catch (Spotify.ApiError ae) {
                 if (ae.code == 429) {
                     Spotify.MAIN.post(() -> { liked = !now; LIKED_CACHE.put(id, !now); notifyAll0(); toast(R.string.action_failed); });
@@ -759,14 +824,14 @@ final class Player {
                 }
                 try {
                     Spotify.call(m, "/me/tracks?ids=" + id, null);
-                    Spotify.invalidateUserCache();
+                    Spotify.invalidateCachePrefix("/me/tracks", "/me/library");
                 } catch (Exception e2) {
                     Spotify.MAIN.post(() -> { liked = !now; LIKED_CACHE.put(id, !now); notifyAll0(); toast(R.string.action_failed); });
                 }
             } catch (Exception e) {
                 try {
                     Spotify.call(m, "/me/tracks?ids=" + id, null);
-                    Spotify.invalidateUserCache();
+                    Spotify.invalidateCachePrefix("/me/tracks", "/me/library");
                 } catch (Exception e2) {
                     Spotify.MAIN.post(() -> { liked = !now; LIKED_CACHE.put(id, !now); notifyAll0(); toast(R.string.action_failed); });
                 }

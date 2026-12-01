@@ -161,12 +161,19 @@ final class Widgets {
             final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
             final RectF r = new RectF();
+            LinearGradient grad;
+            int gw, gh;
             @Override protected void onDraw(Canvas cv) {
                 float radPx = Ui.dpf(rad);
-                p.setShader(new LinearGradient(0, getHeight() * 0.38f, 0, getHeight(),
-                        new int[]{0x00000000, 0x1A000000, 0x70000000, 0xBF000000},
-                        new float[]{0f, 0.36f, 0.72f, 1f}, Shader.TileMode.CLAMP));
-                r.set(0, 0, getWidth(), getHeight());
+                int wi = getWidth(), hi = getHeight();
+                if (grad == null || gw != wi || gh != hi) {
+                    gw = wi; gh = hi;
+                    grad = new LinearGradient(0, hi * 0.38f, 0, hi,
+                            new int[]{0x00000000, 0x1A000000, 0x70000000, 0xBF000000},
+                            new float[]{0f, 0.36f, 0.72f, 1f}, Shader.TileMode.CLAMP);
+                }
+                p.setShader(grad);
+                r.set(0, 0, wi, hi);
                 cv.drawRoundRect(r, radPx, radPx, p);
                 rim.setStyle(Paint.Style.STROKE);
                 rim.setStrokeWidth(Math.max(1f, Ui.dpf(0.85f)));
@@ -329,6 +336,48 @@ final class Widgets {
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(Ui.dp(Ui.gStyle ? 15 : 13), 0, Ui.dp(6), 0);
+        TextView t = Ui.text(c, it.title, 15, Ui.medium, Ui.text());
+        t.setLetterSpacing(-0.01f);
+        col.addView(t, MW);
+        TextView s = Ui.text(c, it.subtitle, 12.5f, Ui.regular, Ui.text2());
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sl.topMargin = Ui.dp(Ui.gStyle ? 3.5f : 2.5f);
+        col.addView(s, sl);
+        r.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (more != null) {
+            Icons.IconView m = new Icons.IconView(c, Icons.MORE, 18, Ui.text2());
+            r.addView(m, new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(40)));
+            m.setOnClickListener(more);
+        } else {
+            r.setPadding(hPad, vPad, hPad, vPad);
+        }
+        r.setBackground(ripple());
+        r.setOnClickListener(click);
+        if (Ui.gStyle) Ui.press(r, 0.99f);
+        return r;
+    }
+
+    /** Ranked track row (used in Recap): rank badge + album artwork thumbnail + title/artist + menu. */
+    static View rankedTrackRow(Context c, Item it, int rank, View.OnClickListener click, View.OnClickListener more) {
+        LinearLayout r = new LinearLayout(c);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        int hPad = Ui.dp(Ui.gStyle ? 16 : 14);
+        int vPad = Ui.dp(Ui.gStyle ? 9 : 7);
+        r.setPadding(hPad, vPad, Ui.dp(Ui.gStyle ? 10 : 6), vPad);
+
+        TextView n = Ui.text(c, String.valueOf(rank), 14, Ui.bold, rank <= 3 ? Ui.ACCENT : Ui.text2());
+        n.setGravity(Gravity.CENTER);
+        r.addView(n, new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(44)));
+
+        Img.ArtView art = new Img.ArtView(c, Ui.gStyle ? 12 : 8);
+        art.setUrl(it.image);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44));
+        alp.leftMargin = Ui.dp(6);
+        r.addView(art, alp);
+
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(Ui.dp(12), 0, Ui.dp(6), 0);
         TextView t = Ui.text(c, it.title, 15, Ui.medium, Ui.text());
         t.setLetterSpacing(-0.01f);
         col.addView(t, MW);

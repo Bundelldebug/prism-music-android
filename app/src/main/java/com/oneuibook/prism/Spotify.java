@@ -148,22 +148,30 @@ final class Spotify {
     }
 
     private static JSONObject tokenRequest(String form) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL("https://accounts.spotify.com/api/token").openConnection();
-        c.setInstanceFollowRedirects(false);
-        c.setRequestMethod("POST");
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(20000);
-        c.setDoOutput(true);
-        c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-        try (OutputStream o = c.getOutputStream()) { o.write(form.getBytes(StandardCharsets.UTF_8)); }
-        int code = c.getResponseCode();
-        String text = read(code >= 400 ? c.getErrorStream() : c.getInputStream());
-        if (code >= 400) {
-            String reason = "";
-            try { reason = new JSONObject(text).optString("error_description", new JSONObject(text).optString("error")); } catch (Exception ignored) {}
-            throw new ApiError(code, "token " + code + " " + reason, reason);
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL("https://accounts.spotify.com/api/token").openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(20000);
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            try (OutputStream o = c.getOutputStream()) { o.write(form.getBytes(StandardCharsets.UTF_8)); }
+            int code = c.getResponseCode();
+            String text = read(code >= 400 ? c.getErrorStream() : c.getInputStream());
+            if (code >= 400) {
+                String reason = "";
+                try {
+                    JSONObject errJ = new JSONObject(text);
+                    reason = errJ.optString("error_description", errJ.optString("error"));
+                } catch (Exception ignored) {}
+                throw new ApiError(code, "token " + code + " " + reason, reason);
+            }
+            return new JSONObject(text);
+        } finally {
+            if (c != null) c.disconnect();
         }
-        return new JSONObject(text);
     }
 
     private static void storeToken(JSONObject t) {
@@ -183,9 +191,18 @@ final class Spotify {
             if (at != null && System.currentTimeMillis() < prefs.getLong("expires_at", 0)) return at;
             String rt = SecureVault.get(prefs, "refresh_token");
             if (rt == null) throw new ApiError(401, "not logged in", "login");
-            JSONObject t = tokenRequest("grant_type=refresh_token&refresh_token=" + enc(rt) + "&client_id=" + enc(clientId()));
-            storeToken(t);
-            return t.optString("access_token");
+            try {
+                JSONObject t = tokenRequest("grant_type=refresh_token&refresh_token=" + enc(rt) + "&client_id=" + enc(clientId()));
+                storeToken(t);
+                return t.optString("access_token");
+            } catch (ApiError ae) {
+                String r = (ae.reason + " " + ae.getMessage()).toLowerCase(java.util.Locale.US);
+                if (ae.code == 400 && (r.contains("invalid_grant") || r.contains("revoked"))) {
+                    prefs.edit().remove("access_token").putLong("expires_at", 0L).apply();
+                    throw new ApiError(401, "session expired: please reconnect Spotify", "invalid_grant");
+                }
+                throw ae;
+            }
         }
     }
 
@@ -201,12 +218,13 @@ final class Spotify {
 
     static boolean isRateLimited() { return System.currentTimeMillis() < cooldownUntil; }
 
-    /** Adaptive pacing: 260ms baseline, automatically widens to 700ms for 120s after any 429 response. */
+    /** Adaptive pacing: 260ms baseline, widens to 700ms after any 429, and never bypasses wait on deep queues. */
     private static void paceRequest() throws InterruptedException {
         long wait;
         synchronized (PACE_LOCK) {
             long now = System.currentTimeMillis();
             long interval = now < elevatedPaceUntil ? 700L : 260L;
+            if (nextPaceMs > now + 8000L) nextPaceMs = now + 8000L;
             if (nextPaceMs > now) {
                 wait = nextPaceMs - now;
                 nextPaceMs += interval;
@@ -215,7 +233,7 @@ final class Spotify {
                 nextPaceMs = now + interval;
             }
         }
-        if (wait > 0 && wait <= 6000) Thread.sleep(wait);
+        if (wait > 0) Thread.sleep(Math.min(wait, 6000L));
     }
 
     static JSONObject call(String method, String path, String jsonBody) throws Exception {
@@ -235,6 +253,7 @@ final class Spotify {
                 Thread.sleep(cool);
             }
             boolean acquired = false;
+            HttpURLConnection c = null;
             try {
                 if (!isPlayCmd) {
                     NET_SLOTS.acquire();
@@ -243,7 +262,7 @@ final class Spotify {
                 }
                 String url = path.startsWith("http") ? path : API + path;
                 if (!isAllowedApiUrl(url)) throw new ApiError(403, "disallowed api host", "security");
-                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c = (HttpURLConnection) new URL(url).openConnection();
                 c.setInstanceFollowRedirects(false);
                 c.setRequestMethod(method);
                 c.setConnectTimeout(8000);
@@ -263,8 +282,11 @@ final class Spotify {
                     continue;
                 }
                 if (code == 429) {
-                    long wait = 3;
-                    try { wait = Math.max(1, Long.parseLong(c.getHeaderField("Retry-After"))); } catch (Exception ignored) {}
+                    long wait = 5;
+                    try {
+                        String ra = c.getHeaderField("Retry-After");
+                        if (ra != null && !ra.trim().isEmpty()) wait = Math.max(1, Long.parseLong(ra.trim()));
+                    } catch (Exception ignored) {}
                     String errBody = "";
                     try { errBody = read(c.getErrorStream()); } catch (Exception ignored) {}
                     String reason = "";
@@ -303,6 +325,7 @@ final class Spotify {
                 if (tr.startsWith("[")) return new JSONObject().put("items", new JSONArray(tr));
                 return new JSONObject(tr);
             } finally {
+                if (c != null) c.disconnect();
                 if (acquired) NET_SLOTS.release();
             }
         }
@@ -402,19 +425,34 @@ final class Spotify {
     private static File diskCacheFile(String path) {
         File d = diskCacheDir();
         if (d == null) return null;
+        String prefix = (path != null && (path.startsWith("/me/") || path.startsWith("/playlists/"))) ? "u_" : "c_";
+        try {
+            byte[] dig = MessageDigest.getInstance("SHA-1").digest(path.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(42).append(prefix);
+            for (byte b : dig) sb.append(String.format("%02x", b));
+            return new File(d, sb + ".json");
+        } catch (Exception e) {
+            return new File(d, prefix + Integer.toHexString(path.hashCode()) + "_" + path.length() + ".json");
+        }
+    }
+
+    private static File legacyDiskCacheFile(String path) {
+        File d = diskCacheDir();
+        if (d == null || path == null) return null;
         try {
             byte[] dig = MessageDigest.getInstance("SHA-1").digest(path.getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder(40);
             for (byte b : dig) sb.append(String.format("%02x", b));
             return new File(d, sb + ".json");
         } catch (Exception e) {
-            return new File(d, Integer.toHexString(path.hashCode()) + "_" + path.length() + ".json");
+            return null;
         }
     }
 
     private static Object[] readDiskCache(String path) {
         try {
             File f = diskCacheFile(path);
+            if (f == null || !f.exists()) f = legacyDiskCacheFile(path);
             if (f == null || !f.exists()) return null;
             JSONObject env = new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
             if (!path.equals(env.optString("p"))) return null;
@@ -446,41 +484,64 @@ final class Spotify {
     static void clearAllCache() {
         GET_CACHE.clear();
         FOLLOW_CACHE.clear();
-        try {
-            File d = diskCacheDir();
-            File[] fs = d == null ? null : d.listFiles();
-            if (fs != null) for (File f : fs) f.delete();
-        } catch (Exception ignored) {}
+        IO.execute(() -> {
+            try {
+                File d = diskCacheDir();
+                File[] fs = d == null ? null : d.listFiles();
+                if (fs != null) for (File f : fs) f.delete();
+            } catch (Exception ignored) {}
+        });
     }
 
-    /** Evicts only user-mutable cache entries (/me/* and /playlists/*), keeping catalog metadata cached to avoid 429 bursts. */
-    static void invalidateUserCache() {
+    /** Evicts only matching prefixes from RAM immediately and deletes matching disk files off the main thread. */
+    static void invalidateCachePrefix(String... prefixes) {
+        if (prefixes == null || prefixes.length == 0) return;
+        final java.util.List<File> toDelete = new java.util.ArrayList<>();
         synchronized (GET_CACHE) {
             java.util.Iterator<String> it = GET_CACHE.keySet().iterator();
             while (it.hasNext()) {
                 String k = it.next();
-                if (k.startsWith("/me/") || k.startsWith("/playlists/")) {
-                    it.remove();
-                    try { File f = diskCacheFile(k); if (f != null && f.exists()) f.delete(); } catch (Exception ignored) {}
+                for (String p : prefixes) {
+                    if (p != null && k.startsWith(p)) {
+                        it.remove();
+                        File f = diskCacheFile(k);
+                        if (f != null) toDelete.add(f);
+                        break;
+                    }
                 }
             }
         }
-        // Also prune any user-mutable disk files not currently in RAM
-        try {
-            File d = diskCacheDir();
-            File[] fs = d == null ? null : d.listFiles();
-            if (fs != null) {
-                for (File f : fs) {
-                    try {
-                        String head = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
-                        if (head.contains("\"p\":\"\\/me\\/") || head.contains("\"p\":\"/me/")
-                                || head.contains("\"p\":\"\\/playlists\\/") || head.contains("\"p\":\"/playlists/")) {
-                            f.delete();
-                        }
-                    } catch (Exception ignored) {}
-                }
+        IO.execute(() -> {
+            for (File f : toDelete) {
+                try { if (f.exists()) f.delete(); } catch (Exception ignored) {}
             }
-        } catch (Exception ignored) {}
+            if (prefixes.length >= 2) {
+                try {
+                    File d = diskCacheDir();
+                    File[] fs = d == null ? null : d.listFiles();
+                    if (fs != null) {
+                        for (File f : fs) {
+                            String n = f.getName();
+                            if (n.startsWith("c_")) continue;
+                            if (n.startsWith("u_")) {
+                                String head = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+                                for (String p : prefixes) {
+                                    if (p != null && (head.contains("\"p\":\"" + p) || head.contains("\"p\":\"" + p.replace("/", "\\/")))) {
+                                        f.delete();
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+        });
+    }
+
+    /** Evicts user-mutable cache entries (/me/* and /playlists/*), keeping catalog metadata and performing disk I/O off-thread. */
+    static void invalidateUserCache() {
+        invalidateCachePrefix("/me/", "/playlists/");
     }
 
     static boolean cacheable(String method, String path) {
@@ -499,7 +560,7 @@ final class Spotify {
     static JSONObject callCached(String path) throws Exception {
         final boolean cache = cacheable("GET", path);
         final Object[] hit = cache ? lookupCache(path) : null;
-        if (hit != null && System.currentTimeMillis() - (long) hit[0] < cacheTtlMs(path)) {
+        if (hit != null && (System.currentTimeMillis() - (long) hit[0] < cacheTtlMs(path) || isRateLimited())) {
             return (JSONObject) hit[1];
         }
         if (!cache) {
@@ -582,8 +643,13 @@ final class Spotify {
             });
             return;
         }
-        // library changes (likes, saves, follows) invalidate only /me/* and /playlists/*, keeping catalog cached
-        if (!"GET".equals(method) && !path.startsWith("/me/player")) invalidateUserCache();
+        // Surgical cache invalidation: don't wipe top/recently-played caches when mutating a playlist or like
+        if (!"GET".equals(method) && !path.startsWith("/me/player")) {
+            if (path.startsWith("/playlists/")) invalidateCachePrefix("/me/playlists", "/playlists/");
+            else if (path.contains("library") || path.contains("tracks")) invalidateCachePrefix("/me/tracks", "/me/albums");
+            else if (path.contains("following")) invalidateCachePrefix("/me/following");
+            else invalidateUserCache();
+        }
         IO.execute(() -> {
             try {
                 JSONObject o = call(method, path, body);
@@ -871,7 +937,9 @@ final class Spotify {
         });
     }
 
-    /** Checks whether the signed-in user follows the given artist ID (cached in FOLLOW_CACHE; aborts on 429). */
+    private static volatile int followEndpointMode; // 0 = unknown, 1 = /me/library/contains, 2 = /me/following/contains
+
+    /** Checks whether the signed-in user follows the given artist ID (cached endpoint mode + FOLLOW_CACHE; aborts on 429). */
     static void isFollowingArtist(String artistId, java.util.function.Consumer<Boolean> cb) {
         if (artistId == null || artistId.isEmpty() || !loggedIn()) {
             if (cb != null) MAIN.post(() -> cb.accept(false));
@@ -889,20 +957,22 @@ final class Spotify {
         IO.execute(() -> {
             Boolean res = null;
             boolean rateHit = false;
-            // 1) 2026 Spotify Web API unified endpoint (/me/library/contains?uris=spotify:artist:<id>)
-            try {
-                JSONObject o = call("GET", "/me/library/contains?uris=" + enc("spotify:artist:" + artistId), null);
-                JSONArray a = o == null ? null : o.optJSONArray("items");
-                if (a != null && a.length() > 0) res = a.optBoolean(0, false);
-            } catch (ApiError ae) {
-                if (ae.code == 429) rateHit = true;
-            } catch (Exception ignored) {}
-            // 2) Legacy fallback (/me/following/contains) — skipped on 429!
-            if (res == null && !rateHit) {
+            String p1 = "/me/library/contains?uris=" + enc("spotify:artist:" + artistId);
+            String p2 = "/me/following/contains?type=artist&ids=" + enc(artistId);
+            String[] order = followEndpointMode == 2 ? new String[]{p2}
+                    : (followEndpointMode == 1 ? new String[]{p1} : new String[]{p1, p2});
+            for (String p : order) {
+                if (rateHit || isRateLimited()) break;
                 try {
-                    JSONObject o = call("GET", "/me/following/contains?type=artist&ids=" + enc(artistId), null);
+                    JSONObject o = call("GET", p, null);
                     JSONArray a = o == null ? null : o.optJSONArray("items");
-                    if (a != null && a.length() > 0) res = a.optBoolean(0, false);
+                    if (a != null && a.length() > 0) {
+                        followEndpointMode = p.startsWith("/me/library") ? 1 : 2;
+                        res = a.optBoolean(0, false);
+                        break;
+                    }
+                } catch (ApiError ae) {
+                    if (ae.code == 429) rateHit = true;
                 } catch (Exception ignored) {}
             }
             if (res != null) FOLLOW_CACHE.put(artistId, res);

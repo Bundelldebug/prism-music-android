@@ -1488,20 +1488,27 @@ final class Pages {
             if (pls.isEmpty()) {
                 content.addView(Widgets.messageCard(m, Icons.LIST, m.getString(R.string.upl_empty),
                         m.getString(R.string.upl_create), v -> m.createUnifiedPlaylistDialog(created -> rebuild())));
-                return;
+            } else {
+                for (UnifiedPlaylist.Playlist pl : pls) {
+                    Widgets.Item it = new Widgets.Item();
+                    it.type = "playlist";
+                    it.id = pl.id;
+                    it.title = pl.name;
+                    it.subtitle = pl.desc;
+                    it.count = pl.tracks.size();
+                    it.image = pl.coverArt();
+                    View row = entityRow(m, it);
+                    row.setOnClickListener(v -> m.push(new UnifiedPlaylistDetailPage(m, pl.id)));
+                    content.addView(row, Widgets.MW);
+                }
             }
-            for (UnifiedPlaylist.Playlist pl : pls) {
-                Widgets.Item it = new Widgets.Item();
-                it.type = "playlist";
-                it.id = pl.id;
-                it.title = pl.name;
-                it.subtitle = pl.desc;
-                it.count = pl.tracks.size();
-                it.image = pl.coverArt();
-                View row = entityRow(m, it);
-                row.setOnClickListener(v -> m.push(new UnifiedPlaylistDetailPage(m, pl.id)));
-                content.addView(row, Widgets.MW);
-            }
+            Widgets.Group syncG = new Widgets.Group(m, null);
+            syncG.row(Icons.DOWNLOAD, Ui.ACCENT, m.getString(R.string.upl_backup_export), null, true, v -> m.exportUnifiedPlaylists());
+            syncG.row(Icons.QUEUE, Ui.ACCENT, m.getString(R.string.upl_backup_import), null, true, v -> m.importUnifiedPlaylists(this::rebuild));
+            LinearLayout.LayoutParams sglp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sglp.topMargin = Ui.dp(14);
+            content.addView(syncG, sglp);
+            content.addView(Widgets.caption(m, m.getString(R.string.upl_sync_note)));
         }
     }
 
@@ -2248,9 +2255,13 @@ final class Pages {
             } else {
                 text = main.getString(R.string.playlist_tracks_unavailable, codeLabel);
             }
-            // Never kick the user back on error: always offer Retry + Open in Spotify.
+            // Never bypass 429 cooldown! Only retry right away if the rate-limit window has actually expired.
             list.addView(Widgets.messageCard(main, Icons.REPEAT, text, main.getString(R.string.retry), v -> {
-                Spotify.cooldownUntil = 0;
+                if (Spotify.isRateLimited()) {
+                    int rem = (int) Math.max(1, (Spotify.cooldownUntil - System.currentTimeMillis() + 999L) / 1000L);
+                    android.widget.Toast.makeText(main, main.getString(R.string.rate_limit_wait, rem), android.widget.Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 list.removeAllViews();
                 list.addView(Widgets.spinner(main, 140));
                 if (isAlbumItem()) loadAlbum(); else loadPlaylist();
@@ -2733,15 +2744,17 @@ final class Pages {
                 boolean directWorked = false;
                 String workingMkt = "";
 
-                // Step 1: Compact per-group /artists/{id}/albums (album up to 20, single up to 20, appears_on+compilation combined into 1 call;
+                // Step 1: Compact per-group /artists/{id}/albums (album up to 10, single up to 10, appears_on+compilation combined into 1 call;
                 // stops immediately on 403/404/429 and serves instant 0-call hits from 30-min disk cache on revisits!)
-                if (!wantId.isEmpty()) {
+                if (!wantId.isEmpty() && !Spotify.isRateLimited()) {
                     String[] groups = {"album", "single", "appears_on,compilation"};
-                    int[] maxOffsets = {20, 20, 10};
+                    int[] maxOffsets = {10, 10, 10};
                     int[] forcedBuckets = {0, 1, -1};
                     boolean stopDirect = false;
                     for (int gi = 0; gi < groups.length && !stopDirect; gi++) {
+                        if (Spotify.isRateLimited()) { rateLimited = true; break; }
                         for (int off = 0; off < maxOffsets[gi] && !stopDirect; off += 10) {
+                            if (Spotify.isRateLimited()) { rateLimited = true; stopDirect = true; break; }
                             JSONObject o = null;
                             try {
                                 o = Spotify.callCached("/artists/" + wantId + "/albums?include_groups=" + groups[gi] + "&limit=10&offset=" + off + workingMkt);
@@ -3197,7 +3210,7 @@ final class Pages {
                             for (int i = 0; i < Math.min(20, off.topTracks.size()); i++) {
                                 final int idx = i;
                                 Widgets.Item it = off.topTracks.get(i);
-                                card.addView(Widgets.trackRow(m, it, i + 1,
+                                card.addView(Widgets.rankedTrackRow(m, it, i + 1,
                                         v -> m.playList(off.topTracks, idx, off.headline), v -> m.trackMenu(it, v)), Widgets.MW);
                             }
                             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -3253,7 +3266,7 @@ final class Pages {
                         card.setClipToOutline(true);
                         for (int i = 0; i < topT.size(); i++) {
                             final int idx = i;
-                            card.addView(Widgets.trackRow(m, topT.get(i), i + 1, v -> m.playList(topT, idx, null), v -> m.trackMenu(topT.get(idx), v)), Widgets.MW);
+                            card.addView(Widgets.rankedTrackRow(m, topT.get(i), i + 1, v -> m.playList(topT, idx, null), v -> m.trackMenu(topT.get(idx), v)), Widgets.MW);
                         }
                         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                         clp.leftMargin = clp.rightMargin = Ui.dp(16);
@@ -3320,7 +3333,7 @@ final class Pages {
                 for (int i = 0; i < Math.min(15, playItems.size()); i++) {
                     final int idx = i;
                     Widgets.Item it = playItems.get(i);
-                    card.addView(Widgets.trackRow(m, it, i + 1, v -> m.playList(playItems, idx, isYtm ? m.getString(R.string.recap_ytm) : null),
+                    card.addView(Widgets.rankedTrackRow(m, it, i + 1, v -> m.playList(playItems, idx, isYtm ? m.getString(R.string.recap_ytm) : null),
                             v -> m.trackMenu(it, v)), Widgets.MW);
                 }
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -3353,11 +3366,13 @@ final class Pages {
 
         private static View heroCard(Context c, String kicker, String bigStat, String subStat, String topArtist, boolean ytmTheme) {
             final float radDp = Ui.gStyle ? 24f : 20f;
-            final int accent = ytmTheme ? 0xFFFF2D55 : Ui.ACCENT;
+            final int accent = ytmTheme ? Ui.resolveAccent(c, Ui.accentKey(MainActivity.prefs(c), "ytm")) : Ui.ACCENT;
             LinearLayout box = new LinearLayout(c) {
                 private final RectF r = new RectF();
                 private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
                 private final Paint st = new Paint(Paint.ANTI_ALIAS_FLAG);
+                private LinearGradient washGrad;
+                private int washW, washH, washAccent;
                 { setWillNotDraw(false); st.setStyle(Paint.Style.STROKE); }
                 @Override protected void onDraw(Canvas cv) {
                     float w = getWidth(), h = getHeight();
@@ -3367,10 +3382,15 @@ final class Pages {
                     p.setShader(null);
                     p.setColor(Ui.card());
                     cv.drawRoundRect(r, rad, rad, p);
-                    // Subtle accent surface wash (restrained Liquid Glass card, no loud neon gradient)
-                    p.setShader(new LinearGradient(0, 0, w * 0.85f, h,
-                            new int[]{Ui.alpha(accent, Ui.dark ? 0.24f : 0.12f), Ui.alpha(accent, Ui.dark ? 0.06f : 0.02f)},
-                            null, Shader.TileMode.CLAMP));
+                    // Subtle accent surface wash (cached shader for 0 per-frame allocations)
+                    int wi = Math.round(w), hi = Math.round(h);
+                    if (washGrad == null || washW != wi || washH != hi || washAccent != accent) {
+                        washW = wi; washH = hi; washAccent = accent;
+                        washGrad = new LinearGradient(0, 0, w * 0.85f, h,
+                                new int[]{Ui.alpha(accent, Ui.dark ? 0.24f : 0.12f), Ui.alpha(accent, Ui.dark ? 0.06f : 0.02f)},
+                                null, Shader.TileMode.CLAMP);
+                    }
+                    p.setShader(washGrad);
                     cv.drawRoundRect(r, rad, rad, p);
                     p.setShader(null);
                     st.setStrokeWidth(Math.max(1f, Ui.dpf(0.95f)));

@@ -249,8 +249,8 @@
     <string name="aod_title">フルスクリーン AOD</string>
     <string name="aod_open">フルスクリーン AOD を開く</string>
     <string name="aod_dim">AOD で画面を暗くする</string>
-    <string name="aod_hint">ボタンをダブルタップして操作 · 背景ダブルタップまたは上スワイプで終了</string>
-    <string name="aod_note">展開したプレーヤーの背景をそのまま静止させて落ち着いて暗くし、焼き付き防止のため UI 全体を少しずつ動かします。電源ボタン・ダブルタップ・上スワイプで終了します。</string>
+    <string name="aod_hint">背景をダブルタップまたは上スワイプで終了</string>
+    <string name="aod_note">アルバムカラーの背景に時計・アートワーク・半透明メディアカードを表示し、焼き付き防止のため UI 全体を少しずつ動かします。電源ボタン・ダブルタップ・上スワイプで終了します。</string>
     <string name="pl_create">新しいプレイリスト</string>
     <string name="pl_edit">プレイリストを編集</string>
     <string name="pl_name_hint">プレイリスト名</string>
@@ -485,4 +485,14 @@
     <string name="mt_key_help_papago">NAVER Cloud Platform（Papago Translation）で発行した値を入力してください。暗号化して保存し、NAVER Cloud にだけ送信します。</string>
     <string name="mt_device_unavailable">この端末には端末内翻訳サービスがないため翻訳されません。別のエンジンを選んでください。</string>
     <string name="mt_note">初期設定はオフです。オンにすると、ソースに独自の翻訳がない歌詞だけをアプリの言語に機械翻訳して各行の下に表示します。端末内翻訳は端末の外に送信しません。DeepL・Google・Papago はご自身のキーで歌詞の文をそのサービスに送信します。YouTube Music アプリの歌詞翻訳は公開 API がないため使えません。</string>
+    <string name="accent_per_source_note">ローカル・Spotify・YouTube Music ごとに別のアクセントカラーを設定できます。ソースを切り替えると自動で反映されます。</string>
+    <string name="bpa_bt_deess">Bluetooth 歯擦音低減 (自動)</string>
+    <string name="bpa_bt_deess_sub">Bluetooth イヤホン接続時に 5–10 kHz の刺さる高域を自然に和らげます。</string>
+    <string name="upl_backup_export">JSON にエクスポート</string>
+    <string name="upl_backup_import">JSON からインポート (統合)</string>
+    <string name="upl_export_ok">共有プレイリストをエクスポートしました</string>
+    <string name="upl_import_ok">%1$d 件の共有プレイリストをインポートして統合しました</string>
+    <string name="upl_sync_note">異なるサービスの楽曲を含むため、Google Drive や Quick Share 等で JSON バックアップファイルを共有してインポートすると安全に統合できます。</string>
+    <string name="rate_limit_wait">Spotify のリクエスト制限解除まであと %1$d 秒です</string>
+    <string name="aod_output">出力デバイス</string>
 </resources>

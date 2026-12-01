@@ -137,6 +137,7 @@ final class Glass {
     static final class Backdrop extends FrameLayout {
         final RenderNode node = new RenderNode("backdrop");
         boolean recorded;
+        long version;
 
         Backdrop(Context c) { super(c); }
 
@@ -150,6 +151,7 @@ final class Glass {
                 node.endRecording();
             }
             recorded = true;
+            version++;
             canvas.drawRenderNode(node);
         }
     }
@@ -179,8 +181,15 @@ final class Glass {
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private final RectF tmp = new RectF();
+        private final float[] offBuf = new float[2], absA = new float[2], absB = new float[2];
         private float lastBlur = -1;
         private RenderEffect blurEffect;
+        private android.graphics.LinearGradient gGrad;
+        private float gGradTop, gGradBot;
+        private int gGradCol;
+        private long lastRecVer = -1L;
+        private float lastRecOffX, lastRecOffY, lastRecOx, lastRecOy;
+        private int lastRecW, lastRecH;
         int strokeColor = Ui.glassStroke();
         float shadowAlpha = 0.16f;
 
@@ -221,7 +230,8 @@ final class Glass {
                 tmp.set(a);
                 if (!b.isEmpty()) tmp.union(b);
                 if (!c.isEmpty()) tmp.union(c);
-                float[] off = backdrop != null ? offsetIn(host, backdrop) : new float[]{0f, 0f};
+                if (backdrop != null) offsetIn(host, backdrop, offBuf, absA, absB);
+                else { offBuf[0] = 0f; offBuf[1] = 0f; }
                 int w = (int) Math.ceil(tmp.width() + pad * 2), h = (int) Math.ceil(tmp.height() + pad * 2);
                 float ox = tmp.left - pad, oy = tmp.top - pad;
                 node.setPosition(0, 0, w, h);
@@ -253,18 +263,29 @@ final class Glass {
                     lastSig = 0;
                     cachedFx = null;
                 }
-                RecordingCanvas rc = node.beginRecording(w, h);
-                try {
-                    rc.translate(-ox, -oy);
-                    if (backdrop != null && backdrop.recorded) {
-                        rc.save();
-                        rc.translate(-off[0], -off[1]);
-                        rc.drawRenderNode(backdrop.node);
-                        rc.restore();
+                boolean skipRec = extra == null && backdrop != null && backdrop.recorded
+                        && lastRecVer == backdrop.version
+                        && lastRecW == w && lastRecH == h
+                        && Math.abs(lastRecOffX - offBuf[0]) < 0.25f && Math.abs(lastRecOffY - offBuf[1]) < 0.25f
+                        && Math.abs(lastRecOx - ox) < 0.25f && Math.abs(lastRecOy - oy) < 0.25f;
+                if (!skipRec) {
+                    RecordingCanvas rc = node.beginRecording(w, h);
+                    try {
+                        rc.translate(-ox, -oy);
+                        if (backdrop != null && backdrop.recorded) {
+                            rc.save();
+                            rc.translate(-offBuf[0], -offBuf[1]);
+                            rc.drawRenderNode(backdrop.node);
+                            rc.restore();
+                        }
+                        if (extra != null) rc.drawRenderNode(extra);
+                    } finally {
+                        node.endRecording();
                     }
-                    if (extra != null) rc.drawRenderNode(extra);
-                } finally {
-                    node.endRecording();
+                    lastRecVer = backdrop != null ? backdrop.version : -1L;
+                    lastRecW = w; lastRecH = h;
+                    lastRecOffX = offBuf[0]; lastRecOffY = offBuf[1];
+                    lastRecOx = ox; lastRecOy = oy;
                 }
                 canvas.save();
                 if (!useShader) {
@@ -297,9 +318,13 @@ final class Glass {
                     tmp.set(a);
                     if (!b.isEmpty()) tmp.union(b);
                     if (!c.isEmpty()) tmp.union(c);
+                    int gCol = Ui.alpha(Ui.gOutlineTop(), alpha);
+                    if (gGrad == null || gGradCol != gCol || Math.abs(gGradTop - tmp.top) > 0.5f || Math.abs(gGradBot - tmp.bottom) > 0.5f) {
+                        gGradCol = gCol; gGradTop = tmp.top; gGradBot = tmp.bottom;
+                        gGrad = new android.graphics.LinearGradient(0, tmp.top, 0, tmp.bottom, gCol, 0x00FFFFFF, Shader.TileMode.CLAMP);
+                    }
                     stroke.setStrokeWidth(Math.max(1.2f, Ui.dpf(1.1f)));
-                    stroke.setShader(new android.graphics.LinearGradient(0, tmp.top, 0, tmp.bottom,
-                            Ui.alpha(Ui.gOutlineTop(), alpha), 0x00FFFFFF, Shader.TileMode.CLAMP));
+                    stroke.setShader(gGrad);
                     canvas.drawPath(path, stroke);
                     stroke.setShader(null);
                     stroke.setStrokeWidth(Math.max(1f, Ui.dpf(0.6f)));
@@ -313,13 +338,19 @@ final class Glass {
         private RenderEffect cachedFx;
         private int lastSig;
 
+        private static int mixF(int h, float f) { return h * 31 + Math.round(f * 4f); }
+
         private int signature(float dx, float dy, float br) {
-            float[] v = {a.left + dx, a.top + dy, a.right + dx, a.bottom + dy, ra, b.left + dx, b.top + dy, b.right + dx, b.bottom + dy, rb,
-                    c.left + dx, c.top + dy, c.right + dx, c.bottom + dy, rc, smoothK, refractDp, edgeDp, chroma, rim, alpha, mag, magX + dx, magY + dy,
-                    outerDp, outerRefractDp, edgeDark, vibrance, pressX + dx, pressY + dy, pressR, pressAmt, br, tint, Ui.dark ? 1 : 0};
             int h = 17;
-            // quantise positions to 1/4 px so sub-pixel jitter doesn't force a rebuild
-            for (float f : v) h = h * 31 + Math.round(f * 4f);
+            h = mixF(h, a.left + dx); h = mixF(h, a.top + dy); h = mixF(h, a.right + dx); h = mixF(h, a.bottom + dy); h = mixF(h, ra);
+            h = mixF(h, b.left + dx); h = mixF(h, b.top + dy); h = mixF(h, b.right + dx); h = mixF(h, b.bottom + dy); h = mixF(h, rb);
+            h = mixF(h, c.left + dx); h = mixF(h, c.top + dy); h = mixF(h, c.right + dx); h = mixF(h, c.bottom + dy); h = mixF(h, rc);
+            h = mixF(h, smoothK); h = mixF(h, refractDp); h = mixF(h, edgeDp); h = mixF(h, chroma); h = mixF(h, rim);
+            h = mixF(h, alpha); h = mixF(h, mag); h = mixF(h, magX + dx); h = mixF(h, magY + dy);
+            h = mixF(h, outerDp); h = mixF(h, outerRefractDp); h = mixF(h, edgeDark); h = mixF(h, vibrance);
+            h = mixF(h, pressX + dx); h = mixF(h, pressY + dy); h = mixF(h, pressR); h = mixF(h, pressAmt); h = mixF(h, br);
+            h = h * 31 + tint;
+            h = h * 31 + (Ui.dark ? 1 : 0);
             return h;
         }
 
@@ -360,7 +391,20 @@ final class Glass {
         return new float[]{a[0] - b[0], a[1] - b[1]};
     }
 
+    static void offsetIn(View v, View backdrop, float[] out, float[] a, float[] b) {
+        absInto(v, a);
+        absInto(backdrop, b);
+        out[0] = a[0] - b[0];
+        out[1] = a[1] - b[1];
+    }
+
     static float[] abs(View v) {
+        float[] out = new float[2];
+        absInto(v, out);
+        return out;
+    }
+
+    static void absInto(View v, float[] out) {
         float x = 0, y = 0;
         View cur = v;
         while (cur != null) {
@@ -373,6 +417,7 @@ final class Glass {
             y -= pv.getScrollY();
             cur = pv;
         }
-        return new float[]{x, y};
+        out[0] = x;
+        out[1] = y;
     }
 }

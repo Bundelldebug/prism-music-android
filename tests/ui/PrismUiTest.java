@@ -1191,32 +1191,29 @@ public class PrismUiTest {
         assertTrue("HTML carries device name", builtHtml.contains("name: 'Prism (Galaxy Z Fold8)'"));
         assertTrue("HTML disables WebView MediaSession", builtHtml.contains("enableMediaSession: false"));
 
-        // (9) Full-Screen AOD: timestamps GONE, auto-brightness option works, double-tap button controls playback WITHOUT closing AOD!
+        // (9) Full-Screen AOD (9.5 A1A1 card layout): timestamps visible, auto-brightness option works, card button controls playback WITHOUT closing AOD!
         a.openAod(); idle(500);
         assertTrue("AOD open", a.aod.isOpen());
         try {
-            java.lang.reflect.Field tlF = AodOverlay.class.getDeclaredField("timeL");
-            java.lang.reflect.Field trF = AodOverlay.class.getDeclaredField("timeR");
+            java.lang.reflect.Field tlF = AodOverlay.class.getDeclaredField("elapsedTv");
+            java.lang.reflect.Field trF = AodOverlay.class.getDeclaredField("remainTv");
             java.lang.reflect.Field pbF = AodOverlay.class.getDeclaredField("playBtn");
             tlF.setAccessible(true); trF.setAccessible(true); pbF.setAccessible(true);
-            assertEquals("AOD timeL hidden", View.GONE, ((View) tlF.get(a.aod)).getVisibility());
-            assertEquals("AOD timeR hidden", View.GONE, ((View) trF.get(a.aod)).getVisibility());
+            assertEquals("AOD elapsedTv visible", View.VISIBLE, ((View) tlF.get(a.aod)).getVisibility());
+            assertEquals("AOD remainTv visible", View.VISIBLE, ((View) trF.get(a.aod)).getVisibility());
             View pBtn = (View) pbF.get(a.aod);
             // Set local mock track so Player.toggle() flips Player.playing cleanly without network
             Player.Track savedTr = Player.track;
             Player.playing = true;
-            long tNow = android.os.SystemClock.uptimeMillis();
-            for (int tap = 0; tap < 2; tap++) {
-                long ts = tNow + tap * 120L;
-                android.view.MotionEvent dn = android.view.MotionEvent.obtain(ts, ts, android.view.MotionEvent.ACTION_DOWN, pBtn.getWidth() / 2f, pBtn.getHeight() / 2f, 0);
-                android.view.MotionEvent up = android.view.MotionEvent.obtain(ts, ts + 25, android.view.MotionEvent.ACTION_UP, pBtn.getWidth() / 2f, pBtn.getHeight() / 2f, 0);
-                pBtn.dispatchTouchEvent(dn);
-                pBtn.dispatchTouchEvent(up);
-                dn.recycle(); up.recycle();
-            }
+            long ts = android.os.SystemClock.uptimeMillis();
+            android.view.MotionEvent dn = android.view.MotionEvent.obtain(ts, ts, android.view.MotionEvent.ACTION_DOWN, pBtn.getWidth() / 2f, pBtn.getHeight() / 2f, 0);
+            android.view.MotionEvent up = android.view.MotionEvent.obtain(ts, ts + 25, android.view.MotionEvent.ACTION_UP, pBtn.getWidth() / 2f, pBtn.getHeight() / 2f, 0);
+            pBtn.dispatchTouchEvent(dn);
+            pBtn.dispatchTouchEvent(up);
+            dn.recycle(); up.recycle();
             idle(200);
-            assertTrue("Double-tapping AOD play button keeps AOD open", a.aod.isOpen());
-            assertTrue("Double-tapping AOD play button toggled playing state", !Player.playing);
+            assertTrue("Tapping AOD play button keeps AOD open", a.aod.isOpen());
+            assertTrue("Tapping AOD play button toggled playing state", !Player.playing);
             Player.track = savedTr;
             Player.playing = true;
         } catch (Exception e) { throw new RuntimeException(e); }
@@ -2144,5 +2141,150 @@ public class PrismUiTest {
         } finally {
             writer.dispose();
         }
+    }
+
+    @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        assertEquals("9.5 A1A1", MainActivity.VERSION);
+        assertEquals("9.5 A1A2", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1A2", MainActivity.VERSION));
+
+        // 2) Per-source accent colors
+        android.content.SharedPreferences sp = MainActivity.prefs(app);
+        Ui.setAccentForSource(app, "local", "green");
+        Ui.setAccentForSource(app, "spotify", "blue");
+        Ui.setAccentForSource(app, "ytm", "pink");
+
+        // 4) Bluetooth sibilance mitigation in Bit-Perfect Assist
+        NpuAudio.testSupportedOverride = true;
+        sp.edit().putBoolean(NpuAudio.PREF_ON, true).putInt(NpuAudio.PREF_STRENGTH, 80)
+                .putInt(NpuAudio.PREF_AIR, 75).putInt(NpuAudio.PREF_VOCAL, 60).putBoolean(NpuAudio.PREF_BT_DEESS, true).commit();
+        float[] wiredGains = NpuAudio.computeBandGains(app, false);
+        float[] btGains = NpuAudio.computeBandGains(app, true);
+        assertTrue("4.8kHz sibilance band softened on BT", btGains[7] < wiredGains[7] - 1.2f);
+        assertTrue("8kHz brilliance band softened on BT", btGains[8] < wiredGains[8] - 1.2f);
+        for (float g : btGains) assertTrue("BT EQ gain capped safely <= 7.5dB", g <= 7.5f);
+        NpuAudio.testSupportedOverride = null;
+
+        // 3) Spotify repeat-one fixes (device_id in path + drift self-heal capped cleanly)
+        Spotify.init(sp);
+        Spotify.cooldownUntil = 0L;
+        Spotify.fixtures = req -> new org.json.JSONObject();
+        try {
+            Player.deviceId = "dev_test_123";
+            assertTrue(Player.repeatPath("track").contains("device_id=dev_test_123"));
+            sp.edit().putString("repeat", "track").commit();
+            SecureVault.put(sp, "refresh_token", "rt_dummy");
+            Player.Track tr = new Player.Track();
+            tr.id = "rep_t1"; tr.uri = "spotify:track:rep_t1"; tr.name = "Loop Song"; tr.artist = "Artist";
+            Player.track = tr;
+            Player.onSpotifyRepeatObserved("off");
+            assertEquals("track", Player.repeat);
+        } finally {
+            sp.edit().remove("refresh_token").commit();
+            Spotify.fixtures = null;
+        }
+
+        // 5) Unified Playlist JSON export + merge-import
+        UnifiedPlaylist.resetCacheForTest();
+        UnifiedPlaylist.Playlist upl = UnifiedPlaylist.create(app, "Mix A1A1", "Cross-source");
+        UnifiedPlaylist.Entry e1 = new UnifiedPlaylist.Entry();
+        e1.source = UnifiedPlaylist.SRC_SPOTIFY; e1.id = "sp1"; e1.uri = "spotify:track:sp1"; e1.title = "Song 1"; e1.artist = "A";
+        UnifiedPlaylist.Entry e2 = new UnifiedPlaylist.Entry();
+        e2.source = UnifiedPlaylist.SRC_YTM; e2.id = "yt1"; e2.uri = "ytm:track:dQw4w9WgXcQ"; e2.title = "Song 2"; e2.artist = "B";
+        UnifiedPlaylist.addEntry(app, upl.id, e1);
+        UnifiedPlaylist.addEntry(app, upl.id, e2);
+        String exported = UnifiedPlaylist.exportJson(app);
+        assertTrue(exported.contains("spotify:track:sp1"));
+        assertTrue(exported.contains("ytm:track:dQw4w9WgXcQ"));
+        UnifiedPlaylist.delete(app, upl.id);
+        int merged = UnifiedPlaylist.importJsonMerge(app, exported);
+        assertEquals(1, merged);
+        assertEquals(2, UnifiedPlaylist.get(app, upl.id).tracks.size());
+        // Re-importing same JSON must deduplicate without inflating tracks
+        assertEquals(1, UnifiedPlaylist.importJsonMerge(app, exported));
+        assertEquals(2, UnifiedPlaylist.get(app, upl.id).tracks.size());
+
+        // 8) YouTube Music multi-hash SAPISIDHASH & cookie merge hardening
+        String mergedCk = YouTubeMusic.mergeCookies("SAPISID=aaa; SID=1", "__Secure-1PAPISID=bbb; __Secure-3PAPISID=ccc");
+        String authHdr = YouTubeMusic.sapisidHash(mergedCk);
+        assertNotNull(authHdr);
+        assertTrue(authHdr.contains("SAPISIDHASH "));
+        assertTrue(authHdr.contains("SAPISID1PHASH "));
+        assertTrue(authHdr.contains("SAPISID3PHASH "));
+
+        // 1 & 2 & 7) UI & screenshot checks across Dimmed Landscape AOD, Bright Portrait AOD, Folded Cover AOD, Accent Settings & Recap
+        // Dimmed Landscape unfolded AOD
+        ActivityController<MainActivity> cLand = launch("ko-w840dp-h600dp-xhdpi");
+        MainActivity aLand = cLand.get();
+        fakeTrack();
+        Player.track.name = "Shake It Off";
+        Player.track.artist = "Taylor Swift";
+        Player.track.duration = 219000;
+        Player.progress = 42000;
+        for (Runnable r : new java.util.ArrayList<>(Player.trackListeners)) r.run();
+        sp.edit().putBoolean("aod_dim", true).commit();
+        aLand.openAod(); idle(500);
+        assertTrue(aLand.aod.isOpen());
+        shot(aLand, "a1a1_01_aod_dim_land");
+        aLand.onBackPressed(); idle(400);
+
+        // Bright Portrait unfolded AOD
+        ActivityController<MainActivity> cPort = launch("ko-w690dp-h841dp-xhdpi");
+        MainActivity aPort = cPort.get();
+        fakeTrack();
+        Player.track.name = "壱雫空";
+        Player.track.artist = "MyGO!!!!!";
+        Player.track.duration = 190000;
+        Player.progress = 55000;
+        for (Runnable r : new java.util.ArrayList<>(Player.trackListeners)) r.run();
+        sp.edit().putBoolean("aod_dim", false).commit();
+        aPort.openAod(); idle(500);
+        assertTrue(aPort.aod.isOpen());
+        shot(aPort, "a1a1_02_aod_bright_port");
+        aPort.onBackPressed(); idle(400);
+
+        // Bright Folded Cover AOD
+        ActivityController<MainActivity> cCov = launch("ko-w380dp-h610dp-xhdpi");
+        MainActivity aCov = cCov.get();
+        fakeTrack();
+        sp.edit().putBoolean("aod_dim", false).commit();
+        aCov.openAod(); idle(500);
+        shot(aCov, "a1a1_03_aod_bright_cover");
+        aCov.onBackPressed(); idle(400);
+
+        // Per-source accent switch & Appearance screenshot
+        ActivityController<MainActivity> cPhone = launch("ko-w390dp-h844dp-xxhdpi");
+        MainActivity aPhone = cPhone.get();
+        aPhone.setSource("local"); idle(300);
+        assertEquals(Ui.resolveAccent(app, "green"), Ui.ACCENT);
+        aPhone.setSource("ytm"); idle(300);
+        assertEquals(Ui.resolveAccent(app, "pink"), Ui.ACCENT);
+        aPhone.setSource("spotify"); idle(300);
+        assertEquals(Ui.resolveAccent(app, "blue"), Ui.ACCENT);
+        aPhone.onTab(3, false); idle(300);
+        aPhone.push(new Settings.AppearancePage(aPhone)); idle(500);
+        shot(aPhone, "a1a1_04_accent_per_source");
+
+        // Recap album covers (local seeded tracks -> RecapPage)
+        java.util.List<Player.Track> demo = new java.util.ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            Player.Track dt = new Player.Track();
+            dt.id = "loc_" + i; dt.uri = "content://media/external/audio/media/" + (100 + i);
+            dt.name = "Recap Track " + (i + 1); dt.artist = "Prism Artist " + (i + 1); dt.album = "Album " + (i + 1);
+            dt.duration = 200000L;
+            demo.add(dt);
+        }
+        Recap.seedForTest(app, demo);
+        aPhone.push(new Pages.RecapPage(aPhone, 2)); idle(600);
+        aPhone.currentPage().scroll.scrollTo(0, Ui.dp(280)); idle(200);
+        shot(aPhone, "a1a1_05_recap_covers");
+
+        // Restore defaults so sibling Robolectric tests start clean
+        sp.edit().remove("accent_color_local").remove("accent_color_spotify").remove("accent_color_ytm")
+                .remove("source").remove("aod_dim").remove("repeat").apply();
+        Ui.ACCENT = Ui.ACCENT_DEFAULT;
+        Player.deviceId = null;
+        Player.track = null;
     }
 }

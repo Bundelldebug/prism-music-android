@@ -231,10 +231,10 @@ final class YouTubeMusic {
                 if (completed[0]) return;
                 try {
                     CookieManager.getInstance().flush();
-                    String c1 = CookieManager.getInstance().getCookie("https://music.youtube.com");
-                    String c2 = CookieManager.getInstance().getCookie("https://www.youtube.com");
-                    String merged = (c1 != null && (c1.contains("SAPISID=") || c1.contains("__Secure-3PAPISID="))) ? c1 : (c2 != null ? c2 : "");
-                    if (merged.contains("SAPISID=") || merged.contains("__Secure-3PAPISID=")) {
+                    String merged = mergeCookies(
+                            CookieManager.getInstance().getCookie("https://music.youtube.com"),
+                            CookieManager.getInstance().getCookie("https://www.youtube.com"));
+                    if (merged.contains("SAPISID=") || merged.contains("__Secure-1PAPISID=") || merged.contains("__Secure-3PAPISID=")) {
                         completed[0] = true;
                         SharedPreferences sp = MainActivity.prefs(a);
                         SecureVault.put(sp, PREF_COOKIE, merged);
@@ -272,29 +272,68 @@ final class YouTubeMusic {
         wv.requestFocus(android.view.View.FOCUS_DOWN);
     }
 
-    private static String sapisidHash(String cookieStr) {
-        if (cookieStr == null || cookieStr.isEmpty()) return null;
-        String sid = extractCookie(cookieStr, "SAPISID");
-        if (sid == null) sid = extractCookie(cookieStr, "__Secure-3PAPISID");
+    static String mergeCookies(String... sources) {
+        Map<String, String> jar = new LinkedHashMap<>();
+        if (sources != null) {
+            for (String src : sources) {
+                if (src == null || src.trim().isEmpty()) continue;
+                for (String part : src.split(";")) {
+                    String p = part.trim();
+                    int eq = p.indexOf('=');
+                    if (eq <= 0) continue;
+                    String k = p.substring(0, eq).trim();
+                    String v = p.substring(eq + 1).trim();
+                    if (!k.isEmpty()) jar.put(k, v);
+                }
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> e : jar.entrySet()) {
+            if (sb.length() > 0) sb.append("; ");
+            sb.append(e.getKey()).append('=').append(e.getValue());
+        }
+        return sb.toString();
+    }
+
+    private static String sapisidHashPart(String scheme, String sid, long ts) throws Exception {
         if (sid == null || sid.isEmpty()) return null;
+        String raw = ts + " " + sid + " " + ORIGIN;
+        byte[] dig = MessageDigest.getInstance("SHA-1").digest(raw.getBytes(StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder(40);
+        for (byte b : dig) sb.append(String.format(Locale.US, "%02x", b));
+        return scheme + " " + ts + "_" + sb;
+    }
+
+    static String sapisidHash(String cookieStr) {
+        if (cookieStr == null || cookieStr.isEmpty()) return null;
         try {
             long ts = System.currentTimeMillis() / 1000L;
-            String raw = ts + " " + sid + " " + ORIGIN;
-            byte[] dig = MessageDigest.getInstance("SHA-1").digest(raw.getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder(40);
-            for (byte b : dig) sb.append(String.format(Locale.US, "%02x", b));
-            return "SAPISIDHASH " + ts + "_" + sb;
+            String s0 = extractCookie(cookieStr, "SAPISID");
+            String s1 = extractCookie(cookieStr, "__Secure-1PAPISID");
+            String s3 = extractCookie(cookieStr, "__Secure-3PAPISID");
+            StringBuilder out = new StringBuilder();
+            String h0 = sapisidHashPart("SAPISIDHASH", s0 != null ? s0 : s3, ts);
+            String h1 = sapisidHashPart("SAPISID1PHASH", s1, ts);
+            String h3 = sapisidHashPart("SAPISID3PHASH", s3, ts);
+            if (h0 != null) out.append(h0);
+            if (h1 != null) { if (out.length() > 0) out.append(' '); out.append(h1); }
+            if (h3 != null) { if (out.length() > 0) out.append(' '); out.append(h3); }
+            return out.length() == 0 ? null : out.toString();
         } catch (Exception e) {
             return null;
         }
     }
 
-    private static String extractCookie(String all, String name) {
-        String key = name + "=";
-        int idx = all.indexOf(key);
-        if (idx < 0) return null;
-        int end = all.indexOf(';', idx + key.length());
-        return (end < 0 ? all.substring(idx + key.length()) : all.substring(idx + key.length(), end)).trim();
+    static String extractCookie(String all, String name) {
+        if (all == null || name == null) return null;
+        for (String part : all.split(";")) {
+            String p = part.trim();
+            int eq = p.indexOf('=');
+            if (eq > 0 && p.substring(0, eq).trim().equals(name)) {
+                return p.substring(eq + 1).trim();
+            }
+        }
+        return null;
     }
 
     // ---------------------------------------------------------------- InnerTube requests
@@ -312,36 +351,59 @@ final class YouTubeMusic {
     }
 
     private static JSONObject postJson(String url, JSONObject body, String userAgent, boolean sendAuth) throws Exception {
+        return postJsonInner(url, body, userAgent, sendAuth, true);
+    }
+
+    private static JSONObject postJsonInner(String url, JSONObject body, String userAgent, boolean sendAuth, boolean allowRetry) throws Exception {
         HttpURLConnection c = YtmVpn.openConnection(url);
-        c.setInstanceFollowRedirects(false);
-        c.setRequestMethod("POST");
-        c.setConnectTimeout(7000);
-        c.setReadTimeout(12000);
-        c.setDoOutput(true);
-        c.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-        c.setRequestProperty("Origin", ORIGIN);
-        c.setRequestProperty("X-Origin", ORIGIN);
-        c.setRequestProperty("Referer", ORIGIN + "/");
-        c.setRequestProperty("X-YouTube-Client-Name", "67");
-        c.setRequestProperty("X-YouTube-Client-Version", "1.20250317.01.00");
-        if (userAgent != null) c.setRequestProperty("User-Agent", userAgent);
-        if (sendAuth && app != null) {
-            String ck = cookie(app);
-            if (!ck.isEmpty()) {
-                c.setRequestProperty("Cookie", ck);
-                c.setRequestProperty("X-Goog-AuthUser", "0");
-                String auth = sapisidHash(ck);
-                if (auth != null) c.setRequestProperty("Authorization", auth);
+        try {
+            c.setInstanceFollowRedirects(false);
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(7000);
+            c.setReadTimeout(12000);
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            c.setRequestProperty("Origin", ORIGIN);
+            c.setRequestProperty("X-Origin", ORIGIN);
+            c.setRequestProperty("Referer", ORIGIN + "/");
+            c.setRequestProperty("X-YouTube-Client-Name", "67");
+            c.setRequestProperty("X-YouTube-Client-Version", "1.20250317.01.00");
+            if (userAgent != null) c.setRequestProperty("User-Agent", userAgent);
+            String ckUsed = "";
+            if (sendAuth && app != null) {
+                ckUsed = cookie(app);
+                if (!ckUsed.isEmpty()) {
+                    c.setRequestProperty("Cookie", ckUsed);
+                    c.setRequestProperty("X-Goog-AuthUser", "0");
+                    String auth = sapisidHash(ckUsed);
+                    if (auth != null) c.setRequestProperty("Authorization", auth);
+                }
             }
+            byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+            try (OutputStream os = c.getOutputStream()) { os.write(bytes); }
+            int code = c.getResponseCode();
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            String txt = in == null ? "" : Spotify.read(in);
+            if ((code == 401 || code == 403) && sendAuth && allowRetry) {
+                if (app != null) {
+                    try {
+                        CookieManager cm = CookieManager.getInstance();
+                        String fresh = mergeCookies(ckUsed, cm.getCookie("https://music.youtube.com"), cm.getCookie("https://www.youtube.com"));
+                        if (!fresh.isEmpty() && !fresh.equals(ckUsed)) {
+                            SecureVault.put(MainActivity.prefs(app), PREF_COOKIE, fresh);
+                            return postJsonInner(url, body, userAgent, true, false);
+                        }
+                    } catch (Throwable ignored) {}
+                }
+                if (url.contains("browse") || url.contains("search")) {
+                    return postJsonInner(url, body, userAgent, false, false);
+                }
+            }
+            if (code >= 400 || txt.isEmpty()) return null;
+            return new JSONObject(txt);
+        } finally {
+            c.disconnect();
         }
-        byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
-        try (OutputStream os = c.getOutputStream()) { os.write(bytes); }
-        int code = c.getResponseCode();
-        InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
-        String txt = in == null ? "" : Spotify.read(in);
-        c.disconnect();
-        if (code >= 400 || txt.isEmpty()) return null;
-        return new JSONObject(txt);
     }
 
     // ---------------------------------------------------------------- Catalog: Home / Charts / Search

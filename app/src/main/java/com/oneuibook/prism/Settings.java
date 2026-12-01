@@ -291,7 +291,12 @@ final class Settings {
 
     // ------------------------------------------------------------------ appearance
     static final class AppearancePage extends Sub {
-        AppearancePage(MainActivity m) { super(m, R.string.set_appearance); }
+        private String accentEditSource;
+
+        AppearancePage(MainActivity m) {
+            super(m, R.string.set_appearance);
+            accentEditSource = MainActivity.source(m);
+        }
 
         @Override void build() {
             MainActivity m = main;
@@ -315,11 +320,11 @@ final class Settings {
             });
             content.addView(sg, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.style_note)));
-            // accent color palette (8 presets including system dynamic color)
+            // accent color palette (8 presets per source including system dynamic color)
             Widgets.Group cg = new Widgets.Group(m, m.getString(R.string.set_accent));
             cg.card.addView(buildAccentPicker(m), Widgets.MW);
             content.addView(cg, Widgets.MW);
-            content.addView(Widgets.caption(m, m.getString(R.string.accent_note)));
+            content.addView(Widgets.caption(m, m.getString(R.string.accent_per_source_note)));
             // app launcher icon switcher (new Rainbow Prism default vs Classic Prism)
             Widgets.Group ig = new Widgets.Group(m, m.getString(R.string.set_app_icon));
             ig.card.addView(buildIconPicker(m), Widgets.MW);
@@ -460,10 +465,56 @@ final class Settings {
         }
 
         private View buildAccentPicker(MainActivity m) {
-            String curKey = Ui.accentKey(MainActivity.prefs(m));
+            android.content.SharedPreferences prefs = MainActivity.prefs(m);
+            if (accentEditSource == null || accentEditSource.isEmpty()) accentEditSource = MainActivity.source(m);
+            final String editSource = accentEditSource;
+            String curKey = Ui.accentKey(prefs, editSource);
             LinearLayout grid = new LinearLayout(m);
             grid.setOrientation(LinearLayout.VERTICAL);
-            grid.setPadding(Ui.dp(10), Ui.dp(14), Ui.dp(10), Ui.dp(10));
+            grid.setPadding(Ui.dp(10), Ui.dp(12), Ui.dp(10), Ui.dp(10));
+
+            // 3-way per-source segmented selector (Local / Spotify / YT Music) with live color dots
+            LinearLayout srcRow = new LinearLayout(m);
+            srcRow.setOrientation(LinearLayout.HORIZONTAL);
+            srcRow.setPadding(Ui.dp(4), Ui.dp(2), Ui.dp(4), Ui.dp(12));
+            String[][] srcs = {
+                    {"local", m.getString(R.string.source_local)},
+                    {"spotify", "Spotify"},
+                    {"ytm", "YT Music"}
+            };
+            for (int s = 0; s < srcs.length; s++) {
+                final String sk = srcs[s][0];
+                final boolean sSel = sk.equals(editSource);
+                int srcCol = Ui.resolveAccent(m, Ui.accentKey(prefs, sk));
+                LinearLayout pill = new LinearLayout(m);
+                pill.setOrientation(LinearLayout.HORIZONTAL);
+                pill.setGravity(android.view.Gravity.CENTER);
+                pill.setPadding(Ui.dp(8), Ui.dp(8), Ui.dp(8), Ui.dp(8));
+                android.graphics.drawable.GradientDrawable bg = Ui.round(sSel ? Ui.alpha(srcCol, Ui.dark ? 0.24f : 0.14f) : Ui.chip(), 100);
+                if (sSel) bg.setStroke(Math.max(1, Ui.dp(1.4f)), srcCol);
+                pill.setBackground(bg);
+
+                View dot = new View(m);
+                dot.setBackground(Ui.round(srcCol, 100));
+                pill.addView(dot, new LinearLayout.LayoutParams(Ui.dp(9), Ui.dp(9)));
+
+                TextView stv = Ui.text(m, srcs[s][1], 12f, sSel ? Ui.bold : Ui.medium, sSel ? Ui.text() : Ui.text2());
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                tlp.leftMargin = Ui.dp(6);
+                pill.addView(stv, tlp);
+
+                pill.setOnClickListener(v -> {
+                    if (sk.equals(accentEditSource)) return;
+                    accentEditSource = sk;
+                    rebuild();
+                });
+                Ui.press(pill, 0.95f);
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (s > 0) plp.leftMargin = Ui.dp(6);
+                srcRow.addView(pill, plp);
+            }
+            grid.addView(srcRow, Widgets.MW);
+
             int cols = 4;
             LinearLayout row = null;
             for (int i = 0; i < Ui.ACCENT_KEYS.length; i++) {
@@ -505,10 +556,10 @@ final class Settings {
                 cell.addView(lbl, llp);
 
                 cell.setOnClickListener(v -> {
-                    if (key.equals(Ui.accentKey(MainActivity.prefs(m)))) return;
-                    MainActivity.prefs(m).edit().putString("accent_color", key).apply();
-                    Ui.ACCENT = Ui.resolveAccent(m, key);
-                    m.refreshAppearance();
+                    if (key.equals(Ui.accentKey(MainActivity.prefs(m), editSource))) return;
+                    Ui.setAccentForSource(m, editSource, key);
+                    if (editSource.equals(MainActivity.source(m))) m.refreshAppearance();
+                    else rebuild();
                 });
                 Ui.press(cell, 0.92f);
                 row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -995,10 +1046,15 @@ final class Settings {
             BitPerfectAssistPage.addTuningSlider(tg, m, R.string.bpa_bass, NpuAudio.PREF_BASS, NpuAudio.bass(m), supported && active, curveView);
             BitPerfectAssistPage.addTuningSlider(tg, m, R.string.bpa_space, NpuAudio.PREF_SPACE, NpuAudio.space(m), supported && active, curveView);
             if (supported) {
+                toggleRow(tg, Icons.HEADPHONES, m.getString(R.string.bpa_bt_deess), NpuAudio.PREF_BT_DEESS, true, () -> {
+                    NpuAudio.apply(m, true);
+                    curveView.invalidate();
+                });
                 toggleRow(tg, Icons.WAVE, m.getString(R.string.bpa_limiter), NpuAudio.PREF_LIMITER, true, () -> NpuAudio.apply(m, true));
                 toggleRow(tg, Icons.DEVICE, m.getString(R.string.bpa_per_device), NpuAudio.PREF_PER_DEVICE, true, null);
             }
             content.addView(tg, Widgets.MW);
+            if (supported) content.addView(Widgets.caption(m, m.getString(R.string.bpa_bt_deess_sub)));
         }
 
         @Override protected void onDetachedFromWindow() {

@@ -49,6 +49,7 @@ final class NpuAudio {
     static final String PREF_LIMITER = "npu_limiter";
     static final String PREF_PER_DEVICE = "npu_per_device";
     static final String PREF_HIRES_GLOW = "hires_glow";
+    static final String PREF_BT_DEESS = "npu_bt_deess";
 
     static final int VENDOR_QUALCOMM = 0, VENDOR_MEDIATEK = 1, VENDOR_SAMSUNG = 2, VENDOR_GOOGLE = 3;
 
@@ -306,6 +307,8 @@ final class NpuAudio {
     static boolean enabled(Context c) { return isSupported() && MainActivity.prefs(c).getBoolean(PREF_ON, false); }
     static boolean glowEnabled(Context c) { return MainActivity.prefs(c).getBoolean(PREF_HIRES_GLOW, true); }
     static boolean perDevice(Context c) { return MainActivity.prefs(c).getBoolean(PREF_PER_DEVICE, true); }
+    static boolean btDeEssEnabled(Context c) { return c == null || MainActivity.prefs(c).getBoolean(PREF_BT_DEESS, true); }
+    static boolean isBluetoothOutput(Context c) { return c != null && AudioInfo.current(c).isBt; }
 
     static void setEnabled(Context c, boolean on) {
         if (!isSupported()) on = false;
@@ -417,8 +420,12 @@ final class NpuAudio {
         return c.getString(R.string.npu_supported, name);
     }
 
-    /** Computes the 12-band Pre-EQ gain curve (dB) from current sliders + harmonic voicing mode. */
+    /** Computes the 12-band Pre-EQ gain curve (dB) with automatic Bluetooth sibilance mitigation when BT is active. */
     static float[] computeBandGains(Context c) {
+        return computeBandGains(c, isBluetoothOutput(c) && btDeEssEnabled(c));
+    }
+
+    static float[] computeBandGains(Context c, boolean btSmooth) {
         float str = strength(c) / 100f;
         float airK = (air(c) / 100f) * str;
         float vocK = (vocal(c) / 100f) * str;
@@ -426,7 +433,7 @@ final class NpuAudio {
         String hm = harmonics(c);
         boolean crystal = "crystal".equals(hm);
         boolean tube = "tube".equals(hm);
-        float airMul = crystal ? 1.32f : (tube ? 0.65f : 1.0f);
+        float airMul = crystal ? (btSmooth ? 1.06f : 1.18f) : (tube ? 0.65f : 1.0f);
         float warmAdd = tube ? (2.6f * str) : (crystal ? -1.1f * str : 0f);
         // Oversampling filter voicing (Sharp / Slow / Minimum Phase) & headphone crossfeed low-mid compensation
         String flt = BitPerfect.filter(c);
@@ -434,23 +441,33 @@ final class NpuAudio {
         float flt20 = "slow".equals(flt) ? -1.8f : ("min".equals(flt) ? 0.35f : 0.4f);
         float xfeedWarm = BitPerfect.crossfeed(c) ? 0.65f : 0f;
         float ditherAir = "ns".equals(BitPerfect.dither(c)) ? 0.45f : 0f;
-        return new float[]{
-                clampDb(6.8f * basK + (tube ? 1.0f * str : 0f)),     // 45 Hz sub-bass
-                clampDb(5.2f * basK + warmAdd * 0.4f + xfeedWarm),    // 90 Hz punch bass
-                clampDb(1.8f * basK + warmAdd + xfeedWarm * 0.8f),    // 180 Hz warmth
-                clampDb(-1.4f * str + warmAdd * 0.7f),                // 360 Hz mud cut / tube body
-                clampDb(-0.6f * str + warmAdd * 0.35f),               // 700 Hz clean low-mid
-                clampDb(1.8f * vocK),                                 // 1.4 kHz vocal body
-                clampDb(4.8f * vocK),                                 // 2.8 kHz vocal presence
-                clampDb(5.4f * vocK + (crystal ? 0.8f * str : 0f)),   // 4.8 kHz clarity
-                clampDb(5.2f * airK * airMul),                        // 8 kHz brilliance
-                clampDb(6.8f * airK * airMul + ditherAir),            // 12 kHz air
-                clampDb(7.8f * airK * airMul + flt16 + ditherAir),    // 16 kHz ultra-air
-                clampDb(6.2f * airK * airMul + flt20)                 // 20 kHz harmonic sheen
-        };
+
+        float g45 = clampDb(6.8f * basK + (tube ? 1.0f * str : 0f));
+        float g90 = clampDb(5.2f * basK + warmAdd * 0.4f + xfeedWarm);
+        float g180 = clampDb(1.8f * basK + warmAdd + xfeedWarm * 0.8f);
+        float g360 = clampDb(-1.4f * str + warmAdd * 0.7f);
+        float g700 = clampDb(-0.6f * str + warmAdd * 0.35f);
+        float g1400 = clampDb(1.8f * vocK);
+        float g2800 = clampDb(4.0f * vocK);
+        float g4800 = clampDb(3.8f * vocK + (crystal ? 0.5f * str : 0f));
+        float g8000 = clampDb(4.0f * airK * airMul);
+        float g12k = clampDb(5.6f * airK * airMul + ditherAir);
+        float g16k = clampDb(6.4f * airK * airMul + flt16 + ditherAir);
+        float g20k = clampDb(5.2f * airK * airMul + flt20);
+
+        // Bluetooth SBC/AAC/SSC & TWS drivers commonly peak in 4.8–10 kHz: gently de-ess sibilance ("S/SH/CH")
+        if (btSmooth) {
+            g2800 = clampDb(g2800 * 0.78f);
+            g4800 = clampDb(g4800 * 0.32f - 1.35f * str);
+            g8000 = clampDb(g8000 * 0.38f - 0.90f * str);
+            g12k = clampDb(g12k * 0.58f);
+            g16k = clampDb(g16k * 0.60f);
+            g20k = clampDb(g20k * 0.58f);
+        }
+        return new float[]{g45, g90, g180, g360, g700, g1400, g2800, g4800, g8000, g12k, g16k, g20k};
     }
 
-    private static float clampDb(float db) { return Math.max(-6f, Math.min(9.5f, db)); }
+    private static float clampDb(float db) { return Math.max(-6f, Math.min(7.5f, db)); }
 
     static void attachLocalSession(Context c, int audioSessionId) {
         localSession = audioSessionId;
@@ -465,12 +482,14 @@ final class NpuAudio {
      *    and verifies {@code setEnabled(true) == AudioEffect.SUCCESS}.
      * 2) If DynamicsProcessing is unavailable or rejected on the target session, automatically attaches a
      *    5-band Equalizer + BassBoost + LoudnessEnhancer native DSP fallback chain so audible changes are real.
-     * 3) During A/B bypassHold, immediately toggles all native effects off (0ms) without tearing down sessions.
+     * 3) Only enables SpotifyWeb Web Audio post-processing when native Android DSP is unavailable, avoiding double treble stacking.
+     * 4) During A/B bypassHold, immediately toggles all native effects off (0ms) without tearing down sessions.
      */
     static void apply(Context c, boolean immediateWeb) {
         if (c == null) return;
         syncPerDevice(c);
         boolean want = enabled(c) && !bypassHold && BitPerfect.activeRate <= 0;
+        boolean btSmooth = isBluetoothOutput(c) && btDeEssEnabled(c);
         float str = strength(c) / 100f;
         float airK = (air(c) / 100f) * str;
         float dynK = (dyn(c) / 100f) * str;
@@ -479,21 +498,16 @@ final class NpuAudio {
         float spcK = (space(c) / 100f) * str;
         boolean limOn = limiter(c);
 
-        long now = android.os.SystemClock.uptimeMillis();
-        if (immediateWeb || now - lastWebApplyMs >= 45) {
-            lastWebApplyMs = now;
-            SpotifyWeb.setNpuEnhancer(want && !Player.local(), 6.8f * airK, 4.8f * vocK, 5.8f * basK, dynK);
-        }
-
         if (!want) {
             setAllFxEnabled(false);
             if (!bypassHold) release();
+            SpotifyWeb.setNpuEnhancer(false, 0f, 0f, 0f, 0f);
             return;
         }
         int targetSession = (Player.local() && localSession > 0) ? localSession : 0;
         if (dpSession != -1 && dpSession != targetSession) release();
 
-        float[] gains = computeBandGains(c);
+        float[] gains = computeBandGains(c, btSmooth);
         boolean ok = false;
         StringBuilder eng = new StringBuilder();
 
@@ -521,12 +535,15 @@ final class NpuAudio {
                 }
                 dp.setPreEqAllChannelsTo(preEq);
 
-                DynamicsProcessing.Mbc mbc = new DynamicsProcessing.Mbc(true, dynK > 0.01f, mbcCut.length);
+                DynamicsProcessing.Mbc mbc = new DynamicsProcessing.Mbc(true, dynK > 0.01f || btSmooth, mbcCut.length);
                 for (int i = 0; i < mbcCut.length; i++) {
-                    float ratio = 1f + (i >= 2 ? 0.65f : 0.35f) * dynK;
-                    float postGain = (i >= 2 ? 2.6f : 1.1f) * dynK;
+                    float ratio = 1f + (i >= 2 ? (btSmooth ? 0.35f : 0.50f) : 0.35f) * dynK;
+                    float postGain = (i >= 2 ? (btSmooth ? 0.75f : 1.50f) : 1.1f) * dynK;
+                    float attackMs = (btSmooth && i == 2) ? 1.5f : 2.5f;
+                    float threshDb = (btSmooth && i == 2) ? -18f : -22f;
+                    float ratioOut = (btSmooth && i == 2) ? Math.max(ratio, 1.35f) : ratio;
                     mbc.setBand(i, new DynamicsProcessing.MbcBand(
-                            dynK > 0.01f, mbcCut[i], 2.5f, 55f, ratio, -22f, 6f, -65f, 1f + 0.35f * dynK, 0f, postGain));
+                            dynK > 0.01f || (btSmooth && i == 2), mbcCut[i], attackMs, 55f, ratioOut, threshDb, 6f, -65f, 1f + 0.30f * dynK, 0f, postGain));
                 }
                 dp.setMbcAllChannelsTo(mbc);
 
@@ -551,6 +568,16 @@ final class NpuAudio {
         // Path B: Universal native fallback (Equalizer + BassBoost + LoudnessEnhancer)
         if (!ok) {
             ok = applyFallbackFx(targetSession, gains, basK, dynK, eng);
+        }
+
+        // Only engage SpotifyWeb Web Audio post-processing when native Android DSP is unavailable, avoiding double treble stacking!
+        long now = android.os.SystemClock.uptimeMillis();
+        if (immediateWeb || now - lastWebApplyMs >= 45) {
+            lastWebApplyMs = now;
+            boolean needWeb = !Player.local() && !ok;
+            float webAir = (btSmooth ? 3.2f : 5.4f) * airK;
+            float webVoc = (btSmooth ? 2.8f : 4.2f) * vocK;
+            SpotifyWeb.setNpuEnhancer(needWeb, webAir, webVoc, 5.8f * basK, dynK);
         }
 
         // Virtualizer stereo soundstage width (works alongside both Path A and Path B)
@@ -686,6 +713,11 @@ final class NpuAudio {
         private final TextPaint lblP = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final TextPaint badgeP = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final Path curve = new Path(), area = new Path();
+        private final android.graphics.DashPathEffect dashFx;
+        private LinearGradient fillGrad;
+        private float fillW, fillH;
+        private int fillCol;
+        private boolean fillOn;
 
         CurveView(Context c) {
             super(c);
@@ -693,6 +725,7 @@ final class NpuAudio {
             gridP.setStrokeWidth(Math.max(1f, Ui.dpf(0.7f)));
             zeroP.setStyle(Paint.Style.STROKE);
             zeroP.setStrokeWidth(Math.max(1f, Ui.dpf(1.0f)));
+            dashFx = new android.graphics.DashPathEffect(new float[]{Ui.dpf(6), Ui.dpf(4)}, 0);
             zeroP.setPathEffect(new android.graphics.DashPathEffect(new float[]{Ui.dpf(4), Ui.dpf(4)}, 0));
             lineP.setStyle(Paint.Style.STROKE);
             lineP.setStrokeWidth(Ui.dpf(2.6f));
@@ -767,12 +800,16 @@ final class NpuAudio {
             area.close();
 
             int col = bypassing ? 0xFFFF9F0A : (on ? Ui.ACCENT : Ui.text3());
-            fillP.setShader(new LinearGradient(0, padT, 0, padT + gh,
-                    Ui.alpha(col, on ? 0.34f : 0.12f), 0x00000000, Shader.TileMode.CLAMP));
+            if (fillGrad == null || fillW != gw || fillH != gh || fillCol != col || fillOn != on) {
+                fillW = gw; fillH = gh; fillCol = col; fillOn = on;
+                fillGrad = new LinearGradient(0, padT, 0, padT + gh,
+                        Ui.alpha(col, on ? 0.34f : 0.12f), 0x00000000, Shader.TileMode.CLAMP);
+            }
+            fillP.setShader(fillGrad);
             c.drawPath(area, fillP);
             fillP.setShader(null);
             lineP.setColor(on || bypassing ? col : Ui.alpha(col, 0.55f));
-            lineP.setPathEffect(bypassing ? new android.graphics.DashPathEffect(new float[]{Ui.dpf(6), Ui.dpf(4)}, 0) : null);
+            lineP.setPathEffect(bypassing ? dashFx : null);
             c.drawPath(curve, lineP);
             lineP.setPathEffect(null);
 

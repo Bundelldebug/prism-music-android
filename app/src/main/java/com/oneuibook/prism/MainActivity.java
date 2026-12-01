@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5.31";
+    static final String VERSION = "9.5 A1A1";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -126,13 +126,22 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             return WindowInsets.CONSUMED;
         });
 
-        // glass surfaces re-sample the backdrop every frame something changed underneath them
+        // glass surfaces re-sample the backdrop only when its content/version/scroll actually changed
         root.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            private Page lastPage;
+            private int lastScrollY = Integer.MIN_VALUE;
+            private long lastBackdropVer = -1L;
+
             @Override public boolean onPreDraw() {
-                updateScrollChrome(currentPage());
-                // heat fix: glass re-samples the page only on frames where the page actually changed
-                // (or while chrome is animating), instead of every frame anything on screen moves
-                boolean pageChanged = backdrop.isDirty();
+                Page cur = currentPage();
+                int sy = cur != null ? cur.scroll.getScrollY() : 0;
+                if (cur != lastPage || sy != lastScrollY) {
+                    lastPage = cur;
+                    lastScrollY = sy;
+                    if (cur != null) updateScrollChrome(cur);
+                }
+                boolean pageChanged = backdrop.version != lastBackdropVer || backdrop.isDirty();
+                lastBackdropVer = backdrop.version;
                 if (pageChanged || header.animating()) header.invalidate();
                 if (dock.getVisibility() == View.VISIBLE && (pageChanged || dock.animating())) dock.invalidate();
                 for (int i = 0; i < root.getChildCount(); i++) {
@@ -778,6 +787,23 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     // ------------------------------------------------------------------ custom album & playlist covers
     private String coverAlbum;
     private java.util.function.Consumer<Uri> playlistCoverCb;
+    private Runnable unifiedImportCb;
+
+    void exportUnifiedPlaylists() {
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json")
+                .putExtra(Intent.EXTRA_TITLE, "prism_unified_playlists.json");
+        try { startActivityForResult(i, 79); } catch (Exception e) { Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show(); }
+    }
+
+    void importUnifiedPlaylists(Runnable onDone) {
+        unifiedImportCb = onDone;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+        try { startActivityForResult(i, 80); } catch (Exception e) { Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show(); }
+    }
 
     void pickCover(String albumKey) {
         coverAlbum = albumKey;
@@ -799,6 +825,54 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             java.util.function.Consumer<Uri> cb = playlistCoverCb;
             playlistCoverCb = null;
             cb.accept(data.getData());
+            return;
+        }
+        if (code == 79) {
+            final Uri outUri = data.getData();
+            Spotify.IO.execute(() -> {
+                boolean ok = false;
+                try (java.io.OutputStream os = getContentResolver().openOutputStream(outUri)) {
+                    if (os != null) {
+                        os.write(UnifiedPlaylist.exportJson(this).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        ok = true;
+                    }
+                } catch (Throwable ignored) {}
+                final boolean fok = ok;
+                Spotify.MAIN.post(() -> Toast.makeText(this, fok ? R.string.upl_export_ok : R.string.action_failed, Toast.LENGTH_SHORT).show());
+            });
+            return;
+        }
+        if (code == 80) {
+            final Uri inUri = data.getData();
+            final Runnable doneCb = unifiedImportCb;
+            unifiedImportCb = null;
+            Spotify.IO.execute(() -> {
+                int merged = 0;
+                try (java.io.InputStream is = getContentResolver().openInputStream(inUri)) {
+                    if (is != null) {
+                        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[16384];
+                        int n, tot = 0;
+                        while ((n = is.read(buf)) > 0) {
+                            tot += n;
+                            if (tot > 4 * 1024 * 1024) break;
+                            bos.write(buf, 0, n);
+                        }
+                        if (tot <= 4 * 1024 * 1024) {
+                            merged = UnifiedPlaylist.importJsonMerge(this, bos.toString("UTF-8"));
+                        }
+                    }
+                } catch (Throwable ignored) {}
+                final int fm = merged;
+                Spotify.MAIN.post(() -> {
+                    if (fm > 0) {
+                        Toast.makeText(this, getString(R.string.upl_import_ok, fm), Toast.LENGTH_SHORT).show();
+                        if (doneCb != null) doneCb.run();
+                    } else {
+                        Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show();
+                    }
+                });
+            });
             return;
         }
         if (code != 77 || coverAlbum == null) return;
@@ -823,6 +897,10 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     void setSource(String s) {
         prefs(this).edit().putString("source", s).apply();
+        Ui.syncAccent(this);
+        if (np != null) np.applyStyle();
+        if (dock != null) { dock.select(tab, false); dock.invalidate(); }
+        if (header != null) header.invalidate();
         if ("local".equals(s) && !LocalMusic.hasPermission(this)) LocalMusic.requestPermission(this);
         // not read yet (e.g. permission granted after start): read it now and show it as soon as it is in
         else if ("local".equals(s) && !LocalMusic.loaded) LocalMusic.load(this, () -> { if (isLocalSource()) reloadAll(); });
@@ -911,27 +989,34 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         }
         Page cur = currentPage();
         int keepY = cur == null ? 0 : cur.scroll.getScrollY();
-        for (NavStack s : tabs) {
+        for (int i = 0; i < tabs.length; i++) {
+            NavStack s = tabs[i];
             if (s == null) continue;
             for (Page p : s.stack) {
                 p.setGrouped(p.grouped);
-                p.rebuild();
+                if (i == tab && p == s.top()) p.rebuild();
+                else p.markDirty();
             }
         }
         if (searchPage != null) {
             searchPage.setGrouped(searchPage.grouped);
-            searchPage.rebuild();
+            if (searching) searchPage.rebuild();
+            else searchPage.markDirty();
         }
         if (cur != null && keepY > 0) cur.scroll.post(() -> cur.scroll.scrollTo(0, keepY));
     }
 
     void reloadAll() {
-        for (NavStack s : tabs) {
+        for (int i = 0; i < tabs.length; i++) {
+            NavStack s = tabs[i];
+            if (s == null) continue;
             while (s.stack.size() > 1) { Page p = s.stack.remove(s.stack.size() - 1); s.removeView(p); }
             s.top().setTranslationX(0);
             s.top().setAlpha(1f);
-            s.top().rebuild();
+            if (i == tab) s.top().rebuild();
+            else s.top().markDirty();
         }
+        if (searchPage != null && !searching) searchPage.markDirty();
         if (sidebar != null) sidebar.buildLibrary();
         syncHeader();
     }
@@ -939,16 +1024,24 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     /** Refreshes the content tabs but leaves any stack showing settings where it is (a settings toggle must not throw
      *  the user back to the settings root). */
     void reloadContent() {
-        for (NavStack s : tabs) {
+        for (int i = 0; i < tabs.length; i++) {
+            NavStack s = tabs[i];
+            if (s == null) continue;
             boolean inSettings = false;
             for (Page p : s.stack) if (p instanceof Settings.SettingsPage || p instanceof Settings.Sub) { inSettings = true; break; }
             if (inSettings) continue;
             while (s.stack.size() > 1) { Page p = s.stack.remove(s.stack.size() - 1); s.removeView(p); }
             s.top().setTranslationX(0);
             s.top().setAlpha(1f);
-            s.top().rebuild();
+            if (i == tab) s.top().rebuild();
+            else s.top().markDirty();
         }
         syncHeader();
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        Img.trimMemory(level);
     }
 
     // ------------------------------------------------------------------ actions
@@ -1381,10 +1474,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (!Spotify.loggedIn() || trackUri == null || trackUri.isEmpty()) { Player.toast(R.string.login_needed); return; }
         Spotify.IO.execute(() -> {
             JSONObject res = null;
-            try { res = Spotify.call("GET", "/me/playlists?limit=50", null); }
-            catch (Exception e) {
-                try { res = Spotify.callCached("/me/playlists?limit=50"); } catch (Exception ignored) {}
-            }
+            try { res = Spotify.callCached("/me/playlists?limit=50"); } catch (Exception ignored) {}
             final JSONObject o = res;
             Spotify.MAIN.post(() -> {
                 if (o == null) { Player.toast(R.string.load_failed); return; }
