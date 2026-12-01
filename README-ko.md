@@ -33,11 +33,11 @@ Java · Android 12+ · AGSL Liquid Glass · 공용 플레이리스트 · 비트�
 
 </div>
 
-> 위 다섯 장은 실기기 촬영 화면이며, 아래 `9.5 A1A2` 신규 기능·폴더블/태블릿·위젯 이미지는 Robolectric 테스트(`PrismUiTest`) 환경에서 예시 곡으로 렌더링한 캡처입니다. `9.5 A1A2`의 실기기 블루투스 연동 및 런처 위젯 배치는 아직 확인하지 못했습니다.
+> 위 다섯 장은 실기기 촬영 화면이며, 아래 `9.5 A1A3` 신규 기능·폴더블/태블릿·위젯 이미지는 Robolectric 테스트(`PrismUiTest`) 환경에서 예시 곡으로 렌더링한 캡처입니다. `9.5 A1A3`의 실기기 HWUI 리퀴드 글래스 복구, 블루투스 기기 매칭 및 런처 위젯 배치는 실기기에서 확인하지 못했습니다.
 
 ## 차례
 
-[주요 기능](#주요-기능) · [9.5 A1A2 플랫폼 배지 및 블루투스 아이콘](#95-a1a2-플랫폼-배지-및-블루투스-아이콘) · [홈 화면 위젯](#홈-화면-위젯) · [설치](#설치) · [음악 서비스 연결](#음악-서비스-연결) · [개인정보와 네트워크](#개인정보와-네트워크) · [빌드](#빌드)
+[주요 기능](#주요-기능) · [9.5 A1A3 플랫폼 배지 및 블루투스 아이콘](#95-a1a3-플랫폼-배지-및-블루투스-아이콘) · [홈 화면 위젯](#홈-화면-위젯) · [설치](#설치) · [음악 서비스 연결](#음악-서비스-연결) · [개인정보와 네트워크](#개인정보와-네트워크) · [빌드](#빌드)
 
 ## 주요 기능
 
@@ -50,7 +50,7 @@ Java · Android 12+ · AGSL Liquid Glass · 공용 플레이리스트 · 비트�
 - **멀티 가사 & 번역**: LRCLIB · NetEase(단어 단위 YRC/번역) · QQ · Kugou · SimpMusic · Musixmatch · 나무위키(가사 문단 정밀 추출) · lyrics.ovh와 선택적 기계 번역(기기 내 번역/DeepL/Google/Papago)을 지원합니다.
 - **Hi-Res & 비트퍼펙트 어시스트**: Bluetooth/USB DAC 코덱·샘플레이트 실시간 표시, Android 14+ USB DAC 비트퍼펙트, 10밴드 EQ, 주요 칩셋 NPU **비트퍼펙트 어시스트**([미리보기](docs/images/bitperfect-assist.png))를 제공합니다.
 
-### 9.5 A1A2 플랫폼 배지 및 블루투스 아이콘
+### 9.5 A1A3 플랫폼 배지 및 블루투스 아이콘
 
 <table>
 <tr>
@@ -60,7 +60,7 @@ Java · Android 12+ · AGSL Liquid Glass · 공용 플레이리스트 · 비트�
 <td width="25%"><img src="docs/images/aod-fullscreen.png" alt="전체 화면 OLED AOD"></td>
 </tr>
 <tr>
-<td align="center">접힌 미니 플레이어 배지</td>
+<td align="center">접힌 미니 플레이어 글래스 복구</td>
 <td align="center">A 스타일 YTM 배지</td>
 <td align="center">G 스타일 Spotify 배지</td>
 <td align="center">전체 화면 OLED AOD</td>
@@ -68,11 +68,12 @@ Java · Android 12+ · AGSL Liquid Glass · 공용 플레이리스트 · 비트�
 </table>
 
 <div align="center">
-<img src="docs/images/bt-icons-gallery.png" width="760" alt="30종 전용 블루투스 이어폰 및 헤드폰 아이콘">
+<img src="docs/images/bt-icons-gallery.png" width="760" alt="44종 실물 기반 블루투스 이어폰 및 헤드폰 아이콘">
 </div>
 
+- `9.5 A1A3`에서 전체 화면 재생기(`NowPlaying`)를 접은 뒤 하단 미니 플레이어의 리퀴드 글래스(블러·굴절) 효과가 빠지던 현상을 수정했습니다(`Glass` RenderNode/backdrop 디스플레이 리스트 복구 가드 및 `Dock` 캐시 초기화).
 - 접힌 하단 미니 플레이어(`Dock`)와 펼친 전체 재생 화면(`NowPlaying`) 모두에 현재 곡의 플랫폼 아이콘을 표시합니다.
-- **30종 기종별 전용 블루투스 아이콘**: AirPods(`Classic` · `3/4세대` · `Pro` · `Max`), Beats(`Studio/Solo` · `Fit Pro` · `Studio Buds` · `Powerbeats`), Sony(`WH-1000XM5/XM6` · `WH-1000XM4` · `WF` · `LinkBuds Open`), JBL(`Tour Pro` · `Tour One`), AKG(`N5/N400` · `N9/N700`), Bang & Olufsen(`Beoplay H` · `EX` · `EQ`), Bowers & Wilkins(`Px` · `Pi`), OnePlus(`Buds Pro` · `Nord Buds`), OPPO(`Enco X` · `Enco Air`), vivo(`TWS`), Huawei(`FreeBuds Pro` · `5/6` · `FreeClip` · `Studio`) 실루엣을 세분화했습니다.
+- **44종 실물 비례 기반 블루투스 아이콘** 전면 재설계 및 최신 기종 추가(Galaxy Buds 라인업 포함 총 49종 지원): AirPods(`2세대` · `3/4세대` · `Pro 1/2/3` · `Max`), Beats(`Studio/Solo` · `Fit Pro` · `Studio Buds` · `Powerbeats 2`), Sony(`WH-1000XM5` · `WH-1000XM6` · `WH-1000XM4` · `WF-1000XM5` · `WF-1000XM6` · `LinkBuds Open` · `LinkBuds Fit`), JBL(`Tour Pro` · `Tour One M2/M3`), AKG(`N5/N400` · `N9/N700`), Bang & Olufsen(`Beoplay H100/H95` · `EX/Eleven` · `EQ`), Bowers & Wilkins(`Px7 S3/Px8 S2` · `Pi8`), OnePlus(`Buds 4/Pro 3` · `Nord Buds 3`), OPPO(`Enco X3` · `Enco Air4`), vivo(`TWS 5`), Huawei(`FreeBuds Pro 4` · `6i/5i/SE` · `5/6` · `FreeClip` · `FreeArc` · `Studio`), Nothing(`Ear/Ear (a)` · `Ear (open)` · `Headphone (1)`), Bose(`QC Ultra` · `QC Earbuds`), Sennheiser(`Momentum 4` · `MTW4`), Google(`Pixel Buds Pro 2`), Marshall(`Major/Monitor`)을 지원합니다.
 
 ### 다크 모드 · 폴더블 · 태블릿
 

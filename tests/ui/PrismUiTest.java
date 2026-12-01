@@ -758,8 +758,10 @@ public class PrismUiTest {
         assertEquals("Galaxy Buds On icon", Icons.BUDS_ON, AudioInfo.deviceIconForName("Galaxy Buds On", true, false, false));
         assertEquals("Galaxy Buds Able icon", Icons.BUDS_ON, AudioInfo.deviceIconForName("Galaxy Buds Able", true, false, false));
         assertEquals("Korean Buds On icon", Icons.BUDS_ON, AudioInfo.deviceIconForName("갤럭시 버즈 온", true, false, false));
-        assertEquals("Headphones icon", Icons.HEADPHONES, AudioInfo.deviceIconForName("Sennheiser Momentum 4", true, false, false));
-        assertEquals("Third-party earbuds icon", Icons.EARBUDS, AudioInfo.deviceIconForName("Nothing Ear (a)", true, false, false));
+        assertEquals("Sennheiser Momentum 4 icon", Icons.SENNHEISER_MOMENTUM, AudioInfo.deviceIconForName("Sennheiser Momentum 4", true, false, false));
+        assertEquals("Nothing Ear (a) icon", Icons.NOTHING_EAR, AudioInfo.deviceIconForName("Nothing Ear (a)", true, false, false));
+        assertEquals("Generic Headphones icon", Icons.HEADPHONES, AudioInfo.deviceIconForName("Focal Bathys", true, false, false));
+        assertEquals("Generic earbuds icon", Icons.EARBUDS, AudioInfo.deviceIconForName("Jabra Elite 10", true, false, false));
         assertEquals("Sony WH-1000XM5 icon", Icons.SONY_WH_XM5, AudioInfo.deviceIconForName("Sony WH-1000XM5", true, false, false));
         assertEquals("AirPods Pro icon", Icons.AIRPODS_PRO, AudioInfo.deviceIconForName("AirPods Pro", true, false, false));
         assertEquals("USB DAC icon", Icons.DAC, AudioInfo.deviceIconForName("FiiO KA13", false, true, false));
@@ -2147,9 +2149,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1A2", MainActivity.VERSION);
-        assertEquals("9.5 A1A3", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1A3", MainActivity.VERSION));
+        assertEquals("9.5 A1A3", MainActivity.VERSION);
+        assertEquals("9.5 A1A4", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1A4", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2345,49 +2347,63 @@ public class PrismUiTest {
     @Test public void a1a2_platformBadgesHeadsetIconsAndWidget() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
 
-        // 1) Verify all 30 brand/model mappings in AudioInfo.deviceIconForName
+        // 1) Verify all 44 third-party brand/model mappings in AudioInfo.deviceIconForName
         Object[][] models = new Object[][]{
                 {"AirPods (2nd Gen)", Icons.AIRPODS_CLASSIC},
                 {"AirPods 4", Icons.AIRPODS_GEN3},
-                {"AirPods Pro 2", Icons.AIRPODS_PRO},
+                {"AirPods Pro 3", Icons.AIRPODS_PRO},
                 {"AirPods Max", Icons.AIRPODS_MAX},
                 {"Beats Studio Pro", Icons.BEATS_OVER},
                 {"Beats Fit Pro", Icons.BEATS_FIT},
                 {"Beats Studio Buds +", Icons.BEATS_STUDIO_BUDS},
                 {"Powerbeats Pro 2", Icons.BEATS_POWERBEATS},
                 {"WH-1000XM5", Icons.SONY_WH_XM5},
+                {"WH-1000XM6", Icons.SONY_WH_XM6},
                 {"WH-1000XM4", Icons.SONY_WH_XM4},
                 {"WF-1000XM5", Icons.SONY_WF},
+                {"WF-1000XM6", Icons.SONY_WF_XM6},
                 {"LinkBuds Open", Icons.SONY_LINKBUDS},
+                {"LinkBuds Fit", Icons.SONY_LINKBUDS_FIT},
                 {"JBL Tour Pro 3", Icons.JBL_TOUR_PRO},
-                {"JBL Tour One M2", Icons.JBL_TOUR_ONE},
+                {"JBL Tour One M3", Icons.JBL_TOUR_ONE},
                 {"AKG N5 Hybrid", Icons.AKG_N_BUDS},
                 {"AKG N9 Hybrid", Icons.AKG_N_OVER},
                 {"Beoplay H100", Icons.BO_OVER},
                 {"Beoplay EX", Icons.BO_EX},
                 {"Beoplay EQ", Icons.BO_EQ},
-                {"Bowers & Wilkins Px8", Icons.BW_PX},
-                {"Pi8 by B&W", Icons.BW_PI},
-                {"OnePlus Buds Pro 3", Icons.ONEPLUS_BUDS_PRO},
+                {"B&W Px8 S2", Icons.BW_PX},
+                {"B&W Pi8", Icons.BW_PI},
+                {"OnePlus Buds 4", Icons.ONEPLUS_BUDS_PRO},
                 {"OnePlus Nord Buds 3", Icons.ONEPLUS_NORD_BUDS},
                 {"OPPO Enco X3", Icons.OPPO_ENCO_X},
                 {"OPPO Enco Air4 Pro", Icons.OPPO_ENCO_AIR},
-                {"vivo TWS 4", Icons.VIVO_TWS},
-                {"HUAWEI FreeBuds Pro 4", Icons.HUAWEI_FREEBUDS_PRO},
-                {"HUAWEI FreeBuds 6i", Icons.HUAWEI_FREEBUDS_DROP},
+                {"vivo TWS 5", Icons.VIVO_TWS},
+                {"FreeBuds Pro 4", Icons.HUAWEI_FREEBUDS_PRO},
+                {"FreeBuds 6i", Icons.HUAWEI_FREEBUDS_I},
+                {"FreeBuds 6", Icons.HUAWEI_FREEBUDS_DROP},
                 {"HUAWEI FreeClip", Icons.HUAWEI_FREECLIP},
+                {"HUAWEI FreeArc", Icons.HUAWEI_FREEARC},
                 {"FreeBuds Studio", Icons.HUAWEI_STUDIO},
+                {"Nothing Ear (a)", Icons.NOTHING_EAR},
+                {"Nothing Ear (open)", Icons.NOTHING_EAR_OPEN},
+                {"Nothing Headphone 1", Icons.NOTHING_HEADPHONE},
+                {"Bose QC Ultra", Icons.BOSE_QC_OVER},
+                {"Bose QC Earbuds", Icons.BOSE_QC_EARBUDS},
+                {"Momentum 4", Icons.SENNHEISER_MOMENTUM},
+                {"Sennheiser MTW4", Icons.SENNHEISER_MTW4},
+                {"Pixel Buds Pro 2", Icons.PIXEL_BUDS},
+                {"Marshall Major V", Icons.MARSHALL_OVER},
         };
-        assertEquals(30, models.length);
+        assertEquals(44, models.length);
         for (Object[] m : models) {
             String name = (String) m[0];
             int expected = (Integer) m[1];
             assertEquals("Mismatch for " + name, expected, AudioInfo.deviceIconForName(name, true, false, false));
         }
 
-        // Render gallery PNG showing all 30 Bluetooth headset/earbud icons clearly labeled
+        // Render gallery PNG showing all 44 redesigned & new Bluetooth headset/earbud icons
         {
-            int cols = 5, rows = 6, cw = 216, ch = 160, gw = cols * cw, gh = rows * ch;
+            int cols = 6, rows = 8, cw = 220, ch = 156, gw = cols * cw, gh = rows * ch;
             Bitmap gb = Bitmap.createBitmap(gw, gh, Bitmap.Config.ARGB_8888);
             Canvas gc = new Canvas(gb);
             gc.drawColor(0xFF10131C);
@@ -2395,14 +2411,14 @@ public class PrismUiTest {
             cardP.setColor(0xFF1C2130);
             android.graphics.Paint lblP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
             lblP.setColor(0xFFEAEFF8);
-            lblP.setTextSize(20f);
+            lblP.setTextSize(19f);
             lblP.setTextAlign(android.graphics.Paint.Align.CENTER);
             for (int i = 0; i < models.length; i++) {
                 int r = i / cols, c = i % cols;
                 float x = c * cw, y = r * ch;
                 gc.drawRoundRect(new RectF(x + 8, y + 8, x + cw - 8, y + ch - 8), 22, 22, cardP);
-                Icons.draw(gc, (Integer) models[i][1], x + cw * 0.5f, y + ch * 0.43f, 64f, 0xFFFFFFFF);
-                gc.drawText((String) models[i][0], x + cw * 0.5f, y + ch - 22f, lblP);
+                Icons.draw(gc, (Integer) models[i][1], x + cw * 0.5f, y + ch * 0.42f, 66f, 0xFFFFFFFF);
+                gc.drawText((String) models[i][0], x + cw * 0.5f, y + ch - 20f, lblP);
             }
             OUT.mkdirs();
             try (FileOutputStream o = new FileOutputStream(new File(OUT, "a1a2_01_bt_icons_gallery.png"))) {
@@ -2495,7 +2511,23 @@ public class PrismUiTest {
         idle(450);
         shot(a, "a1a2_03_expanded_platform_spotify_g");
         a.np.close();
-        idle(500);
+        idle(600);
+        assertEquals("NowPlaying collapsed to GONE", View.GONE, a.np.getVisibility());
+        assertTrue("Mini player restored from hidden state", !a.dock.miniHidden);
+        assertEquals("Dock visible after collapse", View.VISIBLE, a.dock.getVisibility());
+        assertEquals("Dock full alpha restored", 1f, a.dock.getAlpha(), 0.02f);
+        assertEquals("Dock translationY reset", 0f, a.dock.getTranslationY(), 0.5f);
+        // Switch back to Liquid Glass (A-style) and re-open/collapse to verify miniGlass restoration screenshot
+        sp.edit().putString("player_style", "apple").commit();
+        Ui.gStyle = false;
+        a.np.applyStyle();
+        a.np.open();
+        idle(650);
+        a.np.close();
+        idle(600);
+        assertTrue("Mini player restored in Liquid Glass style", !a.dock.miniHidden);
+        assertEquals("Dock full alpha in Liquid Glass style", 1f, a.dock.getAlpha(), 0.02f);
+        shot(a, "a1a3_02_mini_after_close");
 
         // 3) Render & inspect Clear Liquid Glass PrismWidget (light & dark) + app launcher icon
         renderPrismWidgetShot(a, false, "widget-prism-light.png");

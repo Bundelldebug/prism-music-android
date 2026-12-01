@@ -4,7 +4,7 @@
 
 # Prism
 
-**A Liquid Glass Android music player for Spotify, YouTube Music, and on-device audio with mixed playlists, synced lyrics, Hi-Res DSP, 30+ Bluetooth device icons, and home-screen widget**
+**A Liquid Glass Android music player for Spotify, YouTube Music, and on-device audio with mixed playlists, synced lyrics, Hi-Res DSP, 44+ hardware Bluetooth device icons, and home-screen widget**
 
 Java · Android 12+ · AGSL Liquid Glass · Spotify SDK · YouTube Music · Bit-Perfect DSP
 
@@ -33,11 +33,11 @@ Java · Android 12+ · AGSL Liquid Glass · Spotify SDK · YouTube Music · Bit-
 
 </div>
 
-> The five screens above are real-device captures; the `9.5 A1A2` feature previews, foldable/tablet views, and widget cards below are rendered from Robolectric tests (`PrismUiTest`) using host fallback blur/tint drawing and sample tracks. Playback across Bluetooth hardware and live launcher widgets has not been verified on physical devices for `9.5 A1A2`.
+> The five screens above are real-device captures; the `9.5 A1A3` feature previews, foldable/tablet views, and widget cards below are rendered from Robolectric tests (`PrismUiTest`) using host fallback blur/tint drawing and sample tracks. Physical-device playback, real-hardware HWUI glass transitions, Bluetooth icon hardware matching, and live launcher widgets have not been verified on physical devices for `9.5 A1A3`.
 
 ## Contents
 
-[Features](#features) · [9.5 A1A2 Platform Badges &amp; Bluetooth Icons](#95-a1a2-platform-badges--bluetooth-icons) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and network](#privacy-and-network) · [Build](#build)
+[Features](#features) · [9.5 A1A3 Platform Badges &amp; Bluetooth Icons](#95-a1a3-platform-badges--bluetooth-icons) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and network](#privacy-and-network) · [Build](#build)
 
 ## Features
 
@@ -50,7 +50,7 @@ Java · Android 12+ · AGSL Liquid Glass · Spotify SDK · YouTube Music · Bit-
 - **Synced Lyrics & Translation**: Supports LRCLIB, NetEase (word-by-word YRC + translation), QQ, Kugou, SimpMusic, Musixmatch (user key), Namuwiki (lyrics-section extraction), and lyrics.ovh with configurable priority and opt-in machine translation (`On-Device`, DeepL, Google Cloud Translation, Papago).
 - **Audio & Bit-Perfect DSP**: Hi-Res codec badges, Android 14+ USB DAC bit-perfect audio, 10-band EQ, and flagship SoC **Bit-Perfect Assist** ([preview](docs/images/bitperfect-assist.png)).
 
-### 9.5 A1A2 Platform Badges & Bluetooth Icons
+### 9.5 A1A3 Platform Badges & Bluetooth Icons
 
 <table>
 <tr>
@@ -60,7 +60,7 @@ Java · Android 12+ · AGSL Liquid Glass · Spotify SDK · YouTube Music · Bit-
 <td width="25%"><img src="docs/images/aod-fullscreen.png" alt="Fullscreen OLED AOD"></td>
 </tr>
 <tr>
-<td align="center">Collapsed Mini Player Badge</td>
+<td align="center">Restored Mini Player Glass &amp; Badge</td>
 <td align="center">A Style Player + YTM Badge</td>
 <td align="center">G Style Player + Spotify Badge</td>
 <td align="center">Fullscreen OLED AOD</td>
@@ -68,11 +68,12 @@ Java · Android 12+ · AGSL Liquid Glass · Spotify SDK · YouTube Music · Bit-
 </table>
 
 <div align="center">
-<img src="docs/images/bt-icons-gallery.png" width="760" alt="30 dedicated Bluetooth earphone and headphone icons">
+<img src="docs/images/bt-icons-gallery.png" width="760" alt="44 hardware-accurate third-party Bluetooth earphone and headphone icons">
 </div>
 
+- Fixed a bug in `9.5 A1A3` where collapsing `NowPlaying` could leave the bottom mini player without its Liquid Glass blur/refraction fill (`Glass` RenderNode/backdrop display-list guards and `Dock` cache invalidation).
 - Added inline platform source icons on both the collapsed bottom music bar (`Dock`) and expanded players (`NowPlaying`).
-- Added **30 brand & model-specific Bluetooth icons** covering AirPods (`Classic`, `3/4`, `Pro`, `Max`), Beats (`Studio/Solo`, `Fit Pro`, `Studio Buds`, `Powerbeats`), Sony (`WH-1000XM5/XM6`, `WH-1000XM4`, `WF-1000XM`, `LinkBuds Open`), JBL (`Tour Pro`, `Tour One`), AKG (`N5/N400`, `N9/N700`), Bang & Olufsen (`Beoplay H`, `EX`, `EQ`), Bowers & Wilkins (`Px`, `Pi`), OnePlus (`Buds Pro`, `Nord Buds`), OPPO (`Enco X`, `Enco Air`), vivo (`TWS`), and Huawei (`FreeBuds Pro`, `5/6`, `FreeClip`, `Studio`).
+- Redesigned **44 hardware-accurate third-party Bluetooth icons** (alongside the Galaxy Buds lineup) covering AirPods (`2nd Gen`, `3/4`, `Pro 1/2/3`, `Max`), Beats (`Studio/Solo`, `Fit Pro`, `Studio Buds`, `Powerbeats 2`), Sony (`WH-1000XM5`, `WH-1000XM6`, `WH-1000XM4`, `WF-1000XM5`, `WF-1000XM6`, `LinkBuds Open`, `LinkBuds Fit`), JBL (`Tour Pro`, `Tour One M2/M3`), AKG (`N5/N400`, `N9/N700`), Bang & Olufsen (`Beoplay H100/H95`, `EX/Eleven`, `EQ`), Bowers & Wilkins (`Px7 S3/Px8 S2`, `Pi8`), OnePlus (`Buds 4/Pro 3`, `Nord Buds 3`), OPPO (`Enco X3`, `Enco Air4`), vivo (`TWS 5`), Huawei (`FreeBuds Pro 4`, `6i/5i/SE`, `5/6`, `FreeClip`, `FreeArc`, `Studio`), Nothing (`Ear/Ear (a)`, `Ear (open)`, `Headphone (1)`), Bose (`QC Ultra Headphones`, `QC Earbuds`), Sennheiser (`Momentum 4`, `MTW4`), Google (`Pixel Buds Pro 2`), and Marshall (`Major/Monitor`).
 
 ### Responsive Layouts
 

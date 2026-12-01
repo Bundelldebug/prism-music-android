@@ -141,13 +141,18 @@ final class AudioInfo {
         }
 
         // Sony WH & WF & LinkBuds series
+        if (n.contains("linkbuds fit") || n.contains("링크버즈 핏") || n.contains("wf-ls910")) {
+            return Icons.SONY_LINKBUDS_FIT;
+        }
         if (n.contains("linkbuds") || n.contains("링크버즈")) return Icons.SONY_LINKBUDS;
-        if (n.contains("wh-1000xm5") || n.contains("wh-1000xm6") || n.contains("wh1000xm5") || n.contains("wh1000xm6") || n.contains("ult wear")) {
+        if (n.contains("wh-1000xm6") || n.contains("wh1000xm6")) return Icons.SONY_WH_XM6;
+        if (n.contains("wh-1000xm5") || n.contains("wh1000xm5") || n.contains("ult wear")) {
             return Icons.SONY_WH_XM5;
         }
         if (n.contains("wh-1000xm") || n.contains("wh1000xm") || n.contains("wh-ch") || n.contains("wh-xb") || n.contains("wh-")) {
             return Icons.SONY_WH_XM4;
         }
+        if (n.contains("wf-1000xm6") || n.contains("wf1000xm6")) return Icons.SONY_WF_XM6;
         if (n.contains("wf-1000") || n.contains("wf1000") || n.contains("wf-c") || n.contains("wf-")) {
             return Icons.SONY_WF;
         }
@@ -188,17 +193,59 @@ final class AudioInfo {
         if (n.contains("enco") || n.contains("oppo buds") || n.contains("엔코")) return Icons.OPPO_ENCO_X;
 
         // Vivo TWS series
-        if (n.contains("vivo tws") || n.contains("tws 3") || n.contains("tws 4") || n.contains("tws air") || n.contains("iqoo tws")) {
+        if (n.contains("vivo tws") || n.contains("tws 3") || n.contains("tws 4") || n.contains("tws 5")
+                || n.contains("tws air") || n.contains("iqoo tws")) {
             return Icons.VIVO_TWS;
         }
 
-        // Huawei FreeBuds series
+        // Huawei FreeBuds / FreeClip / FreeArc series
+        if (n.contains("freearc") || n.contains("프리아크")) return Icons.HUAWEI_FREEARC;
         if (n.contains("freeclip") || n.contains("프리클립")) return Icons.HUAWEI_FREECLIP;
         if (n.contains("freebuds studio")) return Icons.HUAWEI_STUDIO;
+        if (n.contains("freebuds pro") || n.contains("프리버즈 프로")) return Icons.HUAWEI_FREEBUDS_PRO;
+        if (n.contains("freebuds 4i") || n.contains("freebuds 5i") || n.contains("freebuds 6i")
+                || n.contains("freebuds se") || n.contains("프리버즈 6i") || n.contains("프리버즈 5i")
+                || n.contains("프리버즈 se")) {
+            return Icons.HUAWEI_FREEBUDS_I;
+        }
         if (n.contains("freebuds 5") || n.contains("freebuds 6") || n.contains("프리버즈 5") || n.contains("프리버즈 6")) {
             return Icons.HUAWEI_FREEBUDS_DROP;
         }
         if (n.contains("freebuds") || n.contains("프리버즈")) return Icons.HUAWEI_FREEBUDS_PRO;
+
+        // Nothing & CMF series
+        if (n.contains("nothing headphone") || n.contains("headphone (1)") || n.contains("headphone 1")) {
+            return Icons.NOTHING_HEADPHONE;
+        }
+        if (n.contains("ear (open)") || n.contains("ear open")) return Icons.NOTHING_EAR_OPEN;
+        if (n.contains("nothing ear") || n.contains("ear (a)") || n.contains("ear (2)") || n.contains("ear (3)")
+                || n.contains("ear (1)") || n.contains("cmf buds") || n.contains("낫싱 이어")) {
+            return Icons.NOTHING_EAR;
+        }
+
+        // Bose QuietComfort / Ultra series
+        if (n.contains("quietcomfort earbuds") || n.contains("quietcomfort ultra earbuds")
+                || n.contains("qc ultra earbuds") || n.contains("qc earbuds") || n.contains("bose ultra open")) {
+            return Icons.BOSE_QC_EARBUDS;
+        }
+        if (n.contains("quietcomfort") || n.contains("bose qc") || n.contains("qc ultra")
+                || n.contains("bose quiet") || n.contains("bose nc") || n.contains("bose 700")
+                || n.contains("qc45") || n.contains("qc35") || n.contains("보스")) {
+            return Icons.BOSE_QC_OVER;
+        }
+
+        // Sennheiser Momentum / Accentum / MTW series
+        if (n.contains("momentum true wireless") || n.contains("momentum tw") || n.contains("mtw")
+                || n.contains("cx plus") || n.contains("cx true wireless")) {
+            return Icons.SENNHEISER_MTW4;
+        }
+        if (n.contains("momentum") || n.contains("accentum") || n.contains("젠하이저")) {
+            return Icons.SENNHEISER_MOMENTUM;
+        }
+
+        // Google Pixel Buds & Marshall series
+        if (n.contains("pixel buds") || n.contains("픽셀 버즈")) return Icons.PIXEL_BUDS;
+        if (n.contains("marshall") && !n.contains("motif")) return Icons.MARSHALL_OVER;
 
         // Samsung Galaxy Buds series
         if (n.contains("buds on") || n.contains("budson") || n.contains("buds able")

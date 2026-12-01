@@ -988,8 +988,27 @@ final class Dock extends FrameLayout {
     }
 
     void setMiniHidden(boolean hidden) {
+        if (miniHidden == hidden) return;
         miniHidden = hidden;
+        if (!hidden) invalidateGlassCaches();
         invalidate();
+    }
+
+    void invalidateGlassCaches() {
+        miniGlass.invalidateCache();
+        barGlass.invalidateCache();
+        lensGlass.invalidateCache();
+        if (backdrop != null && (!backdrop.recorded || !backdrop.node.hasDisplayList())) {
+            backdrop.invalidate();
+        }
+    }
+
+    @Override protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (changedView == this && visibility == VISIBLE) {
+            invalidateGlassCaches();
+            invalidate();
+        }
     }
 
     boolean miniHidden;

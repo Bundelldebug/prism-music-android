@@ -139,7 +139,10 @@ final class Glass {
         boolean recorded;
         long version;
 
-        Backdrop(Context c) { super(c); }
+        Backdrop(Context c) {
+            super(c);
+            setWillNotDraw(false);
+        }
 
         @Override public void draw(Canvas canvas) {
             if (!canvas.isHardwareAccelerated()) { super.draw(canvas); recorded = false; return; }
@@ -193,6 +196,14 @@ final class Glass {
         int strokeColor = Ui.glassStroke();
         float shadowAlpha = 0.16f;
 
+        void invalidateCache() {
+            lastRecVer = -1L;
+            lastSig = 0;
+            cachedFx = null;
+            lastBlur = -1f;
+            blurEffect = null;
+        }
+
         Surface() {
             stroke.setStyle(Paint.Style.STROKE);
             stroke.setStrokeWidth(Math.max(1f, Ui.dpf(0.6f)));
@@ -223,8 +234,9 @@ final class Glass {
                 canvas.drawPath(path, fill);
                 fill.clearShadowLayer();
             }
+            boolean backdropReady = backdrop != null && backdrop.recorded && backdrop.node.hasDisplayList();
             // a surface may refract the page (backdrop) and/or its own host content (extra), e.g. a slider thumb over its track
-            boolean hw = canvas.isHardwareAccelerated() && Ui.glass && ((backdrop != null && backdrop.recorded) || extra != null);
+            boolean hw = canvas.isHardwareAccelerated() && Ui.glass && (backdropReady || extra != null);
             if (hw) {
                 float pad = Ui.dpf(blurDp) * 2f + Ui.dpf(refractDp);
                 tmp.set(a);
@@ -251,7 +263,7 @@ final class Glass {
                     // rebuild the effect only when something that feeds the shader actually changed:
                     // avoids allocating effects every frame while the page scrolls underneath
                     int sig = signature(-ox, -oy, br);
-                    if (sig != lastSig || cachedFx == null) {
+                    if (sig != lastSig || cachedFx == null || !node.hasDisplayList()) {
                         setUniforms(-ox, -oy);
                         RenderEffect sh = RenderEffect.createRuntimeShaderEffect(shader, "content");
                         cachedFx = fx == null ? sh : RenderEffect.createChainEffect(sh, fx);
@@ -263,7 +275,8 @@ final class Glass {
                     lastSig = 0;
                     cachedFx = null;
                 }
-                boolean skipRec = extra == null && backdrop != null && backdrop.recorded
+                boolean skipRec = extra == null && backdropReady
+                        && node.hasDisplayList()
                         && lastRecVer == backdrop.version
                         && lastRecW == w && lastRecH == h
                         && Math.abs(lastRecOffX - offBuf[0]) < 0.25f && Math.abs(lastRecOffY - offBuf[1]) < 0.25f
@@ -304,6 +317,10 @@ final class Glass {
                     canvas.restore();
                 }
             } else {
+                if (backdrop != null && canvas.isHardwareAccelerated() && Ui.glass && !backdropReady) {
+                    backdrop.postInvalidateOnAnimation();
+                    host.postInvalidateOnAnimation();
+                }
                 int base = Ui.mix(Ui.bg(), tint | 0xFF000000, 0.55f);
                 fill.setColor(Ui.alpha(base, 0.96f * alpha));
                 canvas.drawPath(path, fill);

@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1A2";
+    static final String VERSION = "9.5 A1A3";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -963,6 +963,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     // ------------------------------------------------------------------ player chrome
     void onPlayerProgress(float p) {
+        if (p <= 0.001f) p = 0f;
         playerP = p;
         header.setContentAlpha(Ui.clamp(1f - p * 1.6f, 0f, 1f));
         float da = Ui.clamp(1f - p * 1.8f, 0f, 1f);
@@ -970,8 +971,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         dock.setTranslationY(Ui.dpf(30) * Ui.clamp(p * 1.4f, 0f, 1f));
         dock.invalidate(); // moved: its glass must re-sample at the new offset
         header.invalidate();
-        dock.setVisibility(p >= 0.999f ? View.INVISIBLE : View.VISIBLE);
-        header.setVisibility(p >= 0.999f ? View.INVISIBLE : View.VISIBLE);
+        int vis = p >= 0.999f ? View.INVISIBLE : View.VISIBLE;
+        if (dock.getVisibility() != vis) dock.setVisibility(vis);
+        if (header.getVisibility() != vis) header.setVisibility(vis);
         setLightStatus(p < 0.45f);
     }
 

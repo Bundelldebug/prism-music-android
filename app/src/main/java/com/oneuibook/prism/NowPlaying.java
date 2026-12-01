@@ -286,6 +286,7 @@ final class NowPlaying extends FrameLayout {
     // ---------------------------------------------------------------- open / close
     void open() {
         if (Player.track == null) { Player.toast(R.string.nothing_playing); return; }
+        if (dragAnim != null) { dragAnim.cancel(); dragAnim = null; }
         if (getVisibility() != VISIBLE) {
             setVisibility(VISIBLE);
             dragY = 0;
@@ -339,6 +340,7 @@ final class NowPlaying extends FrameLayout {
 
     void close() {
         if (getVisibility() != VISIBLE) return;
+        if (dragAnim != null) { dragAnim.cancel(); dragAnim = null; }
         miniR.set(dock.miniRect());
         miniArt.set(dock.miniArtRect());
         Player.setFast(false);
@@ -355,9 +357,13 @@ final class NowPlaying extends FrameLayout {
             @Override public void onAnimationEnd(android.animation.Animator a) {
                 if (canceled) return;
                 if (to == 0f) {
+                    dragY = 0;
+                    setOpenP(0f);
                     setVisibility(GONE);
                     dock.setMiniHidden(false);
-                    dragY = 0;
+                    dock.invalidateGlassCaches();
+                    if (main.backdrop != null) main.backdrop.invalidate();
+                    dock.invalidate();
                     if (panel != 0) { panel = 0; mode = 0; updatePanelVisibility(); }
                 }
             }
