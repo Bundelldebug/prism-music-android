@@ -664,11 +664,10 @@ final class Settings {
             Widgets.Group ovG = new Widgets.Group(m, m.getString(R.string.override_group));
             toggleRow(ovG, Icons.OVERRIDE, m.getString(R.string.override_title), OverrideService.PREF_ENABLED, true, () -> {
                 m.syncOverride();
-                OverrideKeepAliveService.sync(m);
             });
             toggleRow(ovG, Icons.CHEVRON_UP, m.getString(R.string.override_bg_open), OverrideService.PREF_BG_OPEN, false, () -> {
                 if (OverrideService.bgOpenEnabled(m)) m.requestBgOverridePermissions();
-                OverrideKeepAliveService.sync(m);
+                OverrideKeepAliveService.clearLegacyNotifications(m);
             });
             boolean permOk = android.provider.Settings.canDrawOverlays(m);
             ovG.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.override_bg_perm_status),

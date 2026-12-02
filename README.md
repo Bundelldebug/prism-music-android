@@ -37,34 +37,27 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / Shader 
 <td width="50%"><img src="docs/images/pc-player.png" alt="Prism Windows PC expanded player"></td>
 </tr>
 <tr>
-<td align="center">Windows PC Workspace · Spotify Startup Accent (9.5 A1A7)</td>
+<td align="center">Windows PC Workspace · Spotify Startup Accent (9.5 A1A8)</td>
 <td align="center">Windows PC Player · Ultra Mode &amp; Pebble V3</td>
 </tr>
 </table>
 
 </div>
 
-> The five top Android screens are real-device captures; Android `9.5 A1A4`–`9.5 A1A7` logic and views are verified via Robolectric (`PrismUiTest`, 24 tests), and the Windows PC captures (`pc-*.png`) are captured from `Prism.exe` (`9.5 A1A7`) via Chromium DevTools Protocol with sample/loopback fixtures. Two-device physical LAN/VPN/Tailscale Override playback, cold background auto-launch on a physical phone, live hardware audio output, live signed-in Spotify/YouTube Music streaming, and live phone-frame timing were verified structurally/via loopback rather than across two live hardware devices.
+> The five top Android screens are real-device captures; Android `9.5 A1A4`–`9.5 A1A8` logic and views are verified via Robolectric (`PrismUiTest`, 24 tests), and the Windows PC captures (`pc-*.png`) are captured from `Prism.exe` via Chromium DevTools Protocol with sample/loopback fixtures. Two-device physical LAN/VPN/Tailscale Override playback, cold background auto-launch on a physical phone, live hardware audio output, live signed-in Spotify/YouTube Music streaming, and physical-device frame smoothness were verified structurally/via Robolectric and loopback rather than on physical Android hardware.
 
 ## Contents
 
-[What's New in 9.5 A1A7](#whats-new-in-95-a1a7) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
+[What's New in 9.5 A1A8](#whats-new-in-95-a1a8) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
 
-## What's New in 9.5 A1A7
+## What's New in 9.5 A1A8
 
-- **Official Product Names & Filtered Override Lists (PC · Android)**:
-  - Filtered out Prism's own Spotify Web Playback SDK shadow devices (`Prism (...)`, `Prism PC (...)`) from Override and Spotify Connect target pickers so cross-device Prism handoffs route exclusively through encrypted `OverrideService`.
-  - Resolves raw hardware model codes into official marketing names across Samsung Galaxy (phones, tablets, Galaxy Book), Xiaomi/Redmi/POCO, Lenovo, Motorola, Honor, Oppo, OnePlus, Vivo, iQOO, LG gram/UltraPC, HP, ASUS, MSI, and Acer (`SM-S948N -> 갤럭시 S26 울트라` / `Galaxy S26 Ultra`, `16Z90S -> LG 그램 16`).
-- **Liquid Glass Droplet-to-Pill Override Choreo & Split-Pane Drag (PC · Android)**:
-  - Long-pressing album artwork works seamlessly even with **Lyrics** or **Queue** panels open on unfolded foldables, tablets, and Windows PC (`pc-override-pill-hover.png`).
-  - Holding artwork triggers a glowing border wave outward, drops a Liquid Glass droplet from top-center into a horizontal device pill, shrinks the cover while illuminating the active pill on hover, and eats + ascends cleanly back into top-center on release.
-- **Receiver Glass Pop-Up Animation & Background Auto-Open Policy (PC · Android)**:
-  - Incoming Overrides wake/foreground the receiver and spring Now Playing open from the bottom with a top sender badge; includes a first-launch background policy prompt and toggle in **Settings** (`OverrideKeepAliveService` on Android, System Tray persistence on Windows PC).
-- **Remote Active-Peer Rotating Liquid Glass CD Pill (PC · Android)**:
-  - When another same-account Prism peer is actively playing while the local device is paused, a compact spinning circular Liquid Glass CD album cover appears at bottom-left (`pc-remote-cd.png`). Tapping it pulls playback immediately onto the local device; pausing everywhere or disconnecting restores the standard mini bar.
-- **PC Audio Icon Parity & Anti-Aliased UI Rendering (PC)**:
-  - Ported the complete mobile audio hardware icon catalog (Galaxy Buds / Buds3 / Buds4 / Buds Live / Buds2, Sony WH/WF/LinkBuds, Bose, Sennheiser, Huawei, Nothing, Pixel Buds, Marshall, Beats, JBL, AKG, B&O, B&W, OnePlus, OPPO, vivo) to Windows PC.
-  - Replaced jagged `mask-composite: xor` borders with anti-aliased specular rims and upgraded `glass.js` optical refraction map resolution (`maxSide = 480`, DPR-aware) for razor-sharp HiDPI corners.
+- **Critical Android Performance & Zero Background Notifications (Android)**:
+  - Fixed the 120Hz full-`Dock` + `Backdrop` AGSL redraw storm caused while the remote spinning CD pill was active by offloading disc rotation onto a lightweight hardware-rotated `CdDiscView` (`ObjectAnimator(View.ROTATION)`) so `Dock.animating()` stays idle once faded in.
+  - Moved `OverrideService` discovery/sockets off the Main UI thread onto a dedicated `OVERRIDE_IO` pool with cached `localIpv4List()`, cached `DeviceNames.localDeviceName()`, unchanged-signature dedup in `syncConfig()`, in-memory `known_hosts` tracking (no periodic `SharedPreferences` writes), and relaxed beacon/probe intervals (`5s–15s`).
+  - Completely removed `OverrideKeepAliveService` foreground notifications (`#19`) and full-screen Override launch notification fallbacks (`#91`), removing unused `FOREGROUND_SERVICE_DATA_SYNC`, `USE_FULL_SCREEN_INTENT`, and `RECEIVE_BOOT_COMPLETED` permissions while cleaning up legacy notification channels on startup.
+- **9.5 A1A7 Foundation Included (PC · Android)**:
+  - Official marketing names across Samsung Galaxy/Galaxy Book, Xiaomi/Redmi/POCO, Lenovo, Motorola, Honor, Oppo, OnePlus, Vivo, iQOO, LG gram, HP, ASUS, MSI, and Acer; filtered internal `Prism (...)` Connect devices; Liquid Glass droplet-to-pill Override motion with split-pane drag (Lyrics/Queue open); receiver glass pop-up animation; remote spinning Liquid Glass CD pull pill; complete PC mobile audio icon parity & anti-aliased HiDPI rendering.
 
 <table>
 <tr>

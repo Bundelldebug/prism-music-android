@@ -332,8 +332,13 @@ final class DeviceNames {
         return s;
     }
 
-    /** Official local device name for Android (user custom name preserved unless it is just a raw model code). */
+    private static volatile String cachedLocalName;
+    private static volatile String cachedLocalLang = "";
+
+    /** Official local device name for Android (cached per language to avoid main-thread Settings IPC). */
     static String localDeviceName(Context c) {
+        String lang = Locale.getDefault().getLanguage();
+        if (cachedLocalName != null && lang.equals(cachedLocalLang)) return cachedLocalName;
         String custom = null;
         if (c != null) {
             try { custom = Settings.Global.getString(c.getContentResolver(), Settings.Global.DEVICE_NAME); } catch (Throwable ignored) {}
@@ -343,14 +348,16 @@ final class DeviceNames {
         }
         String mfr = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim();
         String model = Build.MODEL == null ? "" : Build.MODEL.trim();
+        String result = "Prism Android";
         if (custom != null && !custom.trim().isEmpty() && !"unknown".equalsIgnoreCase(custom.trim())) {
             String resolvedCustom = resolve(c, custom, mfr);
-            if (!resolvedCustom.isEmpty()) return resolvedCustom;
-        }
-        if (!model.isEmpty() && !"robolectric".equalsIgnoreCase(model)) {
+            if (!resolvedCustom.isEmpty()) result = resolvedCustom;
+        } else if (!model.isEmpty() && !"robolectric".equalsIgnoreCase(model)) {
             String resolvedModel = resolve(c, model, mfr);
-            if (!resolvedModel.isEmpty()) return resolvedModel;
+            if (!resolvedModel.isEmpty()) result = resolvedModel;
         }
-        return "Prism Android";
+        cachedLocalLang = lang;
+        cachedLocalName = result;
+        return result;
     }
 }

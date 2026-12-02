@@ -105,15 +105,14 @@ final class Dock extends FrameLayout {
     OverrideService.Peer remoteCdPeer;
     private float remoteCdShow;
     private ValueAnimator remoteCdAnim;
-    private float cdAngle;
-    private long cdLastMs;
     private Bitmap remoteCdBmp;
     private String remoteCdArtUrl;
     private final Glass.Surface cdGlass = new Glass.Surface();
     final RectF cdRect = new RectF();
-    private final android.graphics.Path cdClipPath = new android.graphics.Path();
     private final Paint cdArtPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Matrix cdArtM = new Matrix();
+    private final CdDiscView cdDiscView;
+    private android.animation.ObjectAnimator cdSpinAnim;
 
     final EditText field;
     private boolean miniVisible;
@@ -213,6 +212,9 @@ final class Dock extends FrameLayout {
             return false;
         });
         addView(field, new LayoutParams(1, 1));
+        cdDiscView = new CdDiscView(c);
+        cdDiscView.setVisibility(GONE);
+        addView(cdDiscView, new LayoutParams(1, 1));
         Player.listeners.add(playerListener);
         onPlayer();
     }
@@ -244,7 +246,6 @@ final class Dock extends FrameLayout {
                 || (collapseAnim != null && collapseAnim.isRunning()) || (searchAnim != null && searchAnim.isRunning())
                 || (miniShowAnim != null && miniShowAnim.isRunning())
                 || (remoteCdAnim != null && remoteCdAnim.isRunning())
-                || (remoteCdShow > 0.01f && remoteCdPeer != null && isShown())
                 || artPop < 1f;
     }
 
@@ -307,10 +308,10 @@ final class Dock extends FrameLayout {
             if (remoteCdAnim != null) remoteCdAnim.cancel();
             remoteCdAnim = Ui.animate(remoteCdShow, wantCd ? 1f : 0f, 360, Ui.EMPHASIZED, a -> {
                 remoteCdShow = (float) a.getAnimatedValue();
+                syncCdDiscView();
                 invalidate();
             });
             if (wantCd) {
-                cdLastMs = android.os.SystemClock.uptimeMillis();
                 setCollapsed(false);
             }
         }
@@ -321,13 +322,16 @@ final class Dock extends FrameLayout {
                 if (!nextArt.equals(remoteCdArtUrl)) return;
                 remoteCdBmp = b;
                 if (b != null) cdArtPaint.setShader(new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+                cdDiscView.invalidate();
                 invalidate();
             });
         } else if (p == null) {
             remoteCdArtUrl = null;
             remoteCdBmp = null;
             cdArtPaint.setShader(null);
+            cdDiscView.invalidate();
         }
+        syncCdDiscView();
     }
 
     private void onPlayer() {
@@ -614,6 +618,7 @@ final class Dock extends FrameLayout {
         int left = fieldLeft(W, H);
         field.layout(left, top, left + field.getMeasuredWidth(), top + field.getMeasuredHeight());
         layoutGeometry();
+        syncCdDiscView();
         if (!lensX.running && lift.value < 0.01f) lensX.snap(slotCenter(selected));
     }
 
@@ -798,12 +803,6 @@ final class Dock extends FrameLayout {
     private void drawRemoteCd(Canvas c) {
         float k = remoteCdShow;
         if (k <= 0.01f || miniHidden || cdRect.width() <= 1f) return;
-        long now = android.os.SystemClock.uptimeMillis();
-        if (cdLastMs > 0) {
-            float dt = Math.min(0.08f, (now - cdLastMs) / 1000f);
-            cdAngle = (cdAngle + dt * 42f) % 360f;
-        }
-        cdLastMs = now;
         float sc = Ui.lerp(0.74f, 1f, k);
         float cx = cdRect.centerX(), cy = cdRect.centerY();
         float hr = (cdRect.width() * 0.5f) * sc;
@@ -815,35 +814,85 @@ final class Dock extends FrameLayout {
         cdGlass.tint = Ui.barTint();
         cdGlass.blurDp = Ui.barBlur();
         cdGlass.draw(c, this, backdrop);
+    }
 
-        float pad = Ui.dpf(4.5f) * sc;
-        float ar = Math.max(4f, hr - pad);
-        RectF artR = new RectF(cx - ar, cy - ar, cx + ar, cy + ar);
-        int sv = c.save();
-        cdClipPath.reset();
-        cdClipPath.addCircle(cx, cy, ar, android.graphics.Path.Direction.CW);
-        c.clipPath(cdClipPath);
-        c.rotate(cdAngle, cx, cy);
-        if (remoteCdBmp != null && cdArtPaint.getShader() != null) {
-            float bs = Math.max(artR.width() / remoteCdBmp.getWidth(), artR.height() / remoteCdBmp.getHeight());
-            cdArtM.setScale(bs, bs);
-            cdArtM.postTranslate(artR.left, artR.top);
-            cdArtPaint.getShader().setLocalMatrix(cdArtM);
-            cdArtPaint.setAlpha((int) (255 * k));
-            c.drawCircle(cx, cy, ar, cdArtPaint);
-            cdArtPaint.setAlpha(255);
-        } else {
-            fill.setColor(Ui.alpha(Ui.ACCENT, 0.28f * k));
-            c.drawCircle(cx, cy, ar, fill);
-            Icons.draw(c, Icons.NOTE, cx, cy, ar * 0.9f, Ui.alpha(Ui.text(), k));
+    private void syncCdDiscView() {
+        if (cdDiscView == null) return;
+        float k = remoteCdShow;
+        boolean show = k > 0.01f && !miniHidden && remoteCdPeer != null && cdRect.width() > Ui.dpf(12);
+        if (!show) {
+            if (cdSpinAnim != null && cdSpinAnim.isRunning()) cdSpinAnim.cancel();
+            if (cdDiscView.getVisibility() != GONE) cdDiscView.setVisibility(GONE);
+            return;
         }
-        c.restoreToCount(sv);
+        float pad = Ui.dpf(4.5f);
+        int size = Math.max(2, Math.round(cdRect.width() - pad * 2f));
+        int left = Math.round(cdRect.centerX() - size * 0.5f);
+        int top = Math.round(cdRect.centerY() - size * 0.5f);
+        int wSpec = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY);
+        if (cdDiscView.getMeasuredWidth() != size || cdDiscView.getMeasuredHeight() != size) {
+            cdDiscView.measure(wSpec, wSpec);
+        }
+        if (cdDiscView.getLeft() != left || cdDiscView.getTop() != top
+                || cdDiscView.getRight() != left + size || cdDiscView.getBottom() != top + size) {
+            cdDiscView.layout(left, top, left + size, top + size);
+            cdDiscView.invalidateOutline();
+        }
+        float sc = Ui.lerp(0.74f, 1f, k);
+        cdDiscView.setScaleX(sc);
+        cdDiscView.setScaleY(sc);
+        cdDiscView.setAlpha(k);
+        if (cdDiscView.getVisibility() != VISIBLE) cdDiscView.setVisibility(VISIBLE);
+        boolean activeVis = isAttachedToWindow() && getWindowVisibility() == VISIBLE;
+        if (activeVis) {
+            if (cdSpinAnim == null) {
+                cdSpinAnim = android.animation.ObjectAnimator.ofFloat(cdDiscView, View.ROTATION, 0f, 360f);
+                cdSpinAnim.setDuration(9000L);
+                cdSpinAnim.setRepeatCount(ValueAnimator.INFINITE);
+                cdSpinAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+            }
+            if (!cdSpinAnim.isStarted()) cdSpinAnim.start();
+            else if (cdSpinAnim.isPaused()) cdSpinAnim.resume();
+        } else if (cdSpinAnim != null && cdSpinAnim.isRunning() && !cdSpinAnim.isPaused()) {
+            cdSpinAnim.pause();
+        }
+    }
 
-        // Spinning CD center spindle ring + bright Liquid Glass specular highlight
-        fill.setColor(Ui.alpha(0xFFFFFFFF, 0.72f * k));
-        c.drawCircle(cx, cy, Ui.dpf(5.5f) * sc, fill);
-        fill.setColor(Ui.alpha(Ui.dark ? 0xFF15171E : 0xFFE9ECF4, 0.95f * k));
-        c.drawCircle(cx, cy, Ui.dpf(2.6f) * sc, fill);
+    /** Lightweight child view spun smoothly by RenderThread via ObjectAnimator(View.ROTATION), avoiding Dock/backdrop redraws. */
+    private final class CdDiscView extends View {
+        CdDiscView(Context c) {
+            super(c);
+            setClickable(false);
+            setFocusable(false);
+            setClipToOutline(true);
+            setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override public void getOutline(View view, android.graphics.Outline outline) {
+                    outline.setOval(0, 0, view.getWidth(), view.getHeight());
+                }
+            });
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 1 || h <= 1) return;
+            float cx = w * 0.5f, cy = h * 0.5f, ar = Math.min(cx, cy);
+            if (remoteCdBmp != null && cdArtPaint.getShader() != null) {
+                float bs = Math.max(w / (float) remoteCdBmp.getWidth(), h / (float) remoteCdBmp.getHeight());
+                cdArtM.setScale(bs, bs);
+                cdArtM.postTranslate((w - remoteCdBmp.getWidth() * bs) * 0.5f, (h - remoteCdBmp.getHeight() * bs) * 0.5f);
+                cdArtPaint.getShader().setLocalMatrix(cdArtM);
+                cdArtPaint.setAlpha(255);
+                c.drawCircle(cx, cy, ar, cdArtPaint);
+            } else {
+                fill.setColor(Ui.alpha(Ui.ACCENT, 0.28f));
+                c.drawCircle(cx, cy, ar, fill);
+                Icons.draw(c, Icons.NOTE, cx, cy, ar * 0.9f, Ui.text());
+            }
+            fill.setColor(Ui.alpha(0xFFFFFFFF, 0.72f));
+            c.drawCircle(cx, cy, Ui.dpf(5.5f), fill);
+            fill.setColor(Ui.alpha(Ui.dark ? 0xFF15171E : 0xFFE9ECF4, 0.95f));
+            c.drawCircle(cx, cy, Ui.dpf(2.6f), fill);
+        }
     }
 
     private void drawMini(Canvas c) {
@@ -1112,6 +1161,7 @@ final class Dock extends FrameLayout {
 
     @Override protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        if (cdSpinAnim != null && cdSpinAnim.isRunning()) cdSpinAnim.cancel();
         Player.listeners.remove(playerListener);
     }
 
@@ -1127,6 +1177,7 @@ final class Dock extends FrameLayout {
         if (miniHidden == hidden) return;
         miniHidden = hidden;
         if (!hidden) invalidateGlassCaches();
+        syncCdDiscView();
         invalidate();
     }
 
@@ -1142,10 +1193,18 @@ final class Dock extends FrameLayout {
 
     @Override protected void onVisibilityChanged(View changedView, int visibility) {
         super.onVisibilityChanged(changedView, visibility);
-        if (changedView == this && visibility == VISIBLE) {
-            invalidateGlassCaches();
-            invalidate();
+        if (changedView == this) {
+            if (visibility == VISIBLE) {
+                invalidateGlassCaches();
+                invalidate();
+            }
+            syncCdDiscView();
         }
+    }
+
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        syncCdDiscView();
     }
 
     boolean miniHidden;

@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1A7";
+    static final String VERSION = "9.5 A1A8";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -112,6 +112,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         root.addView(overrideFx, match());
 
         setContentView(root);
+        OverrideKeepAliveService.clearLegacyNotifications(this);
 
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int st = insets.getInsets(WindowInsets.Type.statusBars()).top;
@@ -332,7 +333,6 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             if (isFinishing() || isDestroyed()) return;
             syncAutoAodReceiver();
             syncOverride();
-            OverrideKeepAliveService.sync(this);
             YouTubeMusic.refreshAccountHandle(this, this::syncOverride);
             PrismWidget.refreshAll(this);
             JSONObject pendingOv = OverrideService.consumePendingOverride();

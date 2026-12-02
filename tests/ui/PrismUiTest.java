@@ -2149,9 +2149,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1A7", MainActivity.VERSION);
-        assertEquals("9.5 A1A8", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1A8", MainActivity.VERSION));
+        assertEquals("9.5 A1A8", MainActivity.VERSION);
+        assertEquals("9.5 A1A9", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1A9", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2786,9 +2786,9 @@ public class PrismUiTest {
         MainActivity a = ctrl.get();
         idle(150);
 
-        // 1) Version bumped to 9.5 A1A7
-        assertEquals("9.5 A1A7", MainActivity.VERSION);
-        assertEquals("9.5 A1A7", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        // 1) Version bumped to 9.5 A1A8
+        assertEquals("9.5 A1A8", MainActivity.VERSION);
+        assertEquals("9.5 A1A8", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -2899,15 +2899,17 @@ public class PrismUiTest {
         remotePeer.trackArtist = "aespa";
         remotePeer.lastSeenMs = System.currentTimeMillis();
         OverrideService.upsertPeerForTest(remotePeer);
-        idle(150);
+        idle(450);
         assertNotNull("Dock selects active playing remote peer for CD pill", a.dock.remoteCdPeer);
         assertEquals("remote-a1a7", a.dock.remoteCdPeer.id);
+        assertTrue("Dock.animating() stays false once CD pill fade-in completes (no 120Hz redraw loop)", !a.dock.animating());
 
         remotePeer.playing = false;
         OverrideService.upsertPeerForTest(remotePeer);
-        idle(150);
+        idle(450);
         assertEquals("Dock clears CD pill when remote peer pauses", null, a.dock.remoteCdPeer);
         OverrideService.clearPeersForTest();
+        OverrideKeepAliveService.clearLegacyNotifications(a);
 
         // 5) Receiver pop-up open animation (openFromOverrideReceive)
         Player.Track t = new Player.Track();

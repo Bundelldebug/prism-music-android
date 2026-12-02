@@ -540,9 +540,9 @@
     <string name="override_sent_to">%1$s으로 보냄</string>
     <string name="override_received_from">%1$s에서 이어받음</string>
     <string name="override_bg_open">앱 꺼짐·백그라운드 오버라이드 자동 열기</string>
-    <string name="override_bg_open_sub">백그라운드에서 오버라이드 수신 대기 상태를 유지하고, 다른 기기에서 오버라이드를 받으면 프리즘을 자동으로 열어 바로 재생해요.</string>
+    <string name="override_bg_open_sub">별도 알림을 띄우지 않고 조용히 오버라이드 수신 대기를 유지해, 다른 기기에서 오버라이드를 보내면 프리즘을 자동으로 열어 바로 재생해요.</string>
     <string name="override_bg_prompt_title">백그라운드 오버라이드 자동 열기</string>
-    <string name="override_bg_prompt_msg">앱이 꺼져 있거나 백그라운드일 때도 다른 프리즘 기기의 오버라이드를 받아 자동으로 앱을 열고 음악을 재생할까요?\n(다른 앱 위에 표시 및 배터리 제한 해제 권한이 필요하며, 설정 → 기기 간 이어듣기에서 언제든 끌 수 있어요.)</string>
+    <string name="override_bg_prompt_msg">별도 백그라운드 알림 없이 대기하면서 다른 프리즘 기기의 오버라이드를 받으면 자동으로 앱을 열고 음악을 재생할까요?\n(다른 앱 위에 표시 및 배터리 제한 해제 권한이 필요하며, 설정 → 기기 간 이어듣기에서 언제든 끌 수 있어요.)</string>
     <string name="override_bg_prompt_allow">허용하고 켜기</string>
     <string name="override_bg_prompt_later">사용 안 함</string>
     <string name="override_bg_perm_status">백그라운드 · 오버레이 권한</string>

@@ -37,34 +37,27 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / 셰이�
 <td width="50%"><img src="docs/images/pc-player.png" alt="프리즘 Windows PC 펼친 재생 화면"></td>
 </tr>
 <tr>
-<td align="center">Windows PC 메인 화면 · Spotify 시작 강조색 (9.5 A1A7)</td>
+<td align="center">Windows PC 메인 화면 · Spotify 시작 강조색 (9.5 A1A8)</td>
 <td align="center">Windows PC 재생 화면 · Ultra / Hi-Res+ · 새로고침 버튼</td>
 </tr>
 </table>
 
 </div>
 
-> 위 Android 다섯 화면은 실기기 촬영 화면이며, `9.5 A1A4`–`9.5 A1A7` 신규 기능은 Android Robolectric(`PrismUiTest`, 24개 테스트)과 Windows PC `Prism.exe` (`9.5 A1A7`) Chromium DevTools E2E로 검증했습니다. 서로 다른 두 실기기 간 물리 네트워크/VPN 오버라이드 전송, 백그라운드/종료 상태 실기기 자동 실행, 실기기 유선·블루투스 출력 및 실계정 스트리밍 재생은 실기기 환경에서 직접 확인하지 못했습니다.
+> 위 Android 다섯 화면은 실기기 촬영 화면이며, `9.5 A1A4`–`9.5 A1A8` 신규 기능·최적화는 Android Robolectric(`PrismUiTest`, 24개 테스트)과 Windows PC `Prism.exe` DevTools E2E로 검증했습니다. 실기기 프레임 체감·두 실기기 간 물리 네트워크 오버라이드 전송·백그라운드 자동 실행·실계정 스트리밍 출력은 실기기 환경에서 직접 확인하지 못했습니다.
 
 ## 차례
 
-[9.5 A1A7 주요 변경 사항](#95-a1a7-주요-변경-사항) · [주요 기능](#주요-기능) · [홈 화면 위젯](#홈-화면-위젯-android) · [설치](#설치) · [음악 서비스 연결](#음악-서비스-연결) · [개인정보와 보안](#개인정보와-보안) · [빌드](#빌드)
+[9.5 A1A8 주요 변경 사항](#95-a1a8-주요-변경-사항) · [주요 기능](#주요-기능) · [홈 화면 위젯](#홈-화면-위젯-android) · [설치](#설치) · [음악 서비스 연결](#음악-서비스-연결) · [개인정보와 보안](#개인정보와-보안) · [빌드](#빌드)
 
-## 9.5 A1A7 주요 변경 사항
+## 9.5 A1A8 주요 변경 사항
 
-- **공식 제품명 표시 & `Prism (...)` 중복 기기 필터링 (PC · Android 공통)**:
-  - 오버라이드 및 Spotify Connect 대상 목록에서 프리즘 내부 SDK 그림자 기기(`Prism (...)`, `Prism PC (...)`)를 제외해 프리즘 기기 간 전환이 전용 암호화 채널로만 정확하게 동작합니다.
-  - 삼성 갤럭시(스마트폰·태블릿·갤럭시 북), Xiaomi/Redmi/POCO, Lenovo, Motorola, Honor, Oppo, OnePlus, Vivo, iQOO, LG 그램/울트라PC, HP, ASUS, MSI, Acer의 모델 코드를 공식 제품명으로 변환해 표시합니다(예: `SM-S948N` &rarr; `갤럭시 S26 울트라`, `16Z90S` &rarr; `LG 그램 16`).
-- **리퀴드 글래스 알약 오버라이드 모션 & 가사/대기열 분할 드래그 (PC · Android 공통)**:
-  - 폴더블 펼침·태블릿·PC에서 가사나 대기열 패널이 열려 있는 상태에서도 앨범 커버 롱프레스 드래그 오버라이드가 동작합니다(`pc-override-pill-hover.png`).
-  - 커버를 꾹 누르면 테두리 컬러 웨이브가 퍼지고 상단 중앙에서 물방울 형태로 떨어진 리퀴드 글래스 알약이 기기 선택 바가 되며, 커버를 올리면 작아지며 알약이 강조 색상으로 빛나고 손을 떼면 커버를 삼킨 채 중앙 상단으로 올라갑니다.
-- **수신 기기 팝업 애니메이션 & 백그라운드 자동 열기 정책 (PC · Android 공통)**:
-  - 오버라이드를 받으면 수신 기기에서도 아래에서 위로 튀어 오르는 글래스 팝업 애니메이션과 함께 재생 화면이 열리며, 첫 실행 시 백그라운드 자동 열기 권한/정책을 묻고 설정에서 언제든 끄고 켤 수 있습니다(`OverrideKeepAliveService` / Windows 트레이 대기).
-- **원격 재생 중 기기 원형 리퀴드 글래스 CD 커버 알약 (PC · Android 공통)**:
-  - 같은 계정의 다른 프리즘 기기가 음악을 재생 중일 때 대기 기기의 하단 왼쪽에는 회전하는 원형 CD 커버 글래스 알약이 표시되며(`pc-remote-cd.png`), 클릭/탭 한 번으로 현재 기기로 즉시 오버라이드를 당겨옵니다. 모든 기기가 일시정지되거나 연결 기기가 1대뿐이면 평소처럼 멈춘 상태의 미니 바로 복귀합니다.
-- **PC 오디오 기기 아이콘 완전 이식 & UI 계단 현상 제거 (PC)**:
-  - 모바일에 있던 갤럭시 버즈 전 시리즈·Sony WH/WF/LinkBuds·Bose·Sennheiser·Huawei·Nothing·Pixel Buds·Marshall·Beats·JBL·AKG·B&amp;O·B&amp;W·OnePlus·OPPO·vivo 전용 아이콘을 PC 버전에 1:1 이식했습니다.
-  - `mask-composite: xor` 테두리의 HiDPI 계단 현상을 안티앨리어싱 림/하이라이트로 교체하고 리퀴드 글래스 굴절 맵 해상도(`maxSide = 480`, DPR 대응)를 상향했습니다.
+- **모바일 심각한 버벅임 수정 & 백그라운드 상주 알림 완전 제거 (Android)**:
+  - 원격 재생 중 CD 커버 알약이 떠 있을 때 매 프레임 `Dock`과 `Backdrop` 전체 AGSL 셰이더가 재드로잉되던 원인을 제거하고, 전용 경량 자식 뷰(`CdDiscView`)의 하드웨어 회전(`ObjectAnimator(View.ROTATION)`)으로 분리해 페이드 인 완료 후 `Dock.animating()`이 즉시 유휴 상태로 전환되도록 개선했습니다.
+  - `OverrideService` 소켓·멀티캐스트 시작/중지를 메인 UI 스레드에서 전용 `OVERRIDE_IO` 풀로 분리해 `Spotify.IO` 경합을 차단하고, `localIpv4List()` · `DeviceNames.localDeviceName()` 캐시, `syncConfig()` 동일 설정 중복 실행 방지, 메모리 기반 `known_hosts` 중복 디스크 쓰기 제거, 비콘·프로브 주기 완화(`5초~15초`)를 적용했습니다.
+  - 백그라운드 대기용 포그라운드 서비스 알림(`#19`)과 풀스크린 오버라이드 알림 폴백(`#91`)을 완전히 제거하고 불필요한 매니페스트 권한(`FOREGROUND_SERVICE_DATA_SYNC`, `USE_FULL_SCREEN_INTENT`, `RECEIVE_BOOT_COMPLETED`)을 삭제했으며 기존 설치본의 레거시 채널도 앱 실행 시 정리합니다.
+- **9.5 A1A7 기능 통합 포함 (PC · Android 공통)**:
+  - 삼성 갤럭시/갤럭시 북·Xiaomi·Lenovo·Motorola·Honor·Oppo·OnePlus·Vivo·iQOO·LG 그램·HP·ASUS·MSI·Acer 공식 제품명 변환, `Prism (...)` Connect 그림자 기기 필터링, 가사/대기열 분할 화면 커버 드래그 오버라이드, 컬러 웨이브→물방울→리퀴드 글래스 알약→흡수 상승 모션, 수신 팝업 애니메이션, 좌하단 원격 회전 CD 커버 원터치 이어받기, PC 오디오 기기 아이콘 1:1 이식 및 HiDPI 테두리 안티앨리어싱.
 
 <table>
 <tr>

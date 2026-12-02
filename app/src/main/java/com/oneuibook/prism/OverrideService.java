@@ -104,6 +104,18 @@ final class OverrideService {
     private static final Set<String> NONCE_SET = new HashSet<>();
     private static final SecureRandom RNG = new SecureRandom();
 
+    private static final ScheduledExecutorService SCHED = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread th = new Thread(r, "prism-override-sched");
+        th.setDaemon(true);
+        return th;
+    });
+    /** Dedicated IO pool so LAN/VPN Override discovery & sockets never starve Spotify/YTM API calls. */
+    private static final java.util.concurrent.ExecutorService OVERRIDE_IO = Executors.newFixedThreadPool(4, r -> {
+        Thread th = new Thread(r, "prism-override-io");
+        th.setDaemon(true);
+        return th;
+    });
+
     private static Context appCtx;
     private static Listener listener;
     private static boolean enabled;
@@ -114,6 +126,7 @@ final class OverrideService {
     private static JSONObject lastSnapshot = new JSONObject();
     private static JSONObject pendingIncomingOverride;
     private static long lastSnapshotBeaconMs;
+    private static String lastConfigSig = "";
 
     private static volatile boolean running;
     private static ServerSocket tcpServer;
@@ -121,6 +134,9 @@ final class OverrideService {
     private static MulticastSocket udpSocket;
     private static WifiManager.MulticastLock multicastLock;
     private static ScheduledExecutorService scheduler;
+    private static Set<String> knownHostsCache;
+    private static volatile List<String> cachedIpv4s = Collections.emptyList();
+    private static volatile long cachedIpv4Ms;
 
     static boolean enabled(Context c) {
         if (c == null) return false;
@@ -135,7 +151,7 @@ final class OverrideService {
     static void setBgOpenEnabled(Context c, boolean on) {
         if (c == null) return;
         MainActivity.prefs(c).edit().putBoolean(PREF_BG_OPEN, on).putBoolean(PREF_BG_PROMPTED, true).apply();
-        OverrideKeepAliveService.sync(c);
+        OverrideKeepAliveService.clearLegacyNotifications(c);
     }
 
     static synchronized JSONObject consumePendingOverride() {
@@ -285,30 +301,43 @@ final class OverrideService {
 
     static void syncConfig(Context c) {
         if (c == null) return;
-        appCtx = c.getApplicationContext();
-        deviceName = DeviceNames.localDeviceName(appCtx);
-        ensureDeviceId(appCtx);
-        boolean en = enabled(appCtx);
-        List<String> keys = en ? collectAccountKeys(appCtx) : Collections.emptyList();
+        final Context app = c.getApplicationContext();
+        appCtx = app;
+        deviceName = DeviceNames.localDeviceName(app);
+        ensureDeviceId(app);
+        OverrideKeepAliveService.clearLegacyNotifications(app);
+        boolean en = enabled(app);
+        List<String> keys = en ? collectAccountKeys(app) : Collections.emptyList();
         boolean shouldRun;
         boolean cleared = false;
+        boolean sigChanged;
         synchronized (LOCK) {
             enabled = en;
             KEYS_BY_TAG.clear();
+            List<String> tags = new ArrayList<>();
             for (String k : keys) {
                 DerivedKey dk = deriveKey(k);
-                if (dk != null) KEYS_BY_TAG.put(dk.tag, dk);
+                if (dk != null) {
+                    KEYS_BY_TAG.put(dk.tag, dk);
+                    tags.add(dk.tag);
+                }
             }
+            Collections.sort(tags);
+            String sig = (en ? "1|" : "0|") + tags.toString();
+            sigChanged = !sig.equals(lastConfigSig);
+            lastConfigSig = sig;
             shouldRun = enabled && !KEYS_BY_TAG.isEmpty();
             if (!shouldRun) {
                 cleared = !PEERS.isEmpty();
                 PEERS.clear();
             }
         }
-        if (shouldRun) startListeners(appCtx);
-        else stop();
-        OverrideKeepAliveService.sync(appCtx);
         if (cleared) notifyPeers();
+        if (!sigChanged && running == shouldRun) return;
+        OVERRIDE_IO.execute(() -> {
+            if (shouldRun) startListeners(app);
+            else stop();
+        });
     }
 
     static void updateSnapshot(JSONObject snap) {
@@ -317,18 +346,18 @@ final class OverrideService {
             String prevTid = "";
             JSONObject prevTr = lastSnapshot != null ? lastSnapshot.optJSONObject("track") : null;
             if (prevTr != null) prevTid = prevTr.optString("id", "");
+            boolean prevPlaying = activePlaying;
             lastSnapshot = snap != null ? snap : new JSONObject();
             activeSource = lastSnapshot.optString("source", "");
             activePlaying = lastSnapshot.optBoolean("playing", false);
             JSONObject nextTr = lastSnapshot.optJSONObject("track");
             String nextTid = nextTr != null ? nextTr.optString("id", "") : "";
-            stateChanged = activePlaying != (snap != null && snap.optBoolean("_wasPlaying", activePlaying))
-                    || !prevTid.equals(nextTid);
+            stateChanged = activePlaying != prevPlaying || !prevTid.equals(nextTid);
         }
         long now = System.currentTimeMillis();
-        if (running && (stateChanged || now - lastSnapshotBeaconMs > 1800L)) {
+        if (running && (stateChanged || now - lastSnapshotBeaconMs > 5000L)) {
             lastSnapshotBeaconMs = now;
-            Spotify.IO.execute(OverrideService::sendBeacon);
+            OVERRIDE_IO.execute(OverrideService::sendBeacon);
         }
     }
 
@@ -426,7 +455,7 @@ final class OverrideService {
 
     private static void startListeners(Context c) {
         if (running) {
-            Spotify.IO.execute(OverrideService::sendBeacon);
+            OVERRIDE_IO.execute(OverrideService::sendBeacon);
             return;
         }
         synchronized (LOCK) {
@@ -478,19 +507,18 @@ final class OverrideService {
             u.start();
         } catch (Throwable ignored) {}
 
-        scheduler = Executors.newSingleThreadScheduledExecutor();
-        scheduler.scheduleWithFixedDelay(() -> {
+        scheduler = SCHED;
+        SCHED.scheduleWithFixedDelay(() -> {
             if (!running) return;
             sendBeacon();
             probeDirectHostsAsync();
             getPeers();
-        }, 250, 3500, TimeUnit.MILLISECONDS);
+        }, 400, 6000, TimeUnit.MILLISECONDS);
     }
 
     static void stop() {
         running = false;
         synchronized (LOCK) {
-            try { if (scheduler != null) scheduler.shutdownNow(); } catch (Throwable ignored) {}
             scheduler = null;
             try { if (tcpServer != null) tcpServer.close(); } catch (Throwable ignored) {}
             tcpServer = null;
@@ -528,10 +556,19 @@ final class OverrideService {
         Context c = appCtx;
         if (c == null || host == null || host.isEmpty() || host.startsWith("127.")) return;
         try {
+            synchronized (LOCK) {
+                if (knownHostsCache == null) {
+                    knownHostsCache = new HashSet<>(parseHostList(MainActivity.prefs(c).getString(PREF_KNOWN_HOSTS, "")));
+                }
+                if (knownHostsCache.contains(host)) return;
+            }
             List<String> cur = parseHostList(MainActivity.prefs(c).getString(PREF_KNOWN_HOSTS, ""));
             cur.remove(host);
             cur.add(0, host);
             if (cur.size() > 8) cur = cur.subList(0, 8);
+            synchronized (LOCK) {
+                knownHostsCache = new HashSet<>(cur);
+            }
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < cur.size(); i++) {
                 if (i > 0) sb.append(',');
@@ -557,6 +594,8 @@ final class OverrideService {
     }
 
     private static List<String> localIpv4List() {
+        long now = System.currentTimeMillis();
+        if (now - cachedIpv4Ms < 12_000L && !cachedIpv4s.isEmpty()) return cachedIpv4s;
         List<String> out = new ArrayList<>();
         try {
             Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
@@ -573,14 +612,16 @@ final class OverrideService {
                 }
             }
         } catch (Throwable ignored) {}
-        return out;
+        cachedIpv4s = Collections.unmodifiableList(out);
+        cachedIpv4Ms = now;
+        return cachedIpv4s;
     }
 
     private static long lastDirectProbeMs = 0L;
 
     static void probe() {
         if (!running) return;
-        Spotify.IO.execute(() -> {
+        OVERRIDE_IO.execute(() -> {
             try {
                 byte[] msg = new JSONObject().put("t", "p").put("id", deviceId).toString().getBytes(StandardCharsets.UTF_8);
                 broadcastUdp(msg);
@@ -592,8 +633,8 @@ final class OverrideService {
 
     private static void probeDirectHostsAsync() {
         long now = System.currentTimeMillis();
-        if (now - lastDirectProbeMs < 5500L) return;
-        Spotify.IO.execute(OverrideService::probeDirectHostsNow);
+        if (now - lastDirectProbeMs < 15_000L) return;
+        OVERRIDE_IO.execute(OverrideService::probeDirectHostsNow);
     }
 
     private static void probeDirectHostsNow() {
@@ -617,7 +658,7 @@ final class OverrideService {
         final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(targets.size());
         for (String rawTarget : targets) {
             final String targetStr = rawTarget;
-            Spotify.IO.execute(() -> {
+            OVERRIDE_IO.execute(() -> {
                 try {
                     String host = targetStr;
                     int tPort = DEFAULT_TCP_PORT;
@@ -824,7 +865,7 @@ final class OverrideService {
                 String pid = msg.optString("id");
                 if (pid.isEmpty() || pid.equals(deviceId)) continue;
                 if ("p".equals(t)) {
-                    Spotify.IO.execute(OverrideService::sendBeacon);
+                    OVERRIDE_IO.execute(OverrideService::sendBeacon);
                     continue;
                 }
                 if (!"b".equals(t)) continue;
@@ -866,7 +907,7 @@ final class OverrideService {
         while (running && tcpServer != null) {
             try {
                 Socket s = tcpServer.accept();
-                Spotify.IO.execute(() -> handleTcpClient(s));
+                OVERRIDE_IO.execute(() -> handleTcpClient(s));
             } catch (Throwable ignored) {
                 if (!running) break;
             }
@@ -996,7 +1037,7 @@ final class OverrideService {
     }
 
     static void sendPayload(String host, int port, String acctTag, JSONObject payload, SendCb cb) {
-        Spotify.IO.execute(() -> {
+        OVERRIDE_IO.execute(() -> {
             try {
                 DerivedKey dk;
                 synchronized (LOCK) {
@@ -1081,31 +1122,6 @@ final class OverrideService {
                     .putExtra("override_incoming_anim", true)
                     .putExtra("override_payload", msg.toString());
             c.startActivity(launch);
-        } catch (Throwable ignored) {
-            // Fallback high-priority launch intent if OEM restricts background activity start without overlay permission
-            try {
-                android.app.NotificationManager nm = c.getSystemService(android.app.NotificationManager.class);
-                if (nm == null) return;
-                String chId = "override_launch";
-                nm.createNotificationChannel(new android.app.NotificationChannel(
-                        chId, c.getString(R.string.override_title), android.app.NotificationManager.IMPORTANCE_HIGH));
-                Intent launch = new Intent(c, MainActivity.class)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        .putExtra("override_incoming_anim", true)
-                        .putExtra("override_payload", msg.toString());
-                android.app.PendingIntent pi = android.app.PendingIntent.getActivity(
-                        c, 91, launch, android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
-                String from = DeviceNames.resolve(c, msg.optString("senderName", "Prism"), "");
-                android.app.Notification n = new android.app.Notification.Builder(c, chId)
-                        .setSmallIcon(R.drawable.ic_stat_prism)
-                        .setContentTitle(c.getString(R.string.override_received_from, from))
-                        .setContentText(msg.optJSONObject("track") != null ? msg.optJSONObject("track").optString("title", "") : "")
-                        .setContentIntent(pi)
-                        .setFullScreenIntent(pi, true)
-                        .setAutoCancel(true)
-                        .build();
-                nm.notify(91, n);
-            } catch (Throwable ignored2) {}
-        }
+        } catch (Throwable ignored) {}
     }
 }

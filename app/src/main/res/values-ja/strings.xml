@@ -533,9 +533,9 @@
     <string name="override_sent_to">%1$sへ送信</string>
     <string name="override_received_from">%1$sから引き継ぎ</string>
     <string name="override_bg_open">バックグラウンド・終了時の自動起動</string>
-    <string name="override_bg_open_sub">バックグラウンドで受信待機し、オーバーライド受信時に Prism を自動で開いて再生します。</string>
+    <string name="override_bg_open_sub">常駐通知を出さずに静かに待機し、オーバーライド受信時に Prism を自動で開いて再生します。</string>
     <string name="override_bg_prompt_title">バックグラウンドオーバーライド自動起動</string>
-    <string name="override_bg_prompt_msg">Prism が閉じている時やバックグラウンド時でも、他端末からのオーバーライド受信で自動的にアプリを開いて再生しますか？設定からいつでもオフにできます。</string>
+    <string name="override_bg_prompt_msg">常駐通知を出さずに待機し、他端末からのオーバーライド受信で自動的にアプリを開いて再生しますか？設定からいつでもオフにできます。</string>
     <string name="override_bg_prompt_allow">許可してオンにする</string>
     <string name="override_bg_prompt_later">使わない</string>
     <string name="override_bg_perm_status">バックグラウンド・オーバーレイ権限</string>
