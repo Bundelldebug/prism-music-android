@@ -837,6 +837,7 @@
       window.Bridge.initInfo().catch(function () {}),
       window.Bridge.loadPrefs()
     ]).then(function () {
+      window.Bridge.applyThemeAndAppearance();
       sidebarCollapsed = !!window.Bridge.prefs.sidebarCollapsed;
       if (sidebarCollapsed) {
         if ($('app')) $('app').classList.add('sidebar-collapsed');

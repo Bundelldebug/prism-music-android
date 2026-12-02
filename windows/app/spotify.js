@@ -849,13 +849,19 @@
     });
   }
 
-  function playTracks(uris, offsetIndex) {
-    var readyPromise = (!activeDeviceId && !sdkDeviceId && isConnected()) ? waitForSdkReady(2500) : Promise.resolve(activeDeviceId || sdkDeviceId);
+  function transferPlayback(devId, play) {
+    if (!isConnected() || !devId) return Promise.resolve();
+    return api('PUT', '/me/player', { device_ids: [devId], play: play !== false }, { play: true, noCache: true }).catch(function () {});
+  }
+
+  function playTracks(uris, offsetIndex, positionMs) {
+    var readyPromise = (!sdkReady && (!activeDeviceId || activeDeviceId === sdkDeviceId) && isConnected()) ? waitForSdkReady(3500) : Promise.resolve(activeDeviceId || sdkDeviceId);
     return readyPromise.then(function () {
       var dev = activeDeviceId || sdkDeviceId;
       var q = dev ? ('?device_id=' + encodeURIComponent(dev)) : '';
       var body = { uris: uris };
       if (offsetIndex > 0) body.offset = { position: offsetIndex };
+      if (positionMs > 800) body.position_ms = Math.round(positionMs);
       return api('PUT', '/me/player/play' + q, body, { play: true }).catch(function (e) {
         if (dev && String(e.message || '').indexOf('404') >= 0) {
           return api('PUT', '/me/player', { device_ids: [dev], play: false }, { play: true, noCache: true })
@@ -885,6 +891,13 @@
     var dev = activeDeviceId || sdkDeviceId;
     var q = '?state=' + (on ? 'true' : 'false') + (dev ? ('&device_id=' + encodeURIComponent(dev)) : '');
     return api('PUT', '/me/player/shuffle' + q, null, { play: true, noCache: true }).catch(function () {});
+  }
+
+  function pauseSdkOnly() {
+    if (sdkReady) {
+      return window.Bridge.invoke('spotify.sdkCmd', { cmd: 'pause' }).catch(function () {});
+    }
+    return Promise.resolve();
   }
 
   function pause() {
@@ -962,10 +975,12 @@
     addTrackToPlaylist: addTrackToPlaylist,
     getTopForRecap: getTopForRecap,
     getDevices: getDevices,
+    transferPlayback: transferPlayback,
     playTracks: playTracks,
     setRepeat: setRepeat,
     setShuffle: setShuffle,
     pause: pause,
+    pauseSdkOnly: pauseSdkOnly,
     resume: resume,
     seek: seek,
     setVolume: setVolume,

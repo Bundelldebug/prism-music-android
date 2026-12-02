@@ -47,6 +47,7 @@ final class SpotifyWeb {
     static boolean active() { return web != null && ready() && deviceId.equals(Player.deviceId); }
 
     static void togglePlay() { if (web != null) web.evaluateJavascript("window.prismPlayer && window.prismPlayer.togglePlay()", null); }
+    static void pause() { if (web != null) web.evaluateJavascript("window.prismPlayer && window.prismPlayer.pause()", null); }
     static void nextTrack() { if (web != null) web.evaluateJavascript("window.prismPlayer && window.prismPlayer.nextTrack()", null); }
     static void prevTrack() { if (web != null) web.evaluateJavascript("window.prismPlayer && window.prismPlayer.previousTrack()", null); }
     static void seekTo(long ms) { if (web != null) web.evaluateJavascript("window.prismPlayer && window.prismPlayer.seek(" + Math.max(0, ms) + ")", null); }

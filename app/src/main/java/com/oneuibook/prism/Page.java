@@ -209,6 +209,8 @@ abstract class Page extends FrameLayout {
         setBackgroundColor(g ? Ui.groupedBg() : Ui.bg());
     }
 
+    boolean isStarted() { return started; }
+
     /** Called when the page becomes visible; builds content once or lazily rebuilds if marked dirty. */
     void show() {
         if (dirty && started) {

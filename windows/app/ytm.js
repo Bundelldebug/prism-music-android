@@ -893,13 +893,13 @@
   }
 
   // ---- Playback via Hidden Official HTML5 WebView2 ----
-  function playTrack(track) {
+  function playTrack(track, startSec) {
     if (!track || !track.rawId) return;
     gen++;
     window.Bridge.invoke('ytm.play', {
       videoId: track.rawId,
       gen: gen,
-      seekSec: 0,
+      seekSec: Math.max(0, Number(startSec || 0)),
       adBlock: window.Bridge.prefs.ytmAdBlock === true
     }).catch(function () {});
   }

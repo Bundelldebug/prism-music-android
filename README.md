@@ -37,38 +37,42 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / Shader 
 <td width="50%"><img src="docs/images/pc-player.png" alt="Prism Windows PC expanded player"></td>
 </tr>
 <tr>
-<td align="center">Windows PC Workspace (9.5 A1A5)</td>
+<td align="center">Windows PC Workspace · Spotify Startup Accent (9.5 A1A6)</td>
 <td align="center">Windows PC Player · Ultra Mode &amp; Pebble V3</td>
 </tr>
 </table>
 
 </div>
 
-> The five top Android screens are real-device captures; Android `9.5 A1A4/A1A5` previews (`a1a4_device_icons.png`, `a1a4_recap_ranked_artists.png`) are rendered via Robolectric (`PrismUiTest`), and the Windows PC captures (`pc-*.png`) are captured from `Prism.exe` (`9.5 A1A5`) via Chromium DevTools Protocol with sample local/loopback fixtures. Live physical-device hardware playback and physical LAN/Tailscale peer handoff between two devices were verified structurally/loopback rather than on two live user-signed physical devices.
+> The five top Android screens are real-device captures; Android `9.5 A1A4/A1A5/A1A6` logic and views are checked via Robolectric (`PrismUiTest`, 23 tests), and the Windows PC captures (`pc-*.png`) are captured from `Prism.exe` (`9.5 A1A6`) via Chromium DevTools Protocol with sample local/loopback fixtures. Two-device physical LAN/VPN/Tailscale Override playback, live hardware audio output, live signed-in Spotify/YouTube Music streaming, and physical-device frame timing or Cloudflare-protected Namuwiki live fetches were verified structurally/loopback rather than on two live physical devices.
 
 ## Contents
 
-[What's New in 9.5 A1A5](#whats-new-in-95-a1a5) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
+[What's New in 9.5 A1A6](#whats-new-in-95-a1a6) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
 
-## What's New in 9.5 A1A5
+## What's New in 9.5 A1A6
 
-- **9.5 A1A5 Fixes & Enhancements**:
-  - **Cover Art Reset**: Switching from artwork-bearing tracks to coverless local audio now clears stale album art immediately on both PC and Android (`clearArt()` / `coverReqGen`).
-  - **Accurate Override Queue Handoff**: Centered 30-track queue windowing (`buildOverrideWindow`) and track ID/URI matching prevent Override handoffs from launching the wrong song in large queues.
-  - **Override Over VPN & Tailscale**: Binds preferred TCP port `48393`, sends UDP discovery per network interface, advertises local/Tailscale (`100.64.0.0/10`) IPv4s, supports Tailscale CLI discovery + custom direct IP entries in Settings, and discovers/connects directly over encrypted TCP (`hello` + multi-host fallback).
-  - **Platform Badge Alignment**: Aligned inline Spotify / YouTube Music / local platform icons vertically with the artist label in Now Playing.
-  - **Huawei FreeBuds Codec Fix**: Stopped non-Galaxy Bluetooth devices (e.g., Huawei FreeBuds Pro 4/6/FreeClip) from misreporting `SSC` / `SSC-UHQ`, adding explicit `L2HC` recognition and clean `LDAC`/`AAC` fallbacks.
-  - **Speaker Ultra Mode & Tier Renaming (PC · Android)**: Renamed `MASTER` tier to **`ULTRA`** (`HI-RES ULTRA`), fixed PC 2-condition blue tier badge to display **`HI-RES+`**, and automatically enabled Ultra mode when desktop speakers (`Creative Pebble`, `Edifier`, `Display Audio`, `Speakers`) are active on PC.
-  - **Per-Source Media Notification Icon (Android)**: Added opt-in **Per-source media player icon** toggle displaying Spotify, YouTube Music, or local monochrome icons in Android system media controls.
-  - **Long-Press Cover -> Drag-Up Override (PC · Android)**: Press and hold album artwork in Now Playing to lift it into a floating top glass Override dock and drop onto a Prism device or Spotify Connect target with handoff animation (`pc-override-drag.png`).
-  - **PC Top-Bar Refresh Button**: Added Refresh button beside `< >` (also bound to `F5` / `Ctrl+R`).
-  - **Safer YouTube Music Playback**: Removed ad-network interception, timeline fast-forwarding (`playbackRate=16`), automated skip clicks, and DOM hiding scripts in favor of opt-in audio mute-only during ads, added 60-second rate-limit cooldowns, and auto-confirmed idle watch prompts during active playback.
-
-- **Windows PC Release (`Prism_Setup.exe` & `Prism_Windows_Portable.zip`)**: Ships in parity with Android `9.5 A1A5`, sharing one codebase repository under [`windows/`](windows/).
-- **Desktop Audio, DAC & Earphone Icons (`Image-1` Hardware Lineup, PC & Android)**: Monochrome vector icons for `Earphones`, `Headphones`, `Speakers`, `DAC`, `Display audio`, `Creative Pebble*`, `Edifier*`, `AirPods*`, `FiiO K11`, `FiiO K7`, `iFi ZEN DAC`, and `Topping DX3 Pro+`.
-- **Ranked Top Artists & Official Spotify Recap (PC & Android)**: Numeric rank badges (`1, 2, 3...`) on Top Artists alongside Spotify official `Recap` / `Wrapped` / `Your Top Songs` / `On Repeat` playlists.
+- **Per-Track Local Lyrics & Template Importer (PC · Android)**:
+  - Add, edit, and permanently store per-track local lyrics (`LRC`, Enhanced LRC, or plain text with `original || translation` pairs), prioritized ahead of online providers and cache.
+  - Fetch editable lyrics templates from **Namuwiki**, **LRCLIB**, **NetEase**, **QQ Music**, **Kugou**, or current loaded lyrics (including direct `https://namu.wiki/w/...` URL input and `.lrc`/`.txt` file import) with instant format/line-count validation before saving.
+- **Suck-In Override Handoff & Clean Sender Reset (PC · Android)**:
+  - Improved Override peer discovery and reliability (35s peer TTL, parallel direct TCP probes, default `48393` port fallback retry, and `position_ms`/`seekSec` handoff without issuing a global `/me/player/pause` that could pause the receiver).
+  - Dragging album artwork onto an Override target card triggers a **suck-in cover animation** straight into the target card, shows the destination device icon and `Sent to <device>` in the album-art slot, and closes Now Playing while hiding the mini player on the sender.
+- **Form-Factor Device Icons (PC · Android)**:
+  - Override and Spotify Connect device lists/badges distinguish **Bar Phone**, **Foldable** (book-style dual panel with center crease), **Tablet**, and **PC** icons instead of a generic speaker glyph (`pc-override-suck.png`).
+- **PC Startup Spotify Accent & Android Navigation Optimization**:
+  - Launching Windows PC on **Spotify** now applies Spotify's configured accent color immediately at startup instead of staying red until the first click (`pc-home.png`).
+  - Kept visited Android tab views (`View.INVISIBLE`) with GPU hardware-layer transitions (`.withLayer()`), deferred dirty rebuilds and `onResume()` background syncs, cached `SimpleDateFormat` formatters, and reused draw buffers in `NowPlaying` for smoother Settings → Home navigation.
 
 <table>
+<tr>
+<td width="50%"><img src="docs/images/pc-lyrics-editor.png" alt="Prism Windows PC Local Lyrics &amp; Template Editor"></td>
+<td width="50%"><img src="docs/images/pc-override-suck.png" alt="Prism Windows PC Override Suck-in &amp; Foldable Icon"></td>
+</tr>
+<tr>
+<td align="center">Local Lyrics Editor &amp; Template Check (9.5 A1A6 PC)</td>
+<td align="center">Override Suck-In Handoff &amp; Foldable Target Status (9.5 A1A6 PC)</td>
+</tr>
 <tr>
 <td width="50%"><img src="docs/images/pc-override-drag.png" alt="Prism Windows PC Long-Press Cover Override"></td>
 <td width="50%"><img src="docs/images/pc-recap.png" alt="Prism Windows PC Ranked Artists Recap"></td>
@@ -170,7 +174,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 powershell -ExecutionPolicy Bypass -File tests\ui\run.ps1
 ```
 
-Outputs `dist/PrismMusic_Android.apk` and executes 21 Robolectric UI/unit checks.
+Outputs `dist/PrismMusic_Android.apk` and executes 23 Robolectric UI/unit checks.
 
 ### Windows PC
 Requires Windows .NET Framework 4.8 (`csc.exe` bundled with Windows) and PowerShell 5.1+:

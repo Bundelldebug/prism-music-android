@@ -49,6 +49,7 @@ namespace PrismPC
             public string Id;
             public string Name;
             public string Platform;
+            public string FormFactor;
             public string Host;
             public readonly List<string> Hosts = new List<string>();
             public int Port;
@@ -305,7 +306,7 @@ namespace PrismPC
 
         public static List<Dictionary<string, object>> GetPeers()
         {
-            long cutoff = NowMs() - 12000;
+            long cutoff = NowMs() - 35000;
             bool removed = false;
             List<Dictionary<string, object>> outList = new List<Dictionary<string, object>>();
             lock (Sync)
@@ -323,6 +324,7 @@ namespace PrismPC
                         { "id", p.Id },
                         { "name", p.Name },
                         { "platform", p.Platform },
+                        { "formFactor", p.FormFactor ?? "" },
                         { "host", p.Host },
                         { "hosts", new List<string>(p.Hosts) },
                         { "port", p.Port },
@@ -467,9 +469,16 @@ namespace PrismPC
                 tailscaleCacheMs = now;
             }
             List<string> found = new List<string>();
-            try
+            string[] tsBins = {
+                "tailscale",
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscale.exe")
+            };
+            foreach (string bin in tsBins)
             {
-                ProcessStartInfo psi = new ProcessStartInfo("tailscale", "status --json")
+                if (found.Count > 0) break;
+                try
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo(bin, "status --json")
                 {
                     CreateNoWindow = true,
                     UseShellExecute = false,
@@ -504,8 +513,9 @@ namespace PrismPC
                         }
                     }
                 }
+                }
+                catch { }
             }
-            catch { }
             lock (Sync)
             {
                 TailscaleCache.Clear();
@@ -544,7 +554,7 @@ namespace PrismPC
             return hosts;
         }
 
-        static void UpsertPeer(string pid, string nm, string plat, string primaryHost, int pPort,
+        static void UpsertPeer(string pid, string nm, string plat, string ff, string primaryHost, int pPort,
             string matchTag, string src, bool pl, string ver, ArrayList ipsArr)
         {
             if (string.IsNullOrEmpty(pid) || pid == deviceId || pPort <= 0 || pPort > 65535) return;
@@ -558,10 +568,12 @@ namespace PrismPC
                     Peers[pid] = existing;
                     changed = true;
                 }
-                if (existing.Name != nm || existing.Host != primaryHost || existing.Port != pPort || existing.Source != src || existing.Playing != pl)
+                if (existing.Name != nm || existing.Host != primaryHost || existing.Port != pPort || existing.Source != src || existing.Playing != pl
+                    || (!string.IsNullOrEmpty(ff) && existing.FormFactor != ff))
                     changed = true;
                 existing.Name = nm;
                 existing.Platform = plat;
+                if (!string.IsNullOrEmpty(ff)) existing.FormFactor = ff;
                 existing.Host = primaryHost;
                 existing.Port = pPort;
                 existing.MatchTag = matchTag;
@@ -618,70 +630,84 @@ namespace PrismPC
                 nm = deviceName; src = activeSource; pl = activePlaying; myPort = tcpPort;
             }
             List<string> myIps = GetLocalIpv4s();
+            CountdownEvent done = new CountdownEvent(targets.Count);
             foreach (string rawTarget in targets)
             {
-                string host = rawTarget;
-                int tPort = DefaultTcpPort;
-                int col = rawTarget.LastIndexOf(':');
-                int parsed;
-                if (col > 0 && col < rawTarget.Length - 1 && int.TryParse(rawTarget.Substring(col + 1), out parsed))
-                {
-                    tPort = parsed;
-                    host = rawTarget.Substring(0, col);
-                }
-                if (myIps.Contains(host) || host.StartsWith("127.", StringComparison.Ordinal)) continue;
-                foreach (DerivedKey dk in dks)
+                string targetStr = rawTarget;
+                ThreadPool.QueueUserWorkItem(delegate
                 {
                     try
                     {
-                        Dictionary<string, object> body = new Dictionary<string, object>
+                        string host = targetStr;
+                        int tPort = DefaultTcpPort;
+                        int col = targetStr.LastIndexOf(':');
+                        int parsed;
+                        if (col > 0 && col < targetStr.Length - 1 && int.TryParse(targetStr.Substring(col + 1), out parsed))
                         {
-                            { "cmd", "hello" },
-                            { "senderId", deviceId },
-                            { "senderName", nm },
-                            { "senderPlatform", "windows" },
-                            { "senderPort", myPort },
-                            { "src", src },
-                            { "playing", pl },
-                            { "ips", myIps },
-                            { "ver", AppInfo.Version },
-                            { "ts", NowMs() },
-                            { "nonce", NewHexNonce(12) }
-                        };
-                        string env = EncryptEnvelope(dk, body);
-                        using (TcpClient cl = new TcpClient())
+                            tPort = parsed;
+                            host = targetStr.Substring(0, col);
+                        }
+                        if (!myIps.Contains(host) && !host.StartsWith("127.", StringComparison.Ordinal))
                         {
-                            IAsyncResult ar = cl.BeginConnect(host, tPort, null, null);
-                            if (!ar.AsyncWaitHandle.WaitOne(1600)) continue;
-                            cl.EndConnect(ar);
-                            cl.ReceiveTimeout = 2200;
-                            cl.SendTimeout = 2200;
-                            NetworkStream ns = cl.GetStream();
-                            WriteFrame(ns, env);
-                            string rawResp = ReadFrame(ns);
-                            if (string.IsNullOrEmpty(rawResp)) continue;
-                            DerivedKey rdk;
-                            Dictionary<string, object> dec = DecryptEnvelope(rawResp, out rdk);
-                            if (dec != null && Json.Bool(dec, "ok"))
+                            foreach (DerivedKey dk in dks)
                             {
-                                UpsertPeer(
-                                    Json.Str(dec, "deviceId"),
-                                    Json.Str(dec, "deviceName", "Prism"),
-                                    Json.Str(dec, "platform", "android"),
-                                    host,
-                                    Json.Int(dec, "port", tPort),
-                                    dk.Tag,
-                                    Json.Str(dec, "src"),
-                                    Json.Bool(dec, "playing"),
-                                    Json.Str(dec, "ver"),
-                                    Json.Arr(dec, "ips")
-                                );
+                                try
+                                {
+                                    Dictionary<string, object> body = new Dictionary<string, object>
+                                    {
+                                        { "cmd", "hello" },
+                                        { "senderId", deviceId },
+                                        { "senderName", nm },
+                                        { "senderPlatform", "windows" },
+                                        { "ff", "pc" },
+                                        { "senderPort", myPort },
+                                        { "src", src },
+                                        { "playing", pl },
+                                        { "ips", myIps },
+                                        { "ver", AppInfo.Version },
+                                        { "ts", NowMs() },
+                                        { "nonce", NewHexNonce(12) }
+                                    };
+                                    string env = EncryptEnvelope(dk, body);
+                                    using (TcpClient cl = new TcpClient())
+                                    {
+                                        IAsyncResult ar = cl.BeginConnect(host, tPort, null, null);
+                                        if (!ar.AsyncWaitHandle.WaitOne(1200)) continue;
+                                        cl.EndConnect(ar);
+                                        cl.ReceiveTimeout = 2000;
+                                        cl.SendTimeout = 2000;
+                                        NetworkStream ns = cl.GetStream();
+                                        WriteFrame(ns, env);
+                                        string rawResp = ReadFrame(ns);
+                                        if (string.IsNullOrEmpty(rawResp)) continue;
+                                        DerivedKey rdk;
+                                        Dictionary<string, object> dec = DecryptEnvelope(rawResp, out rdk);
+                                        if (dec != null && Json.Bool(dec, "ok"))
+                                        {
+                                            UpsertPeer(
+                                                Json.Str(dec, "deviceId"),
+                                                Json.Str(dec, "deviceName", "Prism"),
+                                                Json.Str(dec, "platform", "android"),
+                                                Json.Str(dec, "ff", ""),
+                                                host,
+                                                Json.Int(dec, "port", tPort),
+                                                dk.Tag,
+                                                Json.Str(dec, "src"),
+                                                Json.Bool(dec, "playing"),
+                                                Json.Str(dec, "ver"),
+                                                Json.Arr(dec, "ips")
+                                            );
+                                        }
+                                    }
+                                }
+                                catch { }
                             }
                         }
                     }
-                    catch { }
-                }
+                    finally { done.Signal(); }
+                });
             }
+            done.Wait(2200);
         }
 
         static void SendBeacon()
@@ -705,6 +731,7 @@ namespace PrismPC
                 { "id", deviceId },
                 { "name", nm },
                 { "plat", "windows" },
+                { "ff", "pc" },
                 { "port", tcpPort },
                 { "tags", tags },
                 { "ips", GetLocalIpv4s() },
@@ -810,6 +837,7 @@ namespace PrismPC
                         pid,
                         Json.Str(msg, "name", "Prism"),
                         Json.Str(msg, "plat", "android"),
+                        Json.Str(msg, "ff", ""),
                         remote.Address.ToString(),
                         pPort,
                         matchTag,
@@ -923,6 +951,7 @@ namespace PrismPC
                     else if (cmd == "hello")
                     {
                         resp["port"] = tcpPort;
+                        resp["ff"] = "pc";
                         resp["ips"] = GetLocalIpv4s();
                         resp["src"] = activeSource;
                         resp["playing"] = activePlaying;
@@ -932,6 +961,7 @@ namespace PrismPC
                             Json.Str(msg, "senderId"),
                             Json.Str(msg, "senderName", "Prism"),
                             Json.Str(msg, "senderPlatform", "android"),
+                            Json.Str(msg, "ff", ""),
                             sh,
                             Json.Int(msg, "senderPort", DefaultTcpPort),
                             dk.Tag,
@@ -990,6 +1020,7 @@ namespace PrismPC
             body["senderId"] = deviceId;
             body["senderName"] = deviceName;
             body["senderPlatform"] = "windows";
+            body["ff"] = "pc";
             lock (Sync) { if (tcpPort > 0) body["senderPort"] = tcpPort; }
 
             string env = EncryptEnvelope(dk, body);
@@ -1004,31 +1035,35 @@ namespace PrismPC
                     }
                 }
             }
+            int[] portsToTry = (port == DefaultTcpPort) ? new[] { port } : new[] { port, DefaultTcpPort };
             Exception lastErr = null;
-            foreach (string h in tryHosts)
+            foreach (int tp in portsToTry)
             {
-                try
+                foreach (string h in tryHosts)
                 {
-                    using (TcpClient cl = new TcpClient())
+                    try
                     {
-                        IAsyncResult ar = cl.BeginConnect(h, port, null, null);
-                        if (!ar.AsyncWaitHandle.WaitOne(3000)) continue;
-                        cl.EndConnect(ar);
-                        cl.ReceiveTimeout = 5000;
-                        cl.SendTimeout = 5000;
-                        NetworkStream ns = cl.GetStream();
-                        WriteFrame(ns, env);
-                        string rawResp = ReadFrame(ns);
-                        if (string.IsNullOrEmpty(rawResp)) throw new ApiException("응답이 없어요");
-                        DerivedKey rdk;
-                        Dictionary<string, object> dec = DecryptEnvelope(rawResp, out rdk);
-                        if (dec == null) throw new ApiException("응답 서명 검증 실패");
-                        RememberHost(h);
-                        return dec;
+                        using (TcpClient cl = new TcpClient())
+                        {
+                            IAsyncResult ar = cl.BeginConnect(h, tp, null, null);
+                            if (!ar.AsyncWaitHandle.WaitOne(2600)) continue;
+                            cl.EndConnect(ar);
+                            cl.ReceiveTimeout = 5000;
+                            cl.SendTimeout = 5000;
+                            NetworkStream ns = cl.GetStream();
+                            WriteFrame(ns, env);
+                            string rawResp = ReadFrame(ns);
+                            if (string.IsNullOrEmpty(rawResp)) throw new ApiException("응답이 없어요");
+                            DerivedKey rdk;
+                            Dictionary<string, object> dec = DecryptEnvelope(rawResp, out rdk);
+                            if (dec == null) throw new ApiException("응답 서명 검증 실패");
+                            RememberHost(h);
+                            return dec;
+                        }
                     }
+                    catch (ApiException) { throw; }
+                    catch (Exception ex) { lastErr = ex; }
                 }
-                catch (ApiException) { throw; }
-                catch (Exception ex) { lastErr = ex; }
             }
             throw new ApiException(lastErr != null ? lastErr.Message : "대상 기기에 연결하지 못했어요");
         }

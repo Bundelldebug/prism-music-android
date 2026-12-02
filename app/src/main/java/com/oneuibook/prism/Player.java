@@ -54,6 +54,7 @@ final class Player {
 
     static Track track;
     static OverrideTarget overrideRemote;
+    static volatile boolean overrideHandedOff;
     private static long lastSnapshotPushMs;
     private static String lastSnapshotKey = "";
     static boolean playing, shuffle, liked, hasDevice;
@@ -116,6 +117,7 @@ final class Player {
     }
 
     static void clearOverrideRemote() {
+        overrideHandedOff = false;
         if (overrideRemote != null) {
             overrideRemote = null;
             notifyAll0();
@@ -233,19 +235,42 @@ final class Player {
         } catch (Throwable ignored) {}
     }
 
-    static void pauseLocalPlaybackOnly() {
+    static void stopLocalForOverride() {
         if (track == null) return;
         playing = false;
-        if (local()) { LocalMusic.toggle(); }
-        else if (ytm()) { YouTubeMusic.pause(); }
-        else {
-            if (SpotifyWeb.active()) SpotifyWeb.togglePlay();
-            else command("PUT", "/me/player/pause", null, null);
+        if (local()) { LocalMusic.stopForOther(); }
+        else if (ytm()) { YouTubeMusic.stopForOther(); }
+        else if (SpotifyWeb.web != null) {
+            // Only pause the in-app Web SDK; never issue global /me/player/pause which can halt the receiver!
+            SpotifyWeb.pause();
         }
+    }
+
+    /** After an Override handoff finishes animating, clear sender playback state & hide bar/player cleanly. */
+    static void finishOverrideSenderIdle(MainActivity act) {
+        overrideHandedOff = true;
+        overrideRemote = null;
+        stopLocalForOverride();
+        track = null;
+        playing = false;
+        progress = 0;
+        hasDevice = false;
+        activeQueue.clear();
+        try { LocalMusic.PlaybackService.stopNow(); } catch (Throwable ignored) {}
+        notifyAll0();
+        if (act != null && act.np != null && act.np.isOpen()) act.np.close();
+    }
+
+    static void pauseLocalPlaybackOnly() {
+        stopLocalForOverride();
         optimistic();
     }
 
     static void sendOverride(OverrideService.Peer peer, MainActivity act) {
+        sendOverride(peer, act, null);
+    }
+
+    static void sendOverride(OverrideService.Peer peer, MainActivity act, Runnable onSentUi) {
         if (peer == null || track == null || local()) {
             toast(R.string.override_failed);
             return;
@@ -269,18 +294,13 @@ final class Player {
                     return;
                 }
                 String targetName = resp != null ? resp.optString("deviceName", peer.name) : peer.name;
-                if (playing) pauseLocalPlaybackOnly();
-                OverrideTarget t = new OverrideTarget();
-                t.peerId = peer.id;
-                t.peerName = targetName;
-                t.platform = peer.platform;
-                t.host = peer.host;
-                t.port = peer.port;
-                t.acctTag = peer.acctTag;
-                t.source = src;
-                overrideRemote = t;
-                notifyAll0();
-                if (act != null && act.overrideFx != null) act.overrideFx.showSend(targetName, artUrl);
+                stopLocalForOverride();
+                if (onSentUi != null) {
+                    onSentUi.run();
+                } else {
+                    if (act != null && act.overrideFx != null) act.overrideFx.showSend(targetName, artUrl);
+                    finishOverrideSenderIdle(act);
+                }
             });
         } catch (Throwable ignored) {
             toast(R.string.override_failed);
@@ -328,6 +348,7 @@ final class Player {
         if (!"spotify".equals(src) && !"ytm".equals(src)) return;
         Track incoming = trackFromOverrideJson(msg.optJSONObject("track"), src);
         if (incoming == null) return;
+        overrideHandedOff = false;
         overrideRemote = null;
 
         List<Track> qList = new ArrayList<>();
@@ -366,8 +387,9 @@ final class Player {
 
         if ("ytm".equals(src)) {
             YouTubeMusic.play(qList, idx, "YouTube Music");
-            if (seekMs > 800L) Spotify.MAIN.postDelayed(() -> YouTubeMusic.seek(seekMs), 450L);
+            if (seekMs > 800L) Spotify.MAIN.postDelayed(() -> YouTubeMusic.seek(seekMs), 550L);
         } else {
+            setActiveQueue(qList);
             List<String> uris = new ArrayList<>();
             int uriIdx = 0;
             for (int i = 0; i < qList.size(); i++) {
@@ -381,11 +403,10 @@ final class Player {
                 uris.add(incoming.uri);
                 uriIdx = 0;
             }
-            if (!uris.isEmpty()) playUris(uris, uriIdx, incoming);
-            if (seekMs > 800L) Spotify.MAIN.postDelayed(() -> seek(seekMs), 650L);
+            if (!uris.isEmpty()) playUris(uris, uriIdx, incoming, seekMs);
         }
         if (!msg.optBoolean("playing", true)) {
-            Spotify.MAIN.postDelayed(() -> { if (playing) toggle(); }, 400L);
+            Spotify.MAIN.postDelayed(() -> { if (playing) toggle(); }, 450L);
         }
         if (act != null && act.overrideFx != null) act.overrideFx.showReceive(senderName, incoming.art);
     }
@@ -432,6 +453,7 @@ final class Player {
     private static long lastRefresh;
 
     static void refresh() {
+        if (overrideHandedOff && track == null) return;
         if (local()) { LocalMusic.sync(); return; }
         if (ytm()) { YouTubeMusic.sync(); return; }
         if (!Spotify.loggedIn() || Spotify.isRateLimited()) return;
@@ -441,13 +463,14 @@ final class Player {
         lastRefresh = requested;
         Spotify.get("/me/player?additional_types=track,episode", new Spotify.Cb() {
             @Override public void ok(JSONObject o) {
-                if (requested < lastCommand) return; // stale response raced an optimistic update
+                if (requested < lastCommand || (overrideHandedOff && track == null)) return; // stale response raced an optimistic update or override handoff
                 apply(o);
             }
         });
     }
 
     static void apply(JSONObject o) {
+        if (overrideHandedOff && track == null) return;
         if (o == null || o.length() == 0) {
             hasDevice = false;
             if (playing) { progress = position(); playing = false; }
@@ -793,10 +816,15 @@ final class Player {
     }
 
     static void playUris(List<String> uris, int index, Track preview) {
+        playUris(uris, index, preview, 0L);
+    }
+
+    static void playUris(List<String> uris, int index, Track preview, long positionMs) {
         try {
             JSONArray a = new JSONArray();
             for (String u : uris) a.put(u);
             JSONObject b = new JSONObject().put("uris", a).put("offset", new JSONObject().put("position", Math.max(0, index)));
+            if (positionMs > 800L) b.put("position_ms", positionMs);
             startPlay(b, preview, index >= 0 && index < uris.size() ? uris.get(index) : null, null);
         } catch (Exception ignored) {}
     }
@@ -806,6 +834,7 @@ final class Player {
     private static void startPlay(JSONObject body, Track preview, String openUri, String fallbackBody) {
         final int seq = ++playSeq;
         lastUserSkipMs = SystemClock.elapsedRealtime();
+        overrideHandedOff = false;
         overrideRemote = null;
         UnifiedPlaylist.clearActive();
         final boolean wasPlaying = playing && !local() && !ytm();

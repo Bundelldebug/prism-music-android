@@ -2149,9 +2149,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1A5", MainActivity.VERSION);
-        assertEquals("9.5 A1A6", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1A6", MainActivity.VERSION));
+        assertEquals("9.5 A1A6", MainActivity.VERSION);
+        assertEquals("9.5 A1A7", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1A7", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2779,5 +2779,72 @@ public class PrismUiTest {
         // Cleanup
         OverrideService.setCustomHosts(a, "");
         Player.track = null;
+    }
+
+    @Test public void verifyA1A6Fixes() throws Exception {
+        ActivityController<MainActivity> ctrl = Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity a = ctrl.get();
+        idle(150);
+
+        // 1) Version bumped to 9.5 A1A6
+        assertEquals("9.5 A1A6", MainActivity.VERSION);
+        assertEquals("9.5 A1A6", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+
+        // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
+        assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
+        assertEquals(Icons.DEVICE_PHONE, AudioInfo.connectDeviceIcon("Galaxy S25 Ultra", "Smartphone", ""));
+        assertEquals(Icons.DEVICE_TABLET, AudioInfo.connectDeviceIcon("Galaxy Tab S10", "Tablet", ""));
+        assertEquals(Icons.DEVICE_PC, AudioInfo.connectDeviceIcon("My Desktop", "Computer", ""));
+        assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Other Name", "Smartphone", "foldable"));
+        assertNotNull(OverrideService.detectFormFactor(a));
+
+        // 3) Per-track persistent local lyrics & parser/serializer
+        Player.Track t = new Player.Track();
+        t.id = "test_local_lyr_a1a6";
+        t.name = "Test Song";
+        t.artist = "Test Artist";
+        t.duration = 200_000L;
+
+        String rawLrc = "[00:05.00]Hello world || 안녕 세상\n[00:10.50]Second line";
+        Lyrics.Result parsed = Lyrics.parseCustomText(rawLrc, "로컬 (나무위키)");
+        assertNotNull(parsed);
+        assertTrue(parsed.synced);
+        assertEquals(2, parsed.lines.size());
+        assertEquals("Hello world", parsed.lines.get(0).text);
+        assertEquals("안녕 세상", parsed.lines.get(0).trans);
+        assertTrue(Lyrics.serializeEditable(parsed).contains("Hello world || 안녕 세상"));
+
+        assertTrue("saveLocalLyrics returns true", Lyrics.saveLocalLyrics(a, t, rawLrc, "로컬 (나무위키)"));
+        assertTrue("hasLocalLyrics reflects saved file", Lyrics.hasLocalLyrics(a, t));
+        assertTrue(Lyrics.readLocalRaw(a, t).contains("Hello world"));
+
+        final Lyrics.Result[] got = new Lyrics.Result[1];
+        Lyrics.fetch(t, r -> got[0] = r);
+        idle(250);
+        assertNotNull("fetch returns local lyrics", got[0]);
+        assertEquals("로컬 (나무위키)", got[0].source);
+
+        assertTrue("deleteLocalLyrics removes saved lyrics", Lyrics.deleteLocalLyrics(a, t));
+        assertTrue(!Lyrics.hasLocalLyrics(a, t));
+
+        // 4) Settings -> Home tab switch keeps started HomePage view active (INVISIBLE, no crash/jank)
+        a.onTab(3, false);
+        idle(220);
+        a.onTab(0, false);
+        idle(260);
+        assertNotNull(a.currentPage());
+
+        // 5) Override sender idle reset clears track & closes expanded player cleanly
+        Player.track = t;
+        Player.playing = true;
+        Player.notifyAll0();
+        a.np.open();
+        idle(200);
+        Player.finishOverrideSenderIdle(a);
+        idle(300);
+        assertEquals(null, Player.track);
+        assertTrue("overrideHandedOff set after handoff idle", Player.overrideHandedOff);
+        assertTrue("NowPlaying closed on finishOverrideSenderIdle", !a.np.isOpen());
+        Player.clearOverrideRemote();
     }
 }

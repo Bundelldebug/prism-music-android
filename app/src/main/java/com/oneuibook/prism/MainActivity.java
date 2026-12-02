@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1A5";
+    static final String VERSION = "9.5 A1A6";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -326,10 +326,13 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         activeInstance = this;
         Player.activity = this;
         Player.start(this);
-        syncAutoAodReceiver();
-        syncOverride();
-        YouTubeMusic.refreshAccountHandle(this, this::syncOverride);
-        PrismWidget.refreshAll(this);
+        root.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            syncAutoAodReceiver();
+            syncOverride();
+            YouTubeMusic.refreshAccountHandle(this, this::syncOverride);
+            PrismWidget.refreshAll(this);
+        });
     }
 
     static void syncOverrideGlobal() {
@@ -559,18 +562,30 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     private void switchTab(int i) {
         if (i == tab) return;
-        NavStack from = tabs[tab], to = tabs[i];
+        final NavStack from = tabs[tab], to = tabs[i];
         tab = i;
         if (dock.selected != i) dock.select(i, true);
         from.animate().cancel();
         to.animate().cancel();
-        from.animate().alpha(0f).setDuration(140).withEndAction(() -> { from.setVisibility(View.GONE); from.setAlpha(1f); }).start();
+        // Keep previously visited tabs INVISIBLE (never GONE) so returning from Settings -> Home skips measure/layout jank!
+        final boolean wasStarted = to.top().isStarted();
+        final boolean needsDeferredRebuild = wasStarted && to.top().dirty;
+        if (!wasStarted) to.top().show();
+        from.animate().alpha(0f).setDuration(140).withLayer()
+                .withEndAction(() -> {
+                    from.setVisibility(from.top().isStarted() ? View.INVISIBLE : View.GONE);
+                    from.setAlpha(1f);
+                }).start();
         to.setVisibility(View.VISIBLE);
         to.setAlpha(0f);
         to.setScaleX(0.985f);
         to.setScaleY(0.985f);
-        to.top().show();
-        to.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(60).setDuration(300).setInterpolator(Ui.EMPHASIZED).start();
+        to.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(40).setDuration(280).setInterpolator(Ui.EMPHASIZED).withLayer().start();
+        if (needsDeferredRebuild) {
+            to.postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed() && tab == i && to.top().dirty) to.top().show();
+            }, 240);
+        }
         if (sidebar != null) sidebar.setSelected(i);
         dock.setCollapsed(false);
         syncHeader();
@@ -834,7 +849,14 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     // ------------------------------------------------------------------ custom album & playlist covers
     private String coverAlbum;
     private java.util.function.Consumer<Uri> playlistCoverCb;
+    private java.util.function.Consumer<String> lyricsPickCb;
     private Runnable unifiedImportCb;
+
+    void pickLyricsFile(java.util.function.Consumer<String> cb) {
+        lyricsPickCb = cb;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        try { startActivityForResult(i, 81); } catch (Exception e) { Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show(); }
+    }
 
     void exportUnifiedPlaylists() {
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -918,6 +940,43 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                     } else {
                         Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show();
                     }
+                });
+            });
+            return;
+        }
+        if (code == 81 && lyricsPickCb != null) {
+            final Uri inUri = data.getData();
+            final java.util.function.Consumer<String> cb = lyricsPickCb;
+            lyricsPickCb = null;
+            Spotify.IO.execute(() -> {
+                String text = null;
+                try (java.io.InputStream is = getContentResolver().openInputStream(inUri)) {
+                    if (is != null) {
+                        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[16384];
+                        int n, tot = 0;
+                        while ((n = is.read(buf)) > 0) {
+                            tot += n;
+                            if (tot > 2 * 1024 * 1024) break;
+                            bos.write(buf, 0, n);
+                        }
+                        if (tot <= 2 * 1024 * 1024) {
+                            byte[] rawBytes = bos.toByteArray();
+                            try {
+                                java.nio.charset.CharsetDecoder dec = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                                        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                                        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
+                                text = dec.decode(java.nio.ByteBuffer.wrap(rawBytes)).toString();
+                            } catch (Throwable badUtf8) {
+                                text = new String(rawBytes, java.nio.charset.Charset.forName("EUC-KR"));
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
+                final String out = text;
+                Spotify.MAIN.post(() -> {
+                    if (out != null && !out.trim().isEmpty()) cb.accept(out);
+                    else Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show();
                 });
             });
             return;

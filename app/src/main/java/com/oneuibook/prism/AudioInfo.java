@@ -320,6 +320,41 @@ final class AudioInfo {
         return Icons.DEVICE;
     }
 
+    /** Picks a distinct bar phone, unfolded foldable, tablet, or desktop PC icon before audio accessories. */
+    static int connectDeviceIcon(String name, String type, String formFactor) {
+        String ff = formFactor == null ? "" : formFactor.trim().toLowerCase(Locale.US);
+        if ("foldable".equals(ff)) return Icons.DEVICE_FOLDABLE;
+        if ("tablet".equals(ff)) return Icons.DEVICE_TABLET;
+        if ("pc".equals(ff) || "computer".equals(ff) || "desktop".equals(ff)) return Icons.DEVICE_PC;
+        if ("phone".equals(ff) || "smartphone".equals(ff)) return Icons.DEVICE_PHONE;
+
+        String n = name == null ? "" : name.toLowerCase(Locale.US);
+        String t = type == null ? "" : type.toLowerCase(Locale.US);
+        if (n.contains("z fold") || n.contains("z flip") || n.contains("fold") || n.contains("flip")
+                || n.contains("sm-f9") || n.contains("sm-f7") || n.contains("sm-w9")
+                || n.contains("find n") || n.contains("mate x") || n.contains("magic v")
+                || n.contains("mix fold") || n.contains("razr") || n.contains("phantom v")
+                || n.contains("폴드") || n.contains("플립")) {
+            return Icons.DEVICE_FOLDABLE;
+        }
+        if ("tablet".equals(t) || n.contains("ipad") || n.contains("galaxy tab") || n.contains("tab s")
+                || n.contains("tab a") || n.contains("sm-x") || n.contains("sm-t")
+                || n.contains("xiaomi pad") || n.contains("matepad") || n.contains("tablet") || n.contains("태블릿")) {
+            return Icons.DEVICE_TABLET;
+        }
+        if ("computer".equals(t) || n.contains("prism pc") || n.contains("windows") || n.contains("macbook")
+                || n.contains("imac") || n.contains("desktop") || n.contains("laptop") || n.contains(" pc")
+                || n.startsWith("pc ") || "pc".equals(n) || n.contains("web player")) {
+            return Icons.DEVICE_PC;
+        }
+        if ("smartphone".equals(t) || n.contains("iphone") || n.contains("galaxy s") || n.contains("galaxy a")
+                || n.contains("pixel") || n.contains("sm-s") || n.contains("sm-a") || n.contains("sm-g")
+                || n.contains("prism android") || n.contains("android") || n.contains("phone") || n.contains("휴대전화")) {
+            return Icons.DEVICE_PHONE;
+        }
+        return deviceIconForName(name, false, false, false);
+    }
+
     static OutputSpec current(Context c) {
         if (testSpec != null) return testSpec;
         OutputSpec s = new OutputSpec();

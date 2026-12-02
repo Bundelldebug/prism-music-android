@@ -519,4 +519,23 @@
     <string name="override_drag_searching">연결 가능한 프리즘 기기를 찾는 중…</string>
     <string name="media_notif_source_icon">미디어 플레이어 소스별 아이콘 표시</string>
     <string name="media_notif_source_icon_note">안드로이드 미디어 알림에 Spotify · YouTube Music · 로컬 음악 아이콘을 표시해요.</string>
+    <string name="lyrics_local_edit">로컬 가사 · 편집</string>
+    <string name="lyrics_local_saved_badge">로컬 가사</string>
+    <string name="lyrics_import_file">파일(.lrc/.txt)</string>
+    <string name="lyrics_template_fetch">템플릿 가져오기</string>
+    <string name="lyrics_template_source">가져올 소스</string>
+    <string name="lyrics_template_query_hint">곡 제목 또는 나무위키 URL (https://namu.wiki/w/...)</string>
+    <string name="lyrics_template_artist_hint">아티스트</string>
+    <string name="lyrics_template_ok">%1$s에서 가져옴 (%2$d줄%3$s) — 아래에서 바로 확인·수정 후 저장하세요</string>
+    <string name="lyrics_template_empty">%1$s에서 가사 템플릿을 찾지 못했어요. 직접 입력하거나 다른 소스를 선택해 보세요.</string>
+    <string name="lyrics_template_loading">%1$s에서 가사 템플릿을 가져오는 중…</string>
+    <string name="lyrics_save_local">이 곡에 저장</string>
+    <string name="lyrics_delete_local">로컬 가사 삭제</string>
+    <string name="lyrics_saved_toast">이 곡의 로컬 가사를 저장했어요</string>
+    <string name="lyrics_deleted_toast">로컬 가사를 삭제했어요</string>
+    <string name="lyrics_editor_hint">[mm:ss.xx] LRC 싱크 또는 일반 가사를 입력·수정하세요. 한 줄에 "원문 || 번역" 형식으로 번역도 넣을 수 있어요.</string>
+    <string name="lyrics_check_synced">체크 완료 · 싱크 가사 %1$d줄%2$s</string>
+    <string name="lyrics_check_plain">체크 완료 · 일반 가사 %1$d줄%2$s</string>
+    <string name="lyrics_check_empty">가사가 비어 있어요 · 템플릿 가져오기나 직접 입력을 이용해 주세요</string>
+    <string name="override_sent_to">%1$s으로 보냄</string>
 </resources>

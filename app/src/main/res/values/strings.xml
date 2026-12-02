@@ -519,4 +519,23 @@
     <string name="override_drag_searching">Searching nearby / VPN Prism devices…</string>
     <string name="media_notif_source_icon">Per-source media player icon</string>
     <string name="media_notif_source_icon_note">Shows the Spotify, YouTube Music, or local music icon in Android media controls.</string>
+    <string name="lyrics_local_edit">Local lyrics · Edit</string>
+    <string name="lyrics_local_saved_badge">Local lyrics</string>
+    <string name="lyrics_import_file">Import .lrc / .txt</string>
+    <string name="lyrics_template_fetch">Fetch template</string>
+    <string name="lyrics_template_source">Template source</string>
+    <string name="lyrics_template_query_hint">Track title or direct Namuwiki URL (https://namu.wiki/w/...)</string>
+    <string name="lyrics_template_artist_hint">Artist name</string>
+    <string name="lyrics_template_ok">Fetched from %1$s (%2$d lines%3$s)</string>
+    <string name="lyrics_template_empty">No lyrics template found in %1$s. Edit or paste lyrics manually below.</string>
+    <string name="lyrics_template_loading">Fetching template from %1$s…</string>
+    <string name="lyrics_save_local">Save for this track</string>
+    <string name="lyrics_delete_local">Remove local lyrics</string>
+    <string name="lyrics_saved_toast">Saved local lyrics for this track</string>
+    <string name="lyrics_deleted_toast">Removed local lyrics</string>
+    <string name="lyrics_editor_hint">Paste or edit lyrics here. Supports [mm:ss.xx] LRC timestamps and "original || translation" lines.</string>
+    <string name="lyrics_check_synced">Check OK · %1$d synced lines%2$s</string>
+    <string name="lyrics_check_plain">Check OK · %1$d plain lines%2$s</string>
+    <string name="lyrics_check_empty">Empty · Fetch a template or type lyrics below</string>
+    <string name="override_sent_to">Sent to %1$s</string>
 </resources>

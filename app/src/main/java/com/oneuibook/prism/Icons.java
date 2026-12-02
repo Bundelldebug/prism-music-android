@@ -41,7 +41,8 @@ final class Icons {
             CREATIVE_PEBBLE = 112, CREATIVE_PEBBLE_RGB = 113, CREATIVE_PEBBLE_NOVA = 114,
             EDIFIER_CLASSIC = 115, EDIFIER_ANGLED = 116, EDIFIER_MONITOR = 117, EDIFIER_G2000 = 118,
             FIIO_K11 = 119, FIIO_K7 = 120, IFI_ZEN_DAC = 121, TOPPING_DX3 = 122,
-            OVERRIDE = 123;
+            OVERRIDE = 123,
+            DEVICE_PHONE = 124, DEVICE_FOLDABLE = 125, DEVICE_TABLET = 126, DEVICE_PC = 127;
 
     private static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final CornerPathEffect ROUND2 = new CornerPathEffect(2.2f);
@@ -2026,6 +2027,53 @@ final class Icons {
                     c.drawCircle(5.4f, 16.3f, 0.9f, P);
                     c.restore();
                 }
+                break;
+            }
+            case DEVICE_PHONE: {
+                // Tall bar smartphone with rounded frame, camera cutout & home gesture bar
+                stroke(1.75f);
+                R.set(6.8f, 2.6f, 17.2f, 21.4f);
+                c.drawRoundRect(R, 2.5f, 2.5f, P);
+                fill();
+                R.set(10.3f, 4.4f, 13.7f, 5.4f);
+                c.drawRoundRect(R, 0.5f, 0.5f, P);
+                stroke(1.4f);
+                c.drawLine(9.8f, 19.2f, 14.2f, 19.2f, P);
+                break;
+            }
+            case DEVICE_FOLDABLE: {
+                // Book-style unfolded foldable with crisp center hinge line & dual screen creases
+                stroke(1.75f);
+                R.set(3.2f, 4.2f, 20.8f, 19.8f);
+                c.drawRoundRect(R, 2.3f, 2.3f, P);
+                stroke(1.25f);
+                c.drawLine(12.0f, 4.4f, 12.0f, 19.6f, P);
+                fill();
+                R.set(11.1f, 3.3f, 12.9f, 5.0f);
+                c.drawRoundRect(R, 0.6f, 0.6f, P);
+                R.set(11.1f, 19.0f, 12.9f, 20.7f);
+                c.drawRoundRect(R, 0.6f, 0.6f, P);
+                c.drawCircle(17.8f, 6.2f, 0.7f, P);
+                break;
+            }
+            case DEVICE_TABLET: {
+                // Wide tablet silhouette with camera dot & bottom bar
+                stroke(1.75f);
+                R.set(2.8f, 4.8f, 21.2f, 19.2f);
+                c.drawRoundRect(R, 2.2f, 2.2f, P);
+                fill();
+                c.drawCircle(12.0f, 6.5f, 0.65f, P);
+                stroke(1.3f);
+                c.drawLine(9.5f, 17.3f, 14.5f, 17.3f, P);
+                break;
+            }
+            case DEVICE_PC: {
+                // Desktop monitor display + neck & horizontal stand base
+                stroke(1.75f);
+                R.set(2.8f, 3.6f, 21.2f, 16.0f);
+                c.drawRoundRect(R, 2.1f, 2.1f, P);
+                c.drawLine(12.0f, 16.0f, 12.0f, 19.6f, P);
+                c.drawLine(7.6f, 20.0f, 16.4f, 20.0f, P);
                 break;
             }
             default:

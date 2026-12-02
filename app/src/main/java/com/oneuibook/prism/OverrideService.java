@@ -77,7 +77,7 @@ final class OverrideService {
     }
 
     static final class Peer {
-        String id, name, platform, host, acctTag, source, version;
+        String id, name, platform, formFactor, host, acctTag, source, version;
         final List<String> hosts = new ArrayList<>();
         int port;
         boolean playing;
@@ -291,8 +291,18 @@ final class OverrideService {
         }
     }
 
+    static String detectFormFactor(Context c) {
+        if (c != null && Settings.isFoldable(c)) return "foldable";
+        String model = ((Build.MODEL == null ? "" : Build.MODEL) + " " + (Build.DEVICE == null ? "" : Build.DEVICE)).toLowerCase(Locale.US);
+        if (model.contains("fold") || model.contains("flip") || model.contains("sm-f9") || model.contains("sm-f7") || model.contains("sm-w9")) {
+            return "foldable";
+        }
+        if (c != null && c.getResources().getConfiguration().smallestScreenWidthDp >= 600) return "tablet";
+        return "phone";
+    }
+
     static List<Peer> getPeers() {
-        long cutoff = System.currentTimeMillis() - 12_000L;
+        long cutoff = System.currentTimeMillis() - 35_000L;
         List<Peer> out = new ArrayList<>();
         boolean removed = false;
         synchronized (LOCK) {
@@ -507,56 +517,69 @@ final class OverrideService {
         List<String> myIps = localIpv4List();
         JSONArray ipsArr = new JSONArray();
         for (String ip : myIps) ipsArr.put(ip);
+        final String myFf = detectFormFactor(appCtx);
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(targets.size());
         for (String rawTarget : targets) {
-            String host = rawTarget;
-            int tPort = DEFAULT_TCP_PORT;
-            int col = rawTarget.lastIndexOf(':');
-            if (col > 0 && col < rawTarget.length() - 1) {
+            final String targetStr = rawTarget;
+            Spotify.IO.execute(() -> {
                 try {
-                    tPort = Integer.parseInt(rawTarget.substring(col + 1));
-                    host = rawTarget.substring(0, col);
-                } catch (Throwable ignored) {}
-            }
-            if (myIps.contains(host) || host.startsWith("127.")) continue;
-            for (DerivedKey dk : dks) {
-                try {
-                    JSONObject body = new JSONObject()
-                            .put("cmd", "hello")
-                            .put("senderId", deviceId)
-                            .put("senderName", nm)
-                            .put("senderPlatform", "android")
-                            .put("senderPort", port)
-                            .put("src", src)
-                            .put("playing", pl)
-                            .put("ips", ipsArr)
-                            .put("ver", MainActivity.VERSION)
-                            .put("ts", System.currentTimeMillis())
-                            .put("nonce", hexNonce(12));
-                    String env = encryptEnvelope(dk, body);
-                    try (Socket s = new Socket()) {
-                        s.connect(new InetSocketAddress(host, tPort), 1600);
-                        s.setSoTimeout(2200);
-                        writeFrame(s.getOutputStream(), env);
-                        String rawResp = readFrame(s.getInputStream());
-                        JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
-                        if (dec != null && dec.optBoolean("ok", false)) {
-                            upsertPeer(
-                                    dec.optString("deviceId"),
-                                    dec.optString("deviceName", "Prism"),
-                                    dec.optString("platform", "windows"),
-                                    host,
-                                    dec.optInt("port", tPort),
-                                    dk.tag,
-                                    dec.optString("src", ""),
-                                    dec.optBoolean("playing", false),
-                                    dec.optString("ver", ""),
-                                    dec.optJSONArray("ips")
-                            );
+                    String host = targetStr;
+                    int tPort = DEFAULT_TCP_PORT;
+                    int col = targetStr.lastIndexOf(':');
+                    if (col > 0 && col < targetStr.length() - 1) {
+                        try {
+                            tPort = Integer.parseInt(targetStr.substring(col + 1));
+                            host = targetStr.substring(0, col);
+                        } catch (Throwable ignored) {}
+                    }
+                    if (!myIps.contains(host) && !host.startsWith("127.")) {
+                        for (DerivedKey dk : dks) {
+                            try {
+                                JSONObject body = new JSONObject()
+                                        .put("cmd", "hello")
+                                        .put("senderId", deviceId)
+                                        .put("senderName", nm)
+                                        .put("senderPlatform", "android")
+                                        .put("ff", myFf)
+                                        .put("senderPort", port)
+                                        .put("src", src)
+                                        .put("playing", pl)
+                                        .put("ips", ipsArr)
+                                        .put("ver", MainActivity.VERSION)
+                                        .put("ts", System.currentTimeMillis())
+                                        .put("nonce", hexNonce(12));
+                                String env = encryptEnvelope(dk, body);
+                                try (Socket s = new Socket()) {
+                                    s.connect(new InetSocketAddress(host, tPort), 1200);
+                                    s.setSoTimeout(2000);
+                                    writeFrame(s.getOutputStream(), env);
+                                    String rawResp = readFrame(s.getInputStream());
+                                    JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
+                                    if (dec != null && dec.optBoolean("ok", false)) {
+                                        upsertPeer(
+                                                dec.optString("deviceId"),
+                                                dec.optString("deviceName", "Prism"),
+                                                dec.optString("platform", "windows"),
+                                                dec.optString("ff", ""),
+                                                host,
+                                                dec.optInt("port", tPort),
+                                                dk.tag,
+                                                dec.optString("src", ""),
+                                                dec.optBoolean("playing", false),
+                                                dec.optString("ver", ""),
+                                                dec.optJSONArray("ips")
+                                        );
+                                    }
+                                }
+                            } catch (Throwable ignored) {}
                         }
                     }
-                } catch (Throwable ignored) {}
-            }
+                } finally {
+                    latch.countDown();
+                }
+            });
         }
+        try { latch.await(2200, TimeUnit.MILLISECONDS); } catch (Throwable ignored) {}
     }
 
     private static void sendBeacon() {
@@ -579,6 +602,7 @@ final class OverrideService {
                     .put("id", deviceId)
                     .put("name", nm)
                     .put("plat", "android")
+                    .put("ff", detectFormFactor(appCtx))
                     .put("port", tcpPort)
                     .put("tags", tags)
                     .put("ips", ips)
@@ -625,7 +649,7 @@ final class OverrideService {
         } catch (Throwable ignored) {}
     }
 
-    private static void upsertPeer(String pid, String nm, String plat, String primaryHost, int pPort,
+    private static void upsertPeer(String pid, String nm, String plat, String ff, String primaryHost, int pPort,
                                    String matchTag, String src, boolean pl, String ver, JSONArray ipsArr) {
         if (pid == null || pid.isEmpty() || pid.equals(deviceId) || pPort <= 0 || pPort > 65535) return;
         boolean changed = false;
@@ -638,9 +662,11 @@ final class OverrideService {
                 changed = true;
             }
             if (!nm.equals(existing.name) || !primaryHost.equals(existing.host) || pPort != existing.port
-                    || !src.equals(existing.source) || pl != existing.playing) changed = true;
+                    || !src.equals(existing.source) || pl != existing.playing
+                    || (ff != null && !ff.isEmpty() && !ff.equals(existing.formFactor))) changed = true;
             existing.name = nm;
             existing.platform = plat;
+            if (ff != null && !ff.isEmpty()) existing.formFactor = ff;
             existing.host = primaryHost;
             existing.port = pPort;
             existing.acctTag = matchTag;
@@ -696,6 +722,7 @@ final class OverrideService {
                         pid,
                         msg.optString("name", "Prism"),
                         msg.optString("plat", "windows"),
+                        msg.optString("ff", ""),
                         pkt.getAddress().getHostAddress(),
                         pPort,
                         matchTag,
@@ -772,6 +799,7 @@ final class OverrideService {
                 JSONArray myIps = new JSONArray();
                 for (String ip : localIpv4List()) myIps.put(ip);
                 resp.put("port", tcpPort).put("ips", myIps)
+                        .put("ff", detectFormFactor(appCtx))
                         .put("src", activeSource).put("playing", activePlaying)
                         .put("ver", MainActivity.VERSION);
                 String sh = s.getInetAddress().getHostAddress();
@@ -779,6 +807,7 @@ final class OverrideService {
                         msg.optString("senderId"),
                         msg.optString("senderName", "Prism"),
                         msg.optString("senderPlatform", "windows"),
+                        msg.optString("ff", ""),
                         sh,
                         msg.optInt("senderPort", DEFAULT_TCP_PORT),
                         used[0].tag,
@@ -840,23 +869,26 @@ final class OverrideService {
                     }
                 }
                 Throwable lastErr = null;
-                for (String h : tryHosts) {
-                    try (Socket s = new Socket()) {
-                        s.connect(new InetSocketAddress(h, port), 3000);
-                        s.setSoTimeout(5000);
-                        writeFrame(s.getOutputStream(), env);
-                        String rawResp = readFrame(s.getInputStream());
-                        JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
-                        if (dec == null || !dec.optBoolean("ok", false)) {
-                            String err = dec == null ? "Verify failed" : dec.optString("error", "Failed");
-                            if (cb != null) Spotify.MAIN.post(() -> cb.done(false, dec, err));
+                int[] portsToTry = (port == DEFAULT_TCP_PORT) ? new int[]{port} : new int[]{port, DEFAULT_TCP_PORT};
+                for (int tp : portsToTry) {
+                    for (String h : tryHosts) {
+                        try (Socket s = new Socket()) {
+                            s.connect(new InetSocketAddress(h, tp), 2600);
+                            s.setSoTimeout(5000);
+                            writeFrame(s.getOutputStream(), env);
+                            String rawResp = readFrame(s.getInputStream());
+                            JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
+                            if (dec == null || !dec.optBoolean("ok", false)) {
+                                String err = dec == null ? "Verify failed" : dec.optString("error", "Failed");
+                                if (cb != null) Spotify.MAIN.post(() -> cb.done(false, dec, err));
+                                return;
+                            }
+                            rememberHost(h);
+                            if (cb != null) Spotify.MAIN.post(() -> cb.done(true, dec, null));
                             return;
+                        } catch (Throwable connErr) {
+                            lastErr = connErr;
                         }
-                        rememberHost(h);
-                        if (cb != null) Spotify.MAIN.post(() -> cb.done(true, dec, null));
-                        return;
-                    } catch (Throwable connErr) {
-                        lastErr = connErr;
                     }
                 }
                 throw lastErr != null ? lastErr : new IllegalStateException("Unreachable");

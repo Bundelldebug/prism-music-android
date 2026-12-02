@@ -37,42 +37,48 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / 셰이�
 <td width="50%"><img src="docs/images/pc-player.png" alt="프리즘 Windows PC 펼친 재생 화면"></td>
 </tr>
 <tr>
-<td align="center">Windows PC 메인 화면 (9.5 A1A5)</td>
+<td align="center">Windows PC 메인 화면 · Spotify 시작 강조색 (9.5 A1A6)</td>
 <td align="center">Windows PC 재생 화면 · Ultra / Hi-Res+ · 새로고침 버튼</td>
 </tr>
 </table>
 
 </div>
 
-> 위 Android 다섯 화면은 실기기 촬영 화면이며, 아래 `9.5 A1A5` 신규 기능 이미지는 Windows PC `Prism.exe` (`9.5 A1A5`) DevTools E2E 환경 및 `9.5 A1A4` 이후 검증 캡처입니다. 서로 다른 두 실기기 간 물리 네트워크/VPN 오버라이드 전송 및 실기기 하드웨어(Huawei FreeBuds 등) 출력은 실기기 환경에서 직접 확인하지 못했습니다.
+> 위 Android 다섯 화면은 실기기 촬영 화면이며, 아래 `9.5 A1A6` 신규 기능 이미지는 Windows PC `Prism.exe` (`9.5 A1A6`) DevTools E2E 검증 캡처입니다. 서로 다른 두 실기기 간 물리 네트워크/VPN 오버라이드 전송, 실기기 유선·블루투스 출력 및 실계정 스트리밍 재생, 실기기 설정 → 홈 프레임 전환 체감, 나무위키 직접 네트워크 요청은 실기기 환경에서 직접 확인하지 못했습니다.
 
 ## 차례
 
-[9.5 A1A5 주요 변경 사항](#95-a1a5-주요-변경-사항) · [주요 기능](#주요-기능) · [홈 화면 위젯](#홈-화면-위젯-android) · [설치](#설치) · [음악 서비스 연결](#음악-서비스-연결) · [개인정보와 보안](#개인정보와-보안) · [빌드](#빌드)
+[9.5 A1A6 주요 변경 사항](#95-a1a6-주요-변경-사항) · [주요 기능](#주요-기능) · [홈 화면 위젯](#홈-화면-위젯-android) · [설치](#설치) · [음악 서비스 연결](#음악-서비스-연결) · [개인정보와 보안](#개인정보와-보안) · [빌드](#빌드)
 
-## 9.5 A1A5 주요 변경 사항
+## 9.5 A1A6 주요 변경 사항
 
-- **오버라이드(Override) 정확도 향상 · VPN/Tailscale · 커버 롱프레스 드래그 전송 (PC · Android 공통)**:
-  - 큰 대기열에서도 현재 곡 기준 윈도우 슬라이스(`buildOverrideWindow`)와 곡 ID·URI 검증을 적용해 오버라이드 수신 시 다른 곡이 재생되던 문제를 수정했습니다.
-  - 고정 TCP 포트(`48393`) 우선 바인딩, 멀티 인터페이스 브로드캐스트, Tailscale IP(`100.64.0.0/10`) 감지, TCP 암호화 `"hello"` 핸드셰이크 및 설정의 직접 연결 호스트(`override_custom_hosts`)로 VPN·Tailscale 환경에서도 오버라이드가 동작합니다.
-  - 펼친 재생 화면에서 앨범 커버를 길게 누른 뒤(`320ms`) 상단 플로팅 기기 독으로 끌어 놓으면 애니메이션과 함께 오버라이드됩니다.
-- **재생 화면 UI · 오디오 등급 · 기기 판별 개선 (PC · Android 공통)**:
-  - 커버 없는 로컬 음원으로 전환할 때 펼친 재생 화면의 이전 앨범 커버와 블러 배경이 남지 않도록 즉시 초기화합니다.
-  - 아티스트 이름 왼쪽 플랫폼 아이콘의 세로 정렬을 아티스트 텍스트 중심과 맞췄습니다.
-  - Android에서 Huawei FreeBuds 등 비삼성 이어폰이 `SSC-UHQ`로 오인식되던 문제를 수정하고 `L2HC` 코덱 표기를 추가했습니다.
-  - `마스터(Master)` 등급 명칭을 **울트라(Ultra · `HI-RES ULTRA`)** 로 변경하고, PC에서 파란색 2단계 등급을 **`HI-RES+`** 로 표기하며 스피커 출력 연결 시 자동으로 울트라 모드를 활성화합니다.
-  - Windows PC 상단 뒤로/앞으로(`< >`) 버튼 옆에 새로고침 버튼을 추가했습니다.
-- **Android 미디어 알림 플랫폼 아이콘 · YouTube Music 안전화**:
-  - Android 설정에 재생 중인 소스(Spotify / YouTube Music / 로컬 음악)에 따라 미디어 알림 아이콘을 전환하는 옵션을 추가했습니다.
-  - PC·Android 모두에서 YouTube 네트워크 요청 차단·강제 배속/자동 스킵·DOM 숨김 등 계정 제재/중단 위험 요소를 제거하고 무음 처리(선택형) 및 429 쿨다운, 유휴 확인 다이얼로그 자동 응답으로 안전성을 높였습니다.
+- **곡별 로컬 가사 저장 & 외부 가사 템플릿 편집기 (PC · Android 공통)**:
+  - 곡마다 LRC·단어 싱크·일반 텍스트(`원문 || 번역` 포함) 로컬 가사를 영구 저장하고 온라인/캐시보다 최우선으로 불러옵니다.
+  - **나무위키**(직접 URL 입력 포함) · **LRCLIB** · **NetEase** · **QQ** · **Kugou** · 현재 가사에서 편집 가능한 템플릿을 가져오거나 `.lrc`/`.txt` 파일을 불러와 형식·줄 수 검사 결과를 즉시 확인하고 수정 후 저장할 수 있습니다.
+- **오버라이드(Override) 빨려들어가기 애니메이션 · 안정성 · 보낸 기기 대기 복귀 (PC · Android 공통)**:
+  - 피어 유지 시간 상향(35초 TTL), 병렬 직접 탐색, 기본 포트(`48393`) 재시도, 전역 일시정지 대신 로컬 재생기만 중단하고 `position_ms`/`seekSec`을 정확히 전달하도록 수정했습니다.
+  - 앨범 아트를 대상 기기 카드로 끌어 놓으면 앨범 아트가 해당 기기 카드로 빨려들어가는 애니메이션과 함께 기존 앨범 아트 자리에 대상 기기 아이콘과 **`<기기명>으로 보냄`** 상태가 표시되며, 직후 보낸 기기의 펼친 플레이어와 하단 미니 바가 닫혀 비재생 상태로 전환됩니다.
+- **기기 형태별 전용 아이콘 (PC · Android 공통)**:
+  - 오버라이드 목록·Spotify Connect 기기 목록·대상 표시에서 바형 **휴대폰**, 좌우 힌지가 구분된 **폴더블**, **태블릿**, **PC** 전용 아이콘을 표시합니다(`pc-override-suck.png`).
+- **PC 시작 강조색 수정 & Android 탭 전환 최적화**:
+  - Windows PC가 Spotify 소스로 시작할 때 첫 클릭 전부터 설정된 강조색이 즉시 적용됩니다(`pc-home.png`).
+  - Android에서 한 번 연 탭을 파괴하거나 `View.GONE`으로 숨기지 않고 `View.INVISIBLE` + GPU 하드웨어 레이어(`.withLayer()`) 전환, 더티 리빌드/`onResume()` 동기화 지연 실행, `SimpleDateFormat` 재사용 및 `NowPlaying` 드로잉 버퍼 재사용으로 비주얼 손실 없이 설정 → 홈 복귀 버벅임을 개선했습니다.
 
 <table>
+<tr>
+<td width="50%"><img src="docs/images/pc-lyrics-editor.png" alt="프리즘 PC 로컬 가사 및 템플릿 편집기"></td>
+<td width="50%"><img src="docs/images/pc-override-suck.png" alt="프리즘 PC 오버라이드 빨려들어가기 및 폴더블 아이콘"></td>
+</tr>
+<tr>
+<td align="center">로컬 가사 편집 &amp; 템플릿 가져오기 검사 (9.5 A1A6 PC)</td>
+<td align="center">오버라이드 빨려들어가기 &amp; 폴더블 기기 표시 (9.5 A1A6 PC)</td>
+</tr>
 <tr>
 <td width="50%"><img src="docs/images/pc-override-drag.png" alt="프리즘 PC 앨범 커버 롱프레스 오버라이드 드래그"></td>
 <td width="50%"><img src="docs/images/pc-override.png" alt="프리즘 PC 오버라이드 애니메이션"></td>
 </tr>
 <tr>
-<td align="center">앨범 커버 롱프레스 &rarr; 상단 독 드래그 오버라이드 (9.5 A1A5 PC)</td>
+<td align="center">앨범 커버 롱프레스 &rarr; 상단 독 드래그 오버라이드 (PC)</td>
 <td align="center">기기 간 오버라이드 전환 애니메이션 (PC)</td>
 </tr>
 <tr>
@@ -165,7 +171,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 powershell -ExecutionPolicy Bypass -File tests\ui\run.ps1
 ```
 
-빌드 후 `dist/PrismMusic_Android.apk`가 생성되며, 21개 Robolectric 테스트가 실행됩니다.
+빌드 후 `dist/PrismMusic_Android.apk`가 생성되며, 23개 Robolectric 테스트가 실행됩니다.
 
 ### Windows PC
 Windows 기본 .NET Framework 4.8(`csc.exe`) 및 PowerShell 5.1 이상이 필요합니다.

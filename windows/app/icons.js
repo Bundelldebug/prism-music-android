@@ -267,6 +267,20 @@
       + '<circle cx="16.2" cy="12.2" r="2.4" ' + S + ' stroke-width="1.55"/>',
     override: '<rect x="3.2" y="6" width="10.2" height="12" rx="2.2" ' + S + ' stroke-width="1.7"/>'
       + '<path d="M12.5 12H20.5M17.2 8.6L20.6 12L17.2 15.4" ' + S + ' stroke-width="1.85"/>',
+    devicePhone: '<rect x="6.8" y="2.6" width="10.4" height="18.8" rx="2.5" ' + S + ' stroke-width="1.75"/>'
+      + '<rect x="10.3" y="4.4" width="3.4" height="1" rx="0.5" fill="currentColor"/>'
+      + '<line x1="9.8" y1="19.2" x2="14.2" y2="19.2" ' + S + ' stroke-width="1.4"/>',
+    deviceFoldable: '<rect x="3.2" y="4.2" width="17.6" height="15.6" rx="2.3" ' + S + ' stroke-width="1.75"/>'
+      + '<line x1="12" y1="4.4" x2="12" y2="19.6" ' + S + ' stroke-width="1.25"/>'
+      + '<rect x="11.1" y="3.3" width="1.8" height="1.7" rx="0.6" fill="currentColor"/>'
+      + '<rect x="11.1" y="19" width="1.8" height="1.7" rx="0.6" fill="currentColor"/>'
+      + '<circle cx="17.8" cy="6.2" r="0.7" fill="currentColor"/>',
+    deviceTablet: '<rect x="2.8" y="4.8" width="18.4" height="14.4" rx="2.2" ' + S + ' stroke-width="1.75"/>'
+      + '<circle cx="12" cy="6.5" r="0.65" fill="currentColor"/>'
+      + '<line x1="9.5" y1="17.3" x2="14.5" y2="17.3" ' + S + ' stroke-width="1.3"/>',
+    devicePc: '<rect x="2.8" y="3.6" width="18.4" height="12.4" rx="2.1" ' + S + ' stroke-width="1.75"/>'
+      + '<line x1="12" y1="16" x2="12" y2="19.6" ' + S + ' stroke-width="1.75"/>'
+      + '<line x1="7.6" y1="20" x2="16.4" y2="20" ' + S + ' stroke-width="1.75"/>',
 
     // 58. VIDEO (Icons.java:663)
     video: '<rect x="2.8" y="4.8" width="18.4" height="14.4" rx="3.2" ' + S + ' stroke-width="1.8"/><path d="M10 8.8L15.6 12L10 15.2Z" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/>',
@@ -356,12 +370,37 @@
     return 'speaker';
   }
 
+  function connectDeviceIcon(name, type, formFactor) {
+    var ff = String(formFactor || '').trim().toLowerCase();
+    if (ff === 'foldable') return 'deviceFoldable';
+    if (ff === 'tablet') return 'deviceTablet';
+    if (ff === 'pc' || ff === 'computer' || ff === 'desktop') return 'devicePc';
+    if (ff === 'phone' || ff === 'smartphone') return 'devicePhone';
+
+    var n = String(name || '').toLowerCase();
+    var t = String(type || '').toLowerCase();
+    if (/z\s*fold|z\s*flip|\bfold\b|\bflip\b|sm-f9|sm-f7|sm-w9|find n|mate x|magic v|mix fold|razr|phantom v|폴드|플립/.test(n)) {
+      return 'deviceFoldable';
+    }
+    if (t === 'tablet' || /ipad|galaxy tab|tab s|tab a|sm-x|sm-t|xiaomi pad|matepad|tablet|태블릿/.test(n)) {
+      return 'deviceTablet';
+    }
+    if (t === 'computer' || /prism pc|windows|macbook|imac|desktop|laptop|\bpc\b|web player/.test(n)) {
+      return 'devicePc';
+    }
+    if (t === 'smartphone' || /iphone|galaxy s|galaxy a|pixel|sm-s|sm-a|sm-g|prism android|android|\bphone\b|휴대전화/.test(n)) {
+      return 'devicePhone';
+    }
+    return deviceIconForName(name, type);
+  }
+
   window.Icons = {
     svg: function (name, cls) {
       var d = P[name] || P.note;
       return '<svg viewBox="0 0 24 24"' + (cls ? ' class="' + cls + '"' : '') + ' aria-hidden="true">' + d + '</svg>';
     },
     deviceIconForName: deviceIconForName,
+    connectDeviceIcon: connectDeviceIcon,
     keys: function () { return Object.keys(P); }
   };
 })();

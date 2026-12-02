@@ -34,6 +34,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -97,6 +98,8 @@ final class NowPlaying extends FrameLayout {
     /** Player style setting: false = A style (glass, default), true = G style (flat card look). */
     private boolean oneui;
     private final FrameLayout panelHost;
+    private final LinearLayout lyricsPage;
+    private TextView lyricsEditChip, lyricsTplChip, lyricsOffChip;
     private final LyricsView lyrics;
     private final ScrollView queueScroll;
     private final LinearLayout queueList;
@@ -231,8 +234,12 @@ final class NowPlaying extends FrameLayout {
         panelHost.setAlpha(0f);
         panelHost.setVisibility(INVISIBLE);
         content.addView(panelHost);
+        lyricsPage = new LinearLayout(m);
+        lyricsPage.setOrientation(LinearLayout.VERTICAL);
+        lyricsPage.addView(buildLyricsToolbar(m), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         lyrics = new LyricsView(m);
-        panelHost.addView(lyrics, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        lyricsPage.addView(lyrics, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        panelHost.addView(lyricsPage, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         queueScroll = new ScrollView(m);
         queueScroll.setVerticalScrollBarEnabled(false);
         queueScroll.setVerticalFadingEdgeEnabled(true);
@@ -286,6 +293,8 @@ final class NowPlaying extends FrameLayout {
     // ---------------------------------------------------------------- open / close
     void open() {
         if (Player.track == null) { Player.toast(R.string.nothing_playing); return; }
+        ovSucking = false;
+        ovDestShown = 0f;
         if (dragAnim != null) { dragAnim.cancel(); dragAnim = null; }
         if (getVisibility() != VISIBLE) {
             setVisibility(VISIBLE);
@@ -335,6 +344,7 @@ final class NowPlaying extends FrameLayout {
         }
         e.add(new GlassMenu.Entry(c.getString(R.string.up_next), Icons.LIST, false, () -> openPanel(2)));
         e.add(new GlassMenu.Entry(c.getString(R.string.set_lyrics), Icons.LYRICS, false, () -> openPanel(1)));
+        e.add(new GlassMenu.Entry(c.getString(R.string.lyrics_local_edit), Icons.APPEARANCE, false, () -> showLocalLyricsEditor(t, false)));
         GlassMenu.show(main, anchor, e);
     }
 
@@ -897,9 +907,9 @@ final class NowPlaying extends FrameLayout {
         }
         c.restoreToCount(save);
         super.dispatchDraw(c);
-        if (ovDockP > 0.01f || ovDragActive) drawOverrideDragDock(c);
+        if (ovDockP > 0.01f || ovDragActive || ovSucking) drawOverrideDragDock(c);
         // morphing: every frame; fully open: freeze when AOD is open, paused, or hidden to save GPU/battery
-        if (p > 0 && p < 1 || dragY > 0 || ovDragActive) postInvalidateOnAnimation();
+        if (p > 0 && p < 1 || dragY > 0 || ovDragActive || ovSucking) postInvalidateOnAnimation();
         else if (bgMix > 0 && !aodFrozen && isShown() && (Player.playing || palMix < 0.999f)) postInvalidateDelayed(90);
     }
 
@@ -1002,6 +1012,12 @@ final class NowPlaying extends FrameLayout {
 
     private void drawArt(Canvas c, float radius) {
         if (art.width() <= 1) return;
+        if (ovDestShown > 0.01f && !ovSucking) {
+            // Album-art slot displays destination device card when Override handoff is shown
+            drawOverrideDestInArtSlot(c, radius);
+            return;
+        }
+        if (ovSucking) return;
         float bgMix = Ui.clamp((openP - 0.3f) / 0.5f, 0f, 1f);
         if (bgMix > 0.01f && mode < 0.99f) {
             if (hiResTier > AudioInfo.TIER_NONE && NpuAudio.glowEnabled(getContext())) {
@@ -1122,6 +1138,7 @@ final class NowPlaying extends FrameLayout {
     // ---------------------------------------------------------------- prism light
     private final Paint prismPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix prismM = new Matrix();
+    private final Path beamPath = new Path();
     private android.graphics.SweepGradient prismSweep;
     private static final int[] SPECTRUM = {0xFFFF3B6B, 0xFFFF9F0A, 0xFFFFE14D, 0xFF34E89E, 0xFF22C3FF, 0xFF5E5CE6, 0xFFC86BFF, 0xFFFF3B6B};
 
@@ -1177,21 +1194,18 @@ final class NowPlaying extends FrameLayout {
             float spread = (float) Math.toRadians(5.5 + 1.5 * Math.sin(time * 0.33 + i));
             float ex1 = ox + (float) Math.cos(ang - spread) * len, ey1 = oy + (float) Math.sin(ang - spread) * len;
             float ex2 = ox + (float) Math.cos(ang + spread) * len, ey2 = oy + (float) Math.sin(ang + spread) * len;
-            Path beam = new Path();
-            beam.moveTo(ox, oy);
-            beam.lineTo(ex1, ey1);
-            beam.lineTo(ex2, ey2);
-            beam.close();
+            beamPath.reset();
+            beamPath.moveTo(ox, oy);
+            beamPath.lineTo(ex1, ey1);
+            beamPath.lineTo(ex2, ey2);
+            beamPath.close();
             // colour runs across the beam (red edge → violet edge), fading out along its length
-            float mx = (ex1 + ex2) / 2f, my = (ey1 + ey2) / 2f;
             prismPaint.setShader(new LinearGradient(ex1, ey1, ex2, ey2, SPECTRUM, null, Shader.TileMode.CLAMP));
             prismPaint.setAlpha((int) ((lightArt ? 36 : 54) * (0.75f + 0.25f * (float) Math.sin(time * 0.5 + i * 2.1))));
             c.save();
-            c.clipPath(beam);
-            Paint fade = prismPaint;
-            c.drawRect(rect, fade);
+            c.clipPath(beamPath);
+            c.drawRect(rect, prismPaint);
             c.restore();
-            beam.reset();
         }
         prismPaint.setShader(null);
         prismPaint.setBlendMode(null);
@@ -1225,6 +1239,7 @@ final class NowPlaying extends FrameLayout {
         if (t == null) return;
         refreshSourceBadge();
         if (Settings.pref(getContext(), "lyrics", true)) Lyrics.prefetch(t);
+        if (Player.track != null && !ovSucking) ovDestShown = 0f;
         crossfade(title, t.name);
         crossfade(artist, t.artist);
         final String u = t.art;
@@ -1478,7 +1493,12 @@ final class NowPlaying extends FrameLayout {
                 masterBgP = wantMasterBg;
             }
         }
-        chipIcon.set(Player.overrideRemote != null ? Icons.OVERRIDE : AudioInfo.deviceIcon(spec), false);
+        int devIco = Player.overrideRemote != null
+                ? AudioInfo.connectDeviceIcon(Player.overrideRemote.peerName, "", "windows".equals(Player.overrideRemote.platform) ? "pc" : "")
+                : (Player.onThisPhone()
+                        ? AudioInfo.deviceIcon(spec)
+                        : AudioInfo.connectDeviceIcon(Player.deviceName, Player.deviceType, ""));
+        chipIcon.set(devIco, false);
         String adLbl = Player.adStatusText(getContext());
         if (!adLbl.isEmpty()) {
             boolean changed = !adLbl.equals(lastBadgeLabel) || lastBadgeTier != AudioInfo.TIER_GOLD;
@@ -1624,14 +1644,82 @@ final class NowPlaying extends FrameLayout {
 
     private void updatePanelVisibility() {
         panelHost.setVisibility(panel == 0 ? INVISIBLE : VISIBLE);
-        lyrics.setVisibility(panel == 1 ? VISIBLE : GONE);
+        lyricsPage.setVisibility(panel == 1 ? VISIBLE : GONE);
         queueScroll.setVisibility(panel == 2 ? VISIBLE : GONE);
+        if (panel == 1) syncLyricsToolbar();
+    }
+
+    private View buildLyricsToolbar(Context c) {
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(c);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout bar = new LinearLayout(c);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(Ui.dp(24), Ui.dp(2), Ui.dp(24), Ui.dp(8));
+
+        lyricsEditChip = toolPill(c, c.getString(R.string.lyrics_local_edit), true, v -> showLocalLyricsEditor(Player.track, false));
+        bar.addView(lyricsEditChip, toolLp(0));
+
+        lyricsTplChip = toolPill(c, c.getString(R.string.lyrics_template_fetch), false, v -> showLocalLyricsEditor(Player.track, true));
+        bar.addView(lyricsTplChip, toolLp(Ui.dp(8)));
+
+        TextView minus = toolPill(c, "-0.1s", false, v -> nudgeSync(-100L));
+        bar.addView(minus, toolLp(Ui.dp(10)));
+
+        lyricsOffChip = Ui.text(c, "0.0s", 11.5f, Ui.semibold, 0xCCFFFFFF);
+        lyricsOffChip.setPadding(Ui.dp(6), 0, Ui.dp(6), 0);
+        bar.addView(lyricsOffChip, toolLp(Ui.dp(2)));
+
+        TextView plus = toolPill(c, "+0.1s", false, v -> nudgeSync(100L));
+        bar.addView(plus, toolLp(Ui.dp(2)));
+
+        hs.addView(bar);
+        return hs;
+    }
+
+    private TextView toolPill(Context c, String label, boolean accent, OnClickListener click) {
+        TextView tv = Ui.text(c, label, 12f, Ui.semibold, 0xFFFFFFFF);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(Ui.dp(12), Ui.dp(6), Ui.dp(12), Ui.dp(6));
+        android.graphics.drawable.GradientDrawable bg = Ui.round(accent ? Ui.alpha(Ui.ACCENT, 0.34f) : 0x26FFFFFF, 100);
+        bg.setStroke(Math.max(1, Ui.dp(0.8f)), accent ? Ui.alpha(Ui.ACCENT, 0.72f) : 0x33FFFFFF);
+        tv.setBackground(bg);
+        tv.setOnClickListener(click);
+        Ui.press(tv, 0.92f);
+        return tv;
+    }
+
+    private static LinearLayout.LayoutParams toolLp(int leftMargin) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = leftMargin;
+        return lp;
+    }
+
+    private void nudgeSync(long deltaMs) {
+        Player.Track t = Player.track;
+        if (t == null || t.id == null) return;
+        long next = Lyrics.syncOffsetMs(getContext(), t.id) + deltaMs;
+        Lyrics.setSyncOffsetMs(getContext(), t.id, next);
+        syncLyricsToolbar();
+        lyrics.invalidate();
+    }
+
+    private void syncLyricsToolbar() {
+        if (lyricsOffChip == null || lyricsEditChip == null) return;
+        Player.Track t = Player.track;
+        Context c = getContext();
+        long off = (t == null || t.id == null) ? 0L : Lyrics.syncOffsetMs(c, t.id);
+        lyricsOffChip.setText(String.format(java.util.Locale.US, "%+.1fs", off / 1000f));
+        boolean hasLoc = Lyrics.hasLocalLyrics(c, t);
+        lyricsEditChip.setText(hasLoc ? (c.getString(R.string.lyrics_local_saved_badge) + " ✓") : c.getString(R.string.lyrics_local_edit));
     }
 
     private void loadLyrics() {
+        syncLyricsToolbar();
         lyrics.set(null, getContext().getString(R.string.loading));   // cached lyrics replace this synchronously
-        if (!Settings.pref(getContext(), "lyrics", true)) { lyrics.set(null, getContext().getString(R.string.lyrics_off)); return; }
         final Player.Track t = Player.track;
+        boolean hasLoc = Lyrics.hasLocalLyrics(getContext(), t);
+        if (!hasLoc && !Settings.pref(getContext(), "lyrics", true)) { lyrics.set(null, getContext().getString(R.string.lyrics_off)); return; }
         // settings changes clear the lyrics cache: reload this pane right away instead of keeping stale lines
         Lyrics.onCleared = () -> { if (panel == 1 && isAttachedToWindow()) loadLyrics(); };
         Lyrics.fetch(t, r -> {
@@ -1640,8 +1728,198 @@ final class NowPlaying extends FrameLayout {
             Player.Track now = Player.track;
             if (now == null || t == null || !java.util.Objects.equals(t.id, now.id)) return;
             lyrics.set(r, getContext().getString(R.string.no_lyrics));
+            syncLyricsToolbar();
             tick();
         });
+    }
+
+    void showLocalLyricsEditor(Player.Track targetTrack, boolean focusTemplate) {
+        final Player.Track t = targetTrack != null ? targetTrack : Player.track;
+        if (t == null) { Player.toast(R.string.nothing_playing); return; }
+        final Context c = main != null ? main : getContext();
+
+        android.widget.ScrollView sv = new android.widget.ScrollView(c);
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(20), Ui.dp(10), Ui.dp(20), Ui.dp(8));
+        sv.addView(box);
+
+        TextView headSub = Ui.text(c, (t.name == null ? "" : t.name) + " · " + (t.artist == null ? "" : t.artist), 13f, Ui.semibold, Ui.text2());
+        box.addView(headSub, Widgets.MW);
+
+        TextView srcLbl = Ui.text(c, c.getString(R.string.lyrics_template_source), 12f, Ui.semibold, Ui.text2());
+        LinearLayout.LayoutParams sllp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sllp.topMargin = Ui.dp(10);
+        box.addView(srcLbl, sllp);
+
+        android.widget.HorizontalScrollView provScroll = new android.widget.HorizontalScrollView(c);
+        provScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout provRow = new LinearLayout(c);
+        provRow.setOrientation(LinearLayout.HORIZONTAL);
+        provRow.setPadding(0, Ui.dp(6), 0, Ui.dp(6));
+        provScroll.addView(provRow);
+        box.addView(provScroll, Widgets.MW);
+
+        final String[][] provs = {
+                {Lyrics.SRC_NAMU, "나무위키"},
+                {Lyrics.SRC_LRCLIB, "LRCLIB"},
+                {Lyrics.SRC_NETEASE, "NetEase"},
+                {Lyrics.SRC_QQ, "QQ Music"},
+                {Lyrics.SRC_KUGOU, "Kugou"},
+                {"current", "현재 가사"}
+        };
+        final String[] selProv = {Lyrics.SRC_NAMU};
+        final List<TextView> provPills = new ArrayList<>();
+        Runnable refreshPills = () -> {
+            for (int i = 0; i < provs.length; i++) {
+                boolean active = provs[i][0].equals(selProv[0]);
+                TextView p = provPills.get(i);
+                p.setTextColor(active ? 0xFFFFFFFF : Ui.text());
+                p.setBackground(Widgets.chipBg(active ? Ui.ACCENT : Ui.chip()));
+            }
+        };
+        for (String[] pv : provs) {
+            TextView p = Ui.text(c, pv[1], 12.5f, Ui.semibold, Ui.text());
+            p.setPadding(Ui.dp(12), Ui.dp(7), Ui.dp(12), Ui.dp(7));
+            p.setOnClickListener(v -> { selProv[0] = pv[0]; refreshPills.run(); });
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            plp.rightMargin = Ui.dp(6);
+            provPills.add(p);
+            provRow.addView(p, plp);
+        }
+        refreshPills.run();
+
+        final android.widget.EditText titleOrUrlEd = new android.widget.EditText(c);
+        titleOrUrlEd.setSingleLine(true);
+        titleOrUrlEd.setHint(R.string.lyrics_template_query_hint);
+        titleOrUrlEd.setText(t.name == null ? "" : t.name);
+        box.addView(titleOrUrlEd, Widgets.MW);
+
+        final android.widget.EditText artistEd = new android.widget.EditText(c);
+        artistEd.setSingleLine(true);
+        artistEd.setHint(R.string.lyrics_template_artist_hint);
+        artistEd.setText(t.artist == null ? "" : t.artist);
+        box.addView(artistEd, Widgets.MW);
+
+        LinearLayout btnRow = new LinearLayout(c);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setPadding(0, Ui.dp(6), 0, Ui.dp(6));
+        TextView fetchBtn = Ui.text(c, c.getString(R.string.lyrics_template_fetch), 12.5f, Ui.bold, 0xFFFFFFFF);
+        fetchBtn.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(14), Ui.dp(8));
+        fetchBtn.setBackground(Widgets.chipBg(Ui.ACCENT));
+        LinearLayout.LayoutParams fblp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        fetchBtn.setGravity(Gravity.CENTER);
+        btnRow.addView(fetchBtn, fblp);
+
+        TextView fileBtn = Ui.text(c, c.getString(R.string.lyrics_import_file), 12.5f, Ui.semibold, Ui.text());
+        fileBtn.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(14), Ui.dp(8));
+        fileBtn.setBackground(Widgets.chipBg(Ui.chip()));
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        flp.leftMargin = Ui.dp(8);
+        fileBtn.setGravity(Gravity.CENTER);
+        btnRow.addView(fileBtn, flp);
+        box.addView(btnRow, Widgets.MW);
+
+        final TextView checkTv = Ui.text(c, "", 12f, Ui.semibold, Ui.ACCENT);
+        checkTv.setSingleLine(false);
+        checkTv.setPadding(Ui.dp(4), Ui.dp(4), Ui.dp(4), Ui.dp(6));
+        box.addView(checkTv, Widgets.MW);
+
+        final android.widget.EditText bodyEd = new android.widget.EditText(c);
+        bodyEd.setHint(R.string.lyrics_editor_hint);
+        bodyEd.setMinLines(8);
+        bodyEd.setMaxLines(14);
+        bodyEd.setGravity(Gravity.TOP | Gravity.START);
+        bodyEd.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        String initialRaw = Lyrics.readLocalRaw(c, t);
+        if (initialRaw.isEmpty() && lyrics.res != null) initialRaw = Lyrics.serializeEditable(lyrics.res);
+        bodyEd.setText(initialRaw);
+        box.addView(bodyEd, Widgets.MW);
+
+        final String[] lastSrcLabel = {Lyrics.hasLocalLyrics(c, t) ? "로컬 가사" : "로컬 가사"};
+        Runnable updateCheck = () -> {
+            String raw = bodyEd.getText().toString();
+            Lyrics.Result parsed = Lyrics.parseCustomText(raw, lastSrcLabel[0]);
+            if (parsed == null || parsed.lines.isEmpty()) {
+                checkTv.setText(R.string.lyrics_check_empty);
+                checkTv.setTextColor(Ui.text2());
+                return;
+            }
+            int transCnt = 0;
+            for (Lyrics.Line ln : parsed.lines) if (ln.trans != null && !ln.trans.isEmpty()) transCnt++;
+            String extra = transCnt > 0 ? (" · 번역 " + transCnt + "줄") : "";
+            checkTv.setText(c.getString(parsed.synced ? R.string.lyrics_check_synced : R.string.lyrics_check_plain,
+                    parsed.lines.size(), extra));
+            checkTv.setTextColor(Ui.ACCENT);
+        };
+        updateCheck.run();
+        bodyEd.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int d) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int d) {}
+            @Override public void afterTextChanged(android.text.Editable e) { updateCheck.run(); }
+        });
+
+        Runnable runTemplateFetch = () -> {
+            String q = titleOrUrlEd.getText().toString().trim();
+            String a = artistEd.getText().toString().trim();
+            String customUrl = q.startsWith("http://") || q.startsWith("https://") ? q : "";
+            String qTitle = customUrl.isEmpty() ? q : (t.name == null ? "" : t.name);
+            String provLbl = "current".equals(selProv[0]) ? "현재 가사" : Lyrics.providerName(selProv[0]);
+            checkTv.setText(c.getString(R.string.lyrics_template_loading, provLbl));
+            checkTv.setTextColor(Ui.text2());
+            fetchBtn.setEnabled(false);
+            Lyrics.fetchTemplate(c, selProv[0], qTitle, a, customUrl, t, tr -> {
+                fetchBtn.setEnabled(true);
+                if (tr != null && tr.ok) {
+                    lastSrcLabel[0] = "로컬 (" + tr.providerLabel + ")";
+                    bodyEd.setText(tr.rawText);
+                    String extra = tr.synced ? " · 싱크" : "";
+                    if (tr.hasTrans) extra += " · 번역";
+                    checkTv.setText(c.getString(R.string.lyrics_template_ok, tr.providerLabel, tr.lineCount, extra));
+                    checkTv.setTextColor(Ui.ACCENT);
+                } else {
+                    checkTv.setText(c.getString(R.string.lyrics_template_empty, provLbl));
+                    checkTv.setTextColor(0xFFFF453A);
+                }
+            });
+        };
+        fetchBtn.setOnClickListener(v -> runTemplateFetch.run());
+
+        fileBtn.setOnClickListener(v -> {
+            if (main == null) return;
+            main.pickLyricsFile(txt -> {
+                if (txt != null && !txt.trim().isEmpty()) {
+                    lastSrcLabel[0] = "로컬 (파일)";
+                    bodyEd.setText(txt);
+                }
+            });
+        });
+
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(c)
+                .setTitle(R.string.lyrics_local_edit)
+                .setView(sv)
+                .setPositiveButton(R.string.lyrics_save_local, (d, w) -> {
+                    String txt = bodyEd.getText().toString();
+                    if (Lyrics.saveLocalLyrics(c, t, txt, lastSrcLabel[0])) {
+                        Toast.makeText(c, R.string.lyrics_saved_toast, Toast.LENGTH_SHORT).show();
+                        if (panel != 1) openPanel(1);
+                        else loadLyrics();
+                    } else {
+                        Toast.makeText(c, R.string.lyrics_check_empty, Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null);
+        if (Lyrics.hasLocalLyrics(c, t)) {
+            b.setNeutralButton(R.string.lyrics_delete_local, (d, w) -> {
+                Lyrics.deleteLocalLyrics(c, t);
+                Toast.makeText(c, R.string.lyrics_deleted_toast, Toast.LENGTH_SHORT).show();
+                loadLyrics();
+            });
+        }
+        b.show();
+        if (focusTemplate && bodyEd.getText().toString().trim().isEmpty()) {
+            checkTv.post(runTemplateFetch);
+        }
     }
 
     private QueueWaveView activeQueueWave;
@@ -2002,6 +2280,7 @@ final class NowPlaying extends FrameLayout {
         if (!Player.local() && !Player.ytm()) e.add(new GlassMenu.Entry(c.getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(t.uri)));
         e.add(new GlassMenu.Entry(c.getString(R.string.up_next), Icons.LIST, false, () -> setPanel(2)));
         e.add(new GlassMenu.Entry(c.getString(R.string.set_lyrics), Icons.LYRICS, false, () -> setPanel(1)));
+        e.add(new GlassMenu.Entry(c.getString(R.string.lyrics_local_edit), Icons.APPEARANCE, false, () -> showLocalLyricsEditor(t, false)));
         if (panel == 1 && t.id != null) {
             long curOff = Lyrics.syncOffsetMs(c, t.id);
             e.add(new GlassMenu.Entry(c.getString(R.string.lyrics_sync_offset) + " -0.25s (" + String.format(java.util.Locale.US, "%+.2fs", curOff / 1000f) + ")", Icons.CLOCK, false, () -> {
@@ -2050,8 +2329,12 @@ final class NowPlaying extends FrameLayout {
                 List<OverrideService.Peer> peers = OverrideService.getPeers();
                 for (OverrideService.Peer pr : peers) {
                     boolean active = Player.overrideRemote != null && pr.id.equals(Player.overrideRemote.peerId);
+                    final int pIcon = AudioInfo.connectDeviceIcon(pr.name, pr.platform, pr.formFactor);
                     GlassMenu.Entry pe = new GlassMenu.Entry(pr.name + "  ·  " + c.getString(R.string.override_title),
-                            Icons.OVERRIDE, active, () -> Player.sendOverride(pr, main));
+                            pIcon, active, () -> {
+                                RectF fromR = new RectF(art);
+                                Player.sendOverride(pr, main, () -> startOverrideSuckAnim(pr.name, pIcon, fromR, getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56)));
+                            });
                     pe.checkable = true;
                     e.add(pe);
                 }
@@ -2062,14 +2345,16 @@ final class NowPlaying extends FrameLayout {
                     JSONObject d = ds.optJSONObject(i);
                     final String devId = d.optString("id");
                     final String devName = d.optString("name");
-                    GlassMenu.Entry en = new GlassMenu.Entry(devName + "  ·  " + d.optString("type"),
-                            AudioInfo.deviceIconForName(devName, false, false, false),
+                    final String devType = d.optString("type");
+                    final int dIcon = AudioInfo.connectDeviceIcon(devName, devType, "");
+                    GlassMenu.Entry en = new GlassMenu.Entry(devName + "  ·  " + devType,
+                            dIcon,
                             Player.overrideRemote == null && d.optBoolean("is_active"),
                             () -> {
                                 Player.clearOverrideRemote();
                                 Player.transfer(devId);
-                                if (ovOn && main != null && main.overrideFx != null && !SpotifyWeb.deviceId.equals(devId)) {
-                                    main.overrideFx.showSend(devName, Player.track == null ? "" : Player.track.art);
+                                if (!SpotifyWeb.deviceId.equals(devId)) {
+                                    startOverrideSuckAnim(devName, dIcon, new RectF(art), getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56));
                                 }
                             });
                     en.checkable = true;
@@ -2114,8 +2399,12 @@ final class NowPlaying extends FrameLayout {
             if (ovOn) {
                 for (OverrideService.Peer pr : OverrideService.getPeers()) {
                     boolean active = Player.overrideRemote != null && pr.id.equals(Player.overrideRemote.peerId);
+                    final int pIcon = AudioInfo.connectDeviceIcon(pr.name, pr.platform, pr.formFactor);
                     GlassMenu.Entry pe = new GlassMenu.Entry(pr.name + "  ·  " + c.getString(R.string.override_title),
-                            Icons.OVERRIDE, active, () -> Player.sendOverride(pr, main));
+                            pIcon, active, () -> {
+                                RectF fromR = new RectF(art);
+                                Player.sendOverride(pr, main, () -> startOverrideSuckAnim(pr.name, pIcon, fromR, getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56)));
+                            });
                     pe.checkable = true;
                     e.add(pe);
                 }
@@ -2125,13 +2414,15 @@ final class NowPlaying extends FrameLayout {
                 JSONObject d = ds.optJSONObject(i);
                 final String devId = d.optString("id");
                 final String devName = d.optString("name");
-                GlassMenu.Entry en = new GlassMenu.Entry(devName, AudioInfo.deviceIconForName(devName, false, false, false),
+                final String devType = d.optString("type");
+                final int dIcon = AudioInfo.connectDeviceIcon(devName, devType, "");
+                GlassMenu.Entry en = new GlassMenu.Entry(devName, dIcon,
                         Player.overrideRemote == null && d.optBoolean("is_active"),
                         () -> {
                             Player.clearOverrideRemote();
                             Player.transfer(devId);
-                            if (ovOn && main != null && main.overrideFx != null && !SpotifyWeb.deviceId.equals(devId)) {
-                                main.overrideFx.showSend(devName, Player.track == null ? "" : Player.track.art);
+                            if (!SpotifyWeb.deviceId.equals(devId)) {
+                                startOverrideSuckAnim(devName, dIcon, new RectF(art), getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56));
                             }
                         });
                 en.checkable = true;
@@ -2168,12 +2459,24 @@ final class NowPlaying extends FrameLayout {
     private final Paint ovPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ovTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ovSubPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.text.TextPaint ovTextMeasure = new android.text.TextPaint();
+    private final android.text.TextPaint ovSubMeasure = new android.text.TextPaint();
     private boolean ovDragActive;
     private float ovDockP;
     private ValueAnimator ovDockAnim;
     private float ovFingerX, ovFingerY;
     private int ovHoverIdx = -1;
     private final Runnable ovLongPressRun = this::beginCoverOverrideDrag;
+
+    // Cover suck-in animation & destination display in album-art slot
+    private boolean ovSucking;
+    private float ovSuckP;
+    private float ovDestShown;
+    private final RectF ovSuckStartRect = new RectF();
+    private float ovSuckTargetX, ovSuckTargetY;
+    private String ovSuckLabel = "";
+    private int ovSuckIcon = Icons.DEVICE_PHONE;
+    private ValueAnimator ovSuckAnim;
 
     private void loadOvTargets() {
         ovTargets.clear();
@@ -2183,7 +2486,7 @@ final class NowPlaying extends FrameLayout {
             t.peer = pr;
             t.label = pr.name == null || pr.name.isEmpty() ? "Prism" : pr.name;
             t.sub = ("windows".equals(pr.platform) ? "Windows PC" : "Android") + " · " + c.getString(R.string.override_title);
-            t.icon = Icons.OVERRIDE;
+            t.icon = AudioInfo.connectDeviceIcon(t.label, pr.platform, pr.formFactor);
             ovTargets.add(t);
         }
         if (!Player.ytm() && Spotify.loggedIn()) {
@@ -2201,7 +2504,7 @@ final class NowPlaying extends FrameLayout {
                             t.devId = id;
                             t.label = d.optString("name", "Spotify");
                             t.sub = d.optString("type", "Connect");
-                            t.icon = AudioInfo.deviceIconForName(t.label, false, false, false);
+                            t.icon = AudioInfo.connectDeviceIcon(t.label, t.sub, "");
                             ovTargets.add(t);
                         }
                         invalidate();
@@ -2210,6 +2513,80 @@ final class NowPlaying extends FrameLayout {
                 @Override public void err(int code, String m) {}
             });
         }
+    }
+
+    private RectF currentDragArtRect(int H) {
+        float upFrac = Ui.clamp((downY - ovFingerY) / Math.max(1f, H * 0.42f), 0f, 1f);
+        float dragScale = Ui.lerp(0.86f, 0.48f, upFrac);
+        float dw = art.width() * dragScale;
+        float dh = art.height() * dragScale;
+        float dx = Ui.lerp(art.centerX(), ovFingerX, 0.85f);
+        float dy = Ui.lerp(art.centerY(), ovFingerY, 0.92f);
+        return new RectF(dx - dw / 2f, dy - dh / 2f, dx + dw / 2f, dy + dh / 2f);
+    }
+
+    private void startOverrideSuckAnim(String targetLabel, int targetIcon, RectF startRect, float targetCx, float targetCy) {
+        ovSuckLabel = targetLabel == null ? "Prism" : targetLabel;
+        ovSuckIcon = targetIcon;
+        ovSuckStartRect.set(startRect.width() > 4f ? startRect : art);
+        ovSuckTargetX = targetCx;
+        ovSuckTargetY = targetCy;
+        ovSucking = true;
+        ovSuckP = 0f;
+        ovDestShown = 0f;
+        if (ovSuckAnim != null) ovSuckAnim.cancel();
+        ovSuckAnim = Ui.animate(0f, 1f, 1150, new PathInterpolator(0.22f, 0f, 0.16f, 1f), a -> {
+            float t = (float) a.getAnimatedValue();
+            ovSuckP = Ui.clamp(t / 0.34f, 0f, 1f);
+            ovDestShown = Ui.clamp((t - 0.18f) / 0.24f, 0f, 1f);
+            if (t >= 0.34f) ovSucking = false;
+            invalidate();
+        });
+        ovSuckAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+            boolean canceled;
+            @Override public void onAnimationCancel(android.animation.Animator a) { canceled = true; ovSucking = false; }
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                ovSucking = false;
+                if (!canceled) {
+                    ovDestShown = 0f;
+                    Player.finishOverrideSenderIdle(main);
+                }
+                invalidate();
+            }
+        });
+    }
+
+    private void drawOverrideDestInArtSlot(Canvas c, float radius) {
+        float k = Ui.clamp(ovDestShown, 0f, 1f);
+        if (k <= 0.01f || art.width() <= 1f) return;
+        float sc = Ui.lerp(0.82f, 1f, k);
+        float cx = art.centerX(), cy = art.centerY();
+        float hw = art.width() * 0.5f * sc, hh = art.height() * 0.5f * sc;
+        RectF box = new RectF(cx - hw, cy - hh, cx + hw, cy + hh);
+        ovPaint.setStyle(Paint.Style.FILL);
+        ovPaint.setShader(null);
+        ovPaint.setColor(Ui.alpha(0xFF171A23, 0.88f * k));
+        c.drawRoundRect(box, radius, radius, ovPaint);
+        ovPaint.setStyle(Paint.Style.STROKE);
+        ovPaint.setStrokeWidth(Ui.dpf(1.4f));
+        ovPaint.setColor(Ui.alpha(Ui.ACCENT, 0.65f * k));
+        c.drawRoundRect(box, radius, radius, ovPaint);
+        ovPaint.setStyle(Paint.Style.FILL);
+
+        float badgeR = Ui.dpf(32) * sc;
+        ovPaint.setColor(Ui.alpha(Ui.ACCENT, 0.92f * k));
+        c.drawCircle(cx, cy - Ui.dpf(14) * sc, badgeR, ovPaint);
+        Icons.draw(c, ovSuckIcon, cx, cy - Ui.dpf(14) * sc, Ui.dpf(30) * sc, Ui.alpha(0xFFFFFFFF, k));
+
+        ovTextPaint.setColor(0xFFFFFFFF);
+        ovTextPaint.setTextSize(Ui.dpf(16f) * sc);
+        ovTextPaint.setTypeface(Ui.bold);
+        ovTextPaint.setAlpha((int) (255 * k));
+        String msg = getContext().getString(R.string.override_sent_to, ovSuckLabel);
+        ovTextMeasure.set(ovTextPaint);
+        String el = android.text.TextUtils.ellipsize(msg, ovTextMeasure, box.width() - Ui.dpf(28), android.text.TextUtils.TruncateAt.END).toString();
+        float tw = ovTextPaint.measureText(el);
+        c.drawText(el, cx - tw / 2f, cy + Ui.dpf(42) * sc, ovTextPaint);
     }
 
     private void beginCoverOverrideDrag() {
@@ -2232,23 +2609,23 @@ final class NowPlaying extends FrameLayout {
         removeCallbacks(ovLongPressRun);
         if (!ovDragActive) return;
         OvTarget chosen = (commit && ovHoverIdx >= 0 && ovHoverIdx < ovTargets.size()) ? ovTargets.get(ovHoverIdx) : null;
+        RectF releaseRect = currentDragArtRect(getHeight());
         ovDragActive = false;
         ovHoverIdx = -1;
         if (ovDockAnim != null) ovDockAnim.cancel();
-        ovDockAnim = Ui.animate(ovDockP, 0f, 240, Ui.EMPHASIZED, a -> {
+        ovDockAnim = Ui.animate(ovDockP, 0f, chosen != null ? 360 : 240, Ui.EMPHASIZED, a -> {
             ovDockP = (float) a.getAnimatedValue();
             invalidate();
         });
         if (chosen != null) {
             try { performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP); } catch (Throwable ignored) {}
+            final float tx = chosen.hit.centerX(), ty = chosen.hit.centerY();
             if (chosen.peer != null) {
-                Player.sendOverride(chosen.peer, main);
+                Player.sendOverride(chosen.peer, main, () -> startOverrideSuckAnim(chosen.label, chosen.icon, releaseRect, tx, ty));
             } else if (chosen.devId != null && !chosen.devId.isEmpty()) {
                 Player.clearOverrideRemote();
                 Player.transfer(chosen.devId);
-                if (main != null && main.overrideFx != null) {
-                    main.overrideFx.showSend(chosen.label, Player.track == null ? "" : Player.track.art);
-                }
+                startOverrideSuckAnim(chosen.label, chosen.icon, releaseRect, tx, ty);
             }
         }
         invalidate();
@@ -2258,84 +2635,110 @@ final class NowPlaying extends FrameLayout {
         int W = getWidth(), H = getHeight();
         if (W <= 0 || H <= 0) return;
         float k = Ui.clamp(ovDockP, 0f, 1f);
-        if (k <= 0.01f) return;
-
-        // Subtle focus veil over top zone so target cards read cleanly over any bright cover background
-        ovPaint.setStyle(Paint.Style.FILL);
-        ovPaint.setShader(null);
-        ovPaint.setColor(Ui.alpha(0xFF0A0B10, 0.36f * k));
-        c.drawRect(0, 0, W, H, ovPaint);
-
-        int count = Math.min(4, Math.max(1, ovTargets.size()));
-        float padSide = Ui.dpf(18);
-        float gap = Ui.dpf(10);
-        float availW = Math.min(Ui.dpf(660), W - padSide * 2f);
-        float cardW = Math.max(Ui.dpf(116), (availW - gap * (count - 1)) / count);
-        float totalW = cardW * count + gap * (count - 1);
-        float startX = (W - totalW) / 2f;
-        float cardH = Ui.dpf(72);
-        float topY = Ui.statusInset + Ui.dpf(20) - (1f - k) * Ui.dpf(26);
-
-        ovTextPaint.setColor(0xFFFFFFFF);
-        ovTextPaint.setTextSize(Ui.dpf(13.5f));
-        ovTextPaint.setTypeface(Ui.semibold);
-        ovSubPaint.setColor(0xB8FFFFFF);
-        ovSubPaint.setTextSize(Ui.dpf(11f));
-        ovSubPaint.setTypeface(Ui.regular);
-
-        if (ovTargets.isEmpty()) {
-            float pw = Math.min(Ui.dpf(280), W - padSide * 2f);
-            float px = (W - pw) / 2f;
-            RectF box = new RectF(px, topY, px + pw, topY + Ui.dpf(54));
-            ovPaint.setColor(Ui.alpha(0xFF1A1D26, 0.90f * k));
-            c.drawRoundRect(box, Ui.dpf(22), Ui.dpf(22), ovPaint);
-            ovPaint.setStyle(Paint.Style.STROKE);
-            ovPaint.setStrokeWidth(Ui.dpf(1.2f));
-            ovPaint.setColor(Ui.alpha(0xFFFFFFFF, 0.25f * k));
-            c.drawRoundRect(box, Ui.dpf(22), Ui.dpf(22), ovPaint);
+        if (k > 0.01f) {
+            // Subtle focus veil over top zone so target cards read cleanly over any bright cover background
             ovPaint.setStyle(Paint.Style.FILL);
-            Icons.draw(c, Icons.OVERRIDE, box.left + Ui.dpf(24), box.centerY(), Ui.dpf(20), Ui.alpha(Ui.ACCENT, k));
-            ovTextPaint.setAlpha((int) (240 * k));
-            c.drawText(getContext().getString(R.string.override_drag_searching), box.left + Ui.dpf(44), box.centerY() + Ui.dpf(5), ovTextPaint);
-        } else {
-            for (int i = 0; i < count; i++) {
-                OvTarget t = ovTargets.get(i);
-                boolean hot = ovDragActive && i == ovHoverIdx;
-                float sc = hot ? 1.06f : 1f;
-                float cx = startX + i * (cardW + gap) + cardW / 2f;
-                float cy = topY + cardH / 2f;
-                float hw = (cardW * sc) / 2f;
-                float hh = (cardH * sc) / 2f;
-                t.hit.set(cx - hw, cy - hh, cx + hw, cy + hh);
+            ovPaint.setShader(null);
+            ovPaint.setColor(Ui.alpha(0xFF0A0B10, 0.36f * k));
+            c.drawRect(0, 0, W, H, ovPaint);
 
-                ovPaint.setColor(Ui.alpha(hot ? Ui.ACCENT : 0xFF191C24, (hot ? 0.36f : 0.88f) * k));
-                c.drawRoundRect(t.hit, Ui.dpf(22), Ui.dpf(22), ovPaint);
+            int count = Math.min(4, Math.max(1, ovTargets.size()));
+            float padSide = Ui.dpf(18);
+            float gap = Ui.dpf(10);
+            float availW = Math.min(Ui.dpf(660), W - padSide * 2f);
+            float cardW = Math.max(Ui.dpf(116), (availW - gap * (count - 1)) / count);
+            float totalW = cardW * count + gap * (count - 1);
+            float startX = (W - totalW) / 2f;
+            float cardH = Ui.dpf(72);
+            float topY = Ui.statusInset + Ui.dpf(20) - (1f - k) * Ui.dpf(26);
+
+            ovTextPaint.setColor(0xFFFFFFFF);
+            ovTextPaint.setTextSize(Ui.dpf(13.5f));
+            ovTextPaint.setTypeface(Ui.semibold);
+            ovSubPaint.setColor(0xB8FFFFFF);
+            ovSubPaint.setTextSize(Ui.dpf(11f));
+            ovSubPaint.setTypeface(Ui.regular);
+            ovTextMeasure.set(ovTextPaint);
+            ovSubMeasure.set(ovSubPaint);
+
+            if (ovTargets.isEmpty()) {
+                float pw = Math.min(Ui.dpf(280), W - padSide * 2f);
+                float px = (W - pw) / 2f;
+                RectF box = new RectF(px, topY, px + pw, topY + Ui.dpf(54));
+                ovPaint.setColor(Ui.alpha(0xFF1A1D26, 0.90f * k));
+                c.drawRoundRect(box, Ui.dpf(22), Ui.dpf(22), ovPaint);
                 ovPaint.setStyle(Paint.Style.STROKE);
-                ovPaint.setStrokeWidth(Ui.dpf(hot ? 2f : 1.1f));
-                ovPaint.setColor(Ui.alpha(hot ? Ui.ACCENT : 0xFFFFFFFF, (hot ? 0.95f : 0.26f) * k));
-                c.drawRoundRect(t.hit, Ui.dpf(22), Ui.dpf(22), ovPaint);
+                ovPaint.setStrokeWidth(Ui.dpf(1.2f));
+                ovPaint.setColor(Ui.alpha(0xFFFFFFFF, 0.25f * k));
+                c.drawRoundRect(box, Ui.dpf(22), Ui.dpf(22), ovPaint);
                 ovPaint.setStyle(Paint.Style.FILL);
+                Icons.draw(c, Icons.OVERRIDE, box.left + Ui.dpf(24), box.centerY(), Ui.dpf(20), Ui.alpha(Ui.ACCENT, k));
+                ovTextPaint.setAlpha((int) (240 * k));
+                c.drawText(getContext().getString(R.string.override_drag_searching), box.left + Ui.dpf(44), box.centerY() + Ui.dpf(5), ovTextPaint);
+            } else {
+                for (int i = 0; i < count; i++) {
+                    OvTarget t = ovTargets.get(i);
+                    boolean hot = ovDragActive && i == ovHoverIdx;
+                    float sc = hot ? 1.06f : 1f;
+                    float cx = startX + i * (cardW + gap) + cardW / 2f;
+                    float cy = topY + cardH / 2f;
+                    float hw = (cardW * sc) / 2f;
+                    float hh = (cardH * sc) / 2f;
+                    t.hit.set(cx - hw, cy - hh, cx + hw, cy + hh);
 
-                Icons.draw(c, t.icon, t.hit.left + Ui.dpf(24), t.hit.centerY(), Ui.dpf(20), Ui.alpha(hot ? 0xFFFFFFFF : Ui.ACCENT, k));
-                float maxTw = t.hit.width() - Ui.dpf(50);
-                String l1 = android.text.TextUtils.ellipsize(t.label, new android.text.TextPaint(ovTextPaint), maxTw, android.text.TextUtils.TruncateAt.END).toString();
-                String l2 = android.text.TextUtils.ellipsize(t.sub, new android.text.TextPaint(ovSubPaint), maxTw, android.text.TextUtils.TruncateAt.END).toString();
-                ovTextPaint.setAlpha((int) (255 * k));
-                ovSubPaint.setAlpha((int) (200 * k));
-                c.drawText(l1, t.hit.left + Ui.dpf(42), t.hit.centerY() - Ui.dpf(2), ovTextPaint);
-                c.drawText(l2, t.hit.left + Ui.dpf(42), t.hit.centerY() + Ui.dpf(15), ovSubPaint);
+                    ovPaint.setColor(Ui.alpha(hot ? Ui.ACCENT : 0xFF191C24, (hot ? 0.36f : 0.88f) * k));
+                    c.drawRoundRect(t.hit, Ui.dpf(22), Ui.dpf(22), ovPaint);
+                    ovPaint.setStyle(Paint.Style.STROKE);
+                    ovPaint.setStrokeWidth(Ui.dpf(hot ? 2f : 1.1f));
+                    ovPaint.setColor(Ui.alpha(hot ? Ui.ACCENT : 0xFFFFFFFF, (hot ? 0.95f : 0.26f) * k));
+                    c.drawRoundRect(t.hit, Ui.dpf(22), Ui.dpf(22), ovPaint);
+                    ovPaint.setStyle(Paint.Style.FILL);
+
+                    Icons.draw(c, t.icon, t.hit.left + Ui.dpf(24), t.hit.centerY(), Ui.dpf(20), Ui.alpha(hot ? 0xFFFFFFFF : Ui.ACCENT, k));
+                    float maxTw = t.hit.width() - Ui.dpf(50);
+                    String l1 = android.text.TextUtils.ellipsize(t.label, ovTextMeasure, maxTw, android.text.TextUtils.TruncateAt.END).toString();
+                    String l2 = android.text.TextUtils.ellipsize(t.sub, ovSubMeasure, maxTw, android.text.TextUtils.TruncateAt.END).toString();
+                    ovTextPaint.setAlpha((int) (255 * k));
+                    ovSubPaint.setAlpha((int) (200 * k));
+                    c.drawText(l1, t.hit.left + Ui.dpf(42), t.hit.centerY() - Ui.dpf(2), ovTextPaint);
+                    c.drawText(l2, t.hit.left + Ui.dpf(42), t.hit.centerY() + Ui.dpf(15), ovSubPaint);
+                }
             }
         }
 
-        if (ovDragActive && art.width() > 1) {
-            float upFrac = Ui.clamp((downY - ovFingerY) / Math.max(1f, H * 0.42f), 0f, 1f);
-            float dragScale = Ui.lerp(0.86f, 0.48f, upFrac);
-            float dw = art.width() * dragScale;
-            float dh = art.height() * dragScale;
-            float dx = Ui.lerp(art.centerX(), ovFingerX, 0.85f);
-            float dy = Ui.lerp(art.centerY(), ovFingerY, 0.92f);
-            RectF dragRect = new RectF(dx - dw / 2f, dy - dh / 2f, dx + dw / 2f, dy + dh / 2f);
-            float rad = Ui.dpf(16) * dragScale;
+        if (ovSucking && ovSuckStartRect.width() > 1) {
+            // Pull cover straight into target card center while shrinking cleanly
+            float sp = Ui.clamp(ovSuckP, 0f, 1f);
+            float ease = sp * sp * (3f - 2f * sp);
+            float dw = ovSuckStartRect.width() * Ui.lerp(1f, 0.08f, ease);
+            float dh = ovSuckStartRect.height() * Ui.lerp(1f, 0.08f, ease);
+            float cx = Ui.lerp(ovSuckStartRect.centerX(), ovSuckTargetX, ease);
+            float cy = Ui.lerp(ovSuckStartRect.centerY(), ovSuckTargetY, ease);
+            RectF sr = new RectF(cx - dw / 2f, cy - dh / 2f, cx + dw / 2f, cy + dh / 2f);
+            float rad = Ui.dpf(16) * Ui.lerp(0.8f, 0.2f, ease);
+            int sc = c.saveLayerAlpha(sr.left - 8, sr.top - 8, sr.right + 8, sr.bottom + 8, Math.round(255 * (1f - ease * 0.88f)));
+            if (artBmp != null && artPaint.getShader() != null) {
+                float bmpSc = Math.max(sr.width() / artBmp.getWidth(), sr.height() / artBmp.getHeight());
+                artM.setScale(bmpSc, bmpSc);
+                artM.postTranslate(sr.left, sr.top);
+                artPaint.getShader().setLocalMatrix(artM);
+                c.drawRoundRect(sr, rad, rad, artPaint);
+            } else {
+                ovPaint.setColor(0xE0252730);
+                c.drawRoundRect(sr, rad, rad, ovPaint);
+            }
+            c.restoreToCount(sc);
+            if (sp > 0.35f) {
+                float ringK = (sp - 0.35f) / 0.65f;
+                ovPaint.setStyle(Paint.Style.STROKE);
+                ovPaint.setStrokeWidth(Ui.dpf(2.4f));
+                ovPaint.setColor(Ui.alpha(Ui.ACCENT, 0.85f * (1f - ringK)));
+                c.drawCircle(ovSuckTargetX, ovSuckTargetY, Ui.dpf(14 + 34 * ringK), ovPaint);
+                ovPaint.setStyle(Paint.Style.FILL);
+            }
+        } else if (ovDragActive && art.width() > 1) {
+            RectF dragRect = currentDragArtRect(H);
+            float rad = Ui.dpf(12);
             shadow.setShadowLayer(Ui.dpf(28), 0, Ui.dpf(12), Ui.alpha(0xFF000000, 0.45f));
             c.drawRoundRect(dragRect, rad, rad, shadow);
             shadow.clearShadowLayer();
@@ -3251,16 +3654,20 @@ final class NowPlaying extends FrameLayout {
                     invalidate();
                     return true;
                 case MotionEvent.ACTION_UP:
-                    if (Math.abs(e.getY() - startY) < Ui.dpf(8) && res != null && res.synced) {
-                        float y = -offset.value - manual + Ui.dpf(16);
-                        for (int i = 0; i < layouts.size(); i++) {
-                            float h = blockHeight(i);
-                            if (e.getY() >= y && e.getY() <= y + h) {
-                                manualUntil = 0;
-                                Player.seek(res.lines.get(i).time);
-                                break;
+                    if (Math.abs(e.getY() - startY) < Ui.dpf(8)) {
+                        if (res == null) {
+                            showLocalLyricsEditor(Player.track, true);
+                        } else if (res.synced) {
+                            float y = -offset.value - manual + Ui.dpf(16);
+                            for (int i = 0; i < layouts.size(); i++) {
+                                float h = blockHeight(i);
+                                if (e.getY() >= y && e.getY() <= y + h) {
+                                    manualUntil = 0;
+                                    Player.seek(res.lines.get(i).time);
+                                    break;
+                                }
+                                y += h + gap;
                             }
-                            y += h + gap;
                         }
                     }
                     return true;

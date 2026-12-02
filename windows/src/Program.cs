@@ -20,7 +20,7 @@ namespace PrismPC
     {
         public const string Id = "Prism";
         public const string Title = "프리즘";
-        public const string Version = "9.5 A1A5";
+        public const string Version = "9.5 A1A6";
         public const string Repo = "Bundelldebug/prism-music-android";
     }
 
@@ -1282,6 +1282,29 @@ setInterval(function(){
                             d.Title = "커버 이미지 선택";
                             d.Filter = "이미지|*.jpg;*.jpeg;*.png;*.webp;*.bmp|모든 파일|*.*";
                             return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null;
+                        }
+                    });
+                case "lyrics.pickFile":
+                    return Invoke((Func<object>)delegate
+                    {
+                        using (OpenFileDialog d = new OpenFileDialog())
+                        {
+                            d.Title = "로컬 가사 파일 선택";
+                            d.Filter = "가사 파일|*.lrc;*.txt;*.srt|모든 파일|*.*";
+                            if (d.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(d.FileName)) return null;
+                            FileInfo fi = new FileInfo(d.FileName);
+                            if (!fi.Exists || fi.Length > 2 * 1024 * 1024) throw new ApiException("가사 파일은 2MB 이하만 불러올 수 있어요");
+                            byte[] rawBytes = File.ReadAllBytes(d.FileName);
+                            string text;
+                            try
+                            {
+                                text = new UTF8Encoding(false, true).GetString(rawBytes);
+                            }
+                            catch
+                            {
+                                text = Encoding.GetEncoding(949).GetString(rawBytes);
+                            }
+                            return new Dictionary<string, object> { { "name", fi.Name }, { "text", text } };
                         }
                     });
                 case "cache.size": return Library.CacheSizeBytes();

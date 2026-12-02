@@ -30,6 +30,19 @@ import java.util.TimeZone;
 final class Pages {
     private Pages() {}
 
+    private static final ThreadLocal<SimpleDateFormat> ISO_UTC_FMT = new ThreadLocal<SimpleDateFormat>() {
+        @Override protected SimpleDateFormat initialValue() {
+            SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US);
+            f.setTimeZone(TimeZone.getTimeZone("UTC"));
+            return f;
+        }
+    };
+    private static final ThreadLocal<SimpleDateFormat> SHORT_DATE_FMT = new ThreadLocal<SimpleDateFormat>() {
+        @Override protected SimpleDateFormat initialValue() {
+            return new SimpleDateFormat("MM-dd", Locale.getDefault());
+        }
+    };
+
     static List<Widgets.Item> items(JSONArray a) {
         List<Widgets.Item> l = new ArrayList<>();
         if (a == null) return l;
@@ -602,9 +615,8 @@ final class Pages {
                     s1.removeView(sp);
                     JSONArray a = o.optJSONArray("items");
                     Map<String, Widgets.Item> albums = new LinkedHashMap<>();
-                    SimpleDateFormat in = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US);
-                    in.setTimeZone(TimeZone.getTimeZone("UTC"));
-                    SimpleDateFormat out = new SimpleDateFormat("MM-dd", Locale.getDefault());
+                    SimpleDateFormat in = ISO_UTC_FMT.get();
+                    SimpleDateFormat out = SHORT_DATE_FMT.get();
                     if (a != null) for (int i = 0; i < a.length() && albums.size() < 12; i++) {
                         JSONObject it = a.optJSONObject(i);
                         JSONObject tr = it == null ? null : it.optJSONObject("track");

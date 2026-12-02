@@ -267,8 +267,7 @@
     }).catch(function () { return null; });
   }
 
-  // 7. Namuwiki (Extracts ONLY lyrics block inside the Lyrics section heading on namu.wiki)
-  function extractNamuLyrics(html) {
+  function extractNamuLinesRaw(html) {
     if (!html || html.indexOf('가사') < 0) return null;
     var doc = new DOMParser().parseFromString(html, 'text/html');
     var headings = doc.querySelectorAll('h2, h3, h4');
@@ -287,7 +286,7 @@
     var targetLevel = parseInt(target.tagName.slice(1), 10) || 3;
     var collected = [];
     var node = target.nextElementSibling;
-    for (var steps = 0; node && steps < 12; node = node.nextElementSibling, steps++) {
+    for (var steps = 0; node && steps < 14; node = node.nextElementSibling, steps++) {
       if (/^H[1-6]$/.test(node.tagName)) {
         var lvl = parseInt(node.tagName.slice(1), 10) || 6;
         if (lvl <= targetLevel) break;
@@ -298,13 +297,58 @@
     var cleaned = raw.split(/\r?\n/).map(function (l) {
       return l.replace(/\[\d+\]/g, '').trim();
     }).filter(function (l) {
-      return l.length > 0 && l.length < 140 && !/^\[접기|^펼치기|^가사\s*편집|^작사|^작곡|^편곡|^수록곡|더\s*보기|최근\s*수정|이\s*저작물/.test(l);
+      return l.length > 0 && l.length < 180 && !/^\[접기|^펼치기|^가사\s*편집|^작사|^작곡|^편곡|^수록곡|더\s*보기|최근\s*수정|이\s*저작물/.test(l);
     });
     if (cleaned.length < 4) return null;
-    return cleaned.slice(0, 180).map(function (text) { return { t: -1, text: text, trans: '' }; });
+    // Detect alternating foreign-original + Korean-translation layout and pair as "original || translation"
+    var foreign = 0, followed = 0;
+    for (var ci = 0; ci < cleaned.length - 1; ci++) {
+      if (/[a-zA-Z\u3040-\u30ff]/.test(cleaned[ci]) && !/[가-힣]/.test(cleaned[ci])) {
+        foreign++;
+        if (/[가-힣]/.test(cleaned[ci + 1])) followed++;
+      }
+    }
+    if (foreign >= 4 && followed >= foreign * 0.75) {
+      var paired = [];
+      for (var k = 0; k < cleaned.length; k++) {
+        var cur = cleaned[k];
+        if (k + 1 < cleaned.length && /[a-zA-Z\u3040-\u30ff]/.test(cur) && !/[가-힣]/.test(cur) && /[가-힣]/.test(cleaned[k + 1])) {
+          paired.push({ text: cur, trans: cleaned[k + 1] });
+          k++;
+        } else {
+          paired.push({ text: cur, trans: '' });
+        }
+      }
+      return paired;
+    }
+    return cleaned.slice(0, 180).map(function (text) { return { text: text, trans: '' }; });
   }
 
-  function fetchNamuwiki(title, artist) {
+  // 7. Namuwiki (Extracts ONLY lyrics block inside the Lyrics section heading on namu.wiki)
+  function extractNamuLyrics(html) {
+    var arr = extractNamuLinesRaw(html);
+    if (!arr || !arr.length) return null;
+    return arr.map(function (x) { return { t: -1, text: x.text, trans: x.trans || '' }; });
+  }
+
+  function fetchNamuwiki(title, artist, customUrl) {
+    if (customUrl) {
+      try {
+        var u = new URL(customUrl);
+        if (u.protocol !== 'https:' || !/(\.|^)namu\.wiki$/i.test(u.hostname)) {
+          return Promise.reject(new Error('https://namu.wiki URL만 허용됩니다'));
+        }
+      } catch (_) {
+        return Promise.reject(new Error('유효한 나무위키 URL이 아닙니다'));
+      }
+      return netGet(customUrl, 'https://namu.wiki/').then(function (r) {
+        if (r.status === 200 && r.body) {
+          var lines = extractNamuLyrics(r.body);
+          if (lines && lines.length) return { provider: '나무위키', synced: false, lines: lines };
+        }
+        return null;
+      });
+    }
     var candidates = [
       title + '(' + artist + ')',
       title + '(노래)',
@@ -328,61 +372,257 @@
     return ((track.title || '') + '|' + (track.artist || '')).toLowerCase();
   }
 
+  // ---- Per-Track Persistent Local Lyrics & Template Importer (9.5 A1A6) ----
+  var localMap = null;
+  var localLoadPromise = null;
+
+  function loadLocalMap() {
+    if (localMap) return Promise.resolve(localMap);
+    if (localLoadPromise) return localLoadPromise;
+    localLoadPromise = window.Bridge.invoke('store.read', { name: 'local_lyrics', fallback: '{}' }).then(function (raw) {
+      try {
+        var o = JSON.parse(raw || '{}');
+        localMap = (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
+      } catch (_) { localMap = {}; }
+      return localMap;
+    }).catch(function () { localMap = {}; return localMap; });
+    return localLoadPromise;
+  }
+
+  function saveLocalMap() {
+    if (!localMap) return Promise.resolve();
+    return window.Bridge.invoke('store.write', { name: 'local_lyrics', data: JSON.stringify(localMap) }).catch(function () {});
+  }
+
+  function localKeys(track) {
+    if (!track) return [];
+    var out = [];
+    if (track.id) out.push('id:' + String(track.id));
+    var mk = 'meta:' + cleanTitle(track.title || '').toLowerCase() + '|' + primaryArtist(track.artist || '').toLowerCase();
+    if (mk !== 'meta:|') out.push(mk);
+    return out;
+  }
+
+  function hasLocal(track) {
+    if (!localMap || !track) return false;
+    var ks = localKeys(track);
+    for (var i = 0; i < ks.length; i++) if (localMap[ks[i]] && localMap[ks[i]].raw) return true;
+    return false;
+  }
+
+  function getLocalRaw(track) {
+    if (!localMap || !track) return '';
+    var ks = localKeys(track);
+    for (var i = 0; i < ks.length; i++) {
+      if (localMap[ks[i]] && localMap[ks[i]].raw) return String(localMap[ks[i]].raw);
+    }
+    return '';
+  }
+
+  function parseCustomText(raw, sourceLabel) {
+    var norm = String(raw || '').replace(/\r\n/g, '\n').trim();
+    if (!norm) return null;
+    var lines = [];
+    var rows = norm.split('\n');
+    var hasTags = rows.some(function (r) { return /\[\d{1,3}:\d{2}(?:\.\d{1,3})?\]/.test(r); });
+    if (hasTags) {
+      var parsed = parseLrc(norm);
+      parsed.forEach(function (ln) {
+        var txt = ln.text || '';
+        var sep = txt.indexOf(' || ');
+        if (sep > 0) {
+          lines.push({ t: ln.t, text: txt.slice(0, sep).trim(), trans: txt.slice(sep + 4).trim(), words: null });
+        } else {
+          lines.push(ln);
+        }
+      });
+      // Collapse same-timestamp translation lines (e.g. LRC with bilingual pair on identical timestamp)
+      var merged = [];
+      for (var i = 0; i < lines.length; i++) {
+        var a = lines[i];
+        if (i + 1 < lines.length && Math.abs(lines[i + 1].t - a.t) <= 150) {
+          var b = lines[i + 1];
+          var aKo = /[가-힣]/.test(a.text), bKo = /[가-힣]/.test(b.text);
+          if (!aKo && bKo) { a.trans = b.text; merged.push(a); i++; continue; }
+          if (aKo && !bKo) { b.trans = a.text; merged.push(b); i++; continue; }
+        }
+        merged.push(a);
+      }
+      if (merged.length) {
+        return { provider: sourceLabel || '로컬 가사', synced: true, lines: addInterludes(merged) };
+      }
+    }
+    rows.forEach(function (r) {
+      var s = r.trim();
+      if (!s) return;
+      var sep = s.indexOf(' || ');
+      if (sep > 0) {
+        var o = s.slice(0, sep).trim(), tr = s.slice(sep + 4).trim();
+        if (o) lines.push({ t: -1, text: o, trans: tr });
+      } else {
+        lines.push({ t: -1, text: s, trans: '' });
+      }
+    });
+    return lines.length ? { provider: sourceLabel || '로컬 가사', synced: false, lines: lines } : null;
+  }
+
+  function serializeEditable(res) {
+    if (!res || !Array.isArray(res.lines) || !res.lines.length) return '';
+    return res.lines.filter(function (ln) { return ln && !ln.interlude && ln.text; }).map(function (ln) {
+      var pre = '';
+      if (res.synced && ln.t >= 0) {
+        var ms = Math.max(0, Math.round(ln.t));
+        var m = Math.floor(ms / 60000);
+        var s = Math.floor((ms % 60000) / 1000);
+        var cs = Math.floor((ms % 1000) / 10);
+        pre = '[' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0') + '.' + String(cs).padStart(2, '0') + ']';
+      }
+      return pre + ln.text + (ln.trans ? (' || ' + ln.trans) : '');
+    }).join('\n');
+  }
+
+  function saveLocal(track, rawText, sourceLabel) {
+    if (!track) return Promise.resolve(false);
+    var parsed = parseCustomText(rawText, sourceLabel || '로컬 가사');
+    if (!parsed || !parsed.lines.length) return Promise.resolve(false);
+    return loadLocalMap().then(function (m) {
+      var ks = localKeys(track);
+      if (!ks.length) return false;
+      m[ks[0]] = {
+        raw: String(rawText || '').replace(/\r\n/g, '\n').trim(),
+        src: sourceLabel || '로컬 가사',
+        updatedAt: Date.now()
+      };
+      memCache.set(trackKey(track), { res: parsed, at: Date.now() });
+      lyricsGen++;
+      return saveLocalMap().then(function () { return true; });
+    });
+  }
+
+  function deleteLocal(track) {
+    if (!track) return Promise.resolve(false);
+    return loadLocalMap().then(function (m) {
+      var removed = false;
+      localKeys(track).forEach(function (k) {
+        if (Object.prototype.hasOwnProperty.call(m, k)) { delete m[k]; removed = true; }
+      });
+      memCache.delete(trackKey(track));
+      lyricsGen++;
+      return saveLocalMap().then(function () { return removed; });
+    });
+  }
+
+  function fetchTemplate(providerId, title, artist, customUrl, curResult, trackDurMs) {
+    var tStr = String(title || '').trim();
+    var aStr = primaryArtist(artist || '');
+    var urlStr = String(customUrl || '').trim();
+    if (providerId === 'current') {
+      var txt = serializeEditable(curResult);
+      var cnt = (curResult && curResult.lines || []).filter(function (x) { return !x.interlude; }).length;
+      return Promise.resolve({
+        ok: !!txt,
+        rawText: txt,
+        providerLabel: (curResult && curResult.provider) || '현재 가사',
+        lineCount: cnt,
+        synced: !!(curResult && curResult.synced),
+        hasTrans: !!(curResult && curResult.lines && curResult.lines.some(function (x) { return !!x.trans; }))
+      });
+    }
+    var p;
+    var labelMap = { namuwiki: '나무위키', lrclib: 'LRCLIB', netease: 'NetEase', qq: 'QQ Music', kugou: 'Kugou', simpmusic: 'SimpMusic' };
+    if (providerId === 'namuwiki') p = fetchNamuwiki(cleanTitle(tStr), aStr, urlStr);
+    else if (providerId === 'lrclib') p = fetchLrclib(cleanTitle(tStr), aStr, '', (trackDurMs || 0) / 1000);
+    else if (providerId === 'netease') p = fetchNetease(cleanTitle(tStr), aStr);
+    else if (providerId === 'qq') p = fetchQq(cleanTitle(tStr), aStr);
+    else if (providerId === 'kugou') p = fetchKugou(cleanTitle(tStr), aStr, trackDurMs || 0);
+    else if (providerId === 'simpmusic') p = fetchSimpMusic(cleanTitle(tStr), aStr);
+    else p = Promise.resolve(null);
+
+    return p.then(function (res) {
+      if (!res || !res.lines || !res.lines.length) {
+        return { ok: false, rawText: '', providerLabel: labelMap[providerId] || providerId, lineCount: 0, synced: false, hasTrans: false };
+      }
+      var rawText = serializeEditable(res);
+      var lineCount = res.lines.filter(function (x) { return !x.interlude; }).length;
+      var hasTrans = res.lines.some(function (x) { return !!x.trans; });
+      return {
+        ok: true,
+        rawText: rawText,
+        providerLabel: res.provider || labelMap[providerId] || providerId,
+        lineCount: lineCount,
+        synced: !!res.synced,
+        hasTrans: hasTrans
+      };
+    }).catch(function (err) {
+      return { ok: false, rawText: '', providerLabel: labelMap[providerId] || providerId, lineCount: 0, synced: false, hasTrans: false, error: err && err.message };
+    });
+  }
+
   function fetchLyrics(track, forceRefresh) {
     if (!track || !track.title) return Promise.resolve(null);
-    if (window.Bridge.prefs.lyricsOnline === false) return Promise.resolve(null);
-    var key = trackKey(track);
-    if (!forceRefresh && memCache.has(key)) {
-      var cached = memCache.get(key);
-      if (cached && cached.res) return Promise.resolve(cached.res);
-      if (cached && !cached.res && Date.now() - cached.at < NEG_TTL) return Promise.resolve(null);
-      memCache.delete(key);
-    }
-
-    var reqGen = lyricsGen;
-    var title = cleanTitle(track.title);
-    var artist = primaryArtist(track.artist);
-    var album = track.album || '';
-    var durMs = Number(track.duration || 0);
-    var durSec = durMs / 1000;
-    var enabled = window.Bridge.prefs.lyricsProviders || {};
-    var prio = window.Bridge.prefs.lyricsPriority || 'auto';
-
-    var defs = [
-      { id: 'lrclib', on: enabled.lrclib !== false, fn: function () { return fetchLrclib(title, artist, album, durSec); } },
-      { id: 'netease', on: enabled.netease !== false, fn: function () { return fetchNetease(title, artist); } },
-      { id: 'qq', on: enabled.qq !== false, fn: function () { return fetchQq(title, artist); } },
-      { id: 'kugou', on: enabled.kugou !== false, fn: function () { return fetchKugou(title, artist, durMs); } },
-      { id: 'simpmusic', on: enabled.simpmusic !== false, fn: function () { return fetchSimpMusic(title, artist); } },
-      { id: 'namuwiki', on: enabled.namuwiki === true, fn: function () { return fetchNamuwiki(title, artist); } },
-      { id: 'lyricsovh', on: enabled.lyricsovh !== false, fn: function () { return fetchLyricsOvh(title, artist); } }
-    ];
-    if (prio && prio !== 'auto') {
-      var pIdx = defs.findIndex(function (x) { return x.id === prio && x.on; });
-      if (pIdx > 0) defs.unshift(defs.splice(pIdx, 1)[0]);
-    }
-    var chain = defs.filter(function (x) { return x.on; });
-
-    var bestPlain = null;
-    function run(i) {
-      if (reqGen !== lyricsGen) return Promise.resolve(null);
-      if (i >= chain.length) {
-        memCache.set(key, { res: bestPlain, at: Date.now() });
-        return Promise.resolve(bestPlain);
-      }
-      return chain[i].fn().then(function (res) {
-        if (reqGen !== lyricsGen) return null;
-        if (res && res.lines && res.lines.length) {
-          if (prio === chain[i].id || res.synced) {
-            memCache.set(key, { res: res, at: Date.now() });
-            return res;
-          }
-          if (!bestPlain) bestPlain = res;
+    return loadLocalMap().then(function (m) {
+      var ks = localKeys(track);
+      for (var li = 0; li < ks.length; li++) {
+        var entry = m[ks[li]];
+        if (entry && entry.raw) {
+          var locRes = parseCustomText(entry.raw, entry.src || '로컬 가사');
+          if (locRes && locRes.lines && locRes.lines.length) return locRes;
         }
-        return run(i + 1);
-      }).catch(function () { return run(i + 1); });
-    }
-    return run(0);
+      }
+      if (window.Bridge.prefs.lyricsOnline === false) return null;
+      var key = trackKey(track);
+      if (!forceRefresh && memCache.has(key)) {
+        var cached = memCache.get(key);
+        if (cached && cached.res) return cached.res;
+        if (cached && !cached.res && Date.now() - cached.at < NEG_TTL) return null;
+        memCache.delete(key);
+      }
+
+      var reqGen = lyricsGen;
+      var title = cleanTitle(track.title);
+      var artist = primaryArtist(track.artist);
+      var album = track.album || '';
+      var durMs = Number(track.duration || 0);
+      var durSec = durMs / 1000;
+      var enabled = window.Bridge.prefs.lyricsProviders || {};
+      var prio = window.Bridge.prefs.lyricsPriority || 'auto';
+
+      var defs = [
+        { id: 'lrclib', on: enabled.lrclib !== false, fn: function () { return fetchLrclib(title, artist, album, durSec); } },
+        { id: 'netease', on: enabled.netease !== false, fn: function () { return fetchNetease(title, artist); } },
+        { id: 'qq', on: enabled.qq !== false, fn: function () { return fetchQq(title, artist); } },
+        { id: 'kugou', on: enabled.kugou !== false, fn: function () { return fetchKugou(title, artist, durMs); } },
+        { id: 'simpmusic', on: enabled.simpmusic !== false, fn: function () { return fetchSimpMusic(title, artist); } },
+        { id: 'namuwiki', on: enabled.namuwiki === true, fn: function () { return fetchNamuwiki(title, artist, ''); } },
+        { id: 'lyricsovh', on: enabled.lyricsovh !== false, fn: function () { return fetchLyricsOvh(title, artist); } }
+      ];
+      if (prio && prio !== 'auto') {
+        var pIdx = defs.findIndex(function (x) { return x.id === prio && x.on; });
+        if (pIdx > 0) defs.unshift(defs.splice(pIdx, 1)[0]);
+      }
+      var chain = defs.filter(function (x) { return x.on; });
+
+      var bestPlain = null;
+      function run(i) {
+        if (reqGen !== lyricsGen) return Promise.resolve(null);
+        if (i >= chain.length) {
+          memCache.set(key, { res: bestPlain, at: Date.now() });
+          return Promise.resolve(bestPlain);
+        }
+        return chain[i].fn().then(function (res) {
+          if (reqGen !== lyricsGen) return null;
+          if (res && res.lines && res.lines.length) {
+            if (prio === chain[i].id || res.synced) {
+              memCache.set(key, { res: res, at: Date.now() });
+              return res;
+            }
+            if (!bestPlain) bestPlain = res;
+          }
+          return run(i + 1);
+        }).catch(function () { return run(i + 1); });
+      }
+      return run(0);
+    });
   }
 
   function getOffset(track) {
@@ -403,6 +643,14 @@
 
   window.Lyrics = {
     fetch: fetchLyrics,
+    loadLocalMap: loadLocalMap,
+    hasLocal: hasLocal,
+    getLocalRaw: getLocalRaw,
+    saveLocal: saveLocal,
+    deleteLocal: deleteLocal,
+    parseCustomText: parseCustomText,
+    serializeEditable: serializeEditable,
+    fetchTemplate: fetchTemplate,
     getOffset: getOffset,
     adjustOffset: adjustOffset,
     clearCache: function () { lyricsGen++; memCache.clear(); }

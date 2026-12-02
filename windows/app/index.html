@@ -92,7 +92,7 @@
 
       <!-- Floating Bottom Liquid Glass Music Bar Pill -->
       <div id="mini-wrap" class="mini-wrap">
-        <div id="mini-player" class="mini-bar pg-surface">
+        <div id="mini-player" class="mini-bar pg-surface is-hidden">
           <div class="mini-controls">
             <button id="mini-shuffle" class="mc-btn mc-sub" title="셔플 (S)"></button>
             <button id="mini-prev" class="mc-btn" title="이전 곡 (←)"></button>
@@ -168,6 +168,10 @@
           <div id="np-art-wrap" class="np-art-wrap">
             <img id="np-art" class="np-art" alt="">
             <div id="np-art-ph" class="np-art-ph"></div>
+            <div id="np-ov-dest" class="np-ov-dest is-hidden" aria-hidden="true">
+              <div id="np-ov-dest-ico" class="np-ov-dest-ico"></div>
+              <div id="np-ov-dest-lbl" class="np-ov-dest-lbl"></div>
+            </div>
             <div id="np-ad-overlay" class="np-ad-overlay is-hidden">
               <div class="np-ad-text">
                 <span class="ad-chip">광고 재생 중</span>
@@ -249,6 +253,7 @@
         <div id="np-lyrics-tools" class="np-lyrics-tools is-hidden">
           <span id="np-lyrics-provider" class="np-prov-badge"></span>
           <div style="display:flex;align-items:center;gap:6px">
+            <button id="np-lyrics-edit" class="np-sync-btn" title="로컬 가사 편집 · 템플릿 가져오기">로컬 가사</button>
             <button id="np-sync-minus" class="np-sync-btn">-0.1s</button>
             <span id="np-sync-val" class="np-sync-val">0.0s</span>
             <button id="np-sync-plus" class="np-sync-btn">+0.1s</button>

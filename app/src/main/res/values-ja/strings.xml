@@ -512,4 +512,23 @@
     <string name="override_drag_searching">接続可能な Prism デバイスを検索中…</string>
     <string name="media_notif_source_icon">メディア通知にソース別アイコンを表示</string>
     <string name="media_notif_source_icon_note">Android メディアコントロールに Spotify・YouTube Music・ローカルアイコンを表示します。</string>
+    <string name="lyrics_local_edit">ローカル歌詞・編集</string>
+    <string name="lyrics_local_saved_badge">ローカル歌詞</string>
+    <string name="lyrics_import_file">.lrc / .txt 読込</string>
+    <string name="lyrics_template_fetch">テンプレート取得</string>
+    <string name="lyrics_template_source">取得元</string>
+    <string name="lyrics_template_query_hint">曲名またはナムウィキ URL (https://namu.wiki/w/...)</string>
+    <string name="lyrics_template_artist_hint">アーティスト</string>
+    <string name="lyrics_template_ok">%1$s から取得 (%2$d行%3$s) — 下で確認・編集して保存できます</string>
+    <string name="lyrics_template_empty">%1$s に歌詞テンプレートが見つかりませんでした。</string>
+    <string name="lyrics_template_loading">%1$s から歌詞テンプレートを取得中…</string>
+    <string name="lyrics_save_local">この曲に保存</string>
+    <string name="lyrics_delete_local">ローカル歌詞を削除</string>
+    <string name="lyrics_saved_toast">この曲のローカル歌詞を保存しました</string>
+    <string name="lyrics_deleted_toast">ローカル歌詞を削除しました</string>
+    <string name="lyrics_editor_hint">[mm:ss.xx] LRC または通常歌詞を入力・編集してください。「原文 || 翻訳」形式にも対応しています。</string>
+    <string name="lyrics_check_synced">チェック完了 · 同期歌詞 %1$d行%2$s</string>
+    <string name="lyrics_check_plain">チェック完了 · 通常歌詞 %1$d行%2$s</string>
+    <string name="lyrics_check_empty">歌詞が空です · テンプレート取得または直接入力してください</string>
+    <string name="override_sent_to">%1$sへ送信</string>
 </resources>
