@@ -293,7 +293,7 @@
     <string name="hires_none">Standard audio</string>
     <string name="hires_active">Hi-Res Audio active</string>
     <string name="hires_blue">Hi-Res+ Audio active (2 conditions)</string>
-    <string name="hires_master">Hi-Res Master (all 3 active)</string>
+    <string name="hires_master">Hi-Res Ultra (all 3 active)</string>
     <string name="bpa_open_detail">Open Bit-Perfect Assist settings</string>
     <string name="bpa_enable">Enable Bit-Perfect Assist</string>
     <string name="bpa_disable">Disable Bit-Perfect Assist</string>
@@ -303,7 +303,7 @@
     <string name="bpa_family_unknown">Model number not public</string>
     <string name="bpa_current_device">This device</string>
     <string name="bpa_hires_glow">Hi-Res 3-tier glow effects</string>
-    <string name="bpa_hires_glow_note">Shows the cover glow (Gold / Blue / Rainbow) and Master backdrop during Hi-Res playback.</string>
+    <string name="bpa_hires_glow_note">Shows the cover glow (Gold / Blue / Rainbow) and Ultra backdrop during Hi-Res playback.</string>
     <string name="bpa_engine_attached">DSP engine active · %1$s</string>
     <string name="bpa_space">Stereo soundstage width</string>
     <string name="bpa_bass">Sub-bass depth</string>
@@ -435,8 +435,8 @@
     <string name="ytm_ad_playing_time">Ad playing · %1$s</string>
     <string name="ytm_ad_skip">Skip ad</string>
     <string name="ytm_ad_skip_time">Skip ad · %1$s</string>
-    <string name="ytm_adblock">YouTube Music ad blocker</string>
-    <string name="ytm_adblock_note">Blocks ad-network requests during YouTube Music playback and automatically mutes or skips ads when possible.</string>
+    <string name="ytm_adblock">Mute YouTube Music ads</string>
+    <string name="ytm_adblock_note">Mutes audio during YouTube Music ads without blocking network requests or skipping playback so your account remains safe.</string>
     <string name="aod_auto_screen_off">Auto-launch Prism AOD on screen off</string>
     <string name="bpa_categories">Advanced settings</string>
     <string name="bpa_tuning_page">NPU profiles &amp; detailed tuning</string>
@@ -514,4 +514,9 @@
     <string name="override_reclaim">Pull back to this device</string>
     <string name="override_reclaimed">Playback pulled back to this device</string>
     <string name="override_failed">Couldn’t send Override</string>
+    <string name="override_custom_hosts">Direct / Tailscale / VPN IPs</string>
+    <string name="override_custom_hosts_hint">Comma-separated IPs (e.g. 100.64.0.12, 192.168.0.15)</string>
+    <string name="override_drag_searching">Searching nearby / VPN Prism devices…</string>
+    <string name="media_notif_source_icon">Per-source media player icon</string>
+    <string name="media_notif_source_icon_note">Shows the Spotify, YouTube Music, or local music icon in Android media controls.</string>
 </resources>

@@ -20,7 +20,7 @@ namespace PrismPC
     {
         public const string Id = "Prism";
         public const string Title = "프리즘";
-        public const string Version = "9.5 A1A4";
+        public const string Version = "9.5 A1A5";
         public const string Repo = "Bundelldebug/prism-music-android";
     }
 
@@ -150,7 +150,7 @@ namespace PrismPC
         WebView2 ytmWeb;
         readonly SemaphoreSlim wvInitLock = new SemaphoreSlim(1, 1);
         bool uiReady;
-        bool ytmAdBlock = true;
+        bool ytmAdBlock = false;
         string ytmTargetVid = "";
         int ytmGen = 0;
         bool ytmWantPlay = false;
@@ -689,29 +689,13 @@ namespace PrismPC
         }
 
         // ------------------------------------------------------------------ Hidden YouTube Music Official HTML5 WebView2
-        static bool IsYtmAdUrl(string raw)
-        {
-            if (string.IsNullOrEmpty(raw)) return false;
-            string u = raw.ToLowerInvariant();
-            if (u.Contains("googlevideo.com/videoplayback")) return false;
-            if (u.Contains("/youtubei/v1/player") || u.Contains("/youtubei/v1/browse") || u.Contains("/youtubei/v1/search")) return false;
-            return u.Contains("doubleclick.net") || u.Contains("googlesyndication.com")
-                || u.Contains("googleadservices.com") || u.Contains("adservice.google.com")
-                || u.Contains("/pagead/") || u.Contains("/api/stats/ads") || u.Contains("/get_midroll_info");
-        }
-
         const string YTM_BRIDGE_JS = @"(function(){
 if(window.__prismYtmHooked) return;
 window.__prismYtmHooked = true;
 window.__pNonce = '__PRISM_YTM_NONCE__';
 function __post(o){ try{ o.nonce=window.__pNonce; window.chrome.webview.postMessage(JSON.stringify(o)); }catch(e){} }
 window.__pTarget = ''; window.__pGen = 0; window.__pWant = false; window.__pSeek = 0;
-window.__pAdBlock = true; window.__pVol = 1.0; window.__pEndedGen = -1; window.__pNavAt = 0; window.__pQualGen = -1;
-try {
-  var st = document.createElement('style');
-  st.textContent = '#related,#comments,ytd-comments,ytm-comment-section-renderer{display:none!important;}';
-  (document.head||document.documentElement).appendChild(st);
-} catch(e){}
+window.__pAdBlock = false; window.__pVol = 1.0; window.__pEndedGen = -1; window.__pNavAt = 0; window.__pQualGen = -1;
 function getP(){ return document.getElementById('movie_player'); }
 function getV(){ return document.querySelector('video.html5-main-video') || document.querySelector('video'); }
 function preferHighAudio(p){
@@ -816,8 +800,7 @@ setInterval(function(){
   if(adShowing){
     if(isFinite(v.duration) && v.duration > 0) adRemain = Math.max(0, Math.ceil(v.duration - v.currentTime));
     if(window.__pAdBlock){
-      try { v.muted = true; if(isFinite(v.duration) && v.duration > 1) v.currentTime = v.duration - 0.1; } catch(e){}
-      if(skipBtn) try{ skipBtn.click(); }catch(e){}
+      try { v.muted = true; if(p && p.mute) p.mute(); } catch(e){}
     }
   } else {
     try { if(Math.abs(v.volume - window.__pVol) > 0.02) v.volume = window.__pVol; if(window.__pVol > 0 && v.muted) v.muted = false; } catch(e){}
@@ -828,6 +811,12 @@ setInterval(function(){
       try{ if(p && p.playVideo) p.playVideo(); v.play().catch(function(){}); }catch(e){}
     }
     if(window.__pWant && !v.paused && v.currentTime > 0.15) preferHighAudio(p);
+  }
+  if(window.__pWant){
+    try {
+      var dlg = document.querySelector('yt-confirm-dialog-renderer #confirm-button button,yt-confirm-dialog-renderer yt-button-renderer#confirm-button button');
+      if(dlg && dlg.offsetParent !== null) dlg.click();
+    } catch(e){}
   }
   if(window.__pWant && !adShowing && window.__pTarget && Date.now() - window.__pNavAt > 6000 && v.currentTime < 0.2 && v.readyState < 2){
     window.__pNavAt = Date.now() + 999999;
@@ -895,16 +884,6 @@ setInterval(function(){
                     e.State = CoreWebView2PermissionState.Allow;
                 else
                     e.State = CoreWebView2PermissionState.Deny;
-            };
-            // Filter ONLY ad hosts/paths so normal YouTube JS/video/audio requests NEVER stall the WinForms UI thread!
-            foreach (string pat in new[] { "*doubleclick.net*", "*googlesyndication.com*", "*googleadservices.com*", "*adservice.google.com*", "*/pagead/*", "*/api/stats/ads*", "*/get_midroll_info*" })
-                core.AddWebResourceRequestedFilter(pat, CoreWebView2WebResourceContext.All);
-            core.WebResourceRequested += delegate(object s, CoreWebView2WebResourceRequestedEventArgs e)
-            {
-                if (ytmAdBlock && IsYtmAdUrl(e.Request.Uri))
-                {
-                    e.Response = env.CreateWebResourceResponse(new MemoryStream(new byte[0]), 200, "OK", "Content-Type: text/plain");
-                }
             };
             core.NavigationCompleted += async delegate
             {
@@ -1412,7 +1391,7 @@ setInterval(function(){
                         if (!IsValidVideoId(vid)) throw new ApiException("Invalid videoId");
                         int gen = Json.Int(a, "gen");
                         double seekSec = Json.Num(a, "seekSec");
-                        ytmAdBlock = Json.Bool(a, "adBlock", true);
+                        ytmAdBlock = Json.Bool(a, "adBlock", false);
                         ytmTargetVid = vid;
                         ytmGen = gen;
                         ytmPendingSeek = seekSec;
@@ -1467,7 +1446,8 @@ setInterval(function(){
                 // Cross-Device Encrypted Override
                 case "override.config":
                     OverrideService.Configure(Json.Bool(a, "enabled", true), Json.Arr(a, "accounts"),
-                        Json.Str(a, "deviceName", Environment.MachineName), Json.Str(a, "src"), Json.Bool(a, "playing"));
+                        Json.Str(a, "deviceName", Environment.MachineName), Json.Str(a, "src"), Json.Bool(a, "playing"),
+                        a != null && a.ContainsKey("customHosts") ? Json.Str(a, "customHosts") : null);
                     return OverrideService.SelfInfo();
                 case "override.selfInfo":
                     return OverrideService.SelfInfo();

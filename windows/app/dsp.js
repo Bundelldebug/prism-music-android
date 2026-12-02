@@ -307,13 +307,26 @@
     g.restore();
   }
 
+  function isSpeakerDevice(dev) {
+    if (!dev) return false;
+    var k = String(dev.kind || '').toLowerCase();
+    var nm = String(dev.name || '').toLowerCase();
+    var ic = window.Icons && window.Icons.deviceIconForName ? window.Icons.deviceIconForName(nm, k) : '';
+    if (k === 'speaker' || k === 'hdmi') return true;
+    if (ic === 'speaker' || ic === 'pebble' || ic === 'pebbleRgb' || ic === 'pebbleNova'
+      || ic === 'edifierClassic' || ic === 'edifierAngled' || ic === 'edifierMonitor'
+      || ic === 'edifierG2000' || ic === 'displayAudio') return true;
+    return nm.indexOf('speaker') >= 0 || nm.indexOf('스피커') >= 0 || nm.indexOf('pebble') >= 0 || nm.indexOf('edifier') >= 0;
+  }
+
   // Exact Android AudioInfo.java:101-115 4-tier Hi-Res & Bit-Perfect Assist evaluation!
-  // Works across Local FLAC/WAV AND streaming Spotify/YTM when Bit-Perfect Assist or Hi-Res output is active.
-  function evaluateHiRes(fmt) {
+  // Also auto-elevates to Ultra mode when a speaker output device is active.
+  function evaluateHiRes(fmt, dev) {
     if (!fmt) return { tier: 'none', label: '', spec: '' };
     var d = (window.Bridge && window.Bridge.prefs && window.Bridge.prefs.dsp) || {};
     var assistOn = d.enabled !== false && !bypassActive;
     var isBp = !!d.bitPerfect && !bypassActive;
+    var speakerUltra = isSpeakerDevice(dev) && !bypassActive;
     var cfgRate = Number(d.sampleRate || 0);
 
     var bits = Number(fmt.bits || fmt.bitDepth || (assistOn ? 24 : 16));
@@ -325,18 +338,18 @@
     var khzNum = sr / 1000;
     var khz = (Math.abs(khzNum - Math.round(khzNum)) < 0.05 ? Math.round(khzNum) : khzNum.toFixed(1)) + 'kHz';
 
-    // Exact AudioInfo.evaluateHiResTier(assistOn, bits, khz, isBitPerfect)
+    // Exact AudioInfo.evaluateHiResTier(assistOn, bits, khz, isBitPerfect) + speaker Ultra elevation
     var conds = (assistOn ? 1 : 0) + (bits > 16 ? 1 : 0) + (khzNum >= 96 ? 1 : 0);
     var tier = 'none';
-    if (isBp || conds >= 3 || (lossless && bits >= 24 && sr >= 176400)) tier = 'master';
+    if (isBp || speakerUltra || conds >= 3 || (lossless && bits >= 24 && sr >= 176400)) tier = 'master';
     else if (conds === 2 || (lossless && bits >= 24 && sr >= 88200)) tier = 'blue';
     else if (conds === 1 || lossless) tier = 'gold';
 
     if (tier === 'master') {
-      return { tier: 'master', label: isBp ? 'BIT-PERFECT MASTER' : 'HI-RES MASTER', spec: (codec ? codec + ' · ' : '') + bits + 'bit / ' + khz };
+      return { tier: 'master', label: isBp ? 'BIT-PERFECT ULTRA' : 'HI-RES ULTRA', spec: (codec ? codec + ' · ' : '') + bits + 'bit / ' + khz };
     }
     if (tier === 'blue') {
-      return { tier: 'blue', label: 'HI-RES AUDIO', spec: (codec ? codec + ' · ' : '') + bits + 'bit / ' + khz };
+      return { tier: 'blue', label: 'HI-RES+', spec: (codec ? codec + ' · ' : '') + bits + 'bit / ' + khz };
     }
     if (tier === 'gold') {
       var lbl = lossless ? 'LOSSLESS' : 'HI-RES ASSIST';

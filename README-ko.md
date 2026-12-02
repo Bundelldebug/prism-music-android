@@ -37,43 +37,42 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / 셰이�
 <td width="50%"><img src="docs/images/pc-player.png" alt="프리즘 Windows PC 펼친 재생 화면"></td>
 </tr>
 <tr>
-<td align="center">Windows PC 메인 화면 (9.5 A1A4)</td>
-<td align="center">Windows PC 재생 화면 · Creative Pebble V3 아이콘</td>
+<td align="center">Windows PC 메인 화면 (9.5 A1A5)</td>
+<td align="center">Windows PC 재생 화면 · Ultra / Hi-Res+ · 새로고침 버튼</td>
 </tr>
 </table>
 
 </div>
 
-> 위 Android 다섯 화면은 실기기 촬영 화면이며, 아래 `9.5 A1A4` 신규 기능 이미지는 Android Robolectric(`PrismUiTest`) 및 Windows PC `Prism.exe` (`9.5 A1A4`) DevTools E2E 환경에서 로컬/루프백 테스트 데이터로 검증한 캡처입니다. 서로 다른 두 실기기 간 물리 네트워크 오버라이드 전송 및 실기기 하드웨어 출력은 실기기 환경에서 직접 확인하지 못했습니다.
+> 위 Android 다섯 화면은 실기기 촬영 화면이며, 아래 `9.5 A1A5` 신규 기능 이미지는 Windows PC `Prism.exe` (`9.5 A1A5`) DevTools E2E 환경 및 `9.5 A1A4` 이후 검증 캡처입니다. 서로 다른 두 실기기 간 물리 네트워크/VPN 오버라이드 전송 및 실기기 하드웨어(Huawei FreeBuds 등) 출력은 실기기 환경에서 직접 확인하지 못했습니다.
 
 ## 차례
 
-[9.5 A1A4 주요 변경 사항](#95-a1a4-주요-변경-사항) · [주요 기능](#주요-기능) · [홈 화면 위젯](#홈-화면-위젯-android) · [설치](#설치) · [음악 서비스 연결](#음악-서비스-연결) · [개인정보와 보안](#개인정보와-보안) · [빌드](#빌드)
+[9.5 A1A5 주요 변경 사항](#95-a1a5-주요-변경-사항) · [주요 기능](#주요-기능) · [홈 화면 위젯](#홈-화면-위젯-android) · [설치](#설치) · [음악 서비스 연결](#음악-서비스-연결) · [개인정보와 보안](#개인정보와-보안) · [빌드](#빌드)
 
-## 9.5 A1A4 주요 변경 사항
+## 9.5 A1A5 주요 변경 사항
 
-- **Windows PC 정식 첫 릴리스 (`Prism_Setup.exe` · `Prism_Windows_Portable.zip`)**:
-  - Android 버전(`9.5 A1A4`)과 버전·UI·핵심 기능을 통합하고 PC 소스를 [`windows/`](windows/) 경로로 함께 배포합니다.
-- **기기 간 암호화 오버라이드(Override) 연동 (설정 ON/OFF 지원, Android ↔ Windows PC)**:
-  - 같은 로컬 네트워크에서 동일한 Spotify 또는 YouTube Music 계정이 연결된 다른 기기의 프리즘을 자동 탐색(`UDP 48392`)하고, 현재 재생 중인 곡·대기열·재생 위치를 지정한 기기로 넘겨 즉시 이어 재생합니다.
-  - 보낸 기기는 로컬 재생을 정지하고 출력 기기 표시를 전송 대상으로 전환하며(`이전/재생·일시정지/다음/탐색` 원격 제어 및 `이 기기로 되돌리기` 지원), 전용 오버라이드 파동·커버 전환 애니메이션(`OverrideOverlay` / `#override-fx`)이 동작합니다.
-  - 모든 오버라이드 제어 패킷은 계정 키 기반 **AES-256-CBC + HMAC-SHA256** 및 타임스탬프·논스 재전송 방지로 보호됩니다.
-- **데스크톱 스피커 · USB DAC · 이어폰/헤드폰 전용 아이콘 확장 (PC · Android 공통)**:
-  - `Earphones`, `Headphones`, `Speakers`, `DAC`, `Display audio`, `Creative Pebble` (`V2`, `V3`, `Plus`, `SE`, `Pro`, `X`, `X Plus`, `Nova`), `Edifier` (`R1280DB`/`DBs`/`T`, `R1700BT`/`BTs`, `R1850DB`, `R2000DB`, `MR3`/`MR4`/`MR5`/`M60`, `G2000`), `AirPods` (`2세대`, `3/4/5세대`, `Pro 1/2/3`, `Max`, `Max 2`), `FiiO K11`, `FiiO K7`, `iFi ZEN DAC`, `Topping DX3 Pro+` 아이콘과 기기명 자동 매칭을 추가했습니다.
-- **리캡(Recap) 가장 많이 들은 아티스트 순위 배지 & Spotify 공식 리캡 연동 (PC · Android 공통)**:
-  - **가장 많이 들은 아티스트** 목록에 곡 순위와 동일하게 `1, 2, 3…` 순위 번호(1~3위 강조 색상)를 표시합니다.
-  - Spotify 리캡에서 Spotify 공식 계정 소유의 `Recap` / `Wrapped` / `Your Top Songs` / `On Repeat` 플레이리스트를 함께 표시합니다.
-- **Windows PC 보안 강화 및 데스크톱 화면 정리**:
-  - PC 버전에서 모바일 전용 전체 화면 AOD 기능 및 중복 안내 요소를 제거했습니다.
-  - 로컬 미디어 HTTP 스트리밍(`/audio/`, `/cover/`)에 세션별 난수 토큰(`?t=`) 검증과 경로 정규화 격리를 적용하고, Content Security Policy(CSP), WebView2 탐색/자동완성/권한 차단, Google 세션 쿠키 JS 접근 차단(`vault.get`), 128비트 브리지 논스, GitHub Releases HTTPS 업데이터 URL 검증을 적용했습니다.
+- **오버라이드(Override) 정확도 향상 · VPN/Tailscale · 커버 롱프레스 드래그 전송 (PC · Android 공통)**:
+  - 큰 대기열에서도 현재 곡 기준 윈도우 슬라이스(`buildOverrideWindow`)와 곡 ID·URI 검증을 적용해 오버라이드 수신 시 다른 곡이 재생되던 문제를 수정했습니다.
+  - 고정 TCP 포트(`48393`) 우선 바인딩, 멀티 인터페이스 브로드캐스트, Tailscale IP(`100.64.0.0/10`) 감지, TCP 암호화 `"hello"` 핸드셰이크 및 설정의 직접 연결 호스트(`override_custom_hosts`)로 VPN·Tailscale 환경에서도 오버라이드가 동작합니다.
+  - 펼친 재생 화면에서 앨범 커버를 길게 누른 뒤(`320ms`) 상단 플로팅 기기 독으로 끌어 놓으면 애니메이션과 함께 오버라이드됩니다.
+- **재생 화면 UI · 오디오 등급 · 기기 판별 개선 (PC · Android 공통)**:
+  - 커버 없는 로컬 음원으로 전환할 때 펼친 재생 화면의 이전 앨범 커버와 블러 배경이 남지 않도록 즉시 초기화합니다.
+  - 아티스트 이름 왼쪽 플랫폼 아이콘의 세로 정렬을 아티스트 텍스트 중심과 맞췄습니다.
+  - Android에서 Huawei FreeBuds 등 비삼성 이어폰이 `SSC-UHQ`로 오인식되던 문제를 수정하고 `L2HC` 코덱 표기를 추가했습니다.
+  - `마스터(Master)` 등급 명칭을 **울트라(Ultra · `HI-RES ULTRA`)** 로 변경하고, PC에서 파란색 2단계 등급을 **`HI-RES+`** 로 표기하며 스피커 출력 연결 시 자동으로 울트라 모드를 활성화합니다.
+  - Windows PC 상단 뒤로/앞으로(`< >`) 버튼 옆에 새로고침 버튼을 추가했습니다.
+- **Android 미디어 알림 플랫폼 아이콘 · YouTube Music 안전화**:
+  - Android 설정에 재생 중인 소스(Spotify / YouTube Music / 로컬 음악)에 따라 미디어 알림 아이콘을 전환하는 옵션을 추가했습니다.
+  - PC·Android 모두에서 YouTube 네트워크 요청 차단·강제 배속/자동 스킵·DOM 숨김 등 계정 제재/중단 위험 요소를 제거하고 무음 처리(선택형) 및 429 쿨다운, 유휴 확인 다이얼로그 자동 응답으로 안전성을 높였습니다.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/pc-recap.png" alt="프리즘 PC 리캡 아티스트 순위"></td>
+<td width="50%"><img src="docs/images/pc-override-drag.png" alt="프리즘 PC 앨범 커버 롱프레스 오버라이드 드래그"></td>
 <td width="50%"><img src="docs/images/pc-override.png" alt="프리즘 PC 오버라이드 애니메이션"></td>
 </tr>
 <tr>
-<td align="center">리캡 순위 기반 아티스트 목록 (PC)</td>
+<td align="center">앨범 커버 롱프레스 &rarr; 상단 독 드래그 오버라이드 (9.5 A1A5 PC)</td>
 <td align="center">기기 간 오버라이드 전환 애니메이션 (PC)</td>
 </tr>
 <tr>

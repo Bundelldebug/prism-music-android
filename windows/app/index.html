@@ -64,6 +64,7 @@
           <button id="btn-open-sidebar" class="glass-circle pg-surface is-hidden" title="사이드바 열기 (Ctrl+B)" aria-label="사이드바 열기"></button>
           <button id="btn-nav-back" class="glass-circle pg-surface" title="뒤로 (Alt+← / 마우스 뒤로)" aria-label="뒤로" disabled></button>
           <button id="btn-nav-fwd" class="glass-circle pg-surface" title="앞으로 (Alt+→ / 마우스 앞으로)" aria-label="앞으로" disabled></button>
+          <button id="btn-nav-refresh" class="glass-circle pg-surface" title="새로고침 (F5 / Ctrl+R)" aria-label="새로고침"></button>
           <div class="top-title-wrap">
             <h1 id="top-page-title" class="top-page-title">최근 추가된 항목</h1>
             <div id="top-filter-sub" class="top-filter-sub is-hidden"></div>
@@ -266,6 +267,10 @@
       <button class="np-bp-btn" data-pane="lyrics" id="np-bp-lyrics" title="가사 (L)"></button>
       <button class="np-bp-btn is-active" data-pane="queue" id="np-bp-queue" title="대기열 (Q)"></button>
     </div>
+
+    <!-- Cover Long-Press Drag-to-Override Floating Dock -->
+    <div id="np-override-dock" class="np-override-dock" aria-hidden="true"></div>
+    <div id="np-drag-ghost" class="np-drag-ghost" aria-hidden="true"><img id="np-drag-ghost-img" alt=""></div>
   </section>
 
   <div id="glass-portal" class="glass-portal" aria-hidden="true"></div>

@@ -54,7 +54,10 @@ final class OverrideService {
     private OverrideService() {}
 
     static final String PREF_ENABLED = "override_enabled";
+    static final String PREF_CUSTOM_HOSTS = "override_custom_hosts";
+    private static final String PREF_KNOWN_HOSTS = "override_known_hosts";
     static final int DISCOVERY_PORT = 48392;
+    static final int DEFAULT_TCP_PORT = 48393;
     private static final String MULTICAST_ADDR = "239.255.77.83";
     private static final int MAX_FRAME_BYTES = 262_144;
     private static final long MAX_SKEW_MS = 30_000L;
@@ -75,6 +78,7 @@ final class OverrideService {
 
     static final class Peer {
         String id, name, platform, host, acctTag, source, version;
+        final List<String> hosts = new ArrayList<>();
         int port;
         boolean playing;
         long lastSeenMs;
@@ -335,7 +339,11 @@ final class OverrideService {
         } catch (Throwable ignored) {}
 
         try {
-            tcpServer = new ServerSocket(0);
+            try {
+                tcpServer = new ServerSocket(DEFAULT_TCP_PORT);
+            } catch (Throwable busy) {
+                tcpServer = new ServerSocket(0);
+            }
             tcpPort = tcpServer.getLocalPort();
             Thread t = new Thread(OverrideService::tcpAcceptLoop, "prism-override-tcp");
             t.setDaemon(true);
@@ -349,7 +357,16 @@ final class OverrideService {
             udpSocket = new MulticastSocket(null);
             udpSocket.setReuseAddress(true);
             udpSocket.bind(new InetSocketAddress(DISCOVERY_PORT));
-            try { udpSocket.joinGroup(InetAddress.getByName(MULTICAST_ADDR)); } catch (Throwable ignored) {}
+            InetAddress group = InetAddress.getByName(MULTICAST_ADDR);
+            try { udpSocket.joinGroup(group); } catch (Throwable ignored) {}
+            try {
+                Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
+                while (nis != null && nis.hasMoreElements()) {
+                    NetworkInterface ni = nis.nextElement();
+                    if (!ni.isUp() || ni.isLoopback() || !ni.supportsMulticast()) continue;
+                    try { udpSocket.joinGroup(new InetSocketAddress(group, DISCOVERY_PORT), ni); } catch (Throwable ignored) {}
+                }
+            } catch (Throwable ignored) {}
             Thread u = new Thread(OverrideService::udpListenLoop, "prism-override-udp");
             u.setDaemon(true);
             u.start();
@@ -359,6 +376,7 @@ final class OverrideService {
         scheduler.scheduleWithFixedDelay(() -> {
             if (!running) return;
             sendBeacon();
+            probeDirectHostsAsync();
             getPeers();
         }, 250, 3500, TimeUnit.MILLISECONDS);
     }
@@ -380,6 +398,80 @@ final class OverrideService {
         }
     }
 
+    static String getCustomHosts(Context c) {
+        if (c == null) return "";
+        return MainActivity.prefs(c).getString(PREF_CUSTOM_HOSTS, "");
+    }
+
+    static void setCustomHosts(Context c, String raw) {
+        if (c == null) return;
+        MainActivity.prefs(c).edit().putString(PREF_CUSTOM_HOSTS, raw == null ? "" : raw.trim()).apply();
+    }
+
+    private static List<String> parseHostList(String raw) {
+        List<String> out = new ArrayList<>();
+        if (raw == null || raw.trim().isEmpty()) return out;
+        for (String part : raw.split("[,;\\s]+")) {
+            String h = part.trim();
+            if (!h.isEmpty() && !h.startsWith("127.") && !"::1".equals(h) && !out.contains(h)) out.add(h);
+        }
+        return out;
+    }
+
+    private static void rememberHost(String host) {
+        Context c = appCtx;
+        if (c == null || host == null || host.isEmpty() || host.startsWith("127.")) return;
+        try {
+            List<String> cur = parseHostList(MainActivity.prefs(c).getString(PREF_KNOWN_HOSTS, ""));
+            cur.remove(host);
+            cur.add(0, host);
+            if (cur.size() > 8) cur = cur.subList(0, 8);
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < cur.size(); i++) {
+                if (i > 0) sb.append(',');
+                sb.append(cur.get(i));
+            }
+            MainActivity.prefs(c).edit().putString(PREF_KNOWN_HOSTS, sb.toString()).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    private static List<String> collectDirectProbeHosts() {
+        List<String> out = new ArrayList<>();
+        Context c = appCtx;
+        if (c != null) {
+            for (String h : parseHostList(getCustomHosts(c))) if (!out.contains(h)) out.add(h);
+            for (String h : parseHostList(MainActivity.prefs(c).getString(PREF_KNOWN_HOSTS, ""))) if (!out.contains(h)) out.add(h);
+        }
+        synchronized (LOCK) {
+            for (Peer p : PEERS.values()) {
+                for (String h : p.hosts) if (h != null && !h.isEmpty() && !out.contains(h)) out.add(h);
+            }
+        }
+        return out;
+    }
+
+    private static List<String> localIpv4List() {
+        List<String> out = new ArrayList<>();
+        try {
+            Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
+            while (nis != null && nis.hasMoreElements()) {
+                NetworkInterface ni = nis.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                Enumeration<InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress ia = addrs.nextElement();
+                    if (ia instanceof java.net.Inet4Address && !ia.isLoopbackAddress()) {
+                        String ip = ia.getHostAddress();
+                        if (ip != null && !ip.isEmpty() && !out.contains(ip)) out.add(ip);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private static long lastDirectProbeMs = 0L;
+
     static void probe() {
         if (!running) return;
         Spotify.IO.execute(() -> {
@@ -387,8 +479,84 @@ final class OverrideService {
                 byte[] msg = new JSONObject().put("t", "p").put("id", deviceId).toString().getBytes(StandardCharsets.UTF_8);
                 broadcastUdp(msg);
                 sendBeacon();
+                probeDirectHostsNow();
             } catch (Throwable ignored) {}
         });
+    }
+
+    private static void probeDirectHostsAsync() {
+        long now = System.currentTimeMillis();
+        if (now - lastDirectProbeMs < 5500L) return;
+        Spotify.IO.execute(OverrideService::probeDirectHostsNow);
+    }
+
+    private static void probeDirectHostsNow() {
+        if (!running) return;
+        lastDirectProbeMs = System.currentTimeMillis();
+        List<String> targets = collectDirectProbeHosts();
+        if (targets.isEmpty()) return;
+        List<DerivedKey> dks;
+        String nm, src;
+        boolean pl;
+        int port;
+        synchronized (LOCK) {
+            if (!enabled || KEYS_BY_TAG.isEmpty()) return;
+            dks = new ArrayList<>(KEYS_BY_TAG.values());
+            nm = deviceName; src = activeSource; pl = activePlaying; port = tcpPort;
+        }
+        List<String> myIps = localIpv4List();
+        JSONArray ipsArr = new JSONArray();
+        for (String ip : myIps) ipsArr.put(ip);
+        for (String rawTarget : targets) {
+            String host = rawTarget;
+            int tPort = DEFAULT_TCP_PORT;
+            int col = rawTarget.lastIndexOf(':');
+            if (col > 0 && col < rawTarget.length() - 1) {
+                try {
+                    tPort = Integer.parseInt(rawTarget.substring(col + 1));
+                    host = rawTarget.substring(0, col);
+                } catch (Throwable ignored) {}
+            }
+            if (myIps.contains(host) || host.startsWith("127.")) continue;
+            for (DerivedKey dk : dks) {
+                try {
+                    JSONObject body = new JSONObject()
+                            .put("cmd", "hello")
+                            .put("senderId", deviceId)
+                            .put("senderName", nm)
+                            .put("senderPlatform", "android")
+                            .put("senderPort", port)
+                            .put("src", src)
+                            .put("playing", pl)
+                            .put("ips", ipsArr)
+                            .put("ver", MainActivity.VERSION)
+                            .put("ts", System.currentTimeMillis())
+                            .put("nonce", hexNonce(12));
+                    String env = encryptEnvelope(dk, body);
+                    try (Socket s = new Socket()) {
+                        s.connect(new InetSocketAddress(host, tPort), 1600);
+                        s.setSoTimeout(2200);
+                        writeFrame(s.getOutputStream(), env);
+                        String rawResp = readFrame(s.getInputStream());
+                        JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
+                        if (dec != null && dec.optBoolean("ok", false)) {
+                            upsertPeer(
+                                    dec.optString("deviceId"),
+                                    dec.optString("deviceName", "Prism"),
+                                    dec.optString("platform", "windows"),
+                                    host,
+                                    dec.optInt("port", tPort),
+                                    dk.tag,
+                                    dec.optString("src", ""),
+                                    dec.optBoolean("playing", false),
+                                    dec.optString("ver", ""),
+                                    dec.optJSONArray("ips")
+                            );
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
     }
 
     private static void sendBeacon() {
@@ -404,6 +572,8 @@ final class OverrideService {
                 src = activeSource;
                 pl = activePlaying;
             }
+            JSONArray ips = new JSONArray();
+            for (String ip : localIpv4List()) ips.put(ip);
             byte[] bytes = new JSONObject()
                     .put("t", "b")
                     .put("id", deviceId)
@@ -411,31 +581,85 @@ final class OverrideService {
                     .put("plat", "android")
                     .put("port", tcpPort)
                     .put("tags", tags)
+                    .put("ips", ips)
                     .put("src", src)
                     .put("playing", pl)
                     .put("ver", MainActivity.VERSION)
                     .toString().getBytes(StandardCharsets.UTF_8);
-            if (bytes.length <= 1024) broadcastUdp(bytes);
+            if (bytes.length <= 1400) broadcastUdp(bytes);
         } catch (Throwable ignored) {}
     }
 
     private static void broadcastUdp(byte[] bytes) {
-        try (DatagramSocket tx = new DatagramSocket()) {
-            tx.setBroadcast(true);
-            try { tx.send(new DatagramPacket(bytes, bytes.length, InetAddress.getByName(MULTICAST_ADDR), DISCOVERY_PORT)); } catch (Throwable ignored) {}
-            try { tx.send(new DatagramPacket(bytes, bytes.length, InetAddress.getByName("255.255.255.255"), DISCOVERY_PORT)); } catch (Throwable ignored) {}
+        try {
+            InetAddress mcast = InetAddress.getByName(MULTICAST_ADDR);
+            InetAddress bcast = InetAddress.getByName("255.255.255.255");
             Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
             while (nis != null && nis.hasMoreElements()) {
                 NetworkInterface ni = nis.nextElement();
                 if (!ni.isUp() || ni.isLoopback()) continue;
                 for (InterfaceAddress ia : ni.getInterfaceAddresses()) {
-                    InetAddress bc = ia.getBroadcast();
-                    if (bc != null) {
-                        try { tx.send(new DatagramPacket(bytes, bytes.length, bc, DISCOVERY_PORT)); } catch (Throwable ignored) {}
+                    InetAddress addr = ia.getAddress();
+                    if (!(addr instanceof java.net.Inet4Address)) continue;
+                    // Bind TX socket to each physical/virtual interface so active VPN default routes don't capture LAN multicast
+                    try (DatagramSocket tx = new DatagramSocket(new InetSocketAddress(addr, 0))) {
+                        tx.setBroadcast(true);
+                        InetAddress bc = ia.getBroadcast();
+                        if (bc != null) {
+                            try { tx.send(new DatagramPacket(bytes, bytes.length, bc, DISCOVERY_PORT)); } catch (Throwable ignored) {}
+                        }
+                        try { tx.send(new DatagramPacket(bytes, bytes.length, bcast, DISCOVERY_PORT)); } catch (Throwable ignored) {}
+                        try { tx.send(new DatagramPacket(bytes, bytes.length, mcast, DISCOVERY_PORT)); } catch (Throwable ignored) {}
+                    } catch (Throwable ignored) {}
+                }
+            }
+            List<String> direct = collectDirectProbeHosts();
+            if (!direct.isEmpty()) {
+                try (DatagramSocket utx = new DatagramSocket()) {
+                    for (String rawH : direct) {
+                        String host = rawH.contains(":") ? rawH.substring(0, rawH.lastIndexOf(':')) : rawH;
+                        try { utx.send(new DatagramPacket(bytes, bytes.length, InetAddress.getByName(host), DISCOVERY_PORT)); } catch (Throwable ignored) {}
+                    }
+                } catch (Throwable ignored) {}
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void upsertPeer(String pid, String nm, String plat, String primaryHost, int pPort,
+                                   String matchTag, String src, boolean pl, String ver, JSONArray ipsArr) {
+        if (pid == null || pid.isEmpty() || pid.equals(deviceId) || pPort <= 0 || pPort > 65535) return;
+        boolean changed = false;
+        synchronized (LOCK) {
+            Peer existing = PEERS.get(pid);
+            if (existing == null) {
+                existing = new Peer();
+                existing.id = pid;
+                PEERS.put(pid, existing);
+                changed = true;
+            }
+            if (!nm.equals(existing.name) || !primaryHost.equals(existing.host) || pPort != existing.port
+                    || !src.equals(existing.source) || pl != existing.playing) changed = true;
+            existing.name = nm;
+            existing.platform = plat;
+            existing.host = primaryHost;
+            existing.port = pPort;
+            existing.acctTag = matchTag;
+            existing.source = src;
+            existing.playing = pl;
+            existing.version = ver;
+            existing.lastSeenMs = System.currentTimeMillis();
+            if (!primaryHost.isEmpty() && !existing.hosts.contains(primaryHost)) existing.hosts.add(0, primaryHost);
+            if (ipsArr != null) {
+                for (int i = 0; i < ipsArr.length(); i++) {
+                    String ip = ipsArr.optString(i);
+                    if (ip != null && !ip.isEmpty() && !ip.startsWith("127.") && !existing.hosts.contains(ip)) {
+                        existing.hosts.add(ip);
                     }
                 }
             }
-        } catch (Throwable ignored) {}
+        }
+        rememberHost(primaryHost);
+        if (changed) notifyPeers();
     }
 
     private static void udpListenLoop() {
@@ -468,34 +692,18 @@ final class OverrideService {
                     }
                 }
                 if (matchTag == null) continue;
-
-                boolean changed = false;
-                synchronized (LOCK) {
-                    Peer existing = PEERS.get(pid);
-                    if (existing == null) {
-                        existing = new Peer();
-                        existing.id = pid;
-                        PEERS.put(pid, existing);
-                        changed = true;
-                    }
-                    String nm = msg.optString("name", "Prism");
-                    String plat = msg.optString("plat", "windows");
-                    String host = pkt.getAddress().getHostAddress();
-                    String src = msg.optString("src", "");
-                    boolean pl = msg.optBoolean("playing", false);
-                    if (!nm.equals(existing.name) || !host.equals(existing.host) || pPort != existing.port
-                            || !src.equals(existing.source) || pl != existing.playing) changed = true;
-                    existing.name = nm;
-                    existing.platform = plat;
-                    existing.host = host;
-                    existing.port = pPort;
-                    existing.acctTag = matchTag;
-                    existing.source = src;
-                    existing.playing = pl;
-                    existing.version = msg.optString("ver", "");
-                    existing.lastSeenMs = System.currentTimeMillis();
-                }
-                if (changed) notifyPeers();
+                upsertPeer(
+                        pid,
+                        msg.optString("name", "Prism"),
+                        msg.optString("plat", "windows"),
+                        pkt.getAddress().getHostAddress(),
+                        pPort,
+                        matchTag,
+                        msg.optString("src", ""),
+                        msg.optBoolean("playing", false),
+                        msg.optString("ver", ""),
+                        msg.optJSONArray("ips")
+                );
             } catch (Throwable ignored) {
                 if (!running) break;
             }
@@ -560,6 +768,25 @@ final class OverrideService {
                 msg.put("senderHost", s.getInetAddress().getHostAddress());
                 msg.put("acctTag", used[0].tag);
                 if (l != null) Spotify.MAIN.post(() -> l.onIncomingOverride(msg));
+            } else if ("hello".equals(cmd)) {
+                JSONArray myIps = new JSONArray();
+                for (String ip : localIpv4List()) myIps.put(ip);
+                resp.put("port", tcpPort).put("ips", myIps)
+                        .put("src", activeSource).put("playing", activePlaying)
+                        .put("ver", MainActivity.VERSION);
+                String sh = s.getInetAddress().getHostAddress();
+                upsertPeer(
+                        msg.optString("senderId"),
+                        msg.optString("senderName", "Prism"),
+                        msg.optString("senderPlatform", "windows"),
+                        sh,
+                        msg.optInt("senderPort", DEFAULT_TCP_PORT),
+                        used[0].tag,
+                        msg.optString("src", ""),
+                        msg.optBoolean("playing", false),
+                        msg.optString("ver", ""),
+                        msg.optJSONArray("ips")
+                );
             } else if ("control".equals(cmd)) {
                 String act = msg.optString("action");
                 if ("reclaim".equals(act)) {
@@ -603,19 +830,36 @@ final class OverrideService {
                 if (tcpPort > 0) body.put("senderPort", tcpPort);
 
                 String env = encryptEnvelope(dk, body);
-                try (Socket s = new Socket()) {
-                    s.connect(new InetSocketAddress(host, port), 3500);
-                    s.setSoTimeout(5000);
-                    writeFrame(s.getOutputStream(), env);
-                    String rawResp = readFrame(s.getInputStream());
-                    JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
-                    if (dec == null || !dec.optBoolean("ok", false)) {
-                        String err = dec == null ? "Verify failed" : dec.optString("error", "Failed");
-                        if (cb != null) Spotify.MAIN.post(() -> cb.done(false, dec, err));
-                        return;
+                List<String> tryHosts = new ArrayList<>();
+                if (host != null && !host.isEmpty()) tryHosts.add(host);
+                synchronized (LOCK) {
+                    for (Peer p : PEERS.values()) {
+                        if (acctTag.equals(p.acctTag) && p.port == port && p.hosts.contains(host)) {
+                            for (String h : p.hosts) if (!tryHosts.contains(h)) tryHosts.add(h);
+                        }
                     }
-                    if (cb != null) Spotify.MAIN.post(() -> cb.done(true, dec, null));
                 }
+                Throwable lastErr = null;
+                for (String h : tryHosts) {
+                    try (Socket s = new Socket()) {
+                        s.connect(new InetSocketAddress(h, port), 3000);
+                        s.setSoTimeout(5000);
+                        writeFrame(s.getOutputStream(), env);
+                        String rawResp = readFrame(s.getInputStream());
+                        JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
+                        if (dec == null || !dec.optBoolean("ok", false)) {
+                            String err = dec == null ? "Verify failed" : dec.optString("error", "Failed");
+                            if (cb != null) Spotify.MAIN.post(() -> cb.done(false, dec, err));
+                            return;
+                        }
+                        rememberHost(h);
+                        if (cb != null) Spotify.MAIN.post(() -> cb.done(true, dec, null));
+                        return;
+                    } catch (Throwable connErr) {
+                        lastErr = connErr;
+                    }
+                }
+                throw lastErr != null ? lastErr : new IllegalStateException("Unreachable");
             } catch (Throwable t) {
                 String msg = t.getMessage() == null ? "Failed" : t.getMessage();
                 if (cb != null) Spotify.MAIN.post(() -> cb.done(false, null, msg));

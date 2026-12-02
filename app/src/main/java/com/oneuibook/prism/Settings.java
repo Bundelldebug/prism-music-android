@@ -243,7 +243,7 @@ final class Settings {
             content.addView(Widgets.caption(m, m.getString(R.string.ytm_vpn_note)));
 
             Widgets.Group pb = new Widgets.Group(m, m.getString(R.string.set_playback));
-            toggleRow(pb, Icons.YTM, m.getString(R.string.ytm_adblock), YouTubeMusic.PREF_ADBLOCK, true, YouTubeMusic::syncAdBlock);
+            toggleRow(pb, Icons.YTM, m.getString(R.string.ytm_adblock), YouTubeMusic.PREF_ADBLOCK, false, YouTubeMusic::syncAdBlock);
             content.addView(pb, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.ytm_adblock_note)));
             content.addView(Widgets.caption(m, m.getString(R.string.ytm_guest_note)));
@@ -653,13 +653,19 @@ final class Settings {
             a.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.open_spotify_app), null, true, v -> Player.openInSpotify("spotify:"));
             content.addView(a, Widgets.MW);
             Widgets.Group fx = new Widgets.Group(m, m.getString(R.string.set_player_screen));
-            toggleRow(fx, Icons.YTM, m.getString(R.string.ytm_adblock), YouTubeMusic.PREF_ADBLOCK, true, YouTubeMusic::syncAdBlock);
+            toggleRow(fx, Icons.YTM, m.getString(R.string.ytm_adblock), YouTubeMusic.PREF_ADBLOCK, false, YouTubeMusic::syncAdBlock);
             toggleRow(fx, Icons.ALBUM, m.getString(R.string.shrink_paused), "shrink_paused", true, null);
             toggleRow(fx, Icons.CLOCK, m.getString(R.string.show_total), "show_total", false, Player::notifyAll0);
+            toggleRow(fx, Icons.NOTE, m.getString(R.string.media_notif_source_icon), LocalMusic.PlaybackService.PREF_NOTIF_SOURCE_ICON, false,
+                    () -> LocalMusic.PlaybackService.update(m));
             fx.row(Icons.WAVE, Ui.ACCENT, m.getString(R.string.eq_title), m.getString(Eq.on(m) ? R.string.eq_state_on : R.string.eq_state_off), true, v -> m.push(new EqPage(m)));
             content.addView(fx, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.media_notif_source_icon_note)));
             Widgets.Group ovG = new Widgets.Group(m, m.getString(R.string.override_group));
             toggleRow(ovG, Icons.OVERRIDE, m.getString(R.string.override_title), OverrideService.PREF_ENABLED, true, m::syncOverride);
+            String curHosts = OverrideService.getCustomHosts(m);
+            ovG.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.override_custom_hosts),
+                    curHosts.isEmpty() ? m.getString(R.string.not_set) : curHosts, true, v -> promptOverrideHosts(m));
             content.addView(ovG, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.override_note)));
             Widgets.Group aodG = new Widgets.Group(m, m.getString(R.string.aod_title));
@@ -684,6 +690,27 @@ final class Settings {
             Widgets.Group npu = new Widgets.Group(m, m.getString(R.string.npu_group));
             npu.row(Icons.HEADPHONES, Ui.ACCENT, m.getString(R.string.bpa_title), NpuAudio.summary(m), true, v -> m.push(new BitPerfectAssistPage(m)));
             content.addView(npu, Widgets.MW);
+        }
+
+        private void promptOverrideHosts(MainActivity m) {
+            EditText e = new EditText(m);
+            e.setSingleLine(true);
+            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            e.setText(OverrideService.getCustomHosts(m));
+            e.setHint(R.string.override_custom_hosts_hint);
+            FrameLayout f = new FrameLayout(m);
+            f.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
+            f.addView(e);
+            new AlertDialog.Builder(m)
+                    .setTitle(R.string.override_custom_hosts)
+                    .setView(f)
+                    .setPositiveButton(R.string.save, (d, w) -> {
+                        OverrideService.setCustomHosts(m, e.getText().toString().trim());
+                        OverrideService.probe();
+                        rebuild();
+                    })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
         }
     }
 

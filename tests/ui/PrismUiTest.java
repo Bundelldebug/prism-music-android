@@ -1475,10 +1475,10 @@ public class PrismUiTest {
             assertEquals(75000L, Player.progress);
             assertEquals(281565L, Player.track.duration);
 
-            // Ad-blocker URL matcher: blocks ad hosts/paths, NEVER blocks videoplayback or player API
-            assertTrue(YouTubeMusic.isAdUrl("https://googleads.g.doubleclick.net/pagead/id"));
-            assertTrue(YouTubeMusic.isAdUrl("https://m.youtube.com/pagead/interaction/?ai=123"));
-            assertTrue(YouTubeMusic.isAdUrl("https://m.youtube.com/api/stats/ads?foo=bar"));
+            // Account-safe mode: never intercepts/blocks YouTube network requests
+            assertEquals(false, YouTubeMusic.isAdUrl("https://googleads.g.doubleclick.net/pagead/id"));
+            assertEquals(false, YouTubeMusic.isAdUrl("https://m.youtube.com/pagead/interaction/?ai=123"));
+            assertEquals(false, YouTubeMusic.isAdUrl("https://m.youtube.com/api/stats/ads?foo=bar"));
             assertEquals(false, YouTubeMusic.isAdUrl("https://rr1---sn-3u-bh2lk.googlevideo.com/videoplayback?expire=123"));
             assertEquals(false, YouTubeMusic.isAdUrl("https://m.youtube.com/youtubei/v1/player?prettyPrint=false"));
 
@@ -2149,9 +2149,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1A4", MainActivity.VERSION);
-        assertEquals("9.5 A1A5", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1A5", MainActivity.VERSION));
+        assertEquals("9.5 A1A5", MainActivity.VERSION);
+        assertEquals("9.5 A1A6", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1A6", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2687,5 +2687,97 @@ public class PrismUiTest {
         MainActivity.prefs(a).edit().putBoolean(OverrideService.PREF_ENABLED, false).commit();
         assertTrue("OverrideService disabled when pref is false", !OverrideService.enabled(a));
         MainActivity.prefs(a).edit().remove(OverrideService.PREF_ENABLED).commit();
+    }
+
+    @Test
+    public void verifyA1A5Fixes() throws Exception {
+        // 1) Item 5: Huawei FreeBuds must NEVER be misidentified as SSC or SSC-UHQ on Samsung hosts or codecType 7/8
+        assertEquals("", AudioInfo.codecTypeName(7, "", 24, 96f));
+        assertEquals("L2HC", AudioInfo.codecTypeName(7, "HUAWEI_L2HC_HD", 24, 96f));
+        AudioInfo.OutputSpec hw = new AudioInfo.OutputSpec();
+        hw.deviceName = "HUAWEI FreeBuds Pro 4";
+        hw.external = true; hw.isBt = true; hw.bits = 24; hw.khz = 96f; hw.codec = "SSC-UHQ";
+        AudioInfo.resolveBluetoothCodec(hw, true, "huawei freebuds pro 4", false, false);
+        assertEquals("Huawei FreeBuds resolves to LDAC, never SSC-UHQ", "LDAC", hw.codec);
+
+        AudioInfo.OutputSpec buds = new AudioInfo.OutputSpec();
+        buds.deviceName = "Galaxy Buds3 Pro";
+        buds.external = true; buds.isBt = true; buds.bits = 24; buds.khz = 96f;
+        AudioInfo.resolveBluetoothCodec(buds, true, "galaxy buds3 pro", true, false);
+        assertEquals("Galaxy Buds3 Pro keeps SSC-UHQ", "SSC-UHQ", buds.codec);
+
+        // 2) Item 2: Centered Override queue window around active track index 35
+        java.util.List<Player.Track> q50 = new java.util.ArrayList<>();
+        for (int i = 0; i < 50; i++) {
+            Player.Track tr = new Player.Track();
+            tr.id = "sp_tr_" + i;
+            tr.uri = "spotify:track:tr_" + i;
+            tr.name = "Song " + i;
+            tr.artist = "Artist " + i;
+            q50.add(tr);
+        }
+        org.json.JSONArray outWin = new org.json.JSONArray();
+        int relIdx = Player.buildOverrideWindow(q50, q50.get(35), outWin);
+        assertEquals("Window size capped at 20..30", 20, outWin.length());
+        assertEquals("Window relative index points cleanly to track 35", 5, relIdx);
+        assertEquals("sp_tr_35", outWin.getJSONObject(relIdx).optString("id"));
+
+        // 3) Items 3, 7, 9, 12: Custom hosts pref, Ultra naming, per-source notification icon bitmap, YTM mute default false
+        ActivityController<MainActivity> ctl = launch("w411dp-h915dp-xxhdpi");
+        MainActivity a = ctl.get();
+        OverrideService.setCustomHosts(a, "100.64.0.12, 192.168.0.22");
+        assertEquals("100.64.0.12, 192.168.0.22", OverrideService.getCustomHosts(a));
+        assertTrue("hires_master string uses Ultra label", a.getString(R.string.hires_master).toLowerCase(java.util.Locale.US).contains("ultra"));
+        assertTrue("YTM mute-only default is OFF for safety", !YouTubeMusic.adBlockEnabled(a));
+        assertTrue("isAdUrl returns false (no network interception)", !YouTubeMusic.isAdUrl("https://doubleclick.net/ad"));
+
+        android.graphics.drawable.Icon spIcon = LocalMusic.PlaybackService.smallSourceIcon(a, "spotify");
+        android.graphics.drawable.Icon ytmIcon = LocalMusic.PlaybackService.smallSourceIcon(a, "ytm");
+        android.graphics.drawable.Icon locIcon = LocalMusic.PlaybackService.smallSourceIcon(a, "local");
+        assertNotNull(spIcon);
+        assertNotNull(ytmIcon);
+        assertNotNull(locIcon);
+
+        // 4) Item 1: NowPlaying clears stale artwork when switching to a coverless local track
+        android.graphics.Bitmap sampleBmp = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888);
+        sampleBmp.eraseColor(0xFFE92D44);
+        String fakeArtUrl = "https://prism.local/test_art_95a1a5.jpg";
+        java.lang.reflect.Field fMem = Img.class.getDeclaredField("MEM");
+        fMem.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        android.util.LruCache<String, android.graphics.Bitmap> mem =
+                (android.util.LruCache<String, android.graphics.Bitmap>) fMem.get(null);
+        mem.put(fakeArtUrl, sampleBmp);
+
+        Player.Track tWithArt = new Player.Track();
+        tWithArt.id = "sp:cover_on";
+        tWithArt.name = "With Cover";
+        tWithArt.artist = "Artist";
+        tWithArt.art = fakeArtUrl;
+        Player.track = tWithArt;
+        Player.notifyAll0();
+        for (Runnable r : new java.util.ArrayList<>(Player.trackListeners)) r.run();
+        idle(250);
+
+        java.lang.reflect.Field fArtBmp = NowPlaying.class.getDeclaredField("artBmp");
+        fArtBmp.setAccessible(true);
+        assertNotNull("Track with artwork populates artBmp", fArtBmp.get(a.np));
+
+        Player.Track tNoArt = new Player.Track();
+        tNoArt.id = "local_no_cover";
+        tNoArt.uri = "content://media/external/audio/media/999";
+        tNoArt.name = "Coverless Local WAV";
+        tNoArt.artist = "Unknown";
+        tNoArt.art = null;
+        tNoArt.artSmall = null;
+        Player.track = tNoArt;
+        Player.notifyAll0();
+        for (Runnable r : new java.util.ArrayList<>(Player.trackListeners)) r.run();
+        idle(250);
+        assertEquals("Coverless local track clears stale artBmp", null, fArtBmp.get(a.np));
+
+        // Cleanup
+        OverrideService.setCustomHosts(a, "");
+        Player.track = null;
     }
 }

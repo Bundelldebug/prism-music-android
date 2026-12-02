@@ -480,8 +480,8 @@ final class NowPlaying extends FrameLayout {
             int titleW = oneui ? colWi : Math.max(Ui.dp(80), colWi - Ui.dp(88));
             baseTitleW = titleW;
             exact(title, titleW, Ui.dp(30));
-            exact(sourceBadge, Ui.dp(20), Ui.dp(20));
-            exact(artist, oneui ? titleW : Math.max(Ui.dp(60), titleW - Ui.dp(25)), Ui.dp(24));
+            exact(sourceBadge, Ui.dp(19), Ui.dp(19));
+            exact(artist, oneui ? titleW : Math.max(Ui.dp(60), titleW - Ui.dp(25)), Ui.dp(26));
             for (View v : new View[]{star, more, aodBtn}) exact(v, Ui.dp(38), Ui.dp(38));
             exact(seek, colWi + Ui.dp(16), Ui.dp(26));
             int timeW = oneui ? Ui.dp(52) : Ui.dp(70);
@@ -536,7 +536,7 @@ final class NowPlaying extends FrameLayout {
             int side = Ui.dp(28);
             place(handle, (W - handle.getMeasuredWidth()) / 2, Ui.statusInset + Ui.dp(Ui.cover() ? 7 : 14));
             place(title, side, (int) titleBigY);
-            place(sourceBadge, side, (int) titleBigY + Ui.dp(32));
+            place(sourceBadge, side, (int) titleBigY + Ui.dp(34));
             place(artist, side + Ui.dp(25), (int) titleBigY + Ui.dp(30));
             place(star, W - side - Ui.dp(76), (int) titleBigY + Ui.dp(6));
             place(more, W - side - Ui.dp(36), (int) titleBigY + Ui.dp(6));
@@ -647,7 +647,7 @@ final class NowPlaying extends FrameLayout {
                 place(seek, x - Ui.dp(8), (int) seekY - seek.getMeasuredHeight() + Ui.dp(10));
             } else {
                 place(title, x, (int) titleBigY);
-                place(sourceBadge, x, (int) titleBigY + Ui.dp(32));
+                place(sourceBadge, x, (int) titleBigY + Ui.dp(34));
                 place(artist, x + Ui.dp(25), (int) titleBigY + Ui.dp(30));
                 place(star, x + cw - Ui.dp(80), (int) titleBigY + Ui.dp(6));
                 place(more, x + cw - Ui.dp(38), (int) titleBigY + Ui.dp(6));
@@ -708,6 +708,8 @@ final class NowPlaying extends FrameLayout {
             title.layout(l, t, l + targetW, t + h);
             title.setSelected(true);
         }
+        // wide layout (unfolded foldable / tablet) keeps sourceBadge aligned with artist
+        int badgeSz = Ui.dp(19);
         int artistW = oneui ? targetW : Math.max(Ui.dp(50), targetW - Ui.dp(25));
         if (artist.getWidth() != artistW) {
             int l = artist.getLeft(), t = artist.getTop(), h = Math.max(Ui.dp(24), artist.getHeight());
@@ -880,7 +882,7 @@ final class NowPlaying extends FrameLayout {
                 int bsave = brc.save();
                 brc.clipPath(clip);
                 drawBackground(brc, bgMix);
-                if (aodHideControls < 0.99f) drawArt(brc, artRadius);
+                if (aodHideControls < 0.99f && !ovDragActive) drawArt(brc, artRadius);
                 brc.restoreToCount(bsave);
             } finally {
                 bgNode.endRecording();
@@ -891,12 +893,13 @@ final class NowPlaying extends FrameLayout {
             bgRecorded = false;
             if (bgMix > 0f) drawBackground(c, bgMix);
             // artwork
-            if (aodHideControls < 0.99f) drawArt(c, artRadius);
+            if (aodHideControls < 0.99f && !ovDragActive) drawArt(c, artRadius);
         }
         c.restoreToCount(save);
         super.dispatchDraw(c);
+        if (ovDockP > 0.01f || ovDragActive) drawOverrideDragDock(c);
         // morphing: every frame; fully open: freeze when AOD is open, paused, or hidden to save GPU/battery
-        if (p > 0 && p < 1 || dragY > 0) postInvalidateOnAnimation();
+        if (p > 0 && p < 1 || dragY > 0 || ovDragActive) postInvalidateOnAnimation();
         else if (bgMix > 0 && !aodFrozen && isShown() && (Player.playing || palMix < 0.999f)) postInvalidateDelayed(90);
     }
 
@@ -1202,6 +1205,21 @@ final class NowPlaying extends FrameLayout {
         sourceBadge.setColor(UnifiedPlaylist.sourceColor(src));
     }
 
+    private void clearArt() {
+        artTrackId = Player.track == null ? null : Player.track.id;
+        artBmp = null;
+        prevBmp = null;
+        softArt = null;
+        softFor = null;
+        artPaint.setShader(null);
+        prevPaint.setShader(null);
+        palFrom = currentPalette();
+        pal = Img.palette(null);
+        lightArt = false;
+        palMix = 0f;
+        invalidate();
+    }
+
     private void onTrack() {
         Player.Track t = Player.track;
         if (t == null) return;
@@ -1209,19 +1227,30 @@ final class NowPlaying extends FrameLayout {
         if (Settings.pref(getContext(), "lyrics", true)) Lyrics.prefetch(t);
         crossfade(title, t.name);
         crossfade(artist, t.artist);
-        Bitmap small = Img.cached(t.artSmall);
-        if (small != null && (artBmp == null || t.art == null || !t.art.equals(artUrl))) setArt(small);
         final String u = t.art;
+        String prevUrl = artUrl;
         artUrl = u;
-        Img.load(u, b -> {
-            if (u == null || !u.equals(artUrl) || b == null) return;
-            setArt(b);
-            palFrom = currentPalette();
-            pal = Img.palette(b);
-            lightArt = !Img.isDark(b);
-            palMix = 0f;
-            invalidate();
-        });
+        if (u == null || u.isEmpty()) {
+            clearArt();
+        } else {
+            Bitmap small = Img.cached(t.artSmall);
+            Bitmap cachedFull = Img.cached(u);
+            if (small != null && (artBmp == null || !u.equals(prevUrl))) setArt(small);
+            else if (cachedFull == null && !u.equals(prevUrl)) clearArt();
+            Img.load(u, b -> {
+                if (!u.equals(artUrl)) return;
+                if (b == null) {
+                    if (cachedFull == null && small == null) clearArt();
+                    return;
+                }
+                setArt(b);
+                palFrom = currentPalette();
+                pal = Img.palette(b);
+                lightArt = !Img.isDark(b);
+                palMix = 0f;
+                invalidate();
+            });
+        }
         if (panel == 1) loadLyrics();
         if (panel == 2) loadQueue();
     }
@@ -1466,7 +1495,7 @@ final class NowPlaying extends FrameLayout {
         String shortFmt = fmt.replace(" · ", " ").replace(" / ", "/").replace("USB Bit-Perfect", "USB BP");
         String label = "";
         if (tier == AudioInfo.TIER_MASTER) {
-            label = shortFmt.isEmpty() ? "HI-RES MASTER" : ("MASTER · " + shortFmt);
+            label = shortFmt.isEmpty() ? "HI-RES ULTRA" : ("ULTRA · " + shortFmt);
         } else if (tier == AudioInfo.TIER_BLUE) {
             label = shortFmt.isEmpty() ? "HI-RES+ · NPU" : ("HI-RES+ · " + shortFmt);
         } else if (tier == AudioInfo.TIER_GOLD) {
@@ -2127,6 +2156,203 @@ final class NowPlaying extends FrameLayout {
         });
     }
 
+    // ---------------------------------------------------------------- long-press cover -> drag up to Override
+    private static final class OvTarget {
+        OverrideService.Peer peer;
+        String devId, label, sub;
+        int icon;
+        final RectF hit = new RectF();
+    }
+
+    private final List<OvTarget> ovTargets = new ArrayList<>();
+    private final Paint ovPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint ovTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint ovSubPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private boolean ovDragActive;
+    private float ovDockP;
+    private ValueAnimator ovDockAnim;
+    private float ovFingerX, ovFingerY;
+    private int ovHoverIdx = -1;
+    private final Runnable ovLongPressRun = this::beginCoverOverrideDrag;
+
+    private void loadOvTargets() {
+        ovTargets.clear();
+        Context c = getContext();
+        for (OverrideService.Peer pr : OverrideService.getPeers()) {
+            OvTarget t = new OvTarget();
+            t.peer = pr;
+            t.label = pr.name == null || pr.name.isEmpty() ? "Prism" : pr.name;
+            t.sub = ("windows".equals(pr.platform) ? "Windows PC" : "Android") + " · " + c.getString(R.string.override_title);
+            t.icon = Icons.OVERRIDE;
+            ovTargets.add(t);
+        }
+        if (!Player.ytm() && Spotify.loggedIn()) {
+            Player.devices(new Spotify.Cb() {
+                @Override public void ok(JSONObject o) {
+                    if (!ovDragActive) return;
+                    JSONArray ds = o != null ? o.optJSONArray("devices") : null;
+                    if (ds != null) {
+                        for (int i = 0; i < ds.length() && ovTargets.size() < 4; i++) {
+                            JSONObject d = ds.optJSONObject(i);
+                            if (d == null) continue;
+                            String id = d.optString("id");
+                            if (id.isEmpty() || id.equals(SpotifyWeb.deviceId)) continue;
+                            OvTarget t = new OvTarget();
+                            t.devId = id;
+                            t.label = d.optString("name", "Spotify");
+                            t.sub = d.optString("type", "Connect");
+                            t.icon = AudioInfo.deviceIconForName(t.label, false, false, false);
+                            ovTargets.add(t);
+                        }
+                        invalidate();
+                    }
+                }
+                @Override public void err(int code, String m) {}
+            });
+        }
+    }
+
+    private void beginCoverOverrideDrag() {
+        if (dragging || panel != 0 || openP < 0.95f || Player.local() || !OverrideService.enabled(getContext())) return;
+        ovDragActive = true;
+        ovHoverIdx = -1;
+        ovFingerX = downX;
+        ovFingerY = downY;
+        try { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignored) {}
+        OverrideService.probe();
+        loadOvTargets();
+        if (ovDockAnim != null) ovDockAnim.cancel();
+        ovDockAnim = Ui.animate(ovDockP, 1f, 300, Ui.EMPHASIZED, a -> {
+            ovDockP = (float) a.getAnimatedValue();
+            invalidate();
+        });
+    }
+
+    private void endCoverOverrideDrag(boolean commit) {
+        removeCallbacks(ovLongPressRun);
+        if (!ovDragActive) return;
+        OvTarget chosen = (commit && ovHoverIdx >= 0 && ovHoverIdx < ovTargets.size()) ? ovTargets.get(ovHoverIdx) : null;
+        ovDragActive = false;
+        ovHoverIdx = -1;
+        if (ovDockAnim != null) ovDockAnim.cancel();
+        ovDockAnim = Ui.animate(ovDockP, 0f, 240, Ui.EMPHASIZED, a -> {
+            ovDockP = (float) a.getAnimatedValue();
+            invalidate();
+        });
+        if (chosen != null) {
+            try { performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP); } catch (Throwable ignored) {}
+            if (chosen.peer != null) {
+                Player.sendOverride(chosen.peer, main);
+            } else if (chosen.devId != null && !chosen.devId.isEmpty()) {
+                Player.clearOverrideRemote();
+                Player.transfer(chosen.devId);
+                if (main != null && main.overrideFx != null) {
+                    main.overrideFx.showSend(chosen.label, Player.track == null ? "" : Player.track.art);
+                }
+            }
+        }
+        invalidate();
+    }
+
+    private void drawOverrideDragDock(Canvas c) {
+        int W = getWidth(), H = getHeight();
+        if (W <= 0 || H <= 0) return;
+        float k = Ui.clamp(ovDockP, 0f, 1f);
+        if (k <= 0.01f) return;
+
+        // Subtle focus veil over top zone so target cards read cleanly over any bright cover background
+        ovPaint.setStyle(Paint.Style.FILL);
+        ovPaint.setShader(null);
+        ovPaint.setColor(Ui.alpha(0xFF0A0B10, 0.36f * k));
+        c.drawRect(0, 0, W, H, ovPaint);
+
+        int count = Math.min(4, Math.max(1, ovTargets.size()));
+        float padSide = Ui.dpf(18);
+        float gap = Ui.dpf(10);
+        float availW = Math.min(Ui.dpf(660), W - padSide * 2f);
+        float cardW = Math.max(Ui.dpf(116), (availW - gap * (count - 1)) / count);
+        float totalW = cardW * count + gap * (count - 1);
+        float startX = (W - totalW) / 2f;
+        float cardH = Ui.dpf(72);
+        float topY = Ui.statusInset + Ui.dpf(20) - (1f - k) * Ui.dpf(26);
+
+        ovTextPaint.setColor(0xFFFFFFFF);
+        ovTextPaint.setTextSize(Ui.dpf(13.5f));
+        ovTextPaint.setTypeface(Ui.semibold);
+        ovSubPaint.setColor(0xB8FFFFFF);
+        ovSubPaint.setTextSize(Ui.dpf(11f));
+        ovSubPaint.setTypeface(Ui.regular);
+
+        if (ovTargets.isEmpty()) {
+            float pw = Math.min(Ui.dpf(280), W - padSide * 2f);
+            float px = (W - pw) / 2f;
+            RectF box = new RectF(px, topY, px + pw, topY + Ui.dpf(54));
+            ovPaint.setColor(Ui.alpha(0xFF1A1D26, 0.90f * k));
+            c.drawRoundRect(box, Ui.dpf(22), Ui.dpf(22), ovPaint);
+            ovPaint.setStyle(Paint.Style.STROKE);
+            ovPaint.setStrokeWidth(Ui.dpf(1.2f));
+            ovPaint.setColor(Ui.alpha(0xFFFFFFFF, 0.25f * k));
+            c.drawRoundRect(box, Ui.dpf(22), Ui.dpf(22), ovPaint);
+            ovPaint.setStyle(Paint.Style.FILL);
+            Icons.draw(c, Icons.OVERRIDE, box.left + Ui.dpf(24), box.centerY(), Ui.dpf(20), Ui.alpha(Ui.ACCENT, k));
+            ovTextPaint.setAlpha((int) (240 * k));
+            c.drawText(getContext().getString(R.string.override_drag_searching), box.left + Ui.dpf(44), box.centerY() + Ui.dpf(5), ovTextPaint);
+        } else {
+            for (int i = 0; i < count; i++) {
+                OvTarget t = ovTargets.get(i);
+                boolean hot = ovDragActive && i == ovHoverIdx;
+                float sc = hot ? 1.06f : 1f;
+                float cx = startX + i * (cardW + gap) + cardW / 2f;
+                float cy = topY + cardH / 2f;
+                float hw = (cardW * sc) / 2f;
+                float hh = (cardH * sc) / 2f;
+                t.hit.set(cx - hw, cy - hh, cx + hw, cy + hh);
+
+                ovPaint.setColor(Ui.alpha(hot ? Ui.ACCENT : 0xFF191C24, (hot ? 0.36f : 0.88f) * k));
+                c.drawRoundRect(t.hit, Ui.dpf(22), Ui.dpf(22), ovPaint);
+                ovPaint.setStyle(Paint.Style.STROKE);
+                ovPaint.setStrokeWidth(Ui.dpf(hot ? 2f : 1.1f));
+                ovPaint.setColor(Ui.alpha(hot ? Ui.ACCENT : 0xFFFFFFFF, (hot ? 0.95f : 0.26f) * k));
+                c.drawRoundRect(t.hit, Ui.dpf(22), Ui.dpf(22), ovPaint);
+                ovPaint.setStyle(Paint.Style.FILL);
+
+                Icons.draw(c, t.icon, t.hit.left + Ui.dpf(24), t.hit.centerY(), Ui.dpf(20), Ui.alpha(hot ? 0xFFFFFFFF : Ui.ACCENT, k));
+                float maxTw = t.hit.width() - Ui.dpf(50);
+                String l1 = android.text.TextUtils.ellipsize(t.label, new android.text.TextPaint(ovTextPaint), maxTw, android.text.TextUtils.TruncateAt.END).toString();
+                String l2 = android.text.TextUtils.ellipsize(t.sub, new android.text.TextPaint(ovSubPaint), maxTw, android.text.TextUtils.TruncateAt.END).toString();
+                ovTextPaint.setAlpha((int) (255 * k));
+                ovSubPaint.setAlpha((int) (200 * k));
+                c.drawText(l1, t.hit.left + Ui.dpf(42), t.hit.centerY() - Ui.dpf(2), ovTextPaint);
+                c.drawText(l2, t.hit.left + Ui.dpf(42), t.hit.centerY() + Ui.dpf(15), ovSubPaint);
+            }
+        }
+
+        if (ovDragActive && art.width() > 1) {
+            float upFrac = Ui.clamp((downY - ovFingerY) / Math.max(1f, H * 0.42f), 0f, 1f);
+            float dragScale = Ui.lerp(0.86f, 0.48f, upFrac);
+            float dw = art.width() * dragScale;
+            float dh = art.height() * dragScale;
+            float dx = Ui.lerp(art.centerX(), ovFingerX, 0.85f);
+            float dy = Ui.lerp(art.centerY(), ovFingerY, 0.92f);
+            RectF dragRect = new RectF(dx - dw / 2f, dy - dh / 2f, dx + dw / 2f, dy + dh / 2f);
+            float rad = Ui.dpf(16) * dragScale;
+            shadow.setShadowLayer(Ui.dpf(28), 0, Ui.dpf(12), Ui.alpha(0xFF000000, 0.45f));
+            c.drawRoundRect(dragRect, rad, rad, shadow);
+            shadow.clearShadowLayer();
+            if (artBmp != null) {
+                float sc = Math.max(dragRect.width() / artBmp.getWidth(), dragRect.height() / artBmp.getHeight());
+                artM.setScale(sc, sc);
+                artM.postTranslate(dragRect.left, dragRect.top);
+                artPaint.getShader().setLocalMatrix(artM);
+                c.drawRoundRect(dragRect, rad, rad, artPaint);
+            } else {
+                ovPaint.setColor(0xE0252730);
+                c.drawRoundRect(dragRect, rad, rad, ovPaint);
+                Icons.draw(c, Icons.NOTE, dragRect.centerX(), dragRect.centerY(), dragRect.width() * 0.4f, 0xCCFFFFFF);
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- swipe down to dismiss
     private float downX, downY;
     private boolean dragging;
@@ -2137,13 +2363,19 @@ final class NowPlaying extends FrameLayout {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = e.getX(); downY = e.getY(); dragging = false;
+                removeCallbacks(ovLongPressRun);
                 if (vt != null) vt.recycle();
                 vt = VelocityTracker.obtain();
                 vt.addMovement(e);
+                if (openP > 0.95f && panel == 0 && art.contains(downX, downY) && OverrideService.enabled(getContext()) && !Player.local()) {
+                    postDelayed(ovLongPressRun, 320L);
+                }
                 return false;
             case MotionEvent.ACTION_MOVE: {
+                if (ovDragActive) return true;
                 if (vt != null) vt.addMovement(e);
                 float dy = e.getY() - downY, dx = e.getX() - downX;
+                if (Math.hypot(dx, dy) > slop) removeCallbacks(ovLongPressRun);
                 boolean inPanel = panel != 0 && downY > panelRect.top && downY < panelRect.bottom;
                 if (!dragging && !seek.scrubbing && !inPanel && dy > slop * 1.5f && dy > Math.abs(dx) * 1.3f && openP > 0.95f) {
                     dragging = true;
@@ -2152,6 +2384,11 @@ final class NowPlaying extends FrameLayout {
                 }
                 return false;
             }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                removeCallbacks(ovLongPressRun);
+                if (ovDragActive) return true;
+                return false;
         }
         return false;
     }
@@ -2163,6 +2400,25 @@ final class NowPlaying extends FrameLayout {
                 downX = e.getX(); downY = e.getY();
                 return true;
             case MotionEvent.ACTION_MOVE:
+                if (ovDragActive) {
+                    ovFingerX = e.getX();
+                    ovFingerY = e.getY();
+                    int nextHover = -1;
+                    for (int i = 0; i < Math.min(4, ovTargets.size()); i++) {
+                        RectF r = ovTargets.get(i).hit;
+                        if (r.contains(ovFingerX, ovFingerY) || (ovFingerY <= r.bottom + Ui.dpf(28) && ovFingerX >= r.left - Ui.dpf(8) && ovFingerX <= r.right + Ui.dpf(8))) {
+                            nextHover = i;
+                            break;
+                        }
+                    }
+                    if (nextHover != ovHoverIdx) {
+                        ovHoverIdx = nextHover;
+                        if (ovHoverIdx >= 0) try { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
+                    }
+                    invalidate();
+                    return true;
+                }
+                if (Math.hypot(e.getX() - downX, e.getY() - downY) > slop) removeCallbacks(ovLongPressRun);
                 if (!dragging && e.getY() - downY > slop) { dragging = true; downY = e.getY(); }
                 if (dragging) {
                     if (dragAnim != null) dragAnim.cancel();
@@ -2174,6 +2430,12 @@ final class NowPlaying extends FrameLayout {
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
+                removeCallbacks(ovLongPressRun);
+                if (ovDragActive) {
+                    endCoverOverrideDrag(e.getActionMasked() == MotionEvent.ACTION_UP);
+                    if (vt != null) { vt.recycle(); vt = null; }
+                    return true;
+                }
                 if (dragging) {
                     float vy = 0;
                     if (vt != null) { vt.computeCurrentVelocity(1000); vy = vt.getYVelocity(); }

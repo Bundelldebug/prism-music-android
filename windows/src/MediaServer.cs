@@ -376,7 +376,7 @@ namespace PrismPC
                 req.Timeout = tout;
                 req.ReadWriteTimeout = tout;
                 req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
-                req.UserAgent = "PrismPC/9.5-A1A4";
+                req.UserAgent = "PrismPC/9.5-A1A5";
                 if (!string.IsNullOrEmpty(referer)) req.Referer = referer;
                 if (cur.Host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase)) req.Accept = "application/vnd.github+json";
 
@@ -514,7 +514,7 @@ namespace PrismPC
             req.Headers["X-Origin"] = "https://music.youtube.com";
             req.Referer = "https://music.youtube.com/";
             req.Headers["X-YouTube-Client-Name"] = "67";
-            req.Headers["X-YouTube-Client-Version"] = "1.20250317.01.00";
+            req.Headers["X-YouTube-Client-Version"] = "1.20260301.01.00";
             req.Headers["Accept-Language"] = "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7";
 
             string cookieUsed = null;

@@ -60,38 +60,11 @@ final class YouTubeMusic {
 
     static boolean adBlockEnabled(Context c) {
         Context ctx = c != null ? c : app;
-        return ctx == null || MainActivity.prefs(ctx).getBoolean(PREF_ADBLOCK, true);
+        return ctx != null && MainActivity.prefs(ctx).getBoolean(PREF_ADBLOCK, false);
     }
 
-    /** Matches standard ad-network hosts & YouTube ad-only endpoints (never blocks actual playback/player endpoints). */
-    static boolean isAdUrl(String rawUrl) {
-        if (rawUrl == null || rawUrl.isEmpty()) return false;
-        String u = rawUrl.toLowerCase(Locale.US);
-        if (u.contains("googlevideo.com/videoplayback")) return false;
-        if (u.contains("/youtubei/v1/player") || u.contains("/youtubei/v1/browse") || u.contains("/youtubei/v1/search")) return false;
-        try {
-            android.net.Uri uri = android.net.Uri.parse(u);
-            String host = uri.getHost();
-            if (host != null) {
-                if (host.equals("doubleclick.net") || host.endsWith(".doubleclick.net")
-                        || host.equals("googlesyndication.com") || host.endsWith(".googlesyndication.com")
-                        || host.equals("googleadservices.com") || host.endsWith(".googleadservices.com")
-                        || host.equals("adservice.google.com") || host.endsWith(".adservice.google.com")
-                        || host.equals("imasdk.googleapis.com")) {
-                    return true;
-                }
-            }
-            String path = uri.getPath();
-            if (path != null) {
-                if (path.startsWith("/pagead/") || path.startsWith("/api/stats/ads")
-                        || path.startsWith("/get_midroll_info") || path.startsWith("/ptracking")
-                        || path.startsWith("/pcs/activeview")) {
-                    return true;
-                }
-            }
-        } catch (Throwable ignored) {}
-        return false;
-    }
+    /** Account-safe mode: never blocks YouTube ad-network requests. */
+    static boolean isAdUrl(String rawUrl) { return false; }
 
     static final ExecutorService IO = Executors.newFixedThreadPool(4);
     static Context app;
@@ -396,12 +369,15 @@ final class YouTubeMusic {
         return new JSONObject()
                 .put("client", new JSONObject()
                         .put("clientName", "WEB_REMIX")
-                        .put("clientVersion", "1.20250317.01.00")
+                        .put("clientVersion", "1.20260301.01.00")
                         .put("hl", hl)
                         .put("gl", gl));
     }
 
+    private static volatile long rateLimitedUntilMs = 0L;
+
     private static JSONObject postJson(String url, JSONObject body, String userAgent, boolean sendAuth) throws Exception {
+        if (SystemClock.elapsedRealtime() < rateLimitedUntilMs) return null;
         return postJsonInner(url, body, userAgent, sendAuth, true);
     }
 
@@ -418,7 +394,7 @@ final class YouTubeMusic {
             c.setRequestProperty("X-Origin", ORIGIN);
             c.setRequestProperty("Referer", ORIGIN + "/");
             c.setRequestProperty("X-YouTube-Client-Name", "67");
-            c.setRequestProperty("X-YouTube-Client-Version", "1.20250317.01.00");
+            c.setRequestProperty("X-YouTube-Client-Version", "1.20260301.01.00");
             if (userAgent != null) c.setRequestProperty("User-Agent", userAgent);
             String ckUsed = "";
             if (sendAuth && app != null) {
@@ -435,6 +411,10 @@ final class YouTubeMusic {
             int code = c.getResponseCode();
             InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
             String txt = in == null ? "" : Spotify.read(in);
+            if (code == 429) {
+                rateLimitedUntilMs = SystemClock.elapsedRealtime() + 60_000L;
+                return null;
+            }
             if ((code == 401 || code == 403) && sendAuth && allowRetry) {
                 if (app != null) {
                     try {
@@ -1806,15 +1786,8 @@ final class YouTubeMusic {
             + "window.__prismLastVol=-1;"
             + "window.__prismLastPan=-99;"
             + "window.__prismQualGen=-1;"
-            + "window.__prismAdBlock=true;"
+            + "window.__prismAdBlock=false;"
             + "window.__prismWasAd=false;"
-            + "(function(){try{"
-            + "  if(!document.getElementById('prism-lite-css')){"
-            + "    var st=document.createElement('style');st.id='prism-lite-css';"
-            + "    st.textContent='ytm-comment-section-renderer,ytm-item-section-renderer[section-identifier=\"related-items\"],#related,#comments{display:none!important;}';"
-            + "    (document.head||document.documentElement).appendChild(st);"
-            + "  }"
-            + "}catch(e){}})();"
             + "function suppressMS(){"
             + "  try{if(navigator.mediaSession&&"
             + "    (navigator.mediaSession.metadata!==null||navigator.mediaSession.playbackState!=='none')){"
@@ -1941,13 +1914,18 @@ final class YouTubeMusic {
             + "  if(ad){"
             + "    window.__prismWasAd=true;"
             + "    if(window.__prismAdBlock){"
-            + "      if(canSkip){try{skipBtn.click();}catch(e){}}"
-            + "      try{if(v){v.muted=true;if(isFinite(vDur)&&vDur>0.5&&vCt<vDur-0.25){v.playbackRate=16;v.currentTime=Math.max(vCt,vDur-0.15);}}}catch(e){}"
+            + "      try{if(v){v.muted=true;if(p&&p.mute)p.mute();}}catch(e){}"
             + "    }"
             + "  }else if(window.__prismWasAd){"
             + "    window.__prismWasAd=false;"
             + "    try{if(v){v.playbackRate=1;v.muted=false;v.volume=Math.max(0,Math.min(1,window.__prismVol/100));}}catch(e){}"
             + "    try{if(p&&p.unMute)p.unMute();if(p&&p.setVolume)p.setVolume(window.__prismVol);}catch(e){}"
+            + "  }"
+            + "  if(window.__prismWantPlay){"
+            + "    try{"
+            + "      var dlg=document.querySelector('yt-confirm-dialog-renderer #confirm-button button,yt-confirm-dialog-renderer yt-button-renderer#confirm-button button');"
+            + "      if(dlg&&dlg.offsetParent!==null)dlg.click();"
+            + "    }catch(e){}"
             + "  }"
             + "  var target=window.__prismTargetVid;"
             + "  if(window.__prismWantPlay&&window.__prismNudgeLeft>0){"
@@ -2096,13 +2074,6 @@ final class YouTubeMusic {
             cm.setAcceptThirdPartyCookies(web, true);
         } catch (Throwable ignored) {}
         web.setWebViewClient(new WebViewClient() {
-            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, android.webkit.WebResourceRequest request) {
-                if (request != null && request.getUrl() != null && adBlockEnabled(app) && isAdUrl(request.getUrl().toString())) {
-                    return new android.webkit.WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
-                }
-                return super.shouldInterceptRequest(view, request);
-            }
-
             @Override public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
                 if (request == null || request.getUrl() == null) return true;
                 String u = request.getUrl().toString();

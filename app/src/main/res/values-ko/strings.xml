@@ -293,7 +293,7 @@
     <string name="hires_none">표준 오디오</string>
     <string name="hires_active">Hi-Res 오디오</string>
     <string name="hires_blue">Hi-Res+</string>
-    <string name="hires_master">Hi-Res 마스터</string>
+    <string name="hires_master">Hi-Res 울트라</string>
     <string name="bpa_open_detail">비트퍼펙트 어시스트 상세 설정</string>
     <string name="bpa_enable">비트퍼펙트 어시스트 켜기</string>
     <string name="bpa_disable">비트퍼펙트 어시스트 끄기</string>
@@ -303,7 +303,7 @@
     <string name="bpa_family_unknown">모델명 미공개</string>
     <string name="bpa_current_device">현재 기기</string>
     <string name="bpa_hires_glow">Hi-Res 커버 글로우</string>
-    <string name="bpa_hires_glow_note">Hi-Res 재생 시 커버 외곽 글로우와 마스터 배경 효과를 표시해요.</string>
+    <string name="bpa_hires_glow_note">Hi-Res 재생 시 커버 외곽 글로우와 울트라 배경 효과를 표시해요.</string>
     <string name="bpa_engine_attached">DSP 엔진 활성 · %1$s</string>
     <string name="bpa_space">스테레오 공간감 확장</string>
     <string name="bpa_bass">서브베이스 깊이</string>
@@ -435,8 +435,8 @@
     <string name="ytm_ad_playing_time">광고 재생 중 · %1$s</string>
     <string name="ytm_ad_skip">광고 건너뛰기</string>
     <string name="ytm_ad_skip_time">광고 건너뛰기 · %1$s</string>
-    <string name="ytm_adblock">YouTube Music 광고 차단</string>
-    <string name="ytm_adblock_note">YouTube Music 재생 시 광고 네트워크 요청을 차단하고, 광고가 표시되면 음소거 및 자동 건너뛰기를 시도해요.</string>
+    <string name="ytm_adblock">YouTube Music 광고 음소거</string>
+    <string name="ytm_adblock_note">광고가 재생되는 동안 소리만 음소거해요. 네트워크 차단이나 강제 건너뛰기를 하지 않아 계정에 안전해요.</string>
     <string name="aod_auto_screen_off">화면 끌 때 자체 AOD 자동 실행</string>
     <string name="bpa_categories">세부 설정</string>
     <string name="bpa_tuning_page">NPU 보정 프로파일 및 상세 튜닝</string>
@@ -514,4 +514,9 @@
     <string name="override_reclaim">이 기기로 되돌리기</string>
     <string name="override_reclaimed">이 기기로 재생을 되돌렸어요</string>
     <string name="override_failed">오버라이드를 보내지 못했어요</string>
+    <string name="override_custom_hosts">직접 연결 / Tailscale / VPN IP</string>
+    <string name="override_custom_hosts_hint">쉼표로 구분해 입력 (예: 100.64.0.12, 192.168.0.15)</string>
+    <string name="override_drag_searching">연결 가능한 프리즘 기기를 찾는 중…</string>
+    <string name="media_notif_source_icon">미디어 플레이어 소스별 아이콘 표시</string>
+    <string name="media_notif_source_icon_note">안드로이드 미디어 알림에 Spotify · YouTube Music · 로컬 음악 아이콘을 표시해요.</string>
 </resources>

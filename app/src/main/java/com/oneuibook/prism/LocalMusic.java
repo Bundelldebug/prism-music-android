@@ -643,6 +643,22 @@ final class LocalMusic {
         }
 
         static final String A_SHUFFLE = "prism.shuffle", A_REPEAT = "prism.repeat";
+        static final String PREF_NOTIF_SOURCE_ICON = "media_notif_source_icon";
+        private static final int[] SRC_BMP_KEYS = new int[3];
+        private static final Bitmap[] SRC_BMPS = new Bitmap[3];
+
+        static android.graphics.drawable.Icon smallSourceIcon(Context c, String src) {
+            int key = "spotify".equals(src) ? 1 : ("ytm".equals(src) ? 2 : 0);
+            int iconId = key == 1 ? Icons.SPOTIFY : (key == 2 ? Icons.YTM : Icons.NOTE);
+            if (SRC_BMPS[key] == null || SRC_BMP_KEYS[key] != iconId) {
+                Bitmap b = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas cv = new android.graphics.Canvas(b);
+                Icons.draw(cv, iconId, 36f, 36f, 54f, 0xFFFFFFFF);
+                SRC_BMPS[key] = b;
+                SRC_BMP_KEYS[key] = iconId;
+            }
+            return android.graphics.drawable.Icon.createWithBitmap(SRC_BMPS[key]);
+        }
 
         private int shuffleIcon() { return Player.shuffle ? R.drawable.ic_stat_shuffle_on : R.drawable.ic_stat_shuffle_off; }
         private int repeatIcon() {
@@ -683,8 +699,13 @@ final class LocalMusic {
                     .addCustomAction(new PlaybackState.CustomAction.Builder(A_REPEAT, repeatLabel(), repeatIcon()).build())
                     .build());
             PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-            Notification n = new Notification.Builder(this, CH)
-                    .setSmallIcon(R.drawable.ic_stat_prism)
+            Notification.Builder nb = new Notification.Builder(this, CH);
+            if (MainActivity.prefs(this).getBoolean(PREF_NOTIF_SOURCE_ICON, false)) {
+                nb.setSmallIcon(smallSourceIcon(this, UnifiedPlaylist.sourceOf(t)));
+            } else {
+                nb.setSmallIcon(R.drawable.ic_stat_prism);
+            }
+            Notification n = nb
                     .setContentTitle(t.name)
                     .setContentText(artistLine)
                     .setLargeIcon(art)

@@ -481,9 +481,13 @@ final class AudioInfo {
         resolveBluetoothCodec(s, isSamsungDevice(), allNames, buds, ble);
     }
 
-    /** Resolves final BT codec without ever mislabeling non-Buds LDAC/aptX devices as SSC-UHQ. */
+    /** Resolves final BT codec without ever mislabeling non-Buds LDAC/LHDC/L2HC/aptX devices as SSC-UHQ. */
     static void resolveBluetoothCodec(OutputSpec s, boolean samsungHost, String allNames, boolean buds, boolean ble) {
         String n = allNames == null ? "" : allNames.toLowerCase(Locale.US);
+        if (!buds && ("SSC".equals(s.codec) || "SSC-UHQ".equals(s.codec))) {
+            // Non-Galaxy-Buds Bluetooth earphones (e.g. Huawei FreeBuds, Sony, etc.) must never inherit SSC labels
+            s.codec = "";
+        }
         if (samsungHost && buds) {
             boolean uhqModel = isSamsungUhqModel(n);
             boolean hiRes24Model = uhqModel || n.contains("buds2 pro") || n.contains("buds 2 pro")
@@ -504,11 +508,6 @@ final class AudioInfo {
             }
             return;
         }
-        // Only upgrade explicit "SSC" (never empty codec!) on non-named Samsung SSC sinks
-        if (samsungHost && "SSC".equals(s.codec) && s.bits >= 24 && s.khz >= 96f) {
-            s.codec = "SSC-UHQ";
-            return;
-        }
         if (s.codec == null || s.codec.isEmpty()) {
             if (n.contains("airpods") || n.contains("beats")) {
                 s.codec = "AAC";
@@ -516,6 +515,9 @@ final class AudioInfo {
                 if (n.contains("aptx") || n.contains("sennheiser") || n.contains("momentum")
                         || n.contains("bose") || n.contains("bowers") || n.contains("denon")) {
                     s.codec = "aptX Adaptive";
+                } else if (n.contains("huawei") || n.contains("freebuds") || n.contains("freeclip")
+                        || n.contains("freearc") || n.contains("프리버즈") || n.contains("프리클립")) {
+                    s.codec = "LDAC";
                 } else if (n.contains("lhdc") || n.contains("nothing") || n.contains("oneplus")
                         || n.contains("xiaomi") || n.contains("redmi")) {
                     s.codec = "LHDC";
@@ -595,7 +597,7 @@ final class AudioInfo {
 
     private static int codecPriority(String c) {
         if (c == null || c.isEmpty()) return 0;
-        if ("SSC-UHQ".equals(c) || "LDAC".equals(c) || "aptX Lossless".equals(c)) return 10;
+        if ("SSC-UHQ".equals(c) || "LDAC".equals(c) || "L2HC".equals(c) || "aptX Lossless".equals(c)) return 10;
         if ("SSC".equals(c) || "aptX Adaptive".equals(c) || "aptX HD".equals(c) || "LHDC".equals(c)) return 8;
         if ("aptX".equals(c) || "LC3".equals(c) || "Opus".equals(c)) return 6;
         if ("AAC".equals(c)) return 4;
@@ -663,7 +665,7 @@ final class AudioInfo {
             } catch (Throwable ignored) {}
 
             String mapped = codecTypeName(type, name, s.bits, s.khz);
-            if (mapped.isEmpty() && isSamsungDevice() && isGalaxyBuds(s.deviceName) && type >= 5) {
+            if (mapped.isEmpty() && isSamsungDevice() && isGalaxyBuds(s.deviceName) && type >= 7) {
                 mapped = (s.khz >= 96f || (spec1 & 0xFF) == 96) ? "SSC-UHQ" : "SSC";
             }
             if (!mapped.isEmpty()) {
@@ -677,7 +679,8 @@ final class AudioInfo {
     static String codecTypeName(int type, String rawName, int bits, float khz) {
         if (rawName != null && !rawName.isEmpty() && !rawName.startsWith("UNKNOWN")) {
             String u = rawName.toUpperCase(Locale.US);
-            if (u.contains("SSC") || u.contains("SCALABLE") || u.contains("SEAMLESS")) {
+            if (u.contains("L2HC")) return "L2HC";
+            if (u.contains("SSC") || u.contains("SCALABLE") || (u.contains("SAMSUNG") && u.contains("SEAMLESS"))) {
                 if (u.contains("UHQ") || u.contains("96") || (bits >= 24 && khz >= 96f)) return "SSC-UHQ";
                 return "SSC";
             }
@@ -700,8 +703,6 @@ final class AudioInfo {
             case 4: return "LDAC";
             case 5: return "LC3";
             case 6: return "Opus";
-            case 7:
-            case 8: return (bits >= 24 && khz >= 96f) ? "SSC-UHQ" : "SSC";
             default: return "";
         }
     }

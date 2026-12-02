@@ -665,6 +665,10 @@
     if ($('btn-open-sidebar')) $('btn-open-sidebar').onclick = function (e) { e.stopPropagation(); toggleSidebar(true); };
     if ($('btn-nav-back')) $('btn-nav-back').onclick = function () { goBack(); };
     if ($('btn-nav-fwd')) $('btn-nav-fwd').onclick = function () { goForward(); };
+    if ($('btn-nav-refresh')) {
+      $('btn-nav-refresh').innerHTML = window.Icons.svg('refresh');
+      $('btn-nav-refresh').onclick = function () { refreshCurrentView(); };
+    }
     if ($('btn-sb-settings')) $('btn-sb-settings').onclick = function (e) { e.stopPropagation(); navigate('settings'); };
     if ($('sb-profile-bar')) $('sb-profile-bar').onclick = function () { pushView('settings_sub', { key: 'accounts', name: '계정 및 연결' }); };
     if ($('stage')) $('stage').addEventListener('pointerdown', function () {
@@ -800,6 +804,11 @@
 
     // Desktop Keyboard & Media Shortcuts
     window.addEventListener('keydown', function (e) {
+      if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r')) {
+        e.preventDefault();
+        refreshCurrentView();
+        return;
+      }
       if (e.key === 'Escape') {
         if (window.Player.isNowPlayingOpen) { window.Player.closeNowPlaying(); return; }
         if (goBack()) return;
@@ -849,7 +858,7 @@
           updateProfileBar();
         }
       }).catch(function () {});
-      window.YouTubeMusic.setAdBlock(window.Bridge.prefs.ytmAdBlock !== false);
+      window.YouTubeMusic.setAdBlock(window.Bridge.prefs.ytmAdBlock === true);
       window.YouTubeMusic.init().then(function (signed) {
         if (signed) {
           syncYtmAccountIfNeeded();
@@ -872,8 +881,32 @@
     renderCurrent();
   }
 
+  function refreshCurrentView() {
+    var btn = $('btn-nav-refresh');
+    if (btn) {
+      btn.classList.remove('is-spinning');
+      void btn.offsetWidth;
+      btn.classList.add('is-spinning');
+      setTimeout(function () { if (btn) btn.classList.remove('is-spinning'); }, 650);
+    }
+    if (window.Spotify && window.Spotify.clearCache) window.Spotify.clearCache();
+    if (window.YouTubeMusic && window.YouTubeMusic.clearCache) window.YouTubeMusic.clearCache();
+    var p = Promise.resolve();
+    if (window.Bridge && window.Bridge.prefs && window.Bridge.prefs.source === 'local' && window.LocalMusic && window.LocalMusic.scan) {
+      p = window.LocalMusic.scan(true).catch(function () {});
+    }
+    p.then(function () {
+      refreshSourcePlaylistCache();
+      updateProfileBar();
+      renderSidebar();
+      renderCurrent();
+      window.Bridge.toast('새로고침했어요');
+    });
+  }
+
   window.App = {
     navigate: navigate, pushView: pushView, popView: popView, goBack: goBack, goForward: goForward,
+    refreshCurrentView: refreshCurrentView,
     runSearch: runSearch,
     renderCurrent: renderCurrent, renderSidebar: renderSidebar, setSource: setSource,
     openAlbumFromTrack: openAlbumFromTrack, openArtistFromTrack: openArtistFromTrack,

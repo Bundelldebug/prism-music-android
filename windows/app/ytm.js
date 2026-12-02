@@ -21,11 +21,12 @@
   var CTX = {
     client: {
       clientName: 'WEB_REMIX',
-      clientVersion: '1.20250317.01.00',
+      clientVersion: '1.20260301.01.00',
       hl: 'ko',
       gl: 'KR'
     }
   };
+  var rateLimitedUntil = 0;
 
   function clearDiskHome() {
     try { localStorage.removeItem('prism_ytm_home'); } catch (_) {}
@@ -119,14 +120,17 @@
     if (staleHit && (Date.now() - staleHit.t < 420000)) {
       return Promise.resolve(staleHit.v);
     }
+    if (Date.now() < rateLimitedUntil) {
+      return staleHit ? Promise.resolve(staleHit.v) : Promise.reject(new Error('YTM cooldown active'));
+    }
     var payload = Object.assign({ context: CTX }, bodyObj || {});
     var bodyJson = JSON.stringify(payload);
     var flightKey = endpoint + '|' + bodyJson + '|' + (continuation || '');
     if (inFlightPosts.has(flightKey)) return inFlightPosts.get(flightKey);
 
-    var sendAttempt = function (attempt) {
+    var sendAttempt = function () {
       postQueue = postQueue.catch(function () {}).then(function () {
-        var gap = Math.max(0, 180 - (Date.now() - lastPostTs));
+        var gap = Math.max(0, 220 - (Date.now() - lastPostTs));
         return gap > 0 ? new Promise(function (r) { setTimeout(r, gap); }) : Promise.resolve();
       }).then(function () {
         lastPostTs = Date.now();
@@ -139,13 +143,10 @@
       });
 
       return postQueue.then(function (r) {
-        if (r.status === 429) {
-          var waitSec = Math.min(6, Math.max(1.5, Number(r.retryAfter || 2)));
-          if (attempt === 0) {
-            return new Promise(function (res) { setTimeout(res, waitSec * 1000); }).then(function () { return sendAttempt(1); });
-          }
+        if (r.status === 429 || r.status === 403) {
+          rateLimitedUntil = Date.now() + 60000;
           if (staleHit) return staleHit.v;
-          throw new Error('YTM HTTP 429');
+          throw new Error('YTM HTTP ' + r.status);
         }
         if (r.status >= 400) throw new Error('YTM HTTP ' + r.status);
         var j = JSON.parse(r.body || '{}');
@@ -154,7 +155,7 @@
       });
     };
 
-    var p = sendAttempt(0).then(function (v) {
+    var p = sendAttempt().then(function (v) {
       inFlightPosts.delete(flightKey);
       return v;
     }, function (err) {
@@ -899,7 +900,7 @@
       videoId: track.rawId,
       gen: gen,
       seekSec: 0,
-      adBlock: window.Bridge.prefs.ytmAdBlock !== false
+      adBlock: window.Bridge.prefs.ytmAdBlock === true
     }).catch(function () {});
   }
 

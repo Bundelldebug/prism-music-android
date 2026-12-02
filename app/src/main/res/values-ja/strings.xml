@@ -293,7 +293,7 @@
     <string name="hires_none">標準オーディオ</string>
     <string name="hires_active">Hi-Res オーディオ有効</string>
     <string name="hires_blue">Hi-Res+ オーディオ有効（2条件）</string>
-    <string name="hires_master">Hi-Res マスター（3条件すべて有効）</string>
+    <string name="hires_master">Hi-Res ウルトラ（3条件すべて有効）</string>
     <string name="bpa_open_detail">ビットパーフェクト アシスト詳細設定</string>
     <string name="bpa_enable">ビットパーフェクト アシストをオン</string>
     <string name="bpa_disable">ビットパーフェクト アシストをオフ</string>
@@ -303,7 +303,7 @@
     <string name="bpa_family_unknown">型番未公開</string>
     <string name="bpa_current_device">現在の端末</string>
     <string name="bpa_hires_glow">Hi-Res 3段階グローエフェクト</string>
-    <string name="bpa_hires_glow_note">Hi-Res 再生時のジャケット周囲グロー（ゴールド・ブルー・レインボー）とマスター背景を表示します。</string>
+    <string name="bpa_hires_glow_note">Hi-Res 再生時のジャケット周囲グロー（ゴールド・ブルー・レインボー）とウルトラ背景を表示します。</string>
     <string name="bpa_engine_attached">DSP エンジン有効 · %1$s</string>
     <string name="bpa_space">ステレオ音場拡張</string>
     <string name="bpa_bass">サブベース深度</string>
@@ -435,8 +435,8 @@
     <string name="ytm_ad_playing_time">広告を再生中 · %1$s</string>
     <string name="ytm_ad_skip">広告をスキップ</string>
     <string name="ytm_ad_skip_time">広告をスキップ · %1$s</string>
-    <string name="ytm_adblock">YouTube Music 広告ブロック</string>
-    <string name="ytm_adblock_note">YouTube Music 再生時の広告ネットワーク通信をブロックし、広告が表示された場合はミュート・自動スキップを試みます。</string>
+    <string name="ytm_adblock">YouTube Music 広告ミュート</string>
+    <string name="ytm_adblock_note">広告再生中の音声のみをミュートします。通信ブロックや強制スキップを行わないためアカウント保護に安全です。</string>
     <string name="aod_auto_screen_off">画面オフ時に独自AODを自動起動</string>
     <string name="bpa_categories">詳細設定</string>
     <string name="bpa_tuning_page">NPU プロファイルと詳細チューニング</string>
@@ -507,4 +507,9 @@
     <string name="override_reclaim">このデバイスに戻す</string>
     <string name="override_reclaimed">再生をこのデバイスに戻しました</string>
     <string name="override_failed">オーバーライドを送信できませんでした</string>
+    <string name="override_custom_hosts">直接接続 / Tailscale / VPN IP</string>
+    <string name="override_custom_hosts_hint">カンマ区切りで入力 (例: 100.64.0.12, 192.168.0.15)</string>
+    <string name="override_drag_searching">接続可能な Prism デバイスを検索中…</string>
+    <string name="media_notif_source_icon">メディア通知にソース別アイコンを表示</string>
+    <string name="media_notif_source_icon_note">Android メディアコントロールに Spotify・YouTube Music・ローカルアイコンを表示します。</string>
 </resources>

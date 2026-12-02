@@ -175,6 +175,42 @@ final class Player {
         return java.util.Collections.emptyList();
     }
 
+    /** Builds a 30-track Override queue window centered on the currently playing track so index >= 30 never breaks. */
+    static int buildOverrideWindow(List<Track> srcQ, Track cur, JSONArray outArr) {
+        if (cur == null || outArr == null) return 0;
+        int matchIdx = -1;
+        if (srcQ != null) {
+            for (int i = 0; i < srcQ.size(); i++) {
+                Track x = srcQ.get(i);
+                if (x == cur || (x != null && cur.id != null && !cur.id.isEmpty() && cur.id.equals(x.id))) {
+                    matchIdx = i;
+                    break;
+                }
+            }
+        }
+        if (matchIdx < 0) {
+            JSONObject to = trackToOverrideJson(cur);
+            if (to != null) outArr.put(to);
+            return 0;
+        }
+        int start = Math.max(0, matchIdx - 5);
+        int end = Math.min(srcQ.size(), start + 30);
+        int relIdx = 0;
+        for (int i = start; i < end; i++) {
+            JSONObject xo = trackToOverrideJson(srcQ.get(i));
+            if (xo != null) {
+                if (i == matchIdx) relIdx = outArr.length();
+                outArr.put(xo);
+            }
+        }
+        if (outArr.length() == 0) {
+            JSONObject to = trackToOverrideJson(cur);
+            if (to != null) outArr.put(to);
+            return 0;
+        }
+        return relIdx;
+    }
+
     private static void pushOverrideSnapshot() {
         if (track == null || local()) return;
         String src = ytm() ? "ytm" : "spotify";
@@ -185,19 +221,7 @@ final class Player {
         lastSnapshotPushMs = now;
         try {
             JSONArray qArr = new JSONArray();
-            List<Track> srcQ = snapshotQueueList();
-            int curIdx = 0;
-            int lim = Math.min(30, srcQ.size());
-            for (int i = 0; i < lim; i++) {
-                Track x = srcQ.get(i);
-                if (x != null && track.id != null && track.id.equals(x.id)) curIdx = i;
-                JSONObject xo = trackToOverrideJson(x);
-                if (xo != null) qArr.put(xo);
-            }
-            if (qArr.length() == 0) {
-                JSONObject to = trackToOverrideJson(track);
-                if (to != null) qArr.put(to);
-            }
+            int curIdx = buildOverrideWindow(snapshotQueueList(), track, qArr);
             JSONObject snap = new JSONObject()
                     .put("source", src)
                     .put("track", trackToOverrideJson(track))
@@ -229,19 +253,7 @@ final class Player {
         String src = ytm() ? "ytm" : "spotify";
         try {
             JSONArray qArr = new JSONArray();
-            List<Track> srcQ = snapshotQueueList();
-            int curIdx = 0;
-            int lim = Math.min(30, srcQ.size());
-            for (int i = 0; i < lim; i++) {
-                Track x = srcQ.get(i);
-                if (x != null && track.id != null && track.id.equals(x.id)) curIdx = i;
-                JSONObject xo = trackToOverrideJson(x);
-                if (xo != null) qArr.put(xo);
-            }
-            if (qArr.length() == 0) {
-                JSONObject to = trackToOverrideJson(track);
-                if (to != null) qArr.put(to);
-            }
+            int curIdx = buildOverrideWindow(snapshotQueueList(), track, qArr);
             final String artUrl = track.art;
             JSONObject payload = new JSONObject()
                     .put("cmd", "override")
@@ -328,6 +340,27 @@ final class Player {
         }
         if (qList.isEmpty()) qList.add(incoming);
         int idx = Math.max(0, Math.min(qList.size() - 1, msg.optInt("queueIndex", 0)));
+        Track chosen = qList.get(idx);
+        boolean sameAsIncoming = chosen != null
+                && ((incoming.id != null && !incoming.id.isEmpty() && incoming.id.equals(chosen.id))
+                || (incoming.uri != null && !incoming.uri.isEmpty() && incoming.uri.equals(chosen.uri)));
+        if (!sameAsIncoming) {
+            int found = -1;
+            for (int i = 0; i < qList.size(); i++) {
+                Track qt = qList.get(i);
+                if (qt != null && ((incoming.id != null && incoming.id.equals(qt.id))
+                        || (incoming.uri != null && incoming.uri.equals(qt.uri)))) {
+                    found = i;
+                    break;
+                }
+            }
+            if (found >= 0) {
+                idx = found;
+            } else {
+                qList.add(0, incoming);
+                idx = 0;
+            }
+        }
         final long seekMs = Math.max(0L, msg.optLong("positionMs", 0L));
         String senderName = msg.optString("senderName", "Prism");
 
@@ -336,8 +369,19 @@ final class Player {
             if (seekMs > 800L) Spotify.MAIN.postDelayed(() -> YouTubeMusic.seek(seekMs), 450L);
         } else {
             List<String> uris = new ArrayList<>();
-            for (Track qt : qList) if (qt.uri != null && !qt.uri.isEmpty()) uris.add(qt.uri);
-            if (!uris.isEmpty()) playUris(uris, idx, incoming);
+            int uriIdx = 0;
+            for (int i = 0; i < qList.size(); i++) {
+                Track qt = qList.get(i);
+                if (qt != null && qt.uri != null && !qt.uri.isEmpty()) {
+                    if (i == idx) uriIdx = uris.size();
+                    uris.add(qt.uri);
+                }
+            }
+            if (uris.isEmpty() && incoming.uri != null && !incoming.uri.isEmpty()) {
+                uris.add(incoming.uri);
+                uriIdx = 0;
+            }
+            if (!uris.isEmpty()) playUris(uris, uriIdx, incoming);
             if (seekMs > 800L) Spotify.MAIN.postDelayed(() -> seek(seekMs), 650L);
         }
         if (!msg.optBoolean("playing", true)) {

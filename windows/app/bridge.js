@@ -7,7 +7,7 @@
   var nextId = 1;
   var pending = new Map();
   var listeners = new Map();
-  var appInfo = { version: '9.5 A1A4', port: 43821, token: '', machine: 'PC', accent: '#E92D44', maximized: false };
+  var appInfo = { version: '9.5 A1A5', port: 43821, token: '', machine: 'PC', accent: '#E92D44', maximized: false };
 
   function hasHost() {
     return !!(window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function');
@@ -83,10 +83,11 @@
     volume: 0.85,
     shuffle: false,
     repeat: 0,
-    ytmAdBlock: true,
+    ytmAdBlock: false,
     shrinkPaused: true,
     showTotal: false,
     overrideEnabled: true,
+    overrideCustomHosts: '',
     autoUpdate: true,
 
     // Spotify & Search

@@ -1697,11 +1697,11 @@
       wrap.appendChild(st2);
 
       var pb = makeGroup('재생');
-      pb.appendChild(makeToggleRow('ytm', 'YouTube Music 광고 차단', '', p.ytmAdBlock !== false, function (v) {
+      pb.appendChild(makeToggleRow('ytm', 'YouTube Music 광고 음소거', '', p.ytmAdBlock === true, function (v) {
         p.ytmAdBlock = v; window.Bridge.savePrefs(); window.YouTubeMusic.setAdBlock(v);
       }, '#ff2d55'));
       wrap.appendChild(pb);
-      wrap.appendChild(makeCaption('YouTube Music 재생 시 광고 네트워크 요청을 차단하고, 광고가 표시되면 음소거 및 자동 건너뛰기를 시도해요.'));
+      wrap.appendChild(makeCaption('광고가 재생되는 동안 소리만 음소거합니다. 네트워크 요청 차단이나 강제 건너뛰기를 하지 않아 계정에 안전해요.'));
       wrap.appendChild(makeCaption('로그인 없이도 YouTube Music 탐색·검색·재생이 가능해요. Google 로그인 시 내 보관함, 좋아요 목록, 공식 리캡이 동기화돼요.'));
 
     // ------------------------------------------------------------ 3. 일반 (GeneralPage)
@@ -1862,7 +1862,7 @@
       wrap.appendChild(gOpen);
 
       var gSc = makeGroup('재생 화면');
-      gSc.appendChild(makeToggleRow('ytm', 'YouTube Music 광고 차단', '', p.ytmAdBlock !== false, function (v) { p.ytmAdBlock = v; window.Bridge.savePrefs(); window.YouTubeMusic.setAdBlock(v); }, '#ff2d55'));
+      gSc.appendChild(makeToggleRow('ytm', 'YouTube Music 광고 음소거', '', p.ytmAdBlock === true, function (v) { p.ytmAdBlock = v; window.Bridge.savePrefs(); window.YouTubeMusic.setAdBlock(v); }, '#ff2d55'));
       gSc.appendChild(makeToggleRow('album', '일시정지하면 앨범 아트 축소', '', p.shrinkPaused !== false, function (v) { p.shrinkPaused = v; window.Bridge.savePrefs(); }));
       gSc.appendChild(makeToggleRow('info', '남은 시간 대신 곡 전체 길이 표시', '', !!p.showTotal, function (v) { p.showTotal = v; window.Bridge.savePrefs(); }));
       gSc.appendChild(makeNavRow('eq', '이퀄라이저', d.eqEnabled ? '켜짐' : '꺼짐', function () { window.App.pushView('settings_sub', { key: 'eq' }); }));
@@ -1873,6 +1873,19 @@
         p.overrideEnabled = v; window.Bridge.savePrefs();
         if (window.Player && window.Player.syncOverrideConfig) window.Player.syncOverrideConfig();
       }));
+      var ovHostsWrap = document.createElement('div');
+      ovHostsWrap.className = 'set-input-row';
+      ovHostsWrap.innerHTML = '<div class="oneui-row no-icon"><div class="oneui-row-left"><div class="oneui-row-title">직접 연결 / Tailscale / VPN IP</div><div class="oneui-row-sub">동일 망 외에도 Tailscale(100.x) · VPN IP를 자동/수동 탐색합니다</div></div></div>'
+        + '<div class="set-input-box"><input id="ov-custom-hosts" class="glass-input" type="text" placeholder="쉼표 구분 입력 (예: 100.64.0.12, 192.168.0.15)" value="' + esc(p.overrideCustomHosts || '') + '">'
+        + '<button class="pill-btn is-accent" id="btn-ov-hosts-save">적용</button></div>';
+      ovHostsWrap.querySelector('#btn-ov-hosts-save').onclick = function () {
+        p.overrideCustomHosts = ovHostsWrap.querySelector('#ov-custom-hosts').value.trim();
+        window.Bridge.savePrefs();
+        if (window.Player && window.Player.syncOverrideConfig) window.Player.syncOverrideConfig();
+        window.Bridge.invoke('override.probe').catch(function () {});
+        window.Bridge.toast('오버라이드 연결 주소를 저장했어요');
+      };
+      gOv.appendChild(ovHostsWrap);
       wrap.appendChild(gOv);
 
       var gBpa = makeGroup('비트퍼펙트 어시스트');
@@ -1900,7 +1913,7 @@
       gMain.appendChild(makeToggleRow('sparkle', '비트퍼펙트 음질 향상', '다중대역 고역 복원 · 다이내믹 레인지 확장', !!d.enabled, function (v) {
         d.enabled = v; window.Bridge.savePrefs(); window.DSP.apply(); rebuild();
       }));
-      gMain.appendChild(makeToggleRow('edit', 'Hi-Res 커버 글로우', 'Hi-Res 재생 시 커버 외곽 글로우와 마스터 배경 효과 표시', d.hiResGlow !== false, function (v) {
+      gMain.appendChild(makeToggleRow('edit', 'Hi-Res 커버 글로우', 'Hi-Res 재생 시 커버 외곽 글로우와 울트라 배경 효과 표시', d.hiResGlow !== false, function (v) {
         d.hiResGlow = v; window.Bridge.savePrefs();
       }));
       wrap.appendChild(gMain);
@@ -2087,7 +2100,7 @@
 
     // ------------------------------------------------------------ 11. 정보 (AboutPage)
     } else {
-      var curVer = (window.Bridge.info && window.Bridge.info.version) || '9.5 A1A4';
+      var curVer = (window.Bridge.info && window.Bridge.info.version) || '9.5 A1A5';
       var gAb = makeGroup('');
       gAb.appendChild(makeSimpleRow('info', '버전', '', curVer));
       gAb.appendChild(makeSimpleRow('music', '음악 서비스', '', 'Spotify · YouTube Music · 내 기기 음악'));
