@@ -341,9 +341,9 @@
     <string name="artist_releases_partial">一部のリリースのみ表示 (%1$s) · タップしてすべて読み込む</string>
     <string name="set_app_icon">アプリアイコン</string>
     <string name="app_icon_classic">クラシックプリズム</string>
-    <string name="app_icon_neon">オブシディアンネオン</string>
-    <string name="app_icon_bloom">スペクトラムブルーム</string>
-    <string name="app_icon_note">既定のクラシックプリズムアイコンと、滑らかな虹色グラデーションアイコン（オブシディアンネオン・スペクトラムブルーム）を切り替えられます。</string>
+    <string name="app_icon_neon">ネオン</string>
+    <string name="app_icon_bloom">ブルーム</string>
+    <string name="app_icon_note">クラシックプリズム・ネオン・ブルームからアプリアイコンを選択できます。</string>
     <string name="app_icon_changed">アプリアイコンを変更しました。ホーム画面の反映まで少し時間がかかる場合があります。</string>
     <string name="lyrics_namuwiki">ナムウィキ歌詞を最優先で使用</string>
     <string name="lyrics_namuwiki_note">ナムウィキ：初期設定はオフです。オンにすると、その曲の記事（題名が曲名で、本文に歌手・作詞/作曲がある記事）だけを使います。他のソースに歌詞がないときに代わりに表示し、同じ曲の同期歌詞にはナムウィキの韓国語訳を付けます。最優先にするには上の「優先する歌詞ソース」で選んでください。</string>
@@ -495,7 +495,16 @@
     <string name="upl_sync_note">異なるサービスの楽曲を含むため、Google Drive や Quick Share 等で JSON バックアップファイルを共有してインポートすると安全に統合できます。</string>
     <string name="rate_limit_wait">Spotify のリクエスト制限解除まであと %1$d 秒です</string>
     <string name="aod_output">出力デバイス</string>
-    <string name="widget_prism_desc">プリズム Liquid Glass プレーヤー＆次に再生ウィジェット</string>
+    <string name="widget_prism_desc">プリズム プレーヤー＆次に再生ウィジェット</string>
     <string name="widget_up_next">次に再生</string>
     <string name="widget_empty">タップして音楽を再生</string>
+    <string name="override_group">デバイス間引き継ぎ</string>
+    <string name="override_title">オーバーライド</string>
+    <string name="override_note">同じアカウントでログイン中の別端末のプリズムへ再生中の音楽とキューを送れます。</string>
+    <string name="override_section">オーバーライド (同一アカウントのプリズム)</string>
+    <string name="override_sending">%1$s へオーバーライド</string>
+    <string name="override_received">%1$s からオーバーライドされました</string>
+    <string name="override_reclaim">このデバイスに戻す</string>
+    <string name="override_reclaimed">再生をこのデバイスに戻しました</string>
+    <string name="override_failed">オーバーライドを送信できませんでした</string>
 </resources>

@@ -303,7 +303,7 @@
     <string name="bpa_family_unknown">Model number not public</string>
     <string name="bpa_current_device">This device</string>
     <string name="bpa_hires_glow">Hi-Res 3-tier glow effects</string>
-    <string name="bpa_hires_glow_note">Shows the cover glow aura (Gold / Blue / Rainbow) and luxury Master backdrop during Hi-Res playback.</string>
+    <string name="bpa_hires_glow_note">Shows the cover glow (Gold / Blue / Rainbow) and Master backdrop during Hi-Res playback.</string>
     <string name="bpa_engine_attached">DSP engine active · %1$s</string>
     <string name="bpa_space">Stereo soundstage width</string>
     <string name="bpa_bass">Sub-bass depth</string>
@@ -341,9 +341,9 @@
     <string name="artist_releases_partial">Showing partial releases (%1$s) · Tap to load all</string>
     <string name="set_app_icon">App icon</string>
     <string name="app_icon_classic">Classic Prism</string>
-    <string name="app_icon_neon">Obsidian Neon</string>
-    <string name="app_icon_bloom">Spectrum Bloom</string>
-    <string name="app_icon_note">Switch between the default Classic Prism icon and smooth rainbow-gradient icons (Obsidian Neon Frame &amp; Omnidirectional Spectrum Bloom).</string>
+    <string name="app_icon_neon">Neon</string>
+    <string name="app_icon_bloom">Bloom</string>
+    <string name="app_icon_note">Choose between Classic Prism, Neon, and Bloom app icons.</string>
     <string name="app_icon_changed">App icon updated. It may take a moment to refresh on your home screen.</string>
     <string name="lyrics_namuwiki">Prioritize Namuwiki lyrics first</string>
     <string name="lyrics_namuwiki_note">Namuwiki: off by default. When on, it is used only for the song\'s own article (title = the song, artist and credits on the page); it fills in when no other provider has lyrics, and adds its Korean translation to synced lyrics of the same song. Choose it as the provider asked first to make it win.</string>
@@ -502,7 +502,16 @@
     <string name="upl_sync_note">Mixed playlists span different services with no shared cloud storage. Export a JSON backup to Google Drive or Quick Share and import it on another device to merge safely.</string>
     <string name="rate_limit_wait">Rate limit resets in %1$ds</string>
     <string name="aod_output">Output</string>
-    <string name="widget_prism_desc">Prism Liquid Glass player &amp; up-next widget</string>
+    <string name="widget_prism_desc">Prism player &amp; up-next widget</string>
     <string name="widget_up_next">Playing Next</string>
     <string name="widget_empty">Tap to choose a song</string>
+    <string name="override_group">Cross-device handoff</string>
+    <string name="override_title">Override</string>
+    <string name="override_note">Send the active streaming track and queue to another Prism device signed into the same account.</string>
+    <string name="override_section">Override (Same-account Prism)</string>
+    <string name="override_sending">Override to %1$s</string>
+    <string name="override_received">Overridden from %1$s</string>
+    <string name="override_reclaim">Pull back to this device</string>
+    <string name="override_reclaimed">Playback pulled back to this device</string>
+    <string name="override_failed">Couldn’t send Override</string>
 </resources>

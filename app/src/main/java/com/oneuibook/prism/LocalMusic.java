@@ -334,6 +334,7 @@ final class LocalMusic {
     static void play(List<Player.Track> list, int idx, String sourceUri, String sourceTitle) {
         if (list.isEmpty()) return;
         UnifiedPlaylist.clearActive();
+        Player.clearOverrideRemote();
         // switching from Spotify / YouTube Music: pause them so two engines never play together
         if (!Player.local() && !Player.ytm() && Player.playing && Spotify.loggedIn()) Spotify.send("PUT", "/me/player/pause", null, null);
         YouTubeMusic.stopForOther();

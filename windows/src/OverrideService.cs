@@ -1,0 +1,698 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+
+namespace PrismPC
+{
+    /// <summary>
+    /// Cross-device Override discovery (UDP 48392 multicast/broadcast) + encrypted TCP handoff
+    /// (AES-256-CBC + HMAC-SHA256) between Prism instances signed into the same Spotify or YouTube Music account.
+    /// </summary>
+    public static class OverrideService
+    {
+        public const int DiscoveryPort = 48392;
+        const string MulticastAddr = "239.255.77.83";
+        const int MaxFrameBytes = 262144;
+        const long MaxSkewMs = 30000;
+
+        static readonly object Sync = new object();
+        static string deviceId = "";
+        static string deviceName = Environment.MachineName;
+        static bool enabled = false;
+        static string activeSource = "";
+        static bool activePlaying = false;
+
+        sealed class DerivedKey
+        {
+            public string RawKey;
+            public string Tag;
+            public byte[] EncKey;
+            public byte[] MacKey;
+        }
+
+        sealed class PeerInfo
+        {
+            public string Id;
+            public string Name;
+            public string Platform;
+            public string Host;
+            public int Port;
+            public string MatchTag;
+            public string Source;
+            public bool Playing;
+            public string Version;
+            public long LastSeenMs;
+        }
+
+        static readonly Dictionary<string, DerivedKey> KeysByTag = new Dictionary<string, DerivedKey>(StringComparer.Ordinal);
+        static readonly Dictionary<string, PeerInfo> Peers = new Dictionary<string, PeerInfo>(StringComparer.Ordinal);
+        static readonly LinkedList<string> NonceQueue = new LinkedList<string>();
+        static readonly HashSet<string> NonceSet = new HashSet<string>(StringComparer.Ordinal);
+        static Dictionary<string, object> lastSnapshot = new Dictionary<string, object>();
+
+        static TcpListener tcpListener;
+        static int tcpPort;
+        static UdpClient udpRx;
+        static volatile bool running;
+        static Timer beaconTimer;
+
+        public static Action<List<Dictionary<string, object>>> OnPeersChanged;
+        public static Action<Dictionary<string, object>> OnIncomingOverride;
+        public static Action<Dictionary<string, object>> OnRemoteControl;
+
+        static long NowMs()
+        {
+            return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+        }
+
+        static void EnsureDeviceId()
+        {
+            if (!string.IsNullOrEmpty(deviceId)) return;
+            string saved = Vault.GetSecret("override_device_id");
+            if (string.IsNullOrEmpty(saved))
+            {
+                byte[] b = new byte[12];
+                using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider()) rng.GetBytes(b);
+                saved = "pc-" + BitConverter.ToString(b).Replace("-", "").ToLowerInvariant();
+                Vault.SetSecret("override_device_id", saved);
+            }
+            deviceId = saved;
+        }
+
+        static byte[] Sha256(string s)
+        {
+            using (SHA256 sha = SHA256.Create()) return sha.ComputeHash(Encoding.UTF8.GetBytes(s));
+        }
+
+        static DerivedKey DeriveKey(string rawKey)
+        {
+            string k = (rawKey ?? "").Trim();
+            if (string.IsNullOrEmpty(k)) return null;
+            byte[] tagHash = Sha256("prism-override-tag-v1|" + k);
+            string tag = BitConverter.ToString(tagHash, 0, 8).Replace("-", "").ToLowerInvariant();
+            return new DerivedKey
+            {
+                RawKey = k,
+                Tag = tag,
+                EncKey = Sha256("prism-override-enc-v1|" + k),
+                MacKey = Sha256("prism-override-mac-v1|" + k)
+            };
+        }
+
+        static bool ConstantTimeEquals(byte[] a, byte[] b)
+        {
+            if (a == null || b == null) return false;
+            int diff = a.Length ^ b.Length;
+            int n = Math.Min(a.Length, b.Length);
+            for (int i = 0; i < n; i++) diff |= a[i] ^ b[i];
+            return diff == 0;
+        }
+
+        static string NewHexNonce(int bytes)
+        {
+            byte[] b = new byte[bytes];
+            using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider()) rng.GetBytes(b);
+            return BitConverter.ToString(b).Replace("-", "").ToLowerInvariant();
+        }
+
+        static bool AcceptReplay(long ts, string nonce)
+        {
+            if (string.IsNullOrEmpty(nonce) || nonce.Length < 8) return false;
+            if (Math.Abs(NowMs() - ts) > MaxSkewMs) return false;
+            lock (Sync)
+            {
+                if (NonceSet.Contains(nonce)) return false;
+                NonceSet.Add(nonce);
+                NonceQueue.AddLast(nonce);
+                while (NonceQueue.Count > 128)
+                {
+                    string old = NonceQueue.First.Value;
+                    NonceQueue.RemoveFirst();
+                    NonceSet.Remove(old);
+                }
+                return true;
+            }
+        }
+
+        static string EncryptEnvelope(DerivedKey dk, Dictionary<string, object> payload)
+        {
+            string json = Json.Stringify(payload);
+            byte[] plain = Encoding.UTF8.GetBytes(json);
+            byte[] iv = new byte[16];
+            using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider()) rng.GetBytes(iv);
+            byte[] cipher;
+            using (AesManaged aes = new AesManaged())
+            {
+                aes.KeySize = 256;
+                aes.Mode = CipherMode.CBC;
+                aes.Padding = PaddingMode.PKCS7;
+                aes.Key = dk.EncKey;
+                aes.IV = iv;
+                using (ICryptoTransform enc = aes.CreateEncryptor())
+                    cipher = enc.TransformFinalBlock(plain, 0, plain.Length);
+            }
+            string ivB64 = Convert.ToBase64String(iv);
+            string ctB64 = Convert.ToBase64String(cipher);
+            string macInput = dk.Tag + "|" + ivB64 + "|" + ctB64;
+            byte[] macBytes;
+            using (HMACSHA256 hmac = new HMACSHA256(dk.MacKey))
+                macBytes = hmac.ComputeHash(Encoding.UTF8.GetBytes(macInput));
+
+            Dictionary<string, object> env = new Dictionary<string, object>
+            {
+                { "tag", dk.Tag },
+                { "iv", ivB64 },
+                { "ct", ctB64 },
+                { "mac", Convert.ToBase64String(macBytes) }
+            };
+            return Json.Stringify(env);
+        }
+
+        static Dictionary<string, object> DecryptEnvelope(string rawEnvJson, out DerivedKey usedKey)
+        {
+            usedKey = null;
+            Dictionary<string, object> env = Json.Parse(rawEnvJson);
+            string tag = Json.Str(env, "tag");
+            string ivB64 = Json.Str(env, "iv");
+            string ctB64 = Json.Str(env, "ct");
+            string macB64 = Json.Str(env, "mac");
+            if (string.IsNullOrEmpty(tag) || string.IsNullOrEmpty(ivB64) || string.IsNullOrEmpty(ctB64) || string.IsNullOrEmpty(macB64))
+                return null;
+
+            DerivedKey dk;
+            lock (Sync)
+            {
+                if (!KeysByTag.TryGetValue(tag, out dk)) return null;
+            }
+            byte[] expectedMac;
+            using (HMACSHA256 hmac = new HMACSHA256(dk.MacKey))
+                expectedMac = hmac.ComputeHash(Encoding.UTF8.GetBytes(tag + "|" + ivB64 + "|" + ctB64));
+            byte[] gotMac = Convert.FromBase64String(macB64);
+            if (!ConstantTimeEquals(expectedMac, gotMac)) return null;
+
+            byte[] iv = Convert.FromBase64String(ivB64);
+            byte[] ct = Convert.FromBase64String(ctB64);
+            byte[] plain;
+            using (AesManaged aes = new AesManaged())
+            {
+                aes.KeySize = 256;
+                aes.Mode = CipherMode.CBC;
+                aes.Padding = PaddingMode.PKCS7;
+                aes.Key = dk.EncKey;
+                aes.IV = iv;
+                using (ICryptoTransform dec = aes.CreateDecryptor())
+                    plain = dec.TransformFinalBlock(ct, 0, ct.Length);
+            }
+            Dictionary<string, object> inner = Json.Parse(Encoding.UTF8.GetString(plain));
+            long ts = Json.Long(inner, "ts");
+            string nonce = Json.Str(inner, "nonce");
+            if (!AcceptReplay(ts, nonce)) return null;
+            usedKey = dk;
+            return inner;
+        }
+
+        public static void Configure(bool isEnabled, ArrayList accountKeys, string devName, string src, bool playing)
+        {
+            EnsureDeviceId();
+            bool shouldRun = false;
+            bool clearPeers = false;
+            lock (Sync)
+            {
+                enabled = isEnabled;
+                if (!string.IsNullOrEmpty(devName)) deviceName = devName.Trim();
+                activeSource = src ?? "";
+                activePlaying = playing;
+                KeysByTag.Clear();
+                if (accountKeys != null)
+                {
+                    foreach (object item in accountKeys)
+                    {
+                        DerivedKey dk = DeriveKey(Convert.ToString(item));
+                        if (dk != null) KeysByTag[dk.Tag] = dk;
+                    }
+                }
+                shouldRun = enabled && KeysByTag.Count > 0;
+                if (!shouldRun)
+                {
+                    clearPeers = Peers.Count > 0;
+                    Peers.Clear();
+                }
+            }
+            if (shouldRun) StartListeners();
+            else Stop();
+            if (clearPeers) NotifyPeersChanged();
+        }
+
+        public static void UpdateSnapshot(Dictionary<string, object> snap)
+        {
+            lock (Sync)
+            {
+                lastSnapshot = snap ?? new Dictionary<string, object>();
+                activeSource = Json.Str(lastSnapshot, "source");
+                activePlaying = Json.Bool(lastSnapshot, "playing");
+            }
+        }
+
+        public static Dictionary<string, object> SelfInfo()
+        {
+            EnsureDeviceId();
+            List<string> tags = new List<string>();
+            bool isEn;
+            int port;
+            lock (Sync)
+            {
+                isEn = enabled;
+                port = tcpPort;
+                tags.AddRange(KeysByTag.Keys);
+            }
+            return new Dictionary<string, object>
+            {
+                { "id", deviceId },
+                { "name", deviceName },
+                { "port", port },
+                { "enabled", isEn },
+                { "running", running },
+                { "tags", tags }
+            };
+        }
+
+        public static List<Dictionary<string, object>> GetPeers()
+        {
+            long cutoff = NowMs() - 12000;
+            bool removed = false;
+            List<Dictionary<string, object>> outList = new List<Dictionary<string, object>>();
+            lock (Sync)
+            {
+                List<string> dead = new List<string>();
+                foreach (KeyValuePair<string, PeerInfo> kv in Peers)
+                {
+                    if (kv.Value.LastSeenMs < cutoff) dead.Add(kv.Key);
+                }
+                foreach (string k in dead) { Peers.Remove(k); removed = true; }
+                foreach (PeerInfo p in Peers.Values)
+                {
+                    outList.Add(new Dictionary<string, object>
+                    {
+                        { "id", p.Id },
+                        { "name", p.Name },
+                        { "platform", p.Platform },
+                        { "host", p.Host },
+                        { "port", p.Port },
+                        { "acctTag", p.MatchTag },
+                        { "source", p.Source },
+                        { "playing", p.Playing },
+                        { "version", p.Version }
+                    });
+                }
+            }
+            if (removed) NotifyPeersChanged();
+            return outList;
+        }
+
+        static void NotifyPeersChanged()
+        {
+            Action<List<Dictionary<string, object>>> cb = OnPeersChanged;
+            if (cb != null)
+            {
+                try { cb(GetPeers()); } catch { }
+            }
+        }
+
+        static void StartListeners()
+        {
+            if (running) { SendBeacon(); return; }
+            lock (Sync)
+            {
+                if (running) return;
+                running = true;
+                try
+                {
+                    tcpListener = new TcpListener(IPAddress.Any, 0);
+                    tcpListener.Start();
+                    tcpPort = ((IPEndPoint)tcpListener.LocalEndpoint).Port;
+                    Thread tt = new Thread(TcpAcceptLoop) { IsBackground = true };
+                    tt.Start();
+                }
+                catch
+                {
+                    running = false;
+                    return;
+                }
+
+                try
+                {
+                    udpRx = new UdpClient();
+                    udpRx.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                    udpRx.Client.Bind(new IPEndPoint(IPAddress.Any, DiscoveryPort));
+                    try { udpRx.JoinMulticastGroup(IPAddress.Parse(MulticastAddr)); } catch { }
+                    Thread ut = new Thread(UdpListenLoop) { IsBackground = true };
+                    ut.Start();
+                }
+                catch { }
+
+                beaconTimer = new Timer(delegate
+                {
+                    if (!running) return;
+                    SendBeacon();
+                    GetPeers(); // prunes expired peers
+                }, null, 250, 3500);
+            }
+        }
+
+        public static void Stop()
+        {
+            running = false;
+            lock (Sync)
+            {
+                try { if (beaconTimer != null) beaconTimer.Dispose(); } catch { }
+                beaconTimer = null;
+                try { if (tcpListener != null) tcpListener.Stop(); } catch { }
+                tcpListener = null;
+                tcpPort = 0;
+                try { if (udpRx != null) udpRx.Close(); } catch { }
+                udpRx = null;
+            }
+        }
+
+        public static void Probe()
+        {
+            if (!running) return;
+            EnsureDeviceId();
+            string msg = Json.Stringify(new Dictionary<string, object> { { "t", "p" }, { "id", deviceId } });
+            BroadcastUdp(Encoding.UTF8.GetBytes(msg));
+            SendBeacon();
+        }
+
+        static void SendBeacon()
+        {
+            if (!running || tcpPort <= 0) return;
+            EnsureDeviceId();
+            List<string> tags;
+            string nm, src;
+            bool pl;
+            lock (Sync)
+            {
+                if (!enabled || KeysByTag.Count == 0) return;
+                tags = new List<string>(KeysByTag.Keys);
+                nm = deviceName;
+                src = activeSource;
+                pl = activePlaying;
+            }
+            string json = Json.Stringify(new Dictionary<string, object>
+            {
+                { "t", "b" },
+                { "id", deviceId },
+                { "name", nm },
+                { "plat", "windows" },
+                { "port", tcpPort },
+                { "tags", tags },
+                { "src", src },
+                { "playing", pl },
+                { "ver", AppInfo.Version }
+            });
+            byte[] bytes = Encoding.UTF8.GetBytes(json);
+            if (bytes.Length <= 1024) BroadcastUdp(bytes);
+        }
+
+        static void BroadcastUdp(byte[] bytes)
+        {
+            try
+            {
+                using (UdpClient tx = new UdpClient())
+                {
+                    tx.EnableBroadcast = true;
+                    try { tx.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Parse(MulticastAddr), DiscoveryPort)); } catch { }
+                    try { tx.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Broadcast, DiscoveryPort)); } catch { }
+                    try
+                    {
+                        foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+                        {
+                            if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                            foreach (UnicastIPAddressInformation ua in ni.GetIPProperties().UnicastAddresses)
+                            {
+                                if (ua.Address.AddressFamily != AddressFamily.InterNetwork || ua.IPv4Mask == null) continue;
+                                byte[] ipB = ua.Address.GetAddressBytes();
+                                byte[] maskB = ua.IPv4Mask.GetAddressBytes();
+                                byte[] bc = new byte[4];
+                                for (int i = 0; i < 4; i++) bc[i] = (byte)(ipB[i] | (maskB[i] ^ 255));
+                                try { tx.Send(bytes, bytes.Length, new IPEndPoint(new IPAddress(bc), DiscoveryPort)); } catch { }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+
+        static void UdpListenLoop()
+        {
+            while (running && udpRx != null)
+            {
+                try
+                {
+                    IPEndPoint remote = new IPEndPoint(IPAddress.Any, 0);
+                    byte[] data = udpRx.Receive(ref remote);
+                    if (data == null || data.Length == 0 || data.Length > 2048) continue;
+                    string s = Encoding.UTF8.GetString(data);
+                    Dictionary<string, object> msg = Json.Parse(s);
+                    string t = Json.Str(msg, "t");
+                    string pid = Json.Str(msg, "id");
+                    if (string.IsNullOrEmpty(pid) || pid == deviceId) continue;
+
+                    if (t == "p")
+                    {
+                        SendBeacon();
+                        continue;
+                    }
+                    if (t != "b") continue;
+
+                    int pPort = Json.Int(msg, "port");
+                    if (pPort <= 0 || pPort > 65535) continue;
+                    ArrayList pTags = Json.Arr(msg, "tags");
+                    string matchTag = null;
+                    lock (Sync)
+                    {
+                        if (!enabled) continue;
+                        foreach (object tk in pTags)
+                        {
+                            string tagStr = Convert.ToString(tk);
+                            if (!string.IsNullOrEmpty(tagStr) && KeysByTag.ContainsKey(tagStr))
+                            {
+                                matchTag = tagStr;
+                                break;
+                            }
+                        }
+                    }
+                    if (matchTag == null) continue;
+
+                    bool changed = false;
+                    lock (Sync)
+                    {
+                        PeerInfo existing;
+                        if (!Peers.TryGetValue(pid, out existing))
+                        {
+                            existing = new PeerInfo { Id = pid };
+                            Peers[pid] = existing;
+                            changed = true;
+                        }
+                        string nm = Json.Str(msg, "name", "Prism");
+                        string plat = Json.Str(msg, "plat", "android");
+                        string host = remote.Address.ToString();
+                        string src = Json.Str(msg, "src");
+                        bool pl = Json.Bool(msg, "playing");
+                        if (existing.Name != nm || existing.Host != host || existing.Port != pPort || existing.Source != src || existing.Playing != pl)
+                            changed = true;
+                        existing.Name = nm;
+                        existing.Platform = plat;
+                        existing.Host = host;
+                        existing.Port = pPort;
+                        existing.MatchTag = matchTag;
+                        existing.Source = src;
+                        existing.Playing = pl;
+                        existing.Version = Json.Str(msg, "ver");
+                        existing.LastSeenMs = NowMs();
+                    }
+                    if (changed) NotifyPeersChanged();
+                }
+                catch
+                {
+                    if (!running) break;
+                    Thread.Sleep(150);
+                }
+            }
+        }
+
+        static void TcpAcceptLoop()
+        {
+            while (running && tcpListener != null)
+            {
+                try
+                {
+                    TcpClient cl = tcpListener.AcceptTcpClient();
+                    ThreadPool.QueueUserWorkItem(delegate { HandleTcpClient(cl); });
+                }
+                catch
+                {
+                    if (!running) break;
+                    Thread.Sleep(100);
+                }
+            }
+        }
+
+        static string ReadFrame(NetworkStream ns)
+        {
+            byte[] lenBuf = ReadExact(ns, 4);
+            if (lenBuf == null) return null;
+            int len = (lenBuf[0] << 24) | (lenBuf[1] << 16) | (lenBuf[2] << 8) | lenBuf[3];
+            if (len <= 0 || len > MaxFrameBytes) return null;
+            byte[] body = ReadExact(ns, len);
+            return body == null ? null : Encoding.UTF8.GetString(body);
+        }
+
+        static void WriteFrame(NetworkStream ns, string text)
+        {
+            byte[] b = Encoding.UTF8.GetBytes(text ?? "{}");
+            byte[] hdr = new byte[4];
+            hdr[0] = (byte)((b.Length >> 24) & 0xFF);
+            hdr[1] = (byte)((b.Length >> 16) & 0xFF);
+            hdr[2] = (byte)((b.Length >> 8) & 0xFF);
+            hdr[3] = (byte)(b.Length & 0xFF);
+            ns.Write(hdr, 0, 4);
+            ns.Write(b, 0, b.Length);
+            ns.Flush();
+        }
+
+        static byte[] ReadExact(NetworkStream ns, int count)
+        {
+            byte[] buf = new byte[count];
+            int off = 0;
+            while (off < count)
+            {
+                int n = ns.Read(buf, off, count - off);
+                if (n <= 0) return null;
+                off += n;
+            }
+            return buf;
+        }
+
+        static void HandleTcpClient(TcpClient client)
+        {
+            using (client)
+            {
+                try
+                {
+                    client.ReceiveTimeout = 6000;
+                    client.SendTimeout = 6000;
+                    NetworkStream ns = client.GetStream();
+                    bool isEn;
+                    lock (Sync) { isEn = enabled; }
+                    if (!isEn) return;
+
+                    string raw = ReadFrame(ns);
+                    if (string.IsNullOrEmpty(raw)) return;
+                    DerivedKey dk;
+                    Dictionary<string, object> msg = DecryptEnvelope(raw, out dk);
+                    if (msg == null || dk == null) return;
+
+                    string cmd = Json.Str(msg, "cmd");
+                    Dictionary<string, object> resp = new Dictionary<string, object>
+                    {
+                        { "ok", true },
+                        { "ts", NowMs() },
+                        { "nonce", NewHexNonce(12) },
+                        { "deviceName", deviceName },
+                        { "deviceId", deviceId },
+                        { "platform", "windows" }
+                    };
+
+                    if (cmd == "override")
+                    {
+                        string src = Json.Str(msg, "source");
+                        if (src != "spotify" && src != "ytm") return;
+                        Dictionary<string, object> fwd = new Dictionary<string, object>(msg);
+                        fwd["senderHost"] = ((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString();
+                        fwd["acctTag"] = dk.Tag;
+                        Action<Dictionary<string, object>> cb = OnIncomingOverride;
+                        if (cb != null) cb(fwd);
+                    }
+                    else if (cmd == "control")
+                    {
+                        string act = Json.Str(msg, "action");
+                        if (act == "reclaim")
+                        {
+                            lock (Sync)
+                            {
+                                foreach (KeyValuePair<string, object> kv in lastSnapshot)
+                                    resp[kv.Key] = kv.Value;
+                            }
+                        }
+                        Dictionary<string, object> fwd = new Dictionary<string, object>(msg);
+                        fwd["acctTag"] = dk.Tag;
+                        Action<Dictionary<string, object>> cb = OnRemoteControl;
+                        if (cb != null) cb(fwd);
+                    }
+                    else
+                    {
+                        resp["ok"] = false;
+                        resp["error"] = "Unknown command";
+                    }
+
+                    WriteFrame(ns, EncryptEnvelope(dk, resp));
+                }
+                catch { }
+            }
+        }
+
+        public static Dictionary<string, object> SendPayload(string host, int port, string acctTag, Dictionary<string, object> payload)
+        {
+            EnsureDeviceId();
+            if (string.IsNullOrEmpty(host) || port <= 0 || port > 65535)
+                throw new ApiException("잘못된 기기 주소");
+
+            DerivedKey dk;
+            lock (Sync)
+            {
+                if (!enabled) throw new ApiException("오버라이드가 꺼져 있어요");
+                if (string.IsNullOrEmpty(acctTag) || !KeysByTag.TryGetValue(acctTag, out dk))
+                    throw new ApiException("계정 인증 키가 일치하지 않아요");
+            }
+
+            Dictionary<string, object> body = payload != null ? new Dictionary<string, object>(payload) : new Dictionary<string, object>();
+            body["v"] = 1;
+            body["ts"] = NowMs();
+            body["nonce"] = NewHexNonce(12);
+            body["senderId"] = deviceId;
+            body["senderName"] = deviceName;
+            body["senderPlatform"] = "windows";
+            lock (Sync) { if (tcpPort > 0) body["senderPort"] = tcpPort; }
+
+            string env = EncryptEnvelope(dk, body);
+            using (TcpClient cl = new TcpClient())
+            {
+                IAsyncResult ar = cl.BeginConnect(host, port, null, null);
+                if (!ar.AsyncWaitHandle.WaitOne(3500))
+                    throw new ApiException("대상 기기에 연결하지 못했어요");
+                cl.EndConnect(ar);
+                cl.ReceiveTimeout = 5000;
+                cl.SendTimeout = 5000;
+                NetworkStream ns = cl.GetStream();
+                WriteFrame(ns, env);
+                string rawResp = ReadFrame(ns);
+                if (string.IsNullOrEmpty(rawResp))
+                    throw new ApiException("응답이 없어요");
+                DerivedKey rdk;
+                Dictionary<string, object> dec = DecryptEnvelope(rawResp, out rdk);
+                if (dec == null) throw new ApiException("응답 서명 검증 실패");
+                return dec;
+            }
+        }
+    }
+}

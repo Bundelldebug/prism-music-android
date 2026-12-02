@@ -341,9 +341,9 @@
     <string name="artist_releases_partial">일부 발매만 표시됨 (%1$s) · 탭하여 전체 불러오기</string>
     <string name="set_app_icon">앱 아이콘</string>
     <string name="app_icon_classic">클래식 프리즘</string>
-    <string name="app_icon_neon">옵시디언 네온</string>
-    <string name="app_icon_bloom">스펙트럼 블룸</string>
-    <string name="app_icon_note">기본 클래식 프리즘 아이콘과 부드러운 무지개 그라데이션 아이콘(옵시디언 네온 프레임·전방향 스펙트럼 블룸) 중 선택할 수 있어요.</string>
+    <string name="app_icon_neon">네온</string>
+    <string name="app_icon_bloom">블룸</string>
+    <string name="app_icon_note">클래식 프리즘, 네온, 블룸 중 원하는 앱 아이콘을 선택할 수 있어요.</string>
     <string name="app_icon_changed">앱 아이콘을 바꿨어요. 홈 화면에 반영되기까지 잠시 걸릴 수 있어요.</string>
     <string name="lyrics_namuwiki">나무위키 가사 최우선 사용</string>
     <string name="lyrics_namuwiki_note">나무위키: 기본은 꺼짐이에요. 켜면 그 곡의 문서(제목이 곡명이고 본문에 가수·작사/작곡이 있는 문서)만 써요. 다른 제공처에 가사가 없을 때 대신 보여주고, 같은 곡의 싱크 가사에는 나무위키의 한국어 번역을 입혀요. 나무위키를 가장 먼저 쓰려면 위의 \"가사 우선 제공처\"에서 고르세요.</string>
@@ -502,7 +502,16 @@
     <string name="upl_sync_note">Spotify · YouTube Music · 로컬 혼합 플레이리스트는 계정 서버가 서로 다르므로 JSON 백업 파일을 클라우드 드라이브(Google Drive 등)나 Quick Share로 공유해 여러 기기에서 가져오면 안전하게 합칠 수 있어요.</string>
     <string name="rate_limit_wait">Spotify 요청 제한 해제까지 %1$d초 남았어요</string>
     <string name="aod_output">출력 기기</string>
-    <string name="widget_prism_desc">프리즘 애플 리퀴드 글래스 플레이어 및 다음 재생 위젯</string>
+    <string name="widget_prism_desc">프리즘 플레이어 및 다음 재생 위젯</string>
     <string name="widget_up_next">다음 재생</string>
     <string name="widget_empty">터치하여 음악 재생</string>
+    <string name="override_group">기기 간 이어듣기</string>
+    <string name="override_title">오버라이드</string>
+    <string name="override_note">같은 계정에 로그인된 다른 기기의 프리즘으로 현재 스트리밍 음악과 대기열을 보낼 수 있어요.</string>
+    <string name="override_section">오버라이드 (같은 계정 프리즘)</string>
+    <string name="override_sending">%1$s으로 오버라이드</string>
+    <string name="override_received">%1$s에서 오버라이드됨</string>
+    <string name="override_reclaim">이 기기로 되돌리기</string>
+    <string name="override_reclaimed">이 기기로 재생을 되돌렸어요</string>
+    <string name="override_failed">오버라이드를 보내지 못했어요</string>
 </resources>

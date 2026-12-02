@@ -121,11 +121,27 @@ final class AudioInfo {
 
     static int deviceIconForName(String name, boolean isBt, boolean isUsbDac, boolean isWired) {
         String n = name == null ? "" : name.toLowerCase(Locale.US);
-        // Apple AirPods series
+
+        // Desktop DACs & Monitors & Speakers (Image-1 hardware catalog)
+        if (n.contains("fiio k11") || (n.contains("fiio") && n.contains("k11"))) return Icons.FIIO_K11;
+        if (n.contains("fiio k7") || (n.contains("fiio") && n.contains("k7"))) return Icons.FIIO_K7;
+        if (n.contains("zen dac") || n.contains("ifi ") || n.contains("ifi-")) return Icons.IFI_ZEN_DAC;
+        if (n.contains("dx3") || n.contains("topping")) return Icons.TOPPING_DX3;
+        if (n.contains("pebble nova")) return Icons.CREATIVE_PEBBLE_NOVA;
+        if (n.contains("pebble se") || n.contains("pebble pro") || n.contains("pebble x")) return Icons.CREATIVE_PEBBLE_RGB;
+        if (n.contains("pebble")) return Icons.CREATIVE_PEBBLE;
+        if (n.contains("g2000")) return Icons.EDIFIER_G2000;
+        if (n.contains("r1700") || n.contains("r1850") || n.contains("r2000")) return Icons.EDIFIER_ANGLED;
+        if (n.contains("mr3") || n.contains("mr4") || n.contains("mr5") || n.contains("m60")) return Icons.EDIFIER_MONITOR;
+        if (n.contains("r1280") || n.contains("edifier")) return Icons.EDIFIER_CLASSIC;
+        if (n.contains("display audio") || n.contains("displayport") || n.contains("hdmi")) return Icons.DISPLAY_AUDIO;
+
+        // Apple AirPods series (including AirPods 5 / Max 2)
         if (n.contains("airpods max") || n.contains("에어팟 맥스")) return Icons.AIRPODS_MAX;
         if (n.contains("airpods pro") || n.contains("에어팟 프로")) return Icons.AIRPODS_PRO;
-        if (n.contains("airpods 3") || n.contains("airpods 4") || n.contains("airpods (3") || n.contains("airpods (4")
-                || n.contains("에어팟 3") || n.contains("에어팟 4")) {
+        if (n.contains("airpods 3") || n.contains("airpods 4") || n.contains("airpods 5")
+                || n.contains("airpods (3") || n.contains("airpods (4") || n.contains("airpods (5")
+                || n.contains("에어팟 3") || n.contains("에어팟 4") || n.contains("에어팟 5")) {
             return Icons.AIRPODS_GEN3;
         }
         if (n.contains("airpods") || n.contains("에어팟")) return Icons.AIRPODS_CLASSIC;
@@ -288,13 +304,16 @@ final class AudioInfo {
                 || n.contains("헤드폰") || n.contains("헤드셋")) {
             return Icons.HEADPHONES;
         }
+        if (n.contains("earphone") || n.contains("iem") || n.contains("이어폰")) {
+            return Icons.EARPHONES;
+        }
         if (n.contains("earbuds") || n.contains("pixel buds") || n.contains("nothing ear")
                 || n.contains("ear (") || n.contains("jabra") || n.contains("az80") || n.contains("az60")
                 || n.contains("liberty") || n.contains("pods")
-                || n.contains("buds") || n.contains("earphone") || n.contains("iem") || n.contains("tws")
-                || n.contains("이어폰") || n.contains("이어버드")) {
+                || n.contains("buds") || n.contains("tws") || n.contains("이어버드")) {
             return Icons.EARBUDS;
         }
+        if (n.contains("speaker") || n.contains("스피커")) return Icons.SPEAKERS;
         if (isUsbDac) return Icons.DAC;
         if (isWired) return Icons.HEADPHONES;
         if (isBt) return Icons.EARBUDS;

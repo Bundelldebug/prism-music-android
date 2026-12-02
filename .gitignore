@@ -8,7 +8,8 @@ dist/
 toolchain.path
 # generated test screenshots / caches
 tests/ui/output/
-tests/ui/.cache/# local work notes (contain local paths)
+tests/ui/.cache/
+# local work notes (contain local paths)
 *Readme.txt
 # never publish screen recordings or videos
 *.mp4
@@ -17,3 +18,11 @@ tests/ui/.cache/# local work notes (contain local paths)
 *.webm
 *.avi
 Screen_Recording_*
+# Windows PC build outputs
+windows/dist/
+windows/build/
+windows/obj/
+windows/bin/
+windows/*.exe
+windows/*.zip
+windows/*.pdb

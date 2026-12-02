@@ -1,0 +1,175 @@
+/* ==========================================================================
+   Prism PC Cross-Platform Unified Playlists (unified.js)
+   Exact circular platform icon badges matching Prism Android 98_unified_playlist_detail.png
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var playlists = [];
+
+  function load() {
+    return window.Bridge.invoke('store.read', { name: 'unified_playlists', fallback: '[]' }).then(function (raw) {
+      try {
+        var arr = JSON.parse(raw || '[]');
+        if (Array.isArray(arr)) playlists = arr;
+      } catch (_) { playlists = []; }
+      window.Bridge.emit('unified.updated');
+      return playlists;
+    }).catch(function () { return playlists; });
+  }
+
+  function save() {
+    window.Bridge.emit('unified.updated');
+    return window.Bridge.invoke('store.write', {
+      name: 'unified_playlists',
+      data: JSON.stringify(playlists)
+    }).catch(function () {});
+  }
+
+  function create(name, desc) {
+    var pl = {
+      id: 'unified_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      name: String(name || '새 공용 플레이리스트').trim(),
+      desc: String(desc || '').trim(),
+      createdAt: Date.now(),
+      tracks: []
+    };
+    playlists.unshift(pl);
+    save();
+    return pl;
+  }
+
+  function get(id) { return playlists.find(function (p) { return p.id === id; }) || null; }
+
+  function rename(id, name, desc) {
+    var pl = get(id);
+    if (!pl) return false;
+    pl.name = String(name || pl.name).trim();
+    if (desc !== undefined) pl.desc = String(desc).trim();
+    save();
+    return true;
+  }
+
+  function remove(id) {
+    var idx = playlists.findIndex(function (p) { return p.id === id; });
+    if (idx < 0) return false;
+    playlists.splice(idx, 1);
+    save();
+    return true;
+  }
+
+  function addTrack(id, track) {
+    var pl = get(id);
+    if (!pl || !track) return false;
+    if (pl.tracks.some(function (t) { return t.id === track.id; })) {
+      window.Bridge.toast('이미 플레이리스트에 있는 곡이에요');
+      return false;
+    }
+    pl.tracks.push({
+      id: track.id,
+      rawId: track.rawId || '',
+      uri: track.uri || '',
+      source: track.source || 'local',
+      title: track.title || '',
+      artist: track.artist || '',
+      artistId: track.artistId || '',
+      album: track.album || '',
+      albumId: track.albumId || '',
+      art: track.art || '',
+      duration: Number(track.duration || 0),
+      codec: track.codec || '',
+      bits: track.bits || 16,
+      sampleRate: track.sampleRate || 44100,
+      bitrate: track.bitrate || 0,
+      lossless: !!track.lossless
+    });
+    save();
+    window.Bridge.toast('"' + pl.name + '"에 추가했어요');
+    return true;
+  }
+
+  function removeTrack(id, index) {
+    var pl = get(id);
+    if (!pl || index < 0 || index >= pl.tracks.length) return false;
+    pl.tracks.splice(index, 1);
+    save();
+    return true;
+  }
+
+  function moveTrack(id, fromIdx, toIdx) {
+    var pl = get(id);
+    if (!pl || fromIdx < 0 || fromIdx >= pl.tracks.length || toIdx < 0 || toIdx >= pl.tracks.length) return false;
+    var item = pl.tracks.splice(fromIdx, 1)[0];
+    pl.tracks.splice(toIdx, 0, item);
+    save();
+    return true;
+  }
+
+  function openAddSheet(track) {
+    if (!track) return;
+    window.Glass.sheet('공용 플레이리스트에 추가', function (body, close) {
+      var createRow = document.createElement('div');
+      createRow.style.display = 'flex';
+      createRow.style.gap = '8px';
+      createRow.style.marginBottom = '12px';
+      var inp = document.createElement('input');
+      inp.className = 'field-input';
+      inp.placeholder = '새 공용 플레이리스트 이름';
+      var addBtn = document.createElement('button');
+      addBtn.className = 'btn btn-primary';
+      addBtn.textContent = '만들기';
+      addBtn.onclick = function () {
+        var nm = inp.value.trim();
+        if (!nm) return;
+        var pl = create(nm, '');
+        addTrack(pl.id, track);
+        close();
+      };
+      createRow.appendChild(inp);
+      createRow.appendChild(addBtn);
+      body.appendChild(createRow);
+
+      var listWrap = document.createElement('div');
+      listWrap.style.display = 'flex';
+      listWrap.style.flexDirection = 'column';
+      listWrap.style.gap = '6px';
+      if (!playlists.length) {
+        listWrap.innerHTML = '<div style="font-size:13px;color:var(--fg-2);padding:8px 2px">위에서 새 공용 플레이리스트를 만들어 보세요.</div>';
+      } else {
+        playlists.forEach(function (pl) {
+          var row = document.createElement('button');
+          row.className = 't-row';
+          row.style.width = '100%';
+          row.style.textAlign = 'left';
+          row.innerHTML = '<div class="t-art">' + (pl.tracks[0] && pl.tracks[0].art ? '<img src="' + window.Bridge.escapeHtml(pl.tracks[0].art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('unified') + '</div>') + '</div>'
+            + '<div class="t-meta"><div class="t-title">' + window.Bridge.escapeHtml(pl.name) + '</div>'
+            + '<div class="t-sub">' + pl.tracks.length + '곡</div></div>';
+          row.onclick = function () { addTrack(pl.id, track); close(); };
+          listWrap.appendChild(row);
+        });
+      }
+      body.appendChild(listWrap);
+    });
+  }
+
+  // Exact circular colored platform icon badge (98_unified_playlist_detail.png)
+  function badgeHtml(source) {
+    if (source === 'spotify') return '<span class="src-dot src-spotify" title="Spotify">' + window.Icons.svg('spotify') + '</span>';
+    if (source === 'ytm') return '<span class="src-dot src-ytm" title="YouTube Music">' + window.Icons.svg('ytm') + '</span>';
+    return '<span class="src-dot src-local" title="기기 음악">' + window.Icons.svg('music') + '</span>';
+  }
+
+  window.Unified = {
+    load: load,
+    create: create,
+    get: get,
+    rename: rename,
+    remove: remove,
+    addTrack: addTrack,
+    removeTrack: removeTrack,
+    moveTrack: moveTrack,
+    openAddSheet: openAddSheet,
+    badgeHtml: badgeHtml,
+    get list() { return playlists; }
+  };
+})();

@@ -55,6 +55,7 @@ final class YouTubeMusic {
     static final String API_BASE = "https://music.youtube.com/youtubei/v1/";
     private static final String PREF_COOKIE = "ytm_cookie";
     private static final String PREF_ACCOUNT = "ytm_account";
+    private static final String PREF_ACCOUNT_HANDLE = "ytm_account_handle";
     static final String PREF_ADBLOCK = "ytm_adblock";
 
     static boolean adBlockEnabled(Context c) {
@@ -194,10 +195,59 @@ final class YouTubeMusic {
         return lbl.isEmpty() ? (signedIn(ctx) ? ctx.getString(R.string.ytm_signed_in) : "") : lbl;
     }
 
+    static String accountHandle(Context c) {
+        Context ctx = c != null ? c : app;
+        if (ctx == null || !signedIn(ctx)) return "";
+        return MainActivity.prefs(ctx).getString(PREF_ACCOUNT_HANDLE, "");
+    }
+
+    private static JSONObject findFirstKey(Object node, String target) {
+        if (node instanceof JSONObject) {
+            JSONObject obj = (JSONObject) node;
+            JSONObject hit = obj.optJSONObject(target);
+            if (hit != null) return hit;
+            java.util.Iterator<String> keys = obj.keys();
+            while (keys.hasNext()) {
+                JSONObject sub = findFirstKey(obj.opt(keys.next()), target);
+                if (sub != null) return sub;
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray arr = (JSONArray) node;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject sub = findFirstKey(arr.opt(i), target);
+                if (sub != null) return sub;
+            }
+        }
+        return null;
+    }
+
+    static void refreshAccountHandle(Context c, Runnable done) {
+        Context ctx = c != null ? c : app;
+        if (ctx == null || !signedIn(ctx)) return;
+        IO.execute(() -> {
+            try {
+                JSONObject j = postJson(API_BASE + "account/account_menu?prettyPrint=false",
+                        new JSONObject().put("context", webRemixContext()), null, true);
+                JSONObject hdr = findFirstKey(j, "activeAccountHeaderRenderer");
+                if (hdr != null) {
+                    String handle = extractText(hdr.opt("channelHandle"));
+                    String name = extractText(hdr.opt("accountName"));
+                    String idKey = !handle.isEmpty() ? handle : name;
+                    if (!idKey.isEmpty()) {
+                        SharedPreferences.Editor ed = MainActivity.prefs(ctx).edit().putString(PREF_ACCOUNT_HANDLE, idKey);
+                        if (!name.isEmpty()) ed.putString(PREF_ACCOUNT, name);
+                        ed.apply();
+                        if (done != null) Spotify.MAIN.post(done);
+                    }
+                }
+            } catch (Throwable ignored) {}
+        });
+    }
+
     static void signOut(Context c) {
         Context ctx = c != null ? c : app;
         if (ctx == null) return;
-        MainActivity.prefs(ctx).edit().remove(PREF_COOKIE).remove(PREF_ACCOUNT).apply();
+        MainActivity.prefs(ctx).edit().remove(PREF_COOKIE).remove(PREF_ACCOUNT).remove(PREF_ACCOUNT_HANDLE).apply();
         try {
             CookieManager cm = CookieManager.getInstance();
             cm.removeAllCookies(null);
@@ -240,6 +290,7 @@ final class YouTubeMusic {
                         SecureVault.put(sp, PREF_COOKIE, merged);
                         sp.edit().putString(PREF_ACCOUNT, a.getString(R.string.ytm_signed_in)).apply();
                         stopWeb();
+                        refreshAccountHandle(a, MainActivity::syncOverrideGlobal);
                         if (dlg[0] != null && dlg[0].isShowing()) dlg[0].dismiss();
                         Toast.makeText(a, R.string.ytm_signed_in, Toast.LENGTH_SHORT).show();
                         if (onDone != null) a.runOnUiThread(onDone);
@@ -2222,6 +2273,7 @@ final class YouTubeMusic {
 
     static void play(List<Player.Track> list, int idx, String sourceUri, String sourceTitle) {
         if (list == null || list.isEmpty()) return;
+        Player.clearOverrideRemote();
         UnifiedPlaylist.clearActive();
         if (!Player.local() && !Player.ytm() && Player.playing && Spotify.loggedIn()) {
             Spotify.send("PUT", "/me/player/pause", null, null);
@@ -2374,6 +2426,19 @@ final class YouTubeMusic {
         Player.stamp = SystemClock.elapsedRealtime();
         Player.notifyAll0();
         if (app != null) LocalMusic.PlaybackService.update(app);
+    }
+
+    static void pause() {
+        wantPlaying = false;
+        Player.progress = Player.position();
+        Player.playing = false;
+        Player.stamp = SystemClock.elapsedRealtime();
+        if (web != null) {
+            Spotify.MAIN.post(() -> {
+                if (web != null) web.evaluateJavascript("window.__prismPause&&window.__prismPause();", null);
+            });
+        }
+        sync();
     }
 
     static void toggle() {

@@ -47,7 +47,15 @@ final class Player {
         }
     }
 
+    static final class OverrideTarget {
+        String peerId, peerName, platform, host, acctTag, source;
+        int port;
+    }
+
     static Track track;
+    static OverrideTarget overrideRemote;
+    private static long lastSnapshotPushMs;
+    private static String lastSnapshotKey = "";
     static boolean playing, shuffle, liked, hasDevice;
     static boolean adPlaying, adSkippable;
     static int adRemainSec;
@@ -104,6 +112,253 @@ final class Player {
         for (Runnable r : new ArrayList<>(listeners)) r.run();
         android.content.Context ctx = activity != null ? activity : LocalMusic.app;
         if (ctx != null) PrismWidget.refreshThrottled(ctx);
+        pushOverrideSnapshot();
+    }
+
+    static void clearOverrideRemote() {
+        if (overrideRemote != null) {
+            overrideRemote = null;
+            notifyAll0();
+        }
+    }
+
+    private static JSONObject trackToOverrideJson(Track t) {
+        if (t == null) return null;
+        try {
+            boolean isY = YouTubeMusic.isYtm(t);
+            String raw = isY ? YouTubeMusic.videoIdOf(t.uri != null && t.uri.startsWith("ytm:") ? t.uri : t.id)
+                    : (t.id == null ? "" : t.id.replaceFirst("^sp:", ""));
+            String uri = t.uri != null && !t.uri.isEmpty() ? t.uri : (isY ? ("ytm:" + raw) : ("spotify:track:" + raw));
+            return new JSONObject()
+                    .put("id", isY ? ("ytm:" + raw) : raw)
+                    .put("rawId", raw)
+                    .put("uri", uri)
+                    .put("source", isY ? "ytm" : "spotify")
+                    .put("title", t.name == null ? "" : t.name)
+                    .put("name", t.name == null ? "" : t.name)
+                    .put("artist", t.artist == null ? "" : t.artist)
+                    .put("album", t.album == null ? "" : t.album)
+                    .put("art", t.art == null ? (t.artSmall == null ? "" : t.artSmall) : t.art)
+                    .put("duration", t.duration);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Track trackFromOverrideJson(JSONObject o, String fallbackSource) {
+        if (o == null) return null;
+        String src = o.optString("source", fallbackSource == null ? "" : fallbackSource);
+        boolean isY = "ytm".equals(src);
+        String raw = o.optString("rawId", "");
+        if (raw.isEmpty()) {
+            String oid = o.optString("id", o.optString("uri", ""));
+            raw = isY ? YouTubeMusic.videoIdOf(oid) : oid.replaceFirst("^spotify:track:", "").replaceFirst("^sp:", "");
+        }
+        if (raw.isEmpty()) return null;
+        Track r = new Track();
+        r.id = isY ? ("ytm:" + raw) : raw;
+        r.uri = o.optString("uri", "");
+        if (r.uri.isEmpty()) r.uri = isY ? ("ytm:" + raw) : ("spotify:track:" + raw);
+        String nm = o.optString("name", o.optString("title", ""));
+        r.name = nm.isEmpty() ? "Track" : nm;
+        r.artist = o.optString("artist", "");
+        r.album = o.optString("album", "");
+        r.art = o.optString("art", "");
+        r.artSmall = r.art;
+        r.duration = o.optLong("duration", 0L);
+        return r;
+    }
+
+    private static List<Track> snapshotQueueList() {
+        if (ytm()) return YouTubeMusic.queue;
+        if (!local()) return activeQueue;
+        return java.util.Collections.emptyList();
+    }
+
+    private static void pushOverrideSnapshot() {
+        if (track == null || local()) return;
+        String src = ytm() ? "ytm" : "spotify";
+        String key = (track.id == null ? "" : track.id) + "|" + (playing ? "1" : "0");
+        long now = SystemClock.elapsedRealtime();
+        if (key.equals(lastSnapshotKey) && now - lastSnapshotPushMs < 1800L) return;
+        lastSnapshotKey = key;
+        lastSnapshotPushMs = now;
+        try {
+            JSONArray qArr = new JSONArray();
+            List<Track> srcQ = snapshotQueueList();
+            int curIdx = 0;
+            int lim = Math.min(30, srcQ.size());
+            for (int i = 0; i < lim; i++) {
+                Track x = srcQ.get(i);
+                if (x != null && track.id != null && track.id.equals(x.id)) curIdx = i;
+                JSONObject xo = trackToOverrideJson(x);
+                if (xo != null) qArr.put(xo);
+            }
+            if (qArr.length() == 0) {
+                JSONObject to = trackToOverrideJson(track);
+                if (to != null) qArr.put(to);
+            }
+            JSONObject snap = new JSONObject()
+                    .put("source", src)
+                    .put("track", trackToOverrideJson(track))
+                    .put("queue", qArr)
+                    .put("queueIndex", curIdx)
+                    .put("positionMs", position())
+                    .put("playing", playing);
+            OverrideService.updateSnapshot(snap);
+        } catch (Throwable ignored) {}
+    }
+
+    static void pauseLocalPlaybackOnly() {
+        if (track == null) return;
+        playing = false;
+        if (local()) { LocalMusic.toggle(); }
+        else if (ytm()) { YouTubeMusic.pause(); }
+        else {
+            if (SpotifyWeb.active()) SpotifyWeb.togglePlay();
+            else command("PUT", "/me/player/pause", null, null);
+        }
+        optimistic();
+    }
+
+    static void sendOverride(OverrideService.Peer peer, MainActivity act) {
+        if (peer == null || track == null || local()) {
+            toast(R.string.override_failed);
+            return;
+        }
+        String src = ytm() ? "ytm" : "spotify";
+        try {
+            JSONArray qArr = new JSONArray();
+            List<Track> srcQ = snapshotQueueList();
+            int curIdx = 0;
+            int lim = Math.min(30, srcQ.size());
+            for (int i = 0; i < lim; i++) {
+                Track x = srcQ.get(i);
+                if (x != null && track.id != null && track.id.equals(x.id)) curIdx = i;
+                JSONObject xo = trackToOverrideJson(x);
+                if (xo != null) qArr.put(xo);
+            }
+            if (qArr.length() == 0) {
+                JSONObject to = trackToOverrideJson(track);
+                if (to != null) qArr.put(to);
+            }
+            final String artUrl = track.art;
+            JSONObject payload = new JSONObject()
+                    .put("cmd", "override")
+                    .put("source", src)
+                    .put("track", trackToOverrideJson(track))
+                    .put("queue", qArr)
+                    .put("queueIndex", curIdx)
+                    .put("positionMs", position())
+                    .put("playing", true);
+            OverrideService.sendPayload(peer.host, peer.port, peer.acctTag, payload, (ok, resp, err) -> {
+                if (!ok) {
+                    toast(R.string.override_failed);
+                    return;
+                }
+                String targetName = resp != null ? resp.optString("deviceName", peer.name) : peer.name;
+                if (playing) pauseLocalPlaybackOnly();
+                OverrideTarget t = new OverrideTarget();
+                t.peerId = peer.id;
+                t.peerName = targetName;
+                t.platform = peer.platform;
+                t.host = peer.host;
+                t.port = peer.port;
+                t.acctTag = peer.acctTag;
+                t.source = src;
+                overrideRemote = t;
+                notifyAll0();
+                if (act != null && act.overrideFx != null) act.overrideFx.showSend(targetName, artUrl);
+            });
+        } catch (Throwable ignored) {
+            toast(R.string.override_failed);
+        }
+    }
+
+    static void sendOverrideControl(String action, long arg) {
+        final OverrideTarget tgt = overrideRemote;
+        if (tgt == null) return;
+        try {
+            JSONObject payload = new JSONObject()
+                    .put("cmd", "control")
+                    .put("action", action)
+                    .put("arg", arg);
+            OverrideService.sendPayload(tgt.host, tgt.port, tgt.acctTag, payload, null);
+        } catch (Throwable ignored) {}
+    }
+
+    static void reclaimOverride(MainActivity act) {
+        final OverrideTarget tgt = overrideRemote;
+        if (tgt == null) return;
+        try {
+            JSONObject payload = new JSONObject().put("cmd", "control").put("action", "reclaim");
+            OverrideService.sendPayload(tgt.host, tgt.port, tgt.acctTag, payload, (ok, resp, err) -> {
+                String fromName = tgt.peerName;
+                overrideRemote = null;
+                notifyAll0();
+                if (ok && resp != null && resp.has("track")) {
+                    try { resp.put("senderName", fromName); } catch (Throwable ignored) {}
+                    handleIncomingOverride(act, resp);
+                    toast(R.string.override_reclaimed);
+                } else {
+                    toggle();
+                }
+            });
+        } catch (Throwable ignored) {
+            overrideRemote = null;
+            notifyAll0();
+        }
+    }
+
+    static void handleIncomingOverride(MainActivity act, JSONObject msg) {
+        if (msg == null) return;
+        String src = msg.optString("source");
+        if (!"spotify".equals(src) && !"ytm".equals(src)) return;
+        Track incoming = trackFromOverrideJson(msg.optJSONObject("track"), src);
+        if (incoming == null) return;
+        overrideRemote = null;
+
+        List<Track> qList = new ArrayList<>();
+        JSONArray qa = msg.optJSONArray("queue");
+        if (qa != null) {
+            for (int i = 0; i < qa.length(); i++) {
+                Track qt = trackFromOverrideJson(qa.optJSONObject(i), src);
+                if (qt != null) qList.add(qt);
+            }
+        }
+        if (qList.isEmpty()) qList.add(incoming);
+        int idx = Math.max(0, Math.min(qList.size() - 1, msg.optInt("queueIndex", 0)));
+        final long seekMs = Math.max(0L, msg.optLong("positionMs", 0L));
+        String senderName = msg.optString("senderName", "Prism");
+
+        if ("ytm".equals(src)) {
+            YouTubeMusic.play(qList, idx, "YouTube Music");
+            if (seekMs > 800L) Spotify.MAIN.postDelayed(() -> YouTubeMusic.seek(seekMs), 450L);
+        } else {
+            List<String> uris = new ArrayList<>();
+            for (Track qt : qList) if (qt.uri != null && !qt.uri.isEmpty()) uris.add(qt.uri);
+            if (!uris.isEmpty()) playUris(uris, idx, incoming);
+            if (seekMs > 800L) Spotify.MAIN.postDelayed(() -> seek(seekMs), 650L);
+        }
+        if (!msg.optBoolean("playing", true)) {
+            Spotify.MAIN.postDelayed(() -> { if (playing) toggle(); }, 400L);
+        }
+        if (act != null && act.overrideFx != null) act.overrideFx.showReceive(senderName, incoming.art);
+    }
+
+    static void handleRemoteControl(MainActivity act, JSONObject msg) {
+        if (msg == null) return;
+        String actName = msg.optString("action");
+        if ("pause".equals(actName)) { if (playing) toggle(); }
+        else if ("play".equals(actName)) { if (!playing) toggle(); }
+        else if ("toggle".equals(actName)) toggle();
+        else if ("next".equals(actName)) next();
+        else if ("prev".equals(actName)) prev();
+        else if ("seek".equals(actName)) seek(msg.optLong("arg", 0L));
+        else if ("reclaim".equals(actName)) {
+            if (playing) pauseLocalPlaybackOnly();
+            if (act != null) Toast.makeText(act, msg.optString("senderName", "Prism") + " -> " + act.getString(R.string.override_reclaimed), Toast.LENGTH_SHORT).show();
+        }
     }
 
     static boolean local() { return LocalMusic.isLocal(track); }
@@ -196,6 +451,13 @@ final class Player {
     }
 
     static void toggle() {
+        if (overrideRemote != null) {
+            boolean nextPl = !playing;
+            playing = nextPl;
+            optimistic();
+            sendOverrideControl(nextPl ? "play" : "pause", 0);
+            return;
+        }
         if (local()) { LocalMusic.toggle(); return; }
         if (ytm()) { YouTubeMusic.toggle(); return; }
         if (track == null && !hasDevice) { toast(R.string.nothing_playing); return; }
@@ -209,6 +471,7 @@ final class Player {
     }
 
     static void next() {
+        if (overrideRemote != null) { sendOverrideControl("next", 0); return; }
         if (UnifiedPlaylist.isActive()) { UnifiedPlaylist.next(); return; }
         lastUserSkipMs = SystemClock.elapsedRealtime();
         if (local()) { LocalMusic.next(); return; }
@@ -223,6 +486,7 @@ final class Player {
     }
 
     static void prev() {
+        if (overrideRemote != null) { sendOverrideControl("prev", 0); return; }
         if (UnifiedPlaylist.isActive()) { UnifiedPlaylist.prev(); return; }
         lastUserSkipMs = SystemClock.elapsedRealtime();
         if (local()) { LocalMusic.prev(); return; }
@@ -238,6 +502,13 @@ final class Player {
     }
 
     static void seek(long ms) {
+        if (overrideRemote != null) {
+            progress = Math.max(0, ms);
+            stamp = SystemClock.elapsedRealtime();
+            optimistic();
+            sendOverrideControl("seek", ms);
+            return;
+        }
         if (local()) { LocalMusic.seek(ms); return; }
         if (ytm()) { YouTubeMusic.seek(ms); return; }
         progress = ms;
@@ -360,14 +631,18 @@ final class Player {
 
     /** True when this phone itself produces the audio (an on-device song, YouTube Music, or Spotify on Prism's in-app player). */
     static boolean onThisPhone() {
+        if (overrideRemote != null) return false;
         return local() || ytm() || (SpotifyWeb.ready() && SpotifyWeb.deviceId.equals(deviceId));
     }
 
     /**
      * Label for the output chip: on this phone → the connected earphones/headset/DAC by name, else "이 휴대전화";
-     * on another Spotify Connect device → that device's name.
+     * on another Spotify Connect or Override device → that device's name.
      */
     static String outputName(android.content.Context c) {
+        if (overrideRemote != null && overrideRemote.peerName != null && !overrideRemote.peerName.isEmpty()) {
+            return overrideRemote.peerName;
+        }
         if (!onThisPhone()) return deviceName == null || deviceName.isEmpty() ? "Spotify" : deviceName;
         android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(android.content.Context.AUDIO_SERVICE);
         if (am != null) {
@@ -487,6 +762,7 @@ final class Player {
     private static void startPlay(JSONObject body, Track preview, String openUri, String fallbackBody) {
         final int seq = ++playSeq;
         lastUserSkipMs = SystemClock.elapsedRealtime();
+        overrideRemote = null;
         UnifiedPlaylist.clearActive();
         final boolean wasPlaying = playing && !local() && !ytm();
         LocalMusic.stopForOther();

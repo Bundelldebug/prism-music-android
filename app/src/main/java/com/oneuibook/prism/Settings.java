@@ -658,6 +658,10 @@ final class Settings {
             toggleRow(fx, Icons.CLOCK, m.getString(R.string.show_total), "show_total", false, Player::notifyAll0);
             fx.row(Icons.WAVE, Ui.ACCENT, m.getString(R.string.eq_title), m.getString(Eq.on(m) ? R.string.eq_state_on : R.string.eq_state_off), true, v -> m.push(new EqPage(m)));
             content.addView(fx, Widgets.MW);
+            Widgets.Group ovG = new Widgets.Group(m, m.getString(R.string.override_group));
+            toggleRow(ovG, Icons.OVERRIDE, m.getString(R.string.override_title), OverrideService.PREF_ENABLED, true, m::syncOverride);
+            content.addView(ovG, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.override_note)));
             Widgets.Group aodG = new Widgets.Group(m, m.getString(R.string.aod_title));
             aodG.row(Icons.AOD, Ui.ACCENT, m.getString(R.string.aod_open), null, true, v -> m.openAod());
             toggleRow(aodG, Icons.AOD, m.getString(R.string.aod_auto_screen_off), AodOverlay.PREF_AUTO_SCREEN_OFF, false, m::syncAutoAodReceiver);

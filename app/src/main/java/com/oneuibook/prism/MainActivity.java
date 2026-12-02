@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1A3";
+    static final String VERSION = "9.5 A1A4";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -38,6 +38,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     Dock dock;
     NowPlaying np;
     AodOverlay aod;
+    OverrideOverlay overrideFx;
+    private static MainActivity activeInstance;
     private final NavStack[] tabs = new NavStack[4];
     private int tab;
     private Pages.SearchPage searchPage;
@@ -104,6 +106,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
         aod = new AodOverlay(this);
         root.addView(aod, match());
+
+        overrideFx = new OverrideOverlay(this);
+        root.addView(overrideFx, match());
 
         setContentView(root);
 
@@ -318,10 +323,31 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     @Override protected void onResume() {
         super.onResume();
+        activeInstance = this;
         Player.activity = this;
         Player.start(this);
         syncAutoAodReceiver();
+        syncOverride();
+        YouTubeMusic.refreshAccountHandle(this, this::syncOverride);
         PrismWidget.refreshAll(this);
+    }
+
+    static void syncOverrideGlobal() {
+        MainActivity a = activeInstance;
+        if (a != null && !a.isFinishing() && !a.isDestroyed()) Spotify.MAIN.post(a::syncOverride);
+    }
+
+    void syncOverride() {
+        OverrideService.setListener(new OverrideService.Listener() {
+            @Override public void onPeersChanged(List<OverrideService.Peer> peers) {}
+            @Override public void onIncomingOverride(JSONObject msg) {
+                Player.handleIncomingOverride(MainActivity.this, msg);
+            }
+            @Override public void onRemoteControl(JSONObject msg) {
+                Player.handleRemoteControl(MainActivity.this, msg);
+            }
+        });
+        OverrideService.syncConfig(this);
     }
 
     @Override protected void onPause() {
@@ -776,6 +802,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             autoAodRxRegistered = false;
         }
         if (Player.activity == this) Player.activity = null;
+        if (activeInstance == this) activeInstance = null;
+        if (isFinishing()) OverrideService.stop();
         if (isFinishing() && !Player.playing) NpuAudio.release();
         // closing the app (Recents swipe / back) while Spotify plays in-app: the player keeps running in this process
         // under the media service, like any music app. Paused, or a re-creation: just let go of this window.

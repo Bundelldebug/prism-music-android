@@ -1449,7 +1449,7 @@ final class NowPlaying extends FrameLayout {
                 masterBgP = wantMasterBg;
             }
         }
-        chipIcon.set(AudioInfo.deviceIcon(spec), false);
+        chipIcon.set(Player.overrideRemote != null ? Icons.OVERRIDE : AudioInfo.deviceIcon(spec), false);
         String adLbl = Player.adStatusText(getContext());
         if (!adLbl.isEmpty()) {
             boolean changed = !adLbl.equals(lastBadgeLabel) || lastBadgeTier != AudioInfo.TIER_GOLD;
@@ -2003,44 +2003,127 @@ final class NowPlaying extends FrameLayout {
         }
     }
 
-    /** Output-device chip opens the same glass sheet, growing out of the chip itself. */
+    /** Output-device chip opens Override peers + Spotify Connect sheet, growing out of the chip itself. */
     void deviceMenu(View v) {
-        if (Player.local() || Player.ytm()) { Player.toast(R.string.this_device); return; }
+        Context c = getContext();
+        boolean ovOn = OverrideService.enabled(c);
+        if (Player.local() || (!ovOn && Player.ytm())) { Player.toast(R.string.this_device); return; }
         RectF a = anchorOf(v);
-        Player.devices(new Spotify.Cb() {
-            @Override public void ok(JSONObject o) {
-                List<GlassMenu.Entry> e = new ArrayList<>();
-                JSONArray ds = o.optJSONArray("devices");
+        if (ovOn) OverrideService.probe();
+
+        java.util.function.Consumer<JSONObject> openSheetWithDevices = (spotifyDevicesObj) -> {
+            List<GlassMenu.Entry> e = new ArrayList<>();
+            if (Player.overrideRemote != null) {
+                e.add(new GlassMenu.Entry(c.getString(R.string.override_reclaim), Icons.OVERRIDE, true,
+                        () -> Player.reclaimOverride(main)));
+            }
+            if (ovOn) {
+                List<OverrideService.Peer> peers = OverrideService.getPeers();
+                for (OverrideService.Peer pr : peers) {
+                    boolean active = Player.overrideRemote != null && pr.id.equals(Player.overrideRemote.peerId);
+                    GlassMenu.Entry pe = new GlassMenu.Entry(pr.name + "  ·  " + c.getString(R.string.override_title),
+                            Icons.OVERRIDE, active, () -> Player.sendOverride(pr, main));
+                    pe.checkable = true;
+                    e.add(pe);
+                }
+            }
+            if (spotifyDevicesObj != null) {
+                JSONArray ds = spotifyDevicesObj.optJSONArray("devices");
                 if (ds != null) for (int i = 0; i < ds.length(); i++) {
                     JSONObject d = ds.optJSONObject(i);
-                    GlassMenu.Entry en = new GlassMenu.Entry(d.optString("name") + "  ·  " + d.optString("type"), Icons.DEVICE, d.optBoolean("is_active"), () -> Player.transfer(d.optString("id")));
+                    final String devId = d.optString("id");
+                    final String devName = d.optString("name");
+                    GlassMenu.Entry en = new GlassMenu.Entry(devName + "  ·  " + d.optString("type"),
+                            AudioInfo.deviceIconForName(devName, false, false, false),
+                            Player.overrideRemote == null && d.optBoolean("is_active"),
+                            () -> {
+                                Player.clearOverrideRemote();
+                                Player.transfer(devId);
+                                if (ovOn && main != null && main.overrideFx != null && !SpotifyWeb.deviceId.equals(devId)) {
+                                    main.overrideFx.showSend(devName, Player.track == null ? "" : Player.track.art);
+                                }
+                            });
                     en.checkable = true;
                     e.add(en);
                 }
-                e.add(new GlassMenu.Entry(getContext().getString(R.string.open_spotify_app), Icons.LINK, false, () -> Player.openInSpotify("spotify:")));
-                GlassMenu.sheet(main, a, getContext().getString(R.string.devices), e, v);
             }
-            @Override public void err(int c, String m) { Player.toast(R.string.load_failed); }
+            if (Player.overrideRemote == null && !Player.ytm() && Spotify.loggedIn()) {
+                e.add(new GlassMenu.Entry(c.getString(R.string.open_spotify_app), Icons.LINK, false, () -> Player.openInSpotify("spotify:")));
+            }
+            if (e.isEmpty()) {
+                e.add(new GlassMenu.Entry(Player.outputName(c), Icons.DEVICE, true, () -> {}));
+            }
+            GlassMenu.sheet(main, a, c.getString(R.string.choose_device), e, v);
+        };
+
+        if (Player.ytm() || !Spotify.loggedIn()) {
+            // Brief wait if probing just fired so newly discovered peers can appear immediately
+            Spotify.MAIN.postDelayed(() -> openSheetWithDevices.accept(null), 220);
+            return;
+        }
+        Player.devices(new Spotify.Cb() {
+            @Override public void ok(JSONObject o) { openSheetWithDevices.accept(o); }
+            @Override public void err(int c, String m) {
+                if (ovOn && !OverrideService.getPeers().isEmpty()) openSheetWithDevices.accept(null);
+                else Player.toast(R.string.load_failed);
+            }
         });
     }
 
     void deviceMenuAt(RectF a) { deviceMenuAt(a, false); }
 
     void deviceMenuAt(RectF a, boolean darkStyle) {
-        Player.devices(new Spotify.Cb() {
-            @Override public void ok(JSONObject o) {
-                List<GlassMenu.Entry> e = new ArrayList<>();
-                JSONArray ds = o.optJSONArray("devices");
-                if (ds != null) for (int i = 0; i < ds.length(); i++) {
-                    JSONObject d = ds.optJSONObject(i);
-                    GlassMenu.Entry en = new GlassMenu.Entry(d.optString("name"), Icons.DEVICE, d.optBoolean("is_active"), () -> Player.transfer(d.optString("id")));
-                    en.checkable = true;
-                    e.add(en);
-                }
-                e.add(new GlassMenu.Entry(getContext().getString(R.string.open_spotify_app), Icons.LINK, false, () -> Player.openInSpotify("spotify:")));
-                GlassMenu.show(main, a, e, darkStyle);
+        final boolean ovOn = OverrideService.enabled(getContext());
+        if (ovOn) OverrideService.probe();
+        final java.util.function.Consumer<JSONObject> showMenu = (o) -> {
+            android.content.Context c = getContext();
+            List<GlassMenu.Entry> e = new ArrayList<>();
+            if (Player.overrideRemote != null) {
+                e.add(new GlassMenu.Entry(c.getString(R.string.override_reclaim), Icons.OVERRIDE, true,
+                        () -> Player.reclaimOverride(main)));
             }
-            @Override public void err(int c, String m) { Player.toast(R.string.load_failed); }
+            if (ovOn) {
+                for (OverrideService.Peer pr : OverrideService.getPeers()) {
+                    boolean active = Player.overrideRemote != null && pr.id.equals(Player.overrideRemote.peerId);
+                    GlassMenu.Entry pe = new GlassMenu.Entry(pr.name + "  ·  " + c.getString(R.string.override_title),
+                            Icons.OVERRIDE, active, () -> Player.sendOverride(pr, main));
+                    pe.checkable = true;
+                    e.add(pe);
+                }
+            }
+            JSONArray ds = o != null ? o.optJSONArray("devices") : null;
+            if (ds != null) for (int i = 0; i < ds.length(); i++) {
+                JSONObject d = ds.optJSONObject(i);
+                final String devId = d.optString("id");
+                final String devName = d.optString("name");
+                GlassMenu.Entry en = new GlassMenu.Entry(devName, AudioInfo.deviceIconForName(devName, false, false, false),
+                        Player.overrideRemote == null && d.optBoolean("is_active"),
+                        () -> {
+                            Player.clearOverrideRemote();
+                            Player.transfer(devId);
+                            if (ovOn && main != null && main.overrideFx != null && !SpotifyWeb.deviceId.equals(devId)) {
+                                main.overrideFx.showSend(devName, Player.track == null ? "" : Player.track.art);
+                            }
+                        });
+                en.checkable = true;
+                e.add(en);
+            }
+            if (Player.overrideRemote == null && !Player.ytm() && Spotify.loggedIn()) {
+                e.add(new GlassMenu.Entry(c.getString(R.string.open_spotify_app), Icons.LINK, false, () -> Player.openInSpotify("spotify:")));
+            }
+            if (e.isEmpty()) e.add(new GlassMenu.Entry(Player.outputName(c), Icons.DEVICE, true, () -> {}));
+            GlassMenu.show(main, a, e, darkStyle);
+        };
+        if (Player.ytm() || !Spotify.loggedIn()) {
+            Spotify.MAIN.postDelayed(() -> showMenu.accept(null), 220);
+            return;
+        }
+        Player.devices(new Spotify.Cb() {
+            @Override public void ok(JSONObject o) { showMenu.accept(o); }
+            @Override public void err(int c, String m) {
+                if (ovOn && !OverrideService.getPeers().isEmpty()) showMenu.accept(null);
+                else Player.toast(R.string.load_failed);
+            }
         });
     }
 

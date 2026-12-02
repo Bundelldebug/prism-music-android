@@ -697,6 +697,7 @@ final class Spotify {
     static void loadProfile(Runnable done) {
         IO.execute(() -> {
             try { loadProfileSync(); } catch (Exception ignored) {}
+            MainActivity.syncOverrideGlobal();
             if (done != null) MAIN.post(done);
         });
     }

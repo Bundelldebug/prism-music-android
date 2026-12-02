@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="ko" data-theme="light" data-style="a" data-accent="red" data-glass-t="0.5">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://prism.local; img-src 'self' https: data: blob: http://127.0.0.1:*; media-src 'self' http://127.0.0.1:* blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://prism.local http://127.0.0.1:*; font-src 'self' data:; object-src 'none'; base-uri 'none';">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>프리즘</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="prism.css">
+</head>
+<body>
+  <svg id="glass-svg-defs" width="0" height="0" style="position:fixed;pointer-events:none;opacity:0" aria-hidden="true">
+    <defs id="glass-defs"></defs>
+  </svg>
+
+  <div id="app" class="app-shell">
+    <!-- Frameless drag strip along top edge -->
+    <div id="win-drag-strip" class="win-drag-strip" aria-hidden="true"></div>
+
+    <!-- Inset Floating Liquid Glass Sidebar -->
+    <aside id="sidebar" class="sidebar pg-surface" aria-label="사이드바">
+      <div class="sb-top" id="sb-brand">
+        <div class="sb-brand-left">
+          <span class="sb-prism-mark" id="sb-prism-mark"></span>
+          <span class="sb-title" data-i18n="app.name">프리즘</span>
+        </div>
+        <button id="btn-sb-close" class="sb-close-btn" title="사이드바 닫기 (Ctrl+B)" aria-label="사이드바 닫기"></button>
+      </div>
+
+      <div class="sb-scroll">
+        <nav class="sb-nav" id="sb-nav-top"></nav>
+
+        <button class="sb-lib-head" id="sb-lib-toggle" type="button">
+          <span data-i18n="tab.library">보관함</span>
+          <span id="sb-lib-chev" class="sb-lib-chev"></span>
+        </button>
+        <nav class="sb-nav sb-lib-box" id="sb-nav-library"></nav>
+
+        <button class="sb-lib-head" id="sb-pl-toggle" type="button">
+          <span>플레이리스트</span>
+          <span id="sb-pl-chev" class="sb-lib-chev"></span>
+        </button>
+        <nav class="sb-nav sb-lib-box" id="sb-nav-playlists"></nav>
+      </div>
+
+      <!-- Pinned Bottom Profile / Source Anchor -->
+      <div class="sb-profile-wrap">
+        <button id="sb-profile-bar" class="sb-profile-btn" type="button" title="음악 소스 및 계정">
+          <span id="sb-profile-av" class="sb-profile-av">P</span>
+          <span class="sb-profile-meta">
+            <span id="sb-profile-name" class="sb-profile-name">내 기기 음악</span>
+            <span id="sb-profile-sub" class="sb-profile-sub">로컬 라이브러리</span>
+          </span>
+        </button>
+        <button id="btn-sb-settings" class="sb-gear-btn" type="button" title="설정" aria-label="설정"></button>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div id="main-col" class="main-col">
+      <!-- Clean Desktop Top Toolbar -->
+      <header id="top-chrome" class="top-chrome">
+        <div class="top-left">
+          <button id="btn-open-sidebar" class="glass-circle pg-surface is-hidden" title="사이드바 열기 (Ctrl+B)" aria-label="사이드바 열기"></button>
+          <button id="btn-nav-back" class="glass-circle pg-surface" title="뒤로 (Alt+← / 마우스 뒤로)" aria-label="뒤로" disabled></button>
+          <button id="btn-nav-fwd" class="glass-circle pg-surface" title="앞으로 (Alt+→ / 마우스 앞으로)" aria-label="앞으로" disabled></button>
+          <div class="top-title-wrap">
+            <h1 id="top-page-title" class="top-page-title">최근 추가된 항목</h1>
+            <div id="top-filter-sub" class="top-filter-sub is-hidden"></div>
+          </div>
+        </div>
+
+        <div class="top-right">
+          <button id="btn-sort-filter" class="glass-circle-sm pg-surface" title="정렬" aria-label="정렬"></button>
+
+          <div id="inline-search-pill" class="inline-search-pill pg-surface">
+            <button id="btn-search-icon" class="inline-search-btn" title="검색 (Ctrl+F)" aria-label="검색"></button>
+            <input id="global-search-input" class="inline-search-input" type="text" autocomplete="off" spellcheck="false" placeholder="검색">
+            <button id="btn-search-clear" class="search-pill-clear is-hidden" aria-label="지우기">×</button>
+          </div>
+
+          <div id="header-actions" class="header-actions pg-surface">
+            <button id="btn-hdr-source" class="hdr-act-btn" title="음악 소스 및 공용 플리"></button>
+            <button id="btn-hdr-account" class="hdr-act-btn" title="화면 스타일 및 테마"></button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Scrollable Page Stage (scrolls behind floating Liquid Glass mini bar!) -->
+      <main id="stage" class="stage" tabindex="-1"></main>
+
+      <!-- Floating Bottom Liquid Glass Music Bar Pill -->
+      <div id="mini-wrap" class="mini-wrap">
+        <div id="mini-player" class="mini-bar pg-surface">
+          <div class="mini-controls">
+            <button id="mini-shuffle" class="mc-btn mc-sub" title="셔플 (S)"></button>
+            <button id="mini-prev" class="mc-btn" title="이전 곡 (←)"></button>
+            <button id="mini-play" class="mc-btn mc-play" title="재생/일시정지 (Space)"></button>
+            <button id="mini-next" class="mc-btn" title="다음 곡 (→)"></button>
+            <button id="mini-repeat" class="mc-btn mc-sub" title="반복 (R)"></button>
+          </div>
+
+          <div class="mini-center-track" id="mini-open-trigger" title="플레이어 열기 (P)">
+            <div class="mini-art-wrap">
+              <img id="mini-art" class="mini-art" alt="">
+              <div id="mini-art-ph" class="mini-art-ph"></div>
+            </div>
+            <div class="mini-meta">
+              <div class="mini-title-row">
+                <div id="mini-title" class="mini-title marquee-box"><span class="marquee-inner">재생 중인 곡 없음</span></div>
+                <span id="mini-ad-badge" class="ad-chip is-hidden">AD</span>
+              </div>
+              <div class="mini-artist-row">
+                <span id="mini-src-badge" class="mini-src-badge is-hidden"></span>
+                <div id="mini-artist" class="mini-artist">프리즘</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mini-right">
+            <span id="mini-time" class="mini-time">0:00 / 0:00</span>
+            <button id="mini-lyrics-btn" class="mc-btn mc-sub" title="가사 (L)"></button>
+            <button id="mini-queue-btn" class="mc-btn mc-sub" title="대기열 (Q)"></button>
+            <button id="mini-device-btn" class="mc-btn mc-sub" title="출력 기기"></button>
+            <div class="mini-vol-anchor">
+              <button id="mini-vol-btn" class="mc-btn mc-sub" title="음량 (M)"></button>
+              <div id="mini-vol-pop" class="mini-vol-pop pg-surface" aria-hidden="true">
+                <input id="mini-vol-slider" class="np-glass-vol" type="range" min="0" max="100" value="85" aria-label="음량">
+              </div>
+            </div>
+            <button id="mini-more-btn" class="mc-btn mc-sub" title="더 보기"></button>
+          </div>
+
+          <div id="mini-progress-track" class="mini-progress-track" title="재생 위치 이동">
+            <div id="mini-progress-fill" class="mini-progress-fill"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Dark Liquid Glass Now Playing Sheet -->
+  <section id="now-playing" class="np-overlay" aria-hidden="true">
+    <canvas id="np-bg-canvas" class="np-bg-canvas"></canvas>
+
+    <!-- Top Toolbar: Left Pill [Close], Center Handle, Right Pill [Device | Volume | Speaker] -->
+    <div class="np-top-handle-wrap" id="np-close">
+      <div class="np-top-left-pill">
+        <button id="np-close-btn" class="np-pill-btn" type="button" title="플레이어 접기 (Esc)" aria-label="플레이어 접기"></button>
+      </div>
+
+      <div class="np-handle-bar" title="클릭하거나 아래로 끌어 닫기"></div>
+
+      <div class="np-top-vol-pill" id="np-top-vol-pill">
+        <button id="np-top-device" class="np-pill-btn" type="button" title="출력 기기"></button>
+        <div class="np-top-vol-wrap" id="np-top-vol-wrap">
+          <input id="np-top-vol-slider" class="np-glass-vol" type="range" min="0" max="100" value="85" aria-label="음량">
+        </div>
+        <button id="np-top-vol-mute" class="np-pill-btn" type="button" title="음소거 (M)" aria-label="음소거"></button>
+      </div>
+    </div>
+
+    <div class="np-body">
+      <div class="np-left">
+        <div class="np-art-stage">
+          <canvas id="np-aura-canvas" class="np-aura-canvas"></canvas>
+          <div id="np-art-wrap" class="np-art-wrap">
+            <img id="np-art" class="np-art" alt="">
+            <div id="np-art-ph" class="np-art-ph"></div>
+            <div id="np-ad-overlay" class="np-ad-overlay is-hidden">
+              <div class="np-ad-text">
+                <span class="ad-chip">광고 재생 중</span>
+                <span id="np-ad-remain"></span>
+              </div>
+              <button id="np-ad-skip" class="np-ad-skip is-hidden">건너뛰기</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="np-hires-center-wrap" class="np-hires-center-wrap is-hidden">
+          <span id="np-hires-badge" class="np-hires-badge"></span>
+        </div>
+
+        <div id="np-g-toprow" class="np-g-toprow">
+          <button id="np-g-device-pill" class="np-white-pill" title="출력 기기"></button>
+          <div class="np-g-actions">
+            <button id="np-g-like" class="np-flat-icon" title="좋아요"></button>
+            <button id="np-g-more" class="np-flat-icon" title="더 보기"></button>
+          </div>
+        </div>
+
+        <div class="np-meta-block">
+          <div class="np-meta-text">
+            <div class="np-title-row">
+              <div id="np-title" class="np-title marquee-box"><span class="marquee-inner">재생 중인 곡 없음</span></div>
+            </div>
+            <div class="np-artist-row">
+              <span id="np-src-badge" class="np-src-badge is-hidden"></span>
+              <button id="np-artist" class="np-artist-link">아티스트</button>
+            </div>
+          </div>
+          <div class="np-a-actions">
+            <button id="np-like-btn" class="np-flat-icon" title="좋아요"></button>
+            <button id="np-more-btn" class="np-flat-icon" title="더 보기"></button>
+          </div>
+        </div>
+
+        <div class="np-seek-block">
+          <div id="np-wave-wrap" class="np-wave-wrap">
+            <canvas id="np-wave-canvas" class="np-wave-canvas" height="40"></canvas>
+          </div>
+          <div class="np-times-row">
+            <span id="np-time-cur" class="np-time-txt">0:00</span>
+            <button id="np-device-pill" class="np-white-pill np-a-device-pill" title="출력 기기"></button>
+            <span id="np-g-hires-badge" class="np-hires-badge np-g-badge is-hidden"></span>
+            <span id="np-time-rem" class="np-time-txt">-0:00</span>
+          </div>
+        </div>
+
+        <div class="np-transport">
+          <button id="np-shuffle" class="np-ctl-sub" title="셔플 (S)"></button>
+          <button id="np-prev" class="np-ctl-main" title="이전 곡 (←)"></button>
+          <button id="np-play" class="np-ctl-play" title="재생/일시정지 (Space)"></button>
+          <button id="np-next" class="np-ctl-main" title="다음 곡 (→)"></button>
+          <button id="np-repeat" class="np-ctl-sub" title="반복 (R)"></button>
+        </div>
+      </div>
+
+      <div class="np-right">
+        <div class="np-right-caps" id="np-right-caps">
+          <button id="np-cap-shuf" class="np-cap-btn" title="셔플 (S)"></button>
+          <button id="np-cap-rep" class="np-cap-btn" title="반복 (R)"></button>
+          <button id="np-cap-auto" class="np-cap-btn is-on" title="자동 재생">∞</button>
+        </div>
+
+        <div id="np-queue-head" class="np-queue-head">
+          <div class="np-qh-left">
+            <div class="np-qh-title">계속 재생</div>
+            <div id="np-context-label" class="np-qh-sub">대기열</div>
+          </div>
+          <div class="q-head-actions" id="np-q-head-actions">
+            <button id="np-go-context" class="q-mini-btn q-go-btn" title="현재 재생목록으로 이동"></button>
+            <button id="np-q-save" class="q-mini-btn">플리 저장</button>
+            <button id="np-q-clear" class="q-mini-btn">비우기</button>
+          </div>
+        </div>
+
+        <div id="np-lyrics-tools" class="np-lyrics-tools is-hidden">
+          <span id="np-lyrics-provider" class="np-prov-badge"></span>
+          <div style="display:flex;align-items:center;gap:6px">
+            <button id="np-sync-minus" class="np-sync-btn">-0.1s</button>
+            <span id="np-sync-val" class="np-sync-val">0.0s</span>
+            <button id="np-sync-plus" class="np-sync-btn">+0.1s</button>
+            <button id="np-lyrics-refresh" class="np-sync-btn" title="가사 다시 검색">↻</button>
+          </div>
+        </div>
+
+        <div id="np-queue-panel" class="np-pane-body np-pane-anim"></div>
+        <div id="np-lyrics-panel" class="np-pane-body np-lyrics-body np-pane-anim is-hidden"></div>
+      </div>
+    </div>
+
+    <!-- Bottom-Right Liquid Glass Sliding Pill Switcher [Lyrics | Queue] -->
+    <div class="np-bottom-pill" id="np-pane-seg">
+      <div class="np-bp-indicator" id="np-bp-indicator" aria-hidden="true"></div>
+      <button class="np-bp-btn" data-pane="lyrics" id="np-bp-lyrics" title="가사 (L)"></button>
+      <button class="np-bp-btn is-active" data-pane="queue" id="np-bp-queue" title="대기열 (Q)"></button>
+    </div>
+  </section>
+
+  <div id="glass-portal" class="glass-portal" aria-hidden="true"></div>
+
+  <div id="override-fx" class="override-fx" aria-hidden="true">
+    <div class="ov-rings">
+      <div class="ov-ring r1"></div>
+      <div class="ov-ring r2"></div>
+      <div class="ov-ring r3"></div>
+    </div>
+    <div class="ov-card pg-surface">
+      <div class="ov-art-wrap">
+        <img id="ov-art" class="ov-art" alt="">
+        <div id="ov-art-ph" class="ov-art-ph"></div>
+      </div>
+      <div class="ov-badge" id="ov-badge"></div>
+      <div id="ov-label" class="ov-label">오버라이드</div>
+    </div>
+  </div>
+
+  <div id="drop-overlay" class="drop-overlay" aria-hidden="true">
+    <div class="drop-card pg-surface">
+      <div class="drop-title" data-i18n="drop.title">여기에 음악 파일이나 폴더를 놓으세요</div>
+      <div class="drop-sub" data-i18n="drop.sub">FLAC, WAV, MP3, M4A, OGG, OPUS 즉시 재생 및 보관함 추가</div>
+    </div>
+  </div>
+
+  <div id="toast-host" class="toast-host" aria-live="polite"></div>
+
+  <!-- Persistent Top-Right Window Controls -->
+  <div class="win-controls" aria-label="창 제어">
+    <button id="btn-win-min" class="win-btn" title="최소화" aria-label="최소화"></button>
+    <button id="btn-win-max" class="win-btn" title="최대화" aria-label="최대화"></button>
+    <button id="btn-win-close" class="win-btn win-close" title="닫기" aria-label="닫기"></button>
+  </div>
+
+  <audio id="local-audio" crossorigin="anonymous" preload="auto"></audio>
+
+  <script src="icons.js"></script>
+  <script src="i18n.js"></script>
+  <script src="bridge.js"></script>
+  <script src="glass.js"></script>
+  <script src="dsp.js"></script>
+  <script src="lyrics.js"></script>
+  <script src="local.js"></script>
+  <script src="spotify.js"></script>
+  <script src="ytm.js"></script>
+  <script src="unified.js"></script>
+  <script src="recap.js"></script>
+  <script src="player.js"></script>
+  <script src="pages.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

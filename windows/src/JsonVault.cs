@@ -1,0 +1,221 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Web.Script.Serialization;
+
+namespace PrismPC
+{
+    public sealed class ApiException : Exception
+    {
+        public ApiException(string msg) : base(msg) { }
+    }
+
+    public static class Json
+    {
+        static readonly JavaScriptSerializer js = Make();
+        static JavaScriptSerializer Make()
+        {
+            JavaScriptSerializer j = new JavaScriptSerializer();
+            j.MaxJsonLength = int.MaxValue;
+            j.RecursionLimit = 256;
+            return j;
+        }
+
+        public static string Stringify(object o) { return js.Serialize(o); }
+
+        public static Dictionary<string, object> Parse(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return new Dictionary<string, object>();
+            return js.Deserialize<Dictionary<string, object>>(s) ?? new Dictionary<string, object>();
+        }
+
+        public static object ParseAny(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return null;
+            return js.DeserializeObject(s);
+        }
+
+        public static string Str(Dictionary<string, object> m, string k, string defVal = "")
+        {
+            object v;
+            if (m != null && m.TryGetValue(k, out v) && v != null)
+                return Convert.ToString(v, CultureInfo.InvariantCulture);
+            return defVal;
+        }
+
+        public static int Int(Dictionary<string, object> m, string k, int defVal = 0)
+        {
+            object v;
+            if (m != null && m.TryGetValue(k, out v) && v != null)
+            {
+                try { return Convert.ToInt32(v, CultureInfo.InvariantCulture); } catch { }
+            }
+            return defVal;
+        }
+
+        public static long Long(Dictionary<string, object> m, string k, long defVal = 0)
+        {
+            object v;
+            if (m != null && m.TryGetValue(k, out v) && v != null)
+            {
+                try { return Convert.ToInt64(v, CultureInfo.InvariantCulture); } catch { }
+            }
+            return defVal;
+        }
+
+        public static double Num(Dictionary<string, object> m, string k, double defVal = 0)
+        {
+            object v;
+            if (m != null && m.TryGetValue(k, out v) && v != null)
+            {
+                try { return Convert.ToDouble(v, CultureInfo.InvariantCulture); } catch { }
+            }
+            return defVal;
+        }
+
+        public static bool Bool(Dictionary<string, object> m, string k, bool defVal = false)
+        {
+            object v;
+            if (m != null && m.TryGetValue(k, out v) && v is bool) return (bool)v;
+            return defVal;
+        }
+
+        public static Dictionary<string, object> Obj(Dictionary<string, object> m, string k)
+        {
+            object v;
+            if (m != null && m.TryGetValue(k, out v)) return v as Dictionary<string, object>;
+            return null;
+        }
+
+        public static ArrayList Arr(Dictionary<string, object> m, string k)
+        {
+            object v;
+            if (m != null && m.TryGetValue(k, out v))
+            {
+                ArrayList a = v as ArrayList;
+                if (a != null) return a;
+                object[] arr = v as object[];
+                if (arr != null) return new ArrayList(arr);
+            }
+            return new ArrayList();
+        }
+    }
+
+    /// <summary>
+    /// Windows DPAPI encrypted credential vault + persistent JSON state store.
+    /// </summary>
+    public static class Vault
+    {
+        static readonly byte[] Entropy = Encoding.UTF8.GetBytes("PrismPC_DPAPI_v9529_OneUIBook");
+        static readonly object Sync = new object();
+        static Dictionary<string, string> secrets;
+
+        static string VaultFile { get { return Path.Combine(Program.DataDir, "vault.dat"); } }
+
+        static void EnsureLoaded()
+        {
+            if (secrets != null) return;
+            secrets = new Dictionary<string, string>(StringComparer.Ordinal);
+            try
+            {
+                if (!File.Exists(VaultFile)) return;
+                byte[] enc = File.ReadAllBytes(VaultFile);
+                byte[] dec = ProtectedData.Unprotect(enc, Entropy, DataProtectionScope.CurrentUser);
+                Dictionary<string, object> raw = Json.Parse(Encoding.UTF8.GetString(dec));
+                foreach (KeyValuePair<string, object> kv in raw)
+                {
+                    if (kv.Value != null) secrets[kv.Key] = Convert.ToString(kv.Value, CultureInfo.InvariantCulture);
+                }
+            }
+            catch
+            {
+                secrets = new Dictionary<string, string>(StringComparer.Ordinal);
+            }
+        }
+
+        static void SaveSecrets()
+        {
+            try
+            {
+                Directory.CreateDirectory(Program.DataDir);
+                byte[] plain = Encoding.UTF8.GetBytes(Json.Stringify(secrets));
+                byte[] enc = ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);
+                string tmp = VaultFile + ".tmp";
+                File.WriteAllBytes(tmp, enc);
+                if (File.Exists(VaultFile)) File.Delete(VaultFile);
+                File.Move(tmp, VaultFile);
+            }
+            catch { }
+        }
+
+        public static string GetSecret(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return "";
+            lock (Sync)
+            {
+                EnsureLoaded();
+                string v;
+                return secrets.TryGetValue(key, out v) ? (v ?? "") : "";
+            }
+        }
+
+        public static void SetSecret(string key, string val)
+        {
+            if (string.IsNullOrEmpty(key)) return;
+            lock (Sync)
+            {
+                EnsureLoaded();
+                if (string.IsNullOrEmpty(val)) secrets.Remove(key);
+                else secrets[key] = val;
+                SaveSecrets();
+            }
+        }
+
+        public static bool HasSecret(string key)
+        {
+            return !string.IsNullOrEmpty(GetSecret(key));
+        }
+
+        public static string ReadStoreFile(string name, string fallback)
+        {
+            try
+            {
+                string safe = SanitizeName(name);
+                string p = Path.Combine(Program.DataDir, safe + ".json");
+                if (!File.Exists(p)) return fallback;
+                return File.ReadAllText(p, Encoding.UTF8);
+            }
+            catch { return fallback; }
+        }
+
+        public static bool WriteStoreFile(string name, string content)
+        {
+            try
+            {
+                Directory.CreateDirectory(Program.DataDir);
+                string safe = SanitizeName(name);
+                string p = Path.Combine(Program.DataDir, safe + ".json");
+                string tmp = p + ".tmp";
+                File.WriteAllText(tmp, content ?? "{}", new UTF8Encoding(false));
+                if (File.Exists(p)) File.Delete(p);
+                File.Move(tmp, p);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        static string SanitizeName(string name)
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (char ch in (name ?? "store"))
+            {
+                if (char.IsLetterOrDigit(ch) || ch == '_' || ch == '-') sb.Append(ch);
+            }
+            return sb.Length > 0 ? sb.ToString() : "store";
+        }
+    }
+}

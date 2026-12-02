@@ -2149,9 +2149,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1A3", MainActivity.VERSION);
-        assertEquals("9.5 A1A4", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1A4", MainActivity.VERSION));
+        assertEquals("9.5 A1A4", MainActivity.VERSION);
+        assertEquals("9.5 A1A5", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1A5", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2556,5 +2556,136 @@ public class PrismUiTest {
         AudioInfo.testSpec = null;
         Player.track = null;
         Player.setActiveQueue(new java.util.ArrayList<>());
+    }
+
+    @Test
+    public void verifyA1A4Features() throws Exception {
+        // 1) Image-1 Audio Device Icons resolution + contact sheet render
+        String[] devNames = new String[] {
+            "Earphones", "Headphones", "Speakers", "USB-C DAC", "Display audio",
+            "Creative Pebble", "Creative Pebble V2", "Creative Pebble V3", "Creative Pebble Plus",
+            "Creative Pebble SE", "Creative Pebble Pro", "Creative Pebble X", "Creative Pebble X Plus",
+            "Creative Pebble Nova",
+            "Edifier", "Edifier R1280DBs", "Edifier R1280DB", "Edifier R1280T",
+            "Edifier R1700BT", "Edifier R1700BTs", "Edifier R1850DB", "Edifier R2000DB",
+            "Edifier MR3", "Edifier MR4", "Edifier MR5", "Edifier M60", "Edifier G2000",
+            "AirPods", "AirPods (2nd generation)", "AirPods (3rd generation)",
+            "AirPods 4", "AirPods 4 with Active Noise Cancellation",
+            "AirPods 5", "AirPods 5 with Wireless Charging Case",
+            "AirPods Pro", "AirPods Pro 2", "AirPods Pro 3",
+            "AirPods Max", "AirPods Max 2",
+            "FiiO K11", "FiiO K7", "iFi ZEN DAC", "Topping DX3 Pro+"
+        };
+        int[] expectedIcons = new int[] {
+            Icons.EARPHONES, Icons.HEADPHONES, Icons.SPEAKERS, Icons.DAC, Icons.DISPLAY_AUDIO,
+            Icons.CREATIVE_PEBBLE, Icons.CREATIVE_PEBBLE, Icons.CREATIVE_PEBBLE, Icons.CREATIVE_PEBBLE,
+            Icons.CREATIVE_PEBBLE_RGB, Icons.CREATIVE_PEBBLE_RGB, Icons.CREATIVE_PEBBLE_RGB, Icons.CREATIVE_PEBBLE_RGB,
+            Icons.CREATIVE_PEBBLE_NOVA,
+            Icons.EDIFIER_CLASSIC, Icons.EDIFIER_CLASSIC, Icons.EDIFIER_CLASSIC, Icons.EDIFIER_CLASSIC,
+            Icons.EDIFIER_ANGLED, Icons.EDIFIER_ANGLED, Icons.EDIFIER_ANGLED, Icons.EDIFIER_ANGLED,
+            Icons.EDIFIER_MONITOR, Icons.EDIFIER_MONITOR, Icons.EDIFIER_MONITOR, Icons.EDIFIER_MONITOR, Icons.EDIFIER_G2000,
+            Icons.AIRPODS_CLASSIC, Icons.AIRPODS_CLASSIC, Icons.AIRPODS_GEN3,
+            Icons.AIRPODS_GEN3, Icons.AIRPODS_GEN3,
+            Icons.AIRPODS_GEN3, Icons.AIRPODS_GEN3,
+            Icons.AIRPODS_PRO, Icons.AIRPODS_PRO, Icons.AIRPODS_PRO,
+            Icons.AIRPODS_MAX, Icons.AIRPODS_MAX,
+            Icons.FIIO_K11, Icons.FIIO_K7, Icons.IFI_ZEN_DAC, Icons.TOPPING_DX3
+        };
+        assertEquals(devNames.length, expectedIcons.length);
+        for (int i = 0; i < devNames.length; i++) {
+            boolean isUsbDac = "USB-C DAC".equals(devNames[i]);
+            boolean isWired = "Earphones".equals(devNames[i]);
+            int got = AudioInfo.deviceIconForName(devNames[i], false, isUsbDac, isWired);
+            assertEquals("Mismatch for device: " + devNames[i], expectedIcons[i], got);
+        }
+
+        int cols = 4, cellW = 390, cellH = 84;
+        int totalCells = devNames.length + 1; // +1 for Icons.OVERRIDE
+        int rows = (totalCells + cols - 1) / cols;
+        Bitmap sheet = Bitmap.createBitmap(cols * cellW, rows * cellH, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(sheet);
+        cv.drawColor(0xFFF6F7F9);
+        android.graphics.Paint tp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        tp.setColor(0xFF1A1D24);
+        tp.setTextSize(15f);
+        for (int i = 0; i < totalCells; i++) {
+            int r = i / cols, col = i % cols;
+            float x0 = col * cellW, y0 = r * cellH;
+            int iconId = (i < devNames.length) ? expectedIcons[i] : Icons.OVERRIDE;
+            String label = (i < devNames.length) ? devNames[i] : "Override";
+            Icons.draw(cv, iconId, x0 + 36f, y0 + cellH / 2f, 34f, 0xFF1F242D);
+            cv.drawText(label, x0 + 68f, y0 + cellH / 2f + 6f, tp);
+        }
+        OUT.mkdirs();
+        try (FileOutputStream o = new FileOutputStream(new File(OUT, "a1a4_device_icons.png"))) {
+            assertTrue(sheet.compress(Bitmap.CompressFormat.PNG, 100, o));
+        }
+
+        // 2) Ranked artist rows render cleanly
+        ActivityController<MainActivity> ctl = launch("w411dp-h915dp-xxhdpi");
+        MainActivity a = ctl.get();
+        android.widget.LinearLayout listBox = new android.widget.LinearLayout(a);
+        listBox.setOrientation(android.widget.LinearLayout.VERTICAL);
+        listBox.setBackgroundColor(0xFFFFFFFF);
+        String[] sampleArtists = {"MyGO!!!!!", "CHARON", "*Luna", "Roselia", "Ave Mujica", "Morfonica"};
+        for (int i = 0; i < sampleArtists.length; i++) {
+            Widgets.Item it = new Widgets.Item();
+            it.title = sampleArtists[i];
+            it.subtitle = (i < 3) ? "TOP ARTIST" : "Artist";
+            listBox.addView(Widgets.rankedArtistRow(a, it, i + 1, v -> {}));
+        }
+        int rw = 1080;
+        listBox.measure(View.MeasureSpec.makeMeasureSpec(rw, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int rh = Math.max(200, listBox.getMeasuredHeight());
+        listBox.layout(0, 0, rw, rh);
+        Bitmap ab = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888);
+        listBox.draw(new Canvas(ab));
+        try (FileOutputStream o = new FileOutputStream(new File(OUT, "a1a4_recap_ranked_artists.png"))) {
+            assertTrue(ab.compress(Bitmap.CompressFormat.PNG, 100, o));
+        }
+
+        // 3) OverrideService AES-256-CBC + HMAC-SHA256 + replay + tamper + enabled toggle
+        OverrideService.resetReplayForTest();
+        OverrideService.DerivedKey dk = OverrideService.deriveKey("sp:test_user_95a1a4");
+        assertNotNull(dk);
+        java.util.Map<String, OverrideService.DerivedKey> keyMap = new java.util.HashMap<>();
+        keyMap.put(dk.tag, dk);
+
+        org.json.JSONObject payload = new org.json.JSONObject()
+                .put("kind", "override")
+                .put("senderId", "pc-01")
+                .put("senderName", "Desktop")
+                .put("accountKey", dk.rawKey)
+                .put("ts", System.currentTimeMillis())
+                .put("nonce", "1234567890abcdef")
+                .put("source", "spotify");
+        String envJson = OverrideService.encryptEnvelope(dk, payload);
+        org.json.JSONObject dec = OverrideService.decryptEnvelope(envJson, keyMap, null);
+        assertNotNull("Valid encrypted envelope should decrypt", dec);
+        assertEquals("override", dec.optString("kind"));
+
+        // Replay must be rejected
+        assertEquals(null, OverrideService.decryptEnvelope(envJson, keyMap, null));
+
+        // Tampered MAC must be rejected
+        org.json.JSONObject tampered = new org.json.JSONObject(envJson);
+        tampered.put("mac", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+        assertEquals(null, OverrideService.decryptEnvelope(tampered.toString(), keyMap, null));
+
+        // Wrong key map must be rejected
+        assertEquals(null, OverrideService.decryptEnvelope(envJson, new java.util.HashMap<>(), null));
+
+        // Stale timestamp must be rejected
+        org.json.JSONObject stalePayload = new org.json.JSONObject(payload.toString())
+                .put("ts", System.currentTimeMillis() - 120_000L)
+                .put("nonce", "fedcba0987654321");
+        String staleEnv = OverrideService.encryptEnvelope(dk, stalePayload);
+        assertEquals(null, OverrideService.decryptEnvelope(staleEnv, keyMap, null));
+
+        // Toggle OFF disables OverrideService
+        MainActivity.prefs(a).edit().putBoolean(OverrideService.PREF_ENABLED, false).commit();
+        assertTrue("OverrideService disabled when pref is false", !OverrideService.enabled(a));
+        MainActivity.prefs(a).edit().remove(OverrideService.PREF_ENABLED).commit();
     }
 }

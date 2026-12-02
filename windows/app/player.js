@@ -1,0 +1,1870 @@
+/* ==========================================================================
+   Prism PC Unified Player & Now Playing Controller (player.js)
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var queue = [];
+  var queueIdx = -1;
+  var currentTrack = null;
+  var contextName = '';
+  var contextNav = null;
+  var sysDevice = { name: '이 PC', kind: 'speaker' };
+  var remoteConnectName = '';
+  var overrideRemote = null;
+  var overridePeers = [];
+  var overrideSnapTimer = 0;
+  var overrideFxTimer = 0;
+  var playing = false;
+  var posMs = 0;
+  var durMs = 0;
+  var lastTickTs = 0;
+  var adShowing = false;
+  var adRemainSec = 0;
+  var adSkippable = false;
+  var autoplayOn = true;
+  var likedIds = new Set();
+
+  var npOpen = false;
+  var npPane = 'queue'; // 'queue' | 'lyrics'
+
+  var lyricsData = null;
+  var lyricsTrackId = '';
+  var activeLyricIdx = -1;
+
+  // Prism background & Hi-Res aura animation state
+  var coverImg = null;
+  var blurredCoverCanvas = null;
+  var prevBlurredCoverCanvas = null;
+  var coverFadeStart = 0;
+  var coverLoaded = false;
+  var coverPalette = ['#6e2b4b', '#382a5c', '#2a3761', '#1b1a2e'];
+  var curPaletteRgb = [[110, 43, 75], [56, 42, 92], [42, 55, 97], [27, 26, 46]];
+  var targetPaletteRgb = [[110, 43, 75], [56, 42, 92], [42, 55, 97], [27, 26, 46]];
+  var lastAnimatedTrackId = '';
+  var lastAnimatedArt = '';
+  var trackTransitionDir = 1;
+  var hiResTier = 'none'; // none | cd | gold | blue | master
+  var waveDragging = false;
+  var seekHover = false;
+  var seekThick = 0;
+  var waveK = 0;
+  var waveLastTs = 0;
+  var t0 = performance.now();
+  var rafId = 0;
+  var miniTimerId = 0;
+  var lastBgFrameTs = 0;
+  var pausedSettled = false;
+
+  var SPECTRUM = ['#FF3B6B', '#FF9F0A', '#FFE14D', '#34E89E', '#22C3FF', '#5E5CE6', '#C86BFF', '#FF3B6B'];
+  var MASTER_RING = ['#FFD56B', '#FF6B9D', '#C084FC', '#38BDF8', '#34D399', '#FFD56B'];
+
+  function $(id) { return document.getElementById(id); }
+
+  function init() {
+    if (window.Bridge && window.Bridge.info && window.Bridge.info.outputDevice) {
+      applySystemOutputDevice(window.Bridge.info.outputDevice);
+    }
+    bindIcons();
+    bindControls();
+    syncLoops();
+
+    window.Bridge.invoke('audio.outputDevice').then(function (dev) {
+      applySystemOutputDevice(dev);
+    }).catch(function () {});
+    window.Bridge.on('audio.deviceChanged', function (dev) {
+      applySystemOutputDevice(dev);
+    });
+    document.addEventListener('visibilitychange', syncLoops);
+
+    window.LocalMusic.init({
+      onState: function (st) {
+        if (!currentTrack || currentTrack.source !== 'local') return;
+        playing = st.playing;
+        posMs = st.posMs;
+        if (st.durMs > 0) durMs = st.durMs;
+        lastTickTs = performance.now();
+        adShowing = false;
+        syncTransportUI();
+      },
+      onEnded: handleTrackEnded
+    });
+
+    window.Spotify.init({
+      onState: function (st) {
+        if (!currentTrack || currentTrack.source === 'spotify') {
+          if (st.track && (!currentTrack || currentTrack.id !== st.track.id)) {
+            currentTrack = st.track;
+            onTrackChanged();
+          }
+          playing = st.playing;
+          posMs = st.posMs;
+          if (st.durMs > 0) durMs = st.durMs;
+          lastTickTs = performance.now();
+          adShowing = false;
+          syncTransportUI();
+        }
+      },
+      onEnded: handleTrackEnded
+    });
+
+    window.YouTubeMusic.init({
+      onState: function (st) {
+        if (!currentTrack || currentTrack.source !== 'ytm') return;
+        playing = st.playing;
+        posMs = st.posMs;
+        if (st.durMs > 0) durMs = st.durMs;
+        lastTickTs = performance.now();
+        adShowing = st.adShowing;
+        adRemainSec = st.adRemainSec;
+        adSkippable = st.adSkippable;
+        syncTransportUI();
+      },
+      onEnded: handleTrackEnded
+    });
+
+    window.Bridge.on('media.key', function (cmd) {
+      if (cmd === 'toggle') togglePlay();
+      else if (cmd === 'play') resume();
+      else if (cmd === 'pause') pause();
+      else if (cmd === 'next') next(false);
+      else if (cmd === 'prev') prev();
+    });
+    window.Bridge.on('media.seek', function (ms) {
+      if (typeof ms === 'number' && isFinite(ms)) seek(ms);
+    });
+    window.Bridge.on('override.peersChanged', function (peers) {
+      if (Array.isArray(peers)) overridePeers = peers;
+    });
+    window.Bridge.on('override.incoming', handleIncomingOverride);
+    window.Bridge.on('override.remoteCmd', handleRemoteControl);
+
+    syncOverrideConfig();
+    syncVolumeUI();
+    syncTransportUI();
+  }
+
+  function bindIcons() {
+    var map = {
+      'mini-art-ph': 'music', 'np-art-ph': 'music',
+      'mini-shuffle': 'shuffle', 'mini-prev': 'prev', 'mini-play': 'play', 'mini-next': 'next', 'mini-repeat': 'repeat',
+      'mini-more-btn': 'more', 'mini-lyrics-btn': 'lyrics', 'mini-queue-btn': 'queue',
+      'mini-device-btn': 'device', 'mini-vol-btn': 'volume',
+      'np-close-btn': 'close',
+      'np-top-device': 'device', 'np-top-vol-mute': 'volume',
+      'np-like-btn': 'heart', 'np-more-btn': 'more',
+      'np-g-like': 'heart', 'np-g-more': 'more',
+      'np-shuffle': 'shuffle', 'np-prev': 'prev', 'np-play': 'play', 'np-next': 'next', 'np-repeat': 'repeat',
+      'np-cap-shuf': 'shuffle', 'np-cap-rep': 'repeat',
+      'np-bp-lyrics': 'lyrics', 'np-bp-queue': 'queue'
+    };
+    Object.keys(map).forEach(function (id) {
+      var el = $(id);
+      if (el) el.innerHTML = window.Icons.svg(map[id]);
+    });
+    updateDevicePillLabel();
+    if ($('np-go-context')) $('np-go-context').innerHTML = window.Icons.svg('playlistGo') + '<span>재생목록 이동</span>';
+    if ($('np-hires-badge')) { $('np-hires-badge').style.cursor = 'pointer'; $('np-hires-badge').addEventListener('click', openAudioInfoSheet); }
+    if ($('np-g-hires-badge')) { $('np-g-hires-badge').style.cursor = 'pointer'; $('np-g-hires-badge').addEventListener('click', openAudioInfoSheet); }
+  }
+
+  function applySystemOutputDevice(dev) {
+    if (dev && dev.name) {
+      sysDevice = { name: String(dev.name), kind: String(dev.kind || 'speaker') };
+      updateDevicePillLabel();
+    }
+  }
+
+  function resolveActiveOutputDevice() {
+    if (overrideRemote && overrideRemote.peerName) {
+      return {
+        name: overrideRemote.peerName,
+        icon: 'override'
+      };
+    }
+    var isRemoteSp = currentTrack && currentTrack.source === 'spotify'
+      && window.Spotify && window.Spotify.activeDeviceId
+      && window.Spotify.activeDeviceId !== window.Spotify.sdkDeviceId
+      && remoteConnectName;
+    if (isRemoteSp) {
+      return {
+        name: remoteConnectName,
+        icon: (window.Icons.deviceIconForName ? window.Icons.deviceIconForName(remoteConnectName, '') : 'device')
+      };
+    }
+    var nm = (sysDevice && sysDevice.name) || '이 PC';
+    return {
+      name: nm,
+      icon: (window.Icons.deviceIconForName ? window.Icons.deviceIconForName(nm, sysDevice && sysDevice.kind) : 'speaker')
+    };
+  }
+
+  function updateDevicePillLabel(explicitLabel, explicitIcon) {
+    var resolved = resolveActiveOutputDevice();
+    var label = explicitLabel || resolved.name || '이 PC';
+    var devIcon = explicitIcon || (explicitLabel && window.Icons.deviceIconForName ? window.Icons.deviceIconForName(explicitLabel, sysDevice && sysDevice.kind) : resolved.icon) || 'speaker';
+    var ico = window.Icons.svg(devIcon);
+    var html = ico + '<span>' + window.Bridge.escapeHtml(label) + '</span>';
+    if ($('np-device-pill')) $('np-device-pill').innerHTML = html;
+    if ($('np-g-device-pill')) $('np-g-device-pill').innerHTML = html;
+    if ($('np-top-device')) { $('np-top-device').innerHTML = ico; $('np-top-device').title = '출력 기기 · ' + label; }
+    if ($('mini-device-btn')) { $('mini-device-btn').innerHTML = ico; $('mini-device-btn').title = '출력 기기 · ' + label; }
+  }
+
+  function bindControls() {
+    $('mini-open-trigger').addEventListener('click', function () { openNowPlaying(); });
+    $('mini-play').addEventListener('click', togglePlay);
+    $('mini-prev').addEventListener('click', prev);
+    $('mini-next').addEventListener('click', next);
+    $('mini-shuffle').addEventListener('click', toggleShuffle);
+    $('mini-repeat').addEventListener('click', cycleRepeat);
+    $('mini-lyrics-btn').addEventListener('click', function () { openNowPlaying('lyrics'); });
+    $('mini-queue-btn').addEventListener('click', function () { openNowPlaying('queue'); });
+    if ($('mini-device-btn')) $('mini-device-btn').addEventListener('click', openDeviceSheet);
+    if ($('mini-vol-btn')) {
+      $('mini-vol-btn').addEventListener('click', function (e) {
+        e.stopPropagation();
+        var pop = $('mini-vol-pop');
+        if (pop) pop.classList.toggle('is-open');
+      });
+    }
+    if ($('mini-vol-slider')) {
+      $('mini-vol-slider').addEventListener('input', function (e) {
+        var val = Number(e.target.value);
+        e.target.style.setProperty('--pct', val + '%');
+        setVolume(val / 100);
+      });
+    }
+    document.addEventListener('pointerdown', function (e) {
+      var pop = $('mini-vol-pop');
+      var btn = $('mini-vol-btn');
+      if (pop && pop.classList.contains('is-open') && !pop.contains(e.target) && (!btn || !btn.contains(e.target))) {
+        pop.classList.remove('is-open');
+      }
+    });
+    $('mini-more-btn').addEventListener('click', function (e) { openTrackMenu(e.currentTarget); });
+
+    $('mini-progress-track').addEventListener('click', function (e) {
+      if (!durMs) return;
+      var r = e.currentTarget.getBoundingClientRect();
+      seek(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * durMs);
+    });
+
+    $('np-close').addEventListener('click', closeNowPlaying);
+    if ($('np-close-btn')) $('np-close-btn').addEventListener('click', function (e) { e.stopPropagation(); closeNowPlaying(); });
+    $('np-play').addEventListener('click', togglePlay);
+    $('np-prev').addEventListener('click', prev);
+    $('np-next').addEventListener('click', next);
+    $('np-shuffle').addEventListener('click', toggleShuffle);
+    $('np-repeat').addEventListener('click', cycleRepeat);
+    if ($('np-cap-shuf')) $('np-cap-shuf').addEventListener('click', toggleShuffle);
+    if ($('np-cap-rep')) $('np-cap-rep').addEventListener('click', cycleRepeat);
+    if ($('np-cap-auto')) $('np-cap-auto').addEventListener('click', function () {
+      autoplayOn = !autoplayOn;
+      $('np-cap-auto').classList.toggle('is-on', autoplayOn);
+      window.Bridge.toast(autoplayOn ? '자동 재생 켜짐' : '자동 재생 꺼짐');
+    });
+
+    if ($('np-top-vol-mute')) $('np-top-vol-mute').addEventListener('click', toggleMute);
+    if ($('np-top-vol-slider')) {
+      $('np-top-vol-slider').addEventListener('input', function (e) {
+        var val = Number(e.target.value);
+        e.target.style.setProperty('--pct', val + '%');
+        setVolume(val / 100);
+      });
+    }
+    if ($('np-top-device')) $('np-top-device').addEventListener('click', openDeviceSheet);
+
+    if ($('np-like-btn')) $('np-like-btn').addEventListener('click', toggleLikeCurrent);
+    if ($('np-g-like')) $('np-g-like').addEventListener('click', toggleLikeCurrent);
+    if ($('np-more-btn')) $('np-more-btn').addEventListener('click', function (e) { openTrackMenu(e.currentTarget); });
+    if ($('np-g-more')) $('np-g-more').addEventListener('click', function (e) { openTrackMenu(e.currentTarget); });
+    if ($('np-device-pill')) $('np-device-pill').addEventListener('click', openDeviceSheet);
+    if ($('np-g-device-pill')) $('np-g-device-pill').addEventListener('click', openDeviceSheet);
+    if ($('np-ad-skip')) $('np-ad-skip').addEventListener('click', function () { window.YouTubeMusic.skipAd(); });
+
+    if ($('np-go-context')) $('np-go-context').addEventListener('click', function () {
+      closeNowPlaying();
+      if (contextNav && contextNav.view) window.App.pushView(contextNav.view, contextNav.params || {});
+      else window.App.navigate('songs');
+    });
+    if ($('np-q-save')) $('np-q-save').addEventListener('click', function () {
+      if (!queue.length) return;
+      var pl = window.Unified.create((contextName || '재생 대기열') + ' 믹스', '');
+      queue.forEach(function (t) { window.Unified.addTrack(pl.id, t); });
+      window.Bridge.toast('공용 플레이리스트로 저장했어요 (' + queue.length + '곡)');
+    });
+    if ($('np-q-clear')) $('np-q-clear').addEventListener('click', function () {
+      if (currentTrack) { queue = [currentTrack]; queueIdx = 0; } else { queue = []; queueIdx = -1; }
+      renderQueuePanel();
+      window.Bridge.toast('대기열을 비웠어요');
+    });
+
+    $('np-artist').addEventListener('click', function () {
+      if (!currentTrack) return;
+      closeNowPlaying();
+      window.App.openArtistFromTrack(currentTrack);
+    });
+
+    $('np-pane-seg').addEventListener('click', function (e) {
+      var btn = e.target.closest('.np-bp-btn');
+      if (!btn) return;
+      setNpPane(btn.getAttribute('data-pane'));
+    });
+
+    $('np-sync-minus').addEventListener('click', function () { adjustLyricsOffset(-0.1); });
+    $('np-sync-plus').addEventListener('click', function () { adjustLyricsOffset(0.1); });
+    $('np-lyrics-refresh').addEventListener('click', function () { loadLyrics(true); });
+
+    // Seekbar drag / hover
+    var waveWrap = $('np-wave-wrap');
+    function seekFromEvt(e) {
+      if (!durMs) return;
+      var r = waveWrap.getBoundingClientRect();
+      var pad = 10;
+      var f = Math.max(0, Math.min(1, (e.clientX - r.left - pad) / Math.max(10, r.width - pad * 2)));
+      posMs = f * durMs;
+      lastTickTs = performance.now();
+      seek(posMs);
+    }
+    waveWrap.addEventListener('pointerenter', function () { seekHover = true; syncLoops(); });
+    waveWrap.addEventListener('pointerleave', function () { seekHover = false; });
+    waveWrap.addEventListener('pointerdown', function (e) {
+      waveDragging = true;
+      syncLoops();
+      try { waveWrap.setPointerCapture(e.pointerId); } catch (_) {}
+      seekFromEvt(e);
+    });
+    waveWrap.addEventListener('pointermove', function (e) { if (waveDragging) seekFromEvt(e); });
+    waveWrap.addEventListener('pointerup', function () { waveDragging = false; });
+    waveWrap.addEventListener('pointercancel', function () { waveDragging = false; });
+  }
+
+  // ---- Cross-Platform Playback Control ----
+  function stopOtherEngines(keep) {
+    if (keep !== 'local') window.LocalMusic.stop();
+    if (keep !== 'ytm') window.YouTubeMusic.stop();
+    if (keep !== 'spotify' && window.Spotify.isConnected()) window.Spotify.pause();
+  }
+
+  function collectOverrideAccounts() {
+    var acc = [];
+    if (window.Spotify && window.Spotify.isConnected() && window.Spotify.profile && window.Spotify.profile.id) {
+      acc.push('sp:' + String(window.Spotify.profile.id).trim().toLowerCase());
+    }
+    if (window.YouTubeMusic && window.YouTubeMusic.isSignedIn()) {
+      var yh = (window.App && window.App.ytmAccountHandle) || '';
+      yh = String(yh || '').trim().replace(/^@+/, '').toLowerCase();
+      if (yh) acc.push('ytm:' + yh);
+    }
+    return acc;
+  }
+
+  function pushOverrideSnapshot() {
+    var en = !window.Bridge.prefs || window.Bridge.prefs.overrideEnabled !== false;
+    if (!en || !currentTrack) return;
+    window.Bridge.invoke('override.snapshot', {
+      source: currentTrack.source || '',
+      track: currentTrack,
+      queue: queue.slice(0, 30),
+      queueIndex: queueIdx,
+      positionMs: Math.round(posMs || 0),
+      playing: !!playing
+    }).catch(function () {});
+  }
+
+  function syncOverrideConfig() {
+    var en = !window.Bridge.prefs || window.Bridge.prefs.overrideEnabled !== false;
+    var acc = en ? collectOverrideAccounts() : [];
+    var devName = (window.Bridge.info && window.Bridge.info.machine) || 'Prism PC';
+    window.Bridge.invoke('override.config', {
+      enabled: en,
+      accounts: acc,
+      deviceName: devName,
+      src: (currentTrack && currentTrack.source) || '',
+      playing: !!playing
+    }).catch(function () {});
+    if (!en) {
+      overrideRemote = null;
+      overridePeers = [];
+      clearInterval(overrideSnapTimer);
+      overrideSnapTimer = 0;
+      updateDevicePillLabel();
+    } else {
+      pushOverrideSnapshot();
+      if (!overrideSnapTimer) {
+        overrideSnapTimer = setInterval(function () { if (playing) pushOverrideSnapshot(); }, 2500);
+      }
+    }
+  }
+
+  function triggerOverrideAnim(mode, peerName, artUrl) {
+    var fx = $('override-fx');
+    if (!fx) return;
+    clearTimeout(overrideFxTimer);
+    var img = $('ov-art'), ph = $('ov-art-ph'), badge = $('ov-badge'), lbl = $('ov-label');
+    if (img && ph) {
+      if (artUrl) {
+        img.src = artUrl; img.classList.add('has-img'); ph.classList.add('is-hidden');
+      } else {
+        img.removeAttribute('src'); img.classList.remove('has-img'); ph.classList.remove('is-hidden'); ph.innerHTML = window.Icons.svg('music');
+      }
+    }
+    if (badge) badge.innerHTML = window.Icons.svg('override');
+    var nm = peerName || '다른 기기';
+    if (lbl) lbl.textContent = (mode === 'receive') ? (nm + '에서 오버라이드됨') : (nm + '으로 오버라이드');
+    fx.classList.remove('is-open', 'is-send', 'is-receive');
+    void fx.offsetWidth;
+    fx.classList.add('is-open', mode === 'receive' ? 'is-receive' : 'is-send');
+    fx.setAttribute('aria-hidden', 'false');
+    overrideFxTimer = setTimeout(function () {
+      fx.classList.remove('is-open', 'is-send', 'is-receive');
+      fx.setAttribute('aria-hidden', 'true');
+    }, 1500);
+  }
+
+  function sendOverrideToPeer(peer) {
+    if (!peer || !currentTrack) return;
+    if (currentTrack.source !== 'spotify' && currentTrack.source !== 'ytm') {
+      window.Bridge.toast('스트리밍 재생(Spotify · YouTube Music)만 오버라이드할 수 있어요');
+      return;
+    }
+    var curPos = Math.round(posMs || 0);
+    var payload = {
+      cmd: 'override',
+      source: currentTrack.source,
+      track: currentTrack,
+      queue: queue.slice(0, 30),
+      queueIndex: Math.max(0, queueIdx),
+      positionMs: curPos,
+      playing: true
+    };
+    return window.Bridge.invoke('override.send', {
+      host: peer.host,
+      port: peer.port,
+      acctTag: peer.acctTag,
+      payload: payload
+    }).then(function (resp) {
+      if (!resp || !resp.ok) throw new Error((resp && resp.error) || '전송 실패');
+      var targetName = resp.deviceName || peer.name || '다른 기기';
+      var art = currentTrack.art || '';
+      pauseLocalOnly();
+      overrideRemote = {
+        peerId: peer.id || '',
+        peerName: targetName,
+        platform: peer.platform || 'android',
+        host: peer.host,
+        port: peer.port,
+        acctTag: peer.acctTag,
+        source: currentTrack.source
+      };
+      updateDevicePillLabel();
+      triggerOverrideAnim('send', targetName, art);
+      return true;
+    }).catch(function (e) {
+      window.Bridge.toast('오버라이드 실패: ' + ((e && e.message) || '연결 오류'));
+      return false;
+    });
+  }
+
+  function sendRemoteControl(action, arg) {
+    if (!overrideRemote) return Promise.resolve(null);
+    return window.Bridge.invoke('override.control', {
+      host: overrideRemote.host,
+      port: overrideRemote.port,
+      acctTag: overrideRemote.acctTag,
+      payload: { cmd: 'control', action: action, arg: arg || 0 }
+    }).catch(function () { return null; });
+  }
+
+  function reclaimFromRemote() {
+    if (!overrideRemote) return Promise.resolve(false);
+    var targetName = overrideRemote.peerName || '다른 기기';
+    return sendRemoteControl('reclaim', 0).then(function (resp) {
+      overrideRemote = null;
+      updateDevicePillLabel();
+      if (resp && resp.track && resp.track.title) {
+        var list = Array.isArray(resp.queue) && resp.queue.length ? resp.queue : [resp.track];
+        var idx = Math.max(0, Math.min(list.length - 1, Number(resp.queueIndex || 0)));
+        var seekMs = Math.max(0, Number(resp.positionMs || 0));
+        playQueue(list, idx, '오버라이드');
+        if (seekMs > 800) setTimeout(function () { seek(seekMs); }, 350);
+        triggerOverrideAnim('receive', targetName, resp.track.art || '');
+      } else {
+        resume();
+      }
+      window.Bridge.toast('이 기기로 재생을 되돌렸어요');
+      return true;
+    });
+  }
+
+  function normOverrideTrack(o, fbSrc) {
+    if (!o) return null;
+    var src = o.source || fbSrc || 'spotify';
+    var raw = String(o.rawId || o.id || o.uri || '').replace(/^(ytm:|spotify:track:|sp:)/, '');
+    if (!raw) return null;
+    return {
+      id: o.id || (src === 'ytm' ? ('ytm:' + raw) : ('sp:' + raw)),
+      rawId: raw,
+      uri: o.uri || (src === 'ytm' ? ('ytm:' + raw) : ('spotify:track:' + raw)),
+      source: src,
+      title: o.title || o.name || 'Track',
+      artist: o.artist || '',
+      album: o.album || '',
+      art: o.art || '',
+      duration: Number(o.duration || 0)
+    };
+  }
+
+  function handleIncomingOverride(msg) {
+    if (!msg || (window.Bridge.prefs && window.Bridge.prefs.overrideEnabled === false)) return;
+    var tr = normOverrideTrack(msg.track, msg.source);
+    if (!tr || (msg.source !== 'spotify' && msg.source !== 'ytm')) return;
+    overrideRemote = null;
+    var rawQ = Array.isArray(msg.queue) && msg.queue.length ? msg.queue : [tr];
+    var q = rawQ.map(function (item) { return normOverrideTrack(item, msg.source); }).filter(Boolean);
+    if (!q.length) q = [tr];
+    var idx = Math.max(0, Math.min(q.length - 1, Number(msg.queueIndex || 0)));
+    var seekMs = Math.max(0, Number(msg.positionMs || 0));
+    playQueue(q, idx, '오버라이드');
+    if (seekMs > 800) setTimeout(function () { seek(seekMs); }, 420);
+    if (msg.playing === false) setTimeout(function () { pause(); }, 250);
+    triggerOverrideAnim('receive', msg.senderName || '다른 기기', tr.art || '');
+  }
+
+  function handleRemoteControl(msg) {
+    if (!msg || (window.Bridge.prefs && window.Bridge.prefs.overrideEnabled === false)) return;
+    var act = msg.action || '';
+    if (act === 'pause') pause();
+    else if (act === 'play') resume();
+    else if (act === 'toggle') togglePlay();
+    else if (act === 'next') next(false);
+    else if (act === 'prev') prev();
+    else if (act === 'seek') seek(Number(msg.arg || 0));
+    else if (act === 'reclaim') {
+      pause();
+      window.Bridge.toast((msg.senderName || '다른 기기') + '에서 재생을 이어갔어요');
+    }
+  }
+
+  function pauseLocalOnly() {
+    if (!currentTrack) return;
+    playing = false;
+    if (currentTrack.source === 'local') window.LocalMusic.pause();
+    else if (currentTrack.source === 'ytm') window.YouTubeMusic.pause();
+    else if (currentTrack.source === 'spotify') window.Spotify.pause();
+    syncTransportUI();
+  }
+
+  function playQueue(list, startIndex, ctxLabel, ctxNav) {
+    if (!Array.isArray(list) || !list.length) return;
+    overrideRemote = null;
+    queue = list.slice();
+    contextName = ctxLabel || '';
+    contextNav = ctxNav || null;
+    playAt(Math.max(0, Math.min(queue.length - 1, Number(startIndex || 0))));
+  }
+
+  function playAt(idx, forcedDir) {
+    if (idx < 0 || idx >= queue.length) return;
+    var prevIdx = queueIdx;
+    if (forcedDir) trackTransitionDir = forcedDir;
+    else if (prevIdx >= 0 && idx !== prevIdx) {
+      if (idx === 0 && prevIdx === queue.length - 1 && queue.length > 2) trackTransitionDir = 1;
+      else if (idx === queue.length - 1 && prevIdx === 0 && queue.length > 2) trackTransitionDir = -1;
+      else trackTransitionDir = idx > prevIdx ? 1 : -1;
+    } else {
+      trackTransitionDir = 1;
+    }
+    queueIdx = idx;
+    var track = queue[idx];
+    if (!track) return;
+    currentTrack = track;
+    posMs = 0;
+    durMs = Number(track.duration || 0);
+    lastTickTs = performance.now();
+    playing = true;
+    adShowing = false;
+
+    stopOtherEngines(track.source);
+    if (track.source === 'local') {
+      window.LocalMusic.playTrack(track);
+    } else if (track.source === 'ytm') {
+      window.YouTubeMusic.playTrack(track);
+    } else if (track.source === 'spotify') {
+      var mixed = queue.some(function (q) { return q.source !== 'spotify'; });
+      if (mixed) window.Spotify.playTracks([track.uri || ('spotify:track:' + track.rawId)], 0);
+      else window.Spotify.playTracks(queue.map(function (q) { return q.uri || ('spotify:track:' + q.rawId); }), idx);
+    }
+
+    window.Recap.recordPlay(track);
+    onTrackChanged();
+  }
+
+  function onTrackChanged() {
+    updateTrackVisuals();
+    renderQueuePanel();
+    loadLyrics(false);
+    pushOverrideSnapshot();
+    window.Bridge.emit('player.track', currentTrack);
+  }
+
+  function handleTrackEnded() {
+    var rep = Number(window.Bridge.prefs.repeat || 0);
+    if (rep === 2) {
+      if (currentTrack && currentTrack.source === 'spotify') {
+        if (queueIdx >= 0) { playAt(queueIdx); return; }
+        seek(0);
+        setTimeout(resume, 120);
+        return;
+      }
+      if (queueIdx >= 0) { playAt(queueIdx); return; }
+      if (currentTrack) { seek(0); resume(); return; }
+    }
+    if (autoplayOn || rep === 1 || queueIdx + 1 < queue.length) next(true);
+    else { playing = false; syncTransportUI(); }
+  }
+
+  function togglePlay() {
+    if (overrideRemote) {
+      playing = !playing;
+      syncTransportUI();
+      sendRemoteControl(playing ? 'play' : 'pause', 0);
+      return;
+    }
+    if (!currentTrack) {
+      if (window.LocalMusic.tracks.length) playQueue(window.LocalMusic.tracks, 0, '기기 음악');
+      return;
+    }
+    if (playing) pause(); else resume();
+  }
+
+  function pause() {
+    if (!currentTrack) return;
+    if (overrideRemote) { playing = false; syncTransportUI(); sendRemoteControl('pause', 0); return; }
+    pauseLocalOnly();
+    pushOverrideSnapshot();
+  }
+
+  function resume() {
+    if (!currentTrack) return;
+    if (overrideRemote) { playing = true; syncTransportUI(); sendRemoteControl('play', 0); return; }
+    playing = true;
+    lastTickTs = performance.now();
+    if (currentTrack.source === 'local') window.LocalMusic.resume();
+    else if (currentTrack.source === 'ytm') window.YouTubeMusic.resume();
+    else if (currentTrack.source === 'spotify') window.Spotify.resume();
+    syncTransportUI();
+    pushOverrideSnapshot();
+  }
+
+  function next(fromAuto) {
+    if (overrideRemote) { sendRemoteControl('next', 0); return; }
+    if (!queue.length) return;
+    var shuf = !!window.Bridge.prefs.shuffle;
+    var rep = Number(window.Bridge.prefs.repeat || 0);
+    if (shuf && queue.length > 1) {
+      var rnd = queueIdx;
+      while (rnd === queueIdx) rnd = Math.floor(Math.random() * queue.length);
+      playAt(rnd, 1);
+      return;
+    }
+    if (queueIdx + 1 < queue.length) playAt(queueIdx + 1, 1);
+    else if (rep === 1 || !fromAuto) playAt(0, 1);
+    else { playing = false; syncTransportUI(); }
+  }
+
+  function prev() {
+    if (overrideRemote) { sendRemoteControl('prev', 0); return; }
+    if (!currentTrack) return;
+    if (posMs > 3500) { seek(0); return; }
+    if (!queue.length) return;
+    playAt(queueIdx > 0 ? queueIdx - 1 : queue.length - 1, -1);
+  }
+
+  function seek(ms) {
+    if (!currentTrack) return;
+    if (overrideRemote) { posMs = Math.max(0, ms); syncTimeDisplays(); sendRemoteControl('seek', posMs); return; }
+    posMs = Math.max(0, Math.min(durMs || ms, ms));
+    lastTickTs = performance.now();
+    if (currentTrack.source === 'local') window.LocalMusic.seek(posMs);
+    else if (currentTrack.source === 'ytm') window.YouTubeMusic.seek(posMs);
+    else if (currentTrack.source === 'spotify') window.Spotify.seek(posMs);
+    syncTimeDisplays();
+  }
+
+  var preMute = 0.85;
+  function setVolume(v) {
+    v = Math.max(0, Math.min(1, Number(v)));
+    window.Bridge.prefs.volume = v;
+    window.Bridge.savePrefs();
+    window.LocalMusic.setVolume(v);
+    window.YouTubeMusic.setVolume(v);
+    if (window.Spotify.isConnected()) window.Spotify.setVolume(v);
+    syncVolumeUI();
+  }
+  function toggleMute() {
+    var c = Number(window.Bridge.prefs.volume || 0);
+    if (c > 0.01) { preMute = c; setVolume(0); } else setVolume(preMute || 0.85);
+  }
+
+  function toggleShuffle() {
+    window.Bridge.prefs.shuffle = !window.Bridge.prefs.shuffle;
+    window.Bridge.savePrefs();
+    if (currentTrack && currentTrack.source === 'spotify' && window.Spotify.isConnected()) {
+      window.Spotify.setShuffle(!!window.Bridge.prefs.shuffle);
+    }
+    syncTransportUI();
+    window.Bridge.toast(window.Bridge.prefs.shuffle ? '셔플 켜짐' : '셔플 꺼짐');
+  }
+
+  function cycleRepeat() {
+    window.Bridge.prefs.repeat = (Number(window.Bridge.prefs.repeat || 0) + 1) % 3;
+    window.Bridge.savePrefs();
+    if (currentTrack && currentTrack.source === 'spotify' && window.Spotify.isConnected()) {
+      window.Spotify.setRepeat(window.Bridge.prefs.repeat);
+    }
+    syncTransportUI();
+    window.Bridge.toast(['반복 꺼짐', '전체 반복', '한 곡 반복'][window.Bridge.prefs.repeat]);
+  }
+
+  function toggleLikeCurrent() {
+    if (!currentTrack) return;
+    var liked = likedIds.has(currentTrack.id);
+    if (liked) likedIds.delete(currentTrack.id); else likedIds.add(currentTrack.id);
+    if (currentTrack.source === 'spotify' && window.Spotify.isConnected()) {
+      window.Spotify.toggleSaveTrack(currentTrack.rawId, !liked).catch(function () {});
+    } else if (currentTrack.source === 'ytm' && window.YouTubeMusic.isSignedIn()) {
+      window.YouTubeMusic.likeTrack(currentTrack.rawId, !liked).catch(function () {});
+    }
+    updateLikeBtns();
+    window.Bridge.toast(!liked ? '좋아요에 추가했어요' : '좋아요에서 제거했어요');
+  }
+
+  function buildBlurredCoverCanvas(im) {
+    try {
+      var cw = 160, ch = 160;
+      var c = document.createElement('canvas');
+      c.width = cw; c.height = ch;
+      var g = c.getContext('2d');
+      g.filter = 'blur(22px) saturate(1.35)';
+      g.drawImage(im, -20, -20, cw + 40, ch + 40);
+      return c;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ---- Cover & Palette Extraction for Exact Prism Light Rays ----
+  function loadCoverForBg(artUrl) {
+    if (coverLoaded && blurredCoverCanvas) {
+      prevBlurredCoverCanvas = blurredCoverCanvas;
+      coverFadeStart = performance.now();
+    }
+    coverLoaded = false;
+    coverImg = null;
+    blurredCoverCanvas = null;
+    pausedSettled = false;
+    if (!artUrl) {
+      coverPalette = ['#7d3c64', '#4e3c78', '#3c4d7a', '#241b35'];
+      targetPaletteRgb = [[125, 60, 100], [78, 60, 120], [60, 77, 122], [36, 27, 53]];
+      return;
+    }
+    var im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = function () {
+      coverImg = im;
+      blurredCoverCanvas = buildBlurredCoverCanvas(im);
+      coverLoaded = true;
+      coverFadeStart = performance.now();
+      pausedSettled = false;
+      syncLoops();
+      try {
+        var c = document.createElement('canvas');
+        c.width = 8; c.height = 8;
+        var g = c.getContext('2d');
+        g.drawImage(im, 0, 0, 8, 8);
+        var d = g.getImageData(0, 0, 8, 8).data;
+        var sampleRgb = function (x, y) {
+          var idx = (y * 8 + x) * 4;
+          return [Math.round(d[idx] * 0.62), Math.round(d[idx + 1] * 0.62), Math.round(d[idx + 2] * 0.62)];
+        };
+        targetPaletteRgb = [sampleRgb(1, 1), sampleRgb(6, 2), sampleRgb(2, 6), sampleRgb(6, 6)];
+        coverPalette = targetPaletteRgb.map(function (rgb) { return 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')'; });
+      } catch (_) {}
+    };
+    im.src = artUrl;
+  }
+
+  function animateTrackSwitch(dir, prevArt) {
+    var dStr = dir < 0 ? '-1' : '1';
+    var pairs = [
+      { wrapSel: '#mini-player .mini-art-wrap', imgId: 'mini-art', phId: 'mini-art-ph', metaSel: '#mini-player .mini-meta', outCls: 'mini-art-outgoing', ms: 290 },
+      { wrapSel: '#np-art-wrap', imgId: 'np-art', phId: 'np-art-ph', metaSel: '.np-meta-block', outCls: 'np-art-outgoing', ms: 380 }
+    ];
+    pairs.forEach(function (cfg) {
+      var wrap = document.querySelector(cfg.wrapSel);
+      if (wrap) {
+        Array.prototype.forEach.call(wrap.querySelectorAll('.' + cfg.outCls), function (n) { n.remove(); });
+        var out = document.createElement('div');
+        out.className = cfg.outCls;
+        out.style.setProperty('--td', dStr);
+        out.innerHTML = prevArt
+          ? ('<img src="' + window.Bridge.escapeHtml(prevArt) + '" alt="">')
+          : ('<div class="np-art-ph" style="background:rgba(128,128,138,0.18)">' + window.Icons.svg('music') + '</div>');
+        wrap.appendChild(out);
+        setTimeout(function () { if (out.parentNode) out.remove(); }, cfg.ms);
+
+        [$(cfg.imgId), $(cfg.phId)].forEach(function (el) {
+          if (!el) return;
+          el.classList.remove('track-slide-in');
+          el.style.setProperty('--td', dStr);
+          void el.offsetWidth;
+          el.classList.add('track-slide-in');
+        });
+      }
+      var meta = document.querySelector(cfg.metaSel);
+      if (meta) {
+        meta.classList.remove('track-meta-in');
+        meta.style.setProperty('--td', dStr);
+        void meta.offsetWidth;
+        meta.classList.add('track-meta-in');
+      }
+    });
+  }
+
+  function applyMarquee(boxEl, text) {
+    if (!boxEl) return;
+    var inner = boxEl.querySelector('.marquee-inner');
+    if (!inner) return;
+    inner.textContent = text || '';
+    boxEl.classList.remove('is-scrolling');
+    requestAnimationFrame(function () {
+      var diff = inner.scrollWidth - boxEl.clientWidth;
+      if (diff > 10) {
+        boxEl.style.setProperty('--marquee-dist', (-diff - 16) + 'px');
+        boxEl.style.setProperty('--marquee-dur', Math.max(6, Math.min(18, diff / 24 + 4)) + 's');
+        boxEl.classList.add('is-scrolling');
+      }
+    });
+  }
+
+  function renderSourceBadge(el, src) {
+    if (!el) return;
+    if (!src) {
+      el.className = el.id === 'mini-src-badge' ? 'mini-src-badge is-hidden' : 'np-src-badge is-hidden';
+      el.innerHTML = '';
+      return;
+    }
+    var ico = src === 'spotify' ? 'spotify' : (src === 'ytm' ? 'ytm' : 'folder');
+    var cls = src === 'spotify' ? 'is-spotify' : (src === 'ytm' ? 'is-ytm' : 'is-local');
+    el.className = (el.id === 'mini-src-badge' ? 'mini-src-badge ' : 'np-src-badge ') + cls;
+    el.innerHTML = window.Icons.svg(ico);
+    el.title = src === 'spotify' ? 'Spotify' : (src === 'ytm' ? 'YouTube Music' : '내 기기 음악');
+  }
+
+  function updateTrackVisuals() {
+    var t = currentTrack;
+    var title = t ? t.title : '재생 중인 곡 없음';
+    var artist = t ? t.artist : '프리즘';
+    var tid = t ? t.id : '';
+    var art = (t && t.art) || '';
+    var prevArt = lastAnimatedArt;
+    var switched = !!tid && !!lastAnimatedTrackId && tid !== lastAnimatedTrackId;
+    lastAnimatedTrackId = tid;
+    lastAnimatedArt = art;
+
+    applyMarquee($('mini-title'), title);
+    $('mini-artist').textContent = artist;
+    applyMarquee($('np-title'), title);
+    $('np-artist').textContent = artist;
+    if ($('np-context-label')) $('np-context-label').textContent = contextName || (t && t.album) || '대기열';
+
+    renderSourceBadge($('mini-src-badge'), t ? t.source : '');
+    renderSourceBadge($('np-src-badge'), t ? t.source : '');
+
+    [['mini-art', 'mini-art-ph'], ['np-art', 'np-art-ph']].forEach(function (pair) {
+      var img = $(pair[0]), ph = $(pair[1]);
+      if (!img) return;
+      if (art) {
+        img.src = art; img.classList.add('has-img');
+        if (ph) ph.classList.add('is-hidden');
+      } else {
+        img.removeAttribute('src'); img.classList.remove('has-img');
+        if (ph) ph.classList.remove('is-hidden');
+      }
+    });
+    if (switched) animateTrackSwitch(trackTransitionDir, prevArt);
+    loadCoverForBg(art);
+
+    updateDevicePillLabel();
+
+    // Exact Hi-Res Badge (91_player_a_style_9517.png & 76_player_hires_master.png)
+    var hr = t ? window.DSP.evaluateHiRes(t) : { tier: 'none', label: '', spec: '' };
+    hiResTier = hr.tier;
+    var badgeText = hr.tier !== 'none' ? (hr.label + (hr.spec ? ' · ' + hr.spec : '')) : '';
+    var aWrap = $('np-hires-center-wrap');
+    var aBadge = $('np-hires-badge');
+    var gBadge = $('np-g-hires-badge');
+    if (badgeText) {
+      aWrap.classList.remove('is-hidden');
+      aBadge.className = 'np-hires-badge tier-' + hr.tier;
+      aBadge.textContent = badgeText;
+      gBadge.className = 'np-hires-badge np-g-badge tier-' + hr.tier;
+      gBadge.textContent = badgeText;
+    } else {
+      aWrap.classList.add('is-hidden');
+      gBadge.className = 'np-hires-badge np-g-badge is-hidden';
+    }
+
+    updateLikeBtns();
+    syncMediaSession();
+    syncTransportUI();
+  }
+
+  var lastSmtcKey = '';
+  var lastSmtcTimelineTs = 0;
+  var uiMsBound = false;
+  function syncUiMediaSession(t) {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      if (!t || t.source !== 'local') {
+        navigator.mediaSession.metadata = null;
+        navigator.mediaSession.playbackState = 'none';
+        return;
+      }
+      var artUrl = t.art || 'https://prism.local/assets/icon.png';
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: t.title || '프리즘',
+        artist: t.artist || '',
+        album: t.album || '',
+        artwork: [{ src: artUrl, sizes: '640x640' }]
+      });
+      navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+      if (!uiMsBound) {
+        uiMsBound = true;
+        navigator.mediaSession.setActionHandler('play', resume);
+        navigator.mediaSession.setActionHandler('pause', pause);
+        navigator.mediaSession.setActionHandler('nexttrack', function () { next(false); });
+        navigator.mediaSession.setActionHandler('previoustrack', prev);
+        navigator.mediaSession.setActionHandler('seekto', function (d) { if (d && typeof d.seekTime === 'number') seek(d.seekTime * 1000); });
+      }
+    } catch (_) {}
+  }
+
+  function syncMediaSession(force) {
+    var t = currentTrack;
+    syncUiMediaSession(t);
+    if (!t) {
+      if (lastSmtcKey !== '') {
+        lastSmtcKey = '';
+        window.Bridge.invoke('smtc.update', { source: '', hasTrack: false, playing: false }).catch(function () {});
+      }
+      return;
+    }
+    var key = (t.source || '') + '|' + (t.id || '') + '|' + (t.title || '') + '|' + (t.artist || '') + '|' + (t.art || '');
+    if (force || key !== lastSmtcKey) {
+      lastSmtcKey = key;
+      window.Bridge.invoke('smtc.update', {
+        source: t.source || 'local',
+        title: t.title || '프리즘',
+        artist: t.artist || '',
+        album: t.album || '',
+        art: t.art || '',
+        hasTrack: true,
+        playing: !!playing
+      }).catch(function () {});
+    } else {
+      window.Bridge.invoke('smtc.state', { source: t.source || 'local', playing: !!playing }).catch(function () {});
+    }
+    syncSmtcTimeline(true);
+  }
+
+  function syncSmtcTimeline(force) {
+    if (!currentTrack || !(durMs > 0)) return;
+    var now = performance.now();
+    if (!force && now - lastSmtcTimelineTs < 2500) return;
+    lastSmtcTimelineTs = now;
+    if (currentTrack.source === 'local' && 'mediaSession' in navigator) {
+      try { navigator.mediaSession.setPositionState({ duration: durMs / 1000, playbackRate: 1, position: Math.max(0, Math.min(durMs / 1000, (posMs || 0) / 1000)) }); } catch (_) {}
+    }
+    window.Bridge.invoke('smtc.timeline', { source: currentTrack.source || 'local', pos: (posMs || 0) / 1000, dur: durMs / 1000 }).catch(function () {});
+  }
+
+  function updateLikeBtns() {
+    var liked = !!(currentTrack && likedIds.has(currentTrack.id));
+    var ico = window.Icons.svg(liked ? 'heartFill' : 'heart');
+    ['np-like-btn', 'np-g-like'].forEach(function (id) {
+      var b = $(id);
+      if (!b) return;
+      b.classList.toggle('is-liked', liked);
+      b.innerHTML = ico;
+    });
+  }
+
+  function syncVolumeUI() {
+    var pct = Math.round(Number(window.Bridge.prefs.volume || 0) * 100);
+    var volIco = window.Icons.svg(pct === 0 ? 'mute' : 'volume');
+    [$('np-top-vol-slider'), $('mini-vol-slider')].forEach(function (sl) {
+      if (!sl) return;
+      sl.value = pct;
+      sl.style.setProperty('--pct', pct + '%');
+    });
+    if ($('np-top-vol-mute')) $('np-top-vol-mute').innerHTML = volIco;
+    if ($('mini-vol-btn')) $('mini-vol-btn').innerHTML = volIco;
+  }
+
+  var lastUiPlaying = null;
+  var lastUiRepeat = -1;
+  function syncTransportUI() {
+    if (lastUiPlaying !== !!playing) {
+      lastUiPlaying = !!playing;
+      var playIco = window.Icons.svg(playing ? 'pause' : 'play');
+      $('mini-play').innerHTML = playIco;
+      $('np-play').innerHTML = playIco;
+      if (currentTrack) {
+        if (currentTrack.source === 'local' && 'mediaSession' in navigator) {
+          try { navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'; } catch (_) {}
+        }
+        window.Bridge.invoke('smtc.state', { source: currentTrack.source || 'local', playing: !!playing }).catch(function () {});
+      }
+      if ($('np-art-wrap')) $('np-art-wrap').classList.toggle('is-paused', !playing && window.Bridge.prefs.shrinkPaused !== false);
+      pausedSettled = false;
+      syncLoops();
+    }
+    if (currentTrack) syncSmtcTimeline(false);
+
+    var shuf = !!window.Bridge.prefs.shuffle;
+    $('mini-shuffle').classList.toggle('is-active', shuf);
+    $('np-shuffle').classList.toggle('is-active', shuf);
+    $('np-cap-shuf').classList.toggle('is-on', shuf);
+
+    var rep = Number(window.Bridge.prefs.repeat || 0);
+    if (lastUiRepeat !== rep) {
+      lastUiRepeat = rep;
+      var repIco = window.Icons.svg(rep === 2 ? 'repeat1' : 'repeat');
+      $('mini-repeat').innerHTML = repIco;
+      $('np-repeat').innerHTML = repIco;
+      $('np-cap-rep').innerHTML = repIco;
+    }
+    $('mini-repeat').classList.toggle('is-active', rep > 0);
+    $('np-repeat').classList.toggle('is-active', rep > 0);
+    $('np-cap-rep').classList.toggle('is-on', rep > 0);
+
+    $('mini-ad-badge').classList.toggle('is-hidden', !adShowing);
+    $('np-ad-overlay').classList.toggle('is-hidden', !adShowing);
+    if (adShowing) {
+      $('np-ad-remain').textContent = adRemainSec > 0 ? (adRemainSec + '초 남음') : '';
+      $('np-ad-skip').classList.toggle('is-hidden', !adSkippable);
+    }
+
+    var bars = document.querySelector('#np-queue-panel .q-item.is-current .eq-bars');
+    if (bars) bars.classList.toggle('is-anim', playing);
+    syncTimeDisplays(false);
+  }
+
+  var lastMiniTimeStr = '';
+  var lastNpCurStr = '';
+  var lastNpRemStr = '';
+  var lastMiniPct = -1;
+  var lastMiniTickTs = 0;
+
+  function syncTimeDisplays(force) {
+    var cur = window.Bridge.fmtTime(posMs);
+    var tot = window.Bridge.fmtTime(durMs);
+    var miniTxt = cur + ' / ' + tot;
+    if (force || miniTxt !== lastMiniTimeStr) {
+      lastMiniTimeStr = miniTxt;
+      $('mini-time').textContent = miniTxt;
+    }
+    if (npOpen || force) {
+      if (force || cur !== lastNpCurStr) { lastNpCurStr = cur; $('np-time-cur').textContent = cur; }
+      var rightTxt = window.Bridge.prefs.showTotal ? tot : ('-' + window.Bridge.fmtTime(Math.max(0, durMs - posMs)));
+      if (force || rightTxt !== lastNpRemStr) { lastNpRemStr = rightTxt; $('np-time-rem').textContent = rightTxt; }
+    }
+    var pct = durMs > 0 ? Math.max(0, Math.min(1, posMs / durMs)) : 0;
+    var qPct = Math.round(pct * 500) / 500;
+    if (force || qPct !== lastMiniPct) {
+      lastMiniPct = qPct;
+      $('mini-progress-fill').style.transform = 'scaleX(' + qPct.toFixed(4) + ')';
+    }
+  }
+
+  // ---- EXACT Android NowPlaying.java drawPrismLight() Canvas Renderer ----
+  function drawPrismBg(now) {
+    var cv = $('np-bg-canvas');
+    if (!cv) return;
+    var w = cv.clientWidth || window.innerWidth;
+    var h = cv.clientHeight || window.innerHeight;
+    // Render at half-res for buttery 60fps GPU scaling
+    var rw = Math.max(240, Math.round(w * 0.5));
+    var rh = Math.max(160, Math.round(h * 0.5));
+    if (cv.width !== rw || cv.height !== rh) { cv.width = rw; cv.height = rh; }
+
+    var g = cv.getContext('2d');
+    var time = (now - t0) / 1000;
+    g.save();
+    g.globalCompositeOperation = 'source-over';
+
+    // Smoothly interpolate background palette across track switches
+    for (var pi = 0; pi < 4; pi++) {
+      for (var ci = 0; ci < 3; ci++) {
+        curPaletteRgb[pi][ci] += (targetPaletteRgb[pi][ci] - curPaletteRgb[pi][ci]) * 0.085;
+      }
+    }
+    var rgbCss = function (arr) {
+      return 'rgb(' + Math.round(arr[0]) + ',' + Math.round(arr[1]) + ',' + Math.round(arr[2]) + ')';
+    };
+    var baseGrad = g.createLinearGradient(0, 0, rw, rh);
+    baseGrad.addColorStop(0, rgbCss(curPaletteRgb[0]));
+    baseGrad.addColorStop(0.5, rgbCss(curPaletteRgb[1]));
+    baseGrad.addColorStop(1, rgbCss(curPaletteRgb[2]));
+    g.fillStyle = baseGrad;
+    g.fillRect(0, 0, rw, rh);
+
+    var fadeK = coverFadeStart ? Math.min(1, (now - coverFadeStart) / 520) : 1;
+    if (prevBlurredCoverCanvas && fadeK < 1) {
+      g.save();
+      g.globalAlpha = 0.42 * (1 - fadeK);
+      g.drawImage(prevBlurredCoverCanvas, 0, 0, rw, rh);
+      g.restore();
+    } else if (fadeK >= 1) {
+      prevBlurredCoverCanvas = null;
+    }
+    if (coverLoaded && blurredCoverCanvas) {
+      g.save();
+      g.globalAlpha = 0.42 * fadeK;
+      g.drawImage(blurredCoverCanvas, 0, 0, rw, rh);
+      g.restore();
+    }
+
+    // Subtle dark scrim so white text is always crisp
+    g.fillStyle = 'rgba(18, 14, 30, 0.34)';
+    g.fillRect(0, 0, rw, rh);
+
+    // Master Hi-Res exclusive velvet + champagne-gold & sapphire aurora wash
+    if (hiResTier === 'master') {
+      var dx = Math.cos(time * 0.22) * rw * 0.14;
+      var dy = Math.sin(time * 0.18) * rh * 0.10;
+      var mg = g.createLinearGradient(dx, 0, rw - dx, rh);
+      mg.addColorStop(0, 'rgba(10, 18, 56, 0.58)');
+      mg.addColorStop(0.52, 'rgba(46, 18, 84, 0.54)');
+      mg.addColorStop(1, 'rgba(62, 38, 12, 0.50)');
+      g.fillStyle = mg;
+      g.fillRect(0, 0, rw, rh);
+
+      g.globalCompositeOperation = 'screen';
+      var r1 = g.createRadialGradient(rw * 0.78 + dx * 0.5, rh * 0.2 + dy, 0, rw * 0.78, rh * 0.2, Math.max(rw, rh) * 0.65);
+      r1.addColorStop(0, 'rgba(255, 213, 107, 0.36)');
+      r1.addColorStop(0.48, 'rgba(168, 85, 247, 0.18)');
+      r1.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = r1;
+      g.fillRect(0, 0, rw, rh);
+    }
+
+    // EXACT 3 Diagonal Rainbow Prism Light Shafts fanning from upper-left (NowPlaying.java:1084-1106)
+    g.globalCompositeOperation = 'screen';
+    var ox = -rw * 0.10;
+    var oy = rh * 0.22;
+    var len = Math.hypot(rw, rh) * 1.35;
+    for (var i = 0; i < 3; i++) {
+      var ang = (14 + i * 13 + 6 * Math.sin(time * 0.21 + i * 1.7)) * Math.PI / 180;
+      var spread = (5.5 + 1.5 * Math.sin(time * 0.33 + i)) * Math.PI / 180;
+      var ex1 = ox + Math.cos(ang - spread) * len;
+      var ey1 = oy + Math.sin(ang - spread) * len;
+      var ex2 = ox + Math.cos(ang + spread) * len;
+      var ey2 = oy + Math.sin(ang + spread) * len;
+
+      g.save();
+      g.beginPath();
+      g.moveTo(ox, oy);
+      g.lineTo(ex1, ey1);
+      g.lineTo(ex2, ey2);
+      g.closePath();
+      g.clip();
+
+      var bg = g.createLinearGradient(ex1, ey1, ex2, ey2);
+      for (var s = 0; s < SPECTRUM.length; s++) bg.addColorStop(s / (SPECTRUM.length - 1), SPECTRUM[s]);
+      g.globalAlpha = (0.14 + 0.05 * Math.sin(time * 0.5 + i * 2.1));
+      g.fillStyle = bg;
+      g.fillRect(0, 0, rw, rh);
+      g.restore();
+    }
+    g.restore();
+  }
+
+  // ---- EXACT Android NowPlaying.java drawHiResAura() (Gold / Blue / Master Rainbow + 12 Sparkles!) ----
+  function drawHiResAura(now) {
+    var cv = $('np-aura-canvas');
+    var wrap = $('np-art-wrap');
+    if (!cv || !wrap) return;
+    var dpr = window.devicePixelRatio || 1;
+    var w = cv.clientWidth || 360;
+    var h = cv.clientHeight || 360;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    }
+    var g = cv.getContext('2d');
+    g.save();
+    g.scale(dpr, dpr);
+    g.clearRect(0, 0, w, h);
+
+    if (hiResTier === 'none' || hiResTier === 'cd' || window.Bridge.prefs.dsp.hiResGlow === false) { g.restore(); return; }
+
+    var stageR = cv.getBoundingClientRect();
+    var artR = wrap.getBoundingClientRect();
+    var left = artR.left - stageR.left;
+    var top = artR.top - stageR.top;
+    var aw = artR.width;
+    var ah = artR.height;
+    var rad = 20;
+    var time = (now - t0) / 1000;
+    var pulse = 0.78 + 0.22 * Math.sin(time * 1.9);
+
+    function roundRectPath(x, y, rw, rh, r) {
+      g.beginPath();
+      g.roundRect(x, y, rw, rh, r);
+    }
+
+    if (hiResTier === 'master') {
+      var cx = left + aw * 0.5, cy = top + ah * 0.5;
+      var sweep = g.createConicGradient ? g.createConicGradient((time * 0.6) % (Math.PI * 2), cx, cy) : g.createLinearGradient(left, top, left + aw, top + ah);
+      MASTER_RING.forEach(function (col, idx) { sweep.addColorStop(idx / (MASTER_RING.length - 1), col); });
+      var spreads = [11, 6.5, 3.2, 1.2], widths = [11, 6, 3.2, 1.6], alphas = [0.16, 0.28, 0.48, 0.92];
+      for (var i = 0; i < spreads.length; i++) {
+        var sp = spreads[i];
+        roundRectPath(left - sp, top - sp, aw + sp * 2, ah + sp * 2, rad + sp);
+        g.strokeStyle = sweep;
+        g.lineWidth = widths[i];
+        g.globalAlpha = alphas[i] * (i === 3 ? 1 : pulse);
+        g.stroke();
+      }
+      // 12 twinkling sparkles
+      for (var k = 0; k < 12; k++) {
+        var ang = (k * Math.PI * 2 / 12) + time * 0.16;
+        var tw = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(time * 2.6 + k * 1.7));
+        var px = cx + Math.cos(ang) * (aw * 0.5 + 11) * (0.94 + 0.06 * Math.sin(time + k));
+        var py = cy + Math.sin(ang) * (ah * 0.5 + 11) * (0.94 + 0.06 * Math.cos(time * 1.1 + k));
+        g.beginPath();
+        g.arc(px, py, 1.4 + 1.2 * tw, 0, Math.PI * 2);
+        g.fillStyle = MASTER_RING[k % (MASTER_RING.length - 1)];
+        g.globalAlpha = 0.85 * tw;
+        g.fill();
+      }
+    } else if (hiResTier === 'blue') {
+      var blues = ['#2563EB', '#38BDF8', '#7DD3FC', '#BAE6FD'];
+      var bsp = [10, 6, 3, 1.2], bw = [10, 6, 3, 1.5], ba = [0.16, 0.28, 0.48, 0.90];
+      for (var bi = 0; bi < bsp.length; bi++) {
+        roundRectPath(left - bsp[bi], top - bsp[bi], aw + bsp[bi] * 2, ah + bsp[bi] * 2, rad + bsp[bi]);
+        g.strokeStyle = blues[bi]; g.lineWidth = bw[bi]; g.globalAlpha = ba[bi] * (bi === 3 ? 1 : pulse); g.stroke();
+      }
+    } else if (hiResTier === 'gold') {
+      var gsp = [8, 4, 1.2], gw = [8, 4, 1.5], ga = [0.16, 0.30, 0.80];
+      for (var gi = 0; gi < gsp.length; gi++) {
+        roundRectPath(left - gsp[gi], top - gsp[gi], aw + gsp[gi] * 2, ah + gsp[gi] * 2, rad + gsp[gi]);
+        g.strokeStyle = '#FFD56B'; g.lineWidth = gw[gi]; g.globalAlpha = ga[gi] * (gi === 2 ? 1 : pulse); g.stroke();
+      }
+    }
+    g.restore();
+  }
+
+  // ---- EXACT Seekbar per Style: A-Style Straight Pill Bar vs G-Style 3-Layer MediaWave ----
+  function waveHeight(t, phase, layer) {
+    var angle = Math.PI * t;
+    var freq = Math.PI * (4.2 + layer * 0.6);
+    var osc = freq * t - phase * (1 + layer * 0.12) + layer * 1.8;
+    var env = Math.sin(angle);
+    var level = 0.71 + 0.29 * Math.sin(osc);
+    return env * env * level;
+  }
+
+  function drawSeekbar(now, frac) {
+    var cv = $('np-wave-canvas');
+    if (!cv) return;
+    var dpr = window.devicePixelRatio || 1;
+    var w = cv.clientWidth || 320;
+    var h = cv.clientHeight || 42;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    }
+    var g = cv.getContext('2d');
+    g.save();
+    g.scale(dpr, dpr);
+    g.clearRect(0, 0, w, h);
+
+    var isG = document.documentElement.getAttribute('data-style') === 'g';
+    var f = Math.max(0, Math.min(1, frac));
+
+    if (!isG) {
+      // EXACT A-Style Seekbar (NowPlaying.java:2321-2332): sleek rounded bar, thickens on hover/scrub!
+      var targetT = (waveDragging || seekHover) ? 1 : 0;
+      seekThick += (targetT - seekThick) * 0.22;
+      var pad = 6 - 4 * seekThick;
+      var bh = 6 + 5 * seekThick;
+      var cy = h * 0.5;
+      var span = Math.max(10, w - pad * 2);
+
+      g.beginPath();
+      g.roundRect(pad, cy - bh * 0.5, span, bh, bh * 0.5);
+      g.fillStyle = 'rgba(255, 255, 255, 0.24)';
+      g.fill();
+
+      if (f > 0.001) {
+        g.save();
+        g.beginPath();
+        g.rect(pad, 0, span * f, h);
+        g.clip();
+        g.beginPath();
+        g.roundRect(pad, cy - bh * 0.5, span, bh, bh * 0.5);
+        g.fillStyle = waveDragging ? '#ffffff' : 'rgba(255, 255, 255, 0.88)';
+        g.fill();
+        g.restore();
+      }
+      g.restore();
+      return;
+    }
+
+    // EXACT G-Style One UI 9.5 MediaWave 3-Layer Rolling Mountain Wave (NowPlaying.java:2368-2430!)
+    var dt = waveLastTs ? Math.min(0.05, (now - waveLastTs) / 1000) : 0.016;
+    waveLastTs = now;
+    var targetW = (playing && !waveDragging) ? 1 : 0;
+    waveK += (targetW - waveK) * Math.min(1, dt * 6.2);
+
+    var gPad = 10;
+    var gSpan = Math.max(10, w - gPad * 2);
+    var baseY = h - 8;
+    var playedLen = gSpan * f;
+    var thumbX = gPad + playedLen;
+    var acc = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#387aff';
+
+    // Track
+    g.beginPath();
+    g.roundRect(gPad, baseY - 1.8, gSpan, 3.6, 2);
+    g.fillStyle = 'rgba(255, 255, 255, 0.26)';
+    g.fill();
+
+    // 3 rolling translucent wave layers rising from baseline over played segment
+    if (waveK > 0.01 && playedLen > 4) {
+      var phase = ((now - t0) / 1000) * 2.7;
+      var layerAlphas = [0.44, 0.56, 0.58];
+      var layerColors = ['#c7dbff', '#ffffff', acc];
+      for (var layer = 0; layer < 3; layer++) {
+        var amp = (baseY - 4) * (1 - layer * 0.14) * waveK;
+        var steps = Math.max(20, Math.min(64, Math.ceil(playedLen / 10)));
+        g.beginPath();
+        g.moveTo(gPad, baseY);
+        for (var i = 1; i <= steps; i++) {
+          var t = i / steps;
+          var x = gPad + playedLen * t;
+          var y = baseY - amp * waveHeight(t, phase, layer);
+          g.lineTo(x, y);
+        }
+        g.lineTo(gPad + playedLen, baseY);
+        g.closePath();
+        g.fillStyle = layerColors[layer];
+        g.globalAlpha = layerAlphas[layer];
+        g.fill();
+      }
+      g.globalAlpha = 1;
+    }
+
+    // Accent played baseline
+    if (playedLen > 0) {
+      g.beginPath();
+      g.roundRect(gPad, baseY - 2, playedLen, 4, 2);
+      g.fillStyle = acc;
+      g.fill();
+    }
+
+    // Glowing bordered round thumb
+    g.beginPath();
+    g.arc(thumbX, baseY, waveDragging ? 8 : 6.2, 0, Math.PI * 2);
+    g.fillStyle = '#ffffff';
+    g.fill();
+    g.lineWidth = 2.4;
+    g.strokeStyle = acc;
+    g.stroke();
+
+    g.restore();
+  }
+
+  // ---- Queue Panel (with remove/clear/save-as-Unified) & 60fps Synced Lyrics ----
+  function renderQueuePanel() {
+    var panel = $('np-queue-panel');
+    if (!panel) return;
+    if ($('np-q-save')) $('np-q-save').classList.toggle('is-hidden', !queue.length);
+    if ($('np-q-clear')) $('np-q-clear').classList.toggle('is-hidden', !queue.length);
+    if (!queue.length) {
+      panel.innerHTML = '<div style="padding:36px 4px;color:rgba(255,255,255,0.52);font-size:16px;font-weight:700">대기 목록에 항목이 없습니다.</div>';
+      return;
+    }
+    var frag = document.createDocumentFragment();
+    queue.forEach(function (t, i) {
+      var isCur = i === queueIdx;
+      var row = document.createElement('div');
+      row.className = 'q-item' + (isCur ? ' is-current' : '');
+      row.innerHTML = '<div class="q-art">' + (t.art ? '<img src="' + window.Bridge.escapeHtml(t.art) + '">' : '<div class="m-art-ph" style="background:rgba(255,255,255,0.12);color:rgba(255,255,255,0.55)">' + window.Icons.svg('music') + '</div>') + '</div>'
+        + '<div class="q-meta"><div class="q-title">' + window.Bridge.escapeHtml(t.title) + '</div>'
+        + '<div class="q-sub">' + window.Bridge.escapeHtml(t.artist) + '</div></div>'
+        + window.Unified.badgeHtml(t.source)
+        + (isCur ? '<div class="eq-bars' + (playing ? ' is-anim' : '') + '"><i></i><i></i><i></i><i></i></div>'
+          : '<span style="font-size:12px;color:rgba(255,255,255,0.52);min-width:34px;text-align:right">' + window.Bridge.fmtTime(t.duration) + '</span>');
+      if (!isCur) {
+        var rm = document.createElement('button'); rm.className = 'q-rm'; rm.title = '대기열에서 제거';
+        rm.innerHTML = window.Icons.svg('close');
+        rm.onclick = function (ev) {
+          ev.stopPropagation();
+          queue.splice(i, 1);
+          if (i < queueIdx) queueIdx--;
+          renderQueuePanel();
+        };
+        row.appendChild(rm);
+      }
+      row.addEventListener('click', function () { playAt(i); });
+      row.addEventListener('contextmenu', function (ev) { ev.preventDefault(); openTrackMenu({ x: ev.clientX, y: ev.clientY }, t); });
+      frag.appendChild(row);
+    });
+    panel.innerHTML = '';
+    panel.appendChild(frag);
+  }
+
+  function loadLyrics(force) {
+    var panel = $('np-lyrics-panel');
+    if (!panel) return;
+    if (!currentTrack) {
+      if ($('np-lyrics-provider')) $('np-lyrics-provider').textContent = '';
+      panel.innerHTML = '<div style="padding:36px 4px;color:rgba(255,255,255,0.52);font-size:16px;font-weight:700">여기에서 가사를 보려면 노래를 재생하십시오.</div>';
+      return;
+    }
+    lyricsTrackId = currentTrack.id;
+    activeLyricIdx = -1;
+    $('np-lyrics-provider').textContent = '검색 중…';
+    $('np-sync-val').textContent = window.Lyrics.getOffset(currentTrack).toFixed(1) + 's';
+    panel.innerHTML = '<div style="padding:28px 4px;color:rgba(255,255,255,0.58)">가사를 찾는 중…</div>';
+    var tid = currentTrack.id;
+    window.Lyrics.fetch(currentTrack, force).then(function (res) {
+      if (!currentTrack || currentTrack.id !== tid) return;
+      lyricsData = res;
+      renderLyricsPanel();
+    });
+  }
+
+  function renderLyricsPanel() {
+    var panel = $('np-lyrics-panel');
+    if (!panel) return;
+    if (!currentTrack) {
+      if ($('np-lyrics-provider')) $('np-lyrics-provider').textContent = '';
+      panel.innerHTML = '<div style="padding:36px 4px;color:rgba(255,255,255,0.52);font-size:16px;font-weight:700">여기에서 가사를 보려면 노래를 재생하십시오.</div>';
+      return;
+    }
+    if (!lyricsData || !lyricsData.lines || !lyricsData.lines.length) {
+      $('np-lyrics-provider').textContent = '가사 없음';
+      panel.innerHTML = '<div style="padding:28px 4px;color:rgba(255,255,255,0.58)">일치하는 가사를 찾지 못했어요.</div>';
+      return;
+    }
+    $('np-lyrics-provider').textContent = lyricsData.provider + (lyricsData.synced ? ' · 싱크' : ' · 일반');
+    var frag = document.createDocumentFragment();
+    var showTrans = window.Bridge.prefs.lyricsKoTrans !== false;
+    lyricsData.lines.forEach(function (ln, idx) {
+      var div = document.createElement('div');
+      div.className = 'lyr-line';
+      div.setAttribute('data-idx', String(idx));
+      if (ln.interlude) div.innerHTML = '<div class="lyr-dots"><span></span><span></span><span></span></div>';
+      else if (ln.words && ln.words.length) {
+        div.innerHTML = '<div class="lyr-text">' + ln.words.map(function (w, wi) {
+          return '<span class="lyr-word" data-wi="' + wi + '">' + window.Bridge.escapeHtml(w.text) + '</span>';
+        }).join('') + '</div>' + (showTrans && ln.trans ? '<div class="lyr-trans">' + window.Bridge.escapeHtml(ln.trans) + '</div>' : '');
+      } else {
+        div.innerHTML = '<div class="lyr-text">' + window.Bridge.escapeHtml(ln.text) + '</div>'
+          + (showTrans && ln.trans ? '<div class="lyr-trans">' + window.Bridge.escapeHtml(ln.trans) + '</div>' : '');
+      }
+      if (ln.t >= 0) div.addEventListener('click', function () { seek(ln.t); });
+      frag.appendChild(div);
+    });
+    panel.innerHTML = '';
+    panel.appendChild(frag);
+  }
+
+  function adjustLyricsOffset(delta) {
+    if (!currentTrack) return;
+    var val = window.Lyrics.adjustOffset(currentTrack, delta);
+    $('np-sync-val').textContent = (val > 0 ? '+' : '') + val.toFixed(1) + 's';
+  }
+
+  function updateLyricsHighlight(curMs) {
+    if (!npOpen || npPane !== 'lyrics' || !lyricsData || !lyricsData.synced) return;
+    var t = curMs + window.Lyrics.getOffset(currentTrack) * 1000;
+    var lines = lyricsData.lines;
+    var found = -1;
+    for (var i = 0; i < lines.length; i++) { if (lines[i].t <= t) found = i; else break; }
+    var panel = $('np-lyrics-panel');
+    if (found !== activeLyricIdx) {
+      activeLyricIdx = found;
+      var nodes = panel.querySelectorAll('.lyr-line');
+      for (var k = 0; k < nodes.length; k++) nodes[k].classList.toggle('is-active', k === found);
+      if (found >= 0 && nodes[found]) nodes[found].scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (found >= 0 && lines[found].words) {
+      var activeNode = panel.querySelector('.lyr-line[data-idx="' + found + '"]');
+      if (activeNode) {
+        var spans = activeNode.querySelectorAll('.lyr-word');
+        lines[found].words.forEach(function (w, wi) { if (spans[wi]) spans[wi].classList.toggle('is-sung', t >= w.t); });
+      }
+    }
+  }
+
+  function advancePlaybackClock(now) {
+    if (playing && lastTickTs > 0 && !waveDragging) {
+      var dt = now - lastTickTs;
+      if (dt > 0 && dt < 5000) {
+        posMs = Math.min(durMs || posMs + dt, posMs + dt);
+      }
+      lastTickTs = now;
+    }
+  }
+
+  function tickNp(now) {
+    rafId = 0;
+    if (!npOpen || document.hidden) return;
+    advancePlaybackClock(now);
+    var fading = coverFadeStart && (now - coverFadeStart) < 580;
+    var activeCanvas = playing || waveDragging || seekHover || fading;
+    if (activeCanvas || !pausedSettled) {
+      if (now - lastBgFrameTs >= 30 || fading || waveDragging || !pausedSettled) {
+        lastBgFrameTs = now;
+        drawPrismBg(now);
+        drawHiResAura(now);
+      }
+      drawSeekbar(now, durMs > 0 ? posMs / durMs : 0);
+      syncTimeDisplays(false);
+      updateLyricsHighlight(posMs);
+      pausedSettled = !activeCanvas && !prevBlurredCoverCanvas;
+    }
+    if (npOpen && !document.hidden && (playing || waveDragging || seekHover || fading || !pausedSettled)) {
+      rafId = requestAnimationFrame(tickNp);
+    }
+  }
+
+  function syncLoops() {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    if (miniTimerId) { clearInterval(miniTimerId); miniTimerId = 0; }
+    if (document.hidden) return;
+    if (npOpen) {
+      pausedSettled = false;
+      rafId = requestAnimationFrame(tickNp);
+    } else if (playing) {
+      syncTimeDisplays(false);
+      miniTimerId = setInterval(function () {
+        if (document.hidden || npOpen || !playing) return;
+        advancePlaybackClock(performance.now());
+        syncTimeDisplays(false);
+      }, 500);
+    }
+  }
+
+  // ---- macOS 26 Tahoe NowPlaying Sheet Slide-Up / Slide-Down ----
+  var sheetTimer = 0;
+
+  function runSheetTransition(opening) {
+    if (sheetTimer) { clearTimeout(sheetTimer); sheetTimer = 0; }
+    var el = $('now-playing');
+    document.body.classList.toggle('np-is-open', !!opening);
+    if (!el) return;
+    el.classList.remove('is-dragging');
+    el.style.transform = '';
+    el.style.borderRadius = '';
+    if (opening) {
+      el.setAttribute('aria-hidden', 'false');
+      el.classList.add('is-open');
+    } else {
+      el.classList.remove('is-open');
+      sheetTimer = setTimeout(function () {
+        sheetTimer = 0;
+        if (!npOpen) el.setAttribute('aria-hidden', 'true');
+      }, 450);
+    }
+  }
+
+  // Interactive drag-down on top handle to dismiss NowPlaying (with spring snap-back)
+  (function bindDragDismiss() {
+    var handle = $('np-close');
+    var el = $('now-playing');
+    if (!handle || !el) return;
+    var down = false, startY = 0, curDy = 0;
+    handle.addEventListener('pointerdown', function (e) {
+      if (e.target.closest('button, input, .np-top-vol-pill')) return;
+      down = true; startY = e.clientY; curDy = 0;
+      el.classList.add('is-dragging');
+      try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    handle.addEventListener('pointermove', function (e) {
+      if (!down) return;
+      curDy = Math.max(0, e.clientY - startY);
+      if (curDy > 3) {
+        el.style.transform = 'translateY(' + curDy + 'px)';
+        el.style.borderRadius = Math.min(26, curDy * 0.16).toFixed(1) + 'px';
+      }
+    });
+    var end = function () {
+      if (!down) return;
+      down = false;
+      el.classList.remove('is-dragging');
+      if (curDy > 95) {
+        el.style.transform = '';
+        el.style.borderRadius = '';
+        closeNowPlaying();
+      } else {
+        el.style.transform = '';
+        el.style.borderRadius = '';
+      }
+    };
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  })();
+
+  function openNowPlaying(pane) {
+    if (pane) setNpPane(pane);
+    else setNpPane(npPane);
+    var already = npOpen;
+    npOpen = true;
+    renderQueuePanel();
+    if (!currentTrack || lyricsTrackId !== currentTrack.id) loadLyrics(false);
+    updateTrackVisuals();
+    if (!already) runSheetTransition(true);
+    syncLoops();
+  }
+
+  function closeNowPlaying() {
+    if (!npOpen) return;
+    npOpen = false;
+    runSheetTransition(false);
+    syncLoops();
+  }
+
+  function setNpPane(pane) {
+    npPane = pane === 'lyrics' ? 'lyrics' : 'queue';
+    var seg = $('np-pane-seg');
+    if (seg) seg.setAttribute('data-pane', npPane);
+    if ($('np-bp-lyrics')) $('np-bp-lyrics').classList.toggle('is-active', npPane === 'lyrics');
+    if ($('np-bp-queue')) $('np-bp-queue').classList.toggle('is-active', npPane === 'queue');
+    var qp = $('np-queue-panel'), lp = $('np-lyrics-panel');
+    if (qp) {
+      qp.classList.toggle('is-hidden', npPane !== 'queue');
+      if (npPane === 'queue') { qp.classList.remove('np-pane-anim'); void qp.offsetWidth; qp.classList.add('np-pane-anim'); }
+    }
+    if (lp) {
+      lp.classList.toggle('is-hidden', npPane !== 'lyrics');
+      if (npPane === 'lyrics') { lp.classList.remove('np-pane-anim'); void lp.offsetWidth; lp.classList.add('np-pane-anim'); }
+    }
+    if ($('np-queue-head')) $('np-queue-head').classList.toggle('is-hidden', npPane !== 'queue');
+    if ($('np-right-caps')) $('np-right-caps').classList.toggle('is-hidden', npPane !== 'queue');
+    if ($('np-lyrics-tools')) $('np-lyrics-tools').classList.toggle('is-hidden', npPane !== 'lyrics');
+    if (npPane === 'lyrics') {
+      if (currentTrack && !lyricsData) loadLyrics(false);
+      else renderLyricsPanel();
+    }
+  }
+
+  function openDeviceSheet() {
+    var ovEnabled = !window.Bridge.prefs || window.Bridge.prefs.overrideEnabled !== false;
+    if (ovEnabled) window.Bridge.invoke('override.probe').catch(function () {});
+    window.Glass.sheet('출력 기기', function (body, close) {
+      var list = document.createElement('div');
+      list.style.display = 'flex'; list.style.flexDirection = 'column'; list.style.gap = '6px';
+
+      if (overrideRemote) {
+        var recBtn = document.createElement('button');
+        recBtn.className = 'ov-reclaim-btn';
+        recBtn.innerHTML = window.Icons.svg('override') + '<span>이 기기로 되돌리기 (' + window.Bridge.escapeHtml(overrideRemote.peerName || '') + ')</span>';
+        recBtn.onclick = function () { close(); reclaimFromRemote(); };
+        list.appendChild(recBtn);
+      }
+
+      var sysName = (sysDevice && sysDevice.name) || '이 PC';
+      var sysIco = (window.Icons.deviceIconForName ? window.Icons.deviceIconForName(sysName, sysDevice && sysDevice.kind) : 'speaker');
+      var pcRow = document.createElement('button');
+      pcRow.className = 't-row' + (!overrideRemote && !remoteConnectName ? ' is-active' : '');
+      pcRow.style.width = '100%';
+      pcRow.innerHTML = '<div class="oneui-ico-bare">' + window.Icons.svg(sysIco) + '</div>'
+        + '<div class="t-meta"><div class="t-title">' + window.Bridge.escapeHtml(sysName) + '</div><div class="t-sub">현재 PC 출력</div></div>';
+      pcRow.onclick = function () {
+        if (overrideRemote) { close(); reclaimFromRemote(); return; }
+        window.Spotify.activeDeviceId = '';
+        remoteConnectName = '';
+        updateDevicePillLabel();
+        close();
+      };
+      list.appendChild(pcRow);
+
+      var ovContainer = document.createElement('div');
+      ovContainer.style.display = 'flex'; ovContainer.style.flexDirection = 'column'; ovContainer.style.gap = '4px';
+      list.appendChild(ovContainer);
+
+      function renderPeers(peers) {
+        ovContainer.innerHTML = '';
+        if (!ovEnabled || !Array.isArray(peers) || !peers.length) return;
+        var hdr = document.createElement('div');
+        hdr.className = 'ov-sec-hdr';
+        hdr.textContent = '오버라이드 (같은 계정 프리즘)';
+        ovContainer.appendChild(hdr);
+        peers.forEach(function (pr) {
+          var isAct = !!(overrideRemote && overrideRemote.peerId === pr.id);
+          var r = document.createElement('button');
+          r.className = 'ov-peer-row' + (isAct ? ' is-active' : '');
+          var sub = (pr.platform === 'windows' ? 'Windows PC' : 'Android') + ' · 오버라이드';
+          r.innerHTML = '<div class="oneui-ico-bare">' + window.Icons.svg('override') + '</div>'
+            + '<div class="t-meta"><div class="t-title">' + window.Bridge.escapeHtml(pr.name || '프리즘') + '</div><div class="t-sub">' + window.Bridge.escapeHtml(sub) + '</div></div>';
+          r.onclick = function () { close(); sendOverrideToPeer(pr); };
+          ovContainer.appendChild(r);
+        });
+      }
+
+      if (ovEnabled) {
+        renderPeers(overridePeers);
+        setTimeout(function () {
+          if (!ovContainer.isConnected) return;
+          window.Bridge.invoke('override.peers').then(function (ps) {
+            if (Array.isArray(ps)) { overridePeers = ps; renderPeers(ps); }
+          }).catch(function () {});
+        }, 450);
+      }
+
+      if (window.Spotify.isConnected()) {
+        window.Spotify.getDevices().then(function (devs) {
+          var others = devs.filter(function (d) { return !(window.Spotify.sdkDeviceId && d.id === window.Spotify.sdkDeviceId); });
+          if (!others.length) return;
+          var spHdr = document.createElement('div');
+          spHdr.className = 'ov-sec-hdr';
+          spHdr.textContent = 'Spotify Connect';
+          list.appendChild(spHdr);
+          others.forEach(function (d) {
+            var r = document.createElement('button');
+            r.className = 't-row'; r.style.width = '100%';
+            var dIco = (window.Icons.deviceIconForName ? window.Icons.deviceIconForName(d.name) : 'device');
+            r.innerHTML = '<div class="oneui-ico-bare">' + window.Icons.svg(dIco) + '</div>'
+              + '<div class="t-meta"><div class="t-title">' + window.Bridge.escapeHtml(d.name) + '</div><div class="t-sub">' + window.Bridge.escapeHtml((d.type || 'Spotify Connect') + ' · Spotify Connect') + '</div></div>';
+            r.onclick = function () {
+              window.Spotify.activeDeviceId = d.id;
+              remoteConnectName = d.name;
+              updateDevicePillLabel();
+              if (ovEnabled && currentTrack && currentTrack.source === 'spotify') {
+                triggerOverrideAnim('send', d.name, currentTrack.art || '');
+              }
+              close();
+            };
+            list.appendChild(r);
+          });
+        });
+      }
+      body.appendChild(list);
+    });
+  }
+
+  var sleepTimerId = 0;
+  var sleepEndMs = 0;
+
+  function openAudioInfoSheet() {
+    var t = currentTrack;
+    if (!t) return;
+    window.Glass.sheet('오디오 음질 정보', function (body) {
+      var d = window.Bridge.prefs.dsp || {};
+      var fmt = (t.format || (t.source === 'spotify' ? 'OGG / Widevine' : (t.source === 'ytm' ? 'Opus / AAC' : 'PCM'))).toUpperCase();
+      var sr = t.sampleRate ? (t.sampleRate >= 1000 ? (t.sampleRate / 1000).toFixed(1).replace(/\.0$/, '') + ' kHz' : t.sampleRate + ' Hz') : '48 kHz';
+      var bdVal = t.bitDepth || t.bits || 0;
+      var bd = bdVal ? (bdVal + '-bit') : (t.source === 'local' ? '16-bit' : '스트리밍');
+      var br = t.bitrate ? (Math.round(t.bitrate) + ' kbps') : '가변 비트레이트';
+      var tierMap = { master: 'HI-RES MASTER (24-bit / 96kHz+)', blue: 'HI-RES AUDIO (24-bit / 48kHz+)', gold: 'LOSSLESS (CD 16-bit / 44.1kHz)', cd: '표준 무손실', none: '표준 음질' };
+      var rows = [
+        ['등급', tierMap[hiResTier] || '표준 음질'],
+        ['포맷 / 코덱', fmt],
+        ['해상도', bd + ' · ' + sr],
+        ['비트레이트', br],
+        ['소스', t.source === 'spotify' ? 'Spotify' : (t.source === 'ytm' ? 'YouTube Music' : '내 기기 음악')],
+        ['비트퍼펙트 어시스트', d.bitPerfect ? '비트퍼펙트 Bypass 활성' : (d.enabled ? '활성 (' + (d.profile || 'natural') + ')' : '꺼짐')]
+      ];
+      rows.forEach(function (r) {
+        var el = document.createElement('div');
+        el.className = 'oneui-row no-icon';
+        el.innerHTML = '<div class="oneui-row-left"><div class="oneui-row-title">' + r[0] + '</div></div><div class="oneui-row-right"><strong>' + window.Bridge.escapeHtml(r[1]) + '</strong></div>';
+        body.appendChild(el);
+      });
+    });
+  }
+
+  function openSleepTimerSheet() {
+    window.Glass.sheet('취침 타이머', function (body, close) {
+      var opts = [
+        [0, '타이머 끄기'], [15, '15분 후 정지'], [30, '30분 후 정지'], [45, '45분 후 정지'], [60, '60분 후 정지']
+      ];
+      opts.forEach(function (o) {
+        var r = document.createElement('div');
+        r.className = 'oneui-row no-icon is-clickable';
+        r.innerHTML = '<div class="oneui-row-left"><div class="oneui-row-title">' + o[1] + '</div></div>';
+        r.onclick = function () {
+          clearTimeout(sleepTimerId); sleepTimerId = 0; sleepEndMs = 0;
+          if (o[0] > 0) {
+            sleepEndMs = Date.now() + o[0] * 60000;
+            sleepTimerId = setTimeout(function () { pause(); sleepEndMs = 0; window.Bridge.toast('취침 타이머가 종료되어 재생을 멈췄어요'); }, o[0] * 60000);
+            window.Bridge.toast(o[0] + '분 후 재생이 멈춰요');
+          } else {
+            window.Bridge.toast('취침 타이머를 껐어요');
+          }
+          close();
+        };
+        body.appendChild(r);
+      });
+    });
+  }
+
+  function addToQueue(t) {
+    if (!t) return;
+    queue.push(t);
+    renderQueuePanel();
+    window.Bridge.toast('대기열 끝에 추가했어요');
+  }
+
+  function playNext(t) {
+    if (!t) return;
+    queue.splice(queueIdx + 1, 0, t);
+    renderQueuePanel();
+    window.Bridge.toast('다음에 재생 목록에 추가했어요');
+  }
+
+  function openTrackMenu(anchor, trackOpt) {
+    var t = trackOpt || currentTrack;
+    if (!t) return;
+    var liked = likedIds.has(t.id);
+    window.Glass.menu(anchor, [
+      { icon: 'play', label: '바로 재생', onClick: function () { playQueue([t], 0, t.album || t.title); } },
+      { icon: 'queue', label: '다음에 재생', onClick: function () { playNext(t); } },
+      { icon: 'list', label: '대기열 끝에 추가', onClick: function () { addToQueue(t); } },
+      { icon: 'unified', label: '공용 플레이리스트에 추가', onClick: function () { window.Unified.openAddSheet(t); } },
+      '-',
+      { icon: 'album', label: '앨범으로 이동', onClick: function () { closeNowPlaying(); window.App.openAlbumFromTrack(t); } },
+      { icon: 'artist', label: '아티스트로 이동', onClick: function () { closeNowPlaying(); window.App.openArtistFromTrack(t); } },
+      { icon: liked ? 'heartFill' : 'heart', label: liked ? '좋아요 취소' : '좋아요', onClick: function () { if (currentTrack && currentTrack.id === t.id) toggleLikeCurrent(); else { if (liked) likedIds.delete(t.id); else likedIds.add(t.id); window.Bridge.toast(liked ? '좋아요를 취소했어요' : '좋아요에 추가했어요'); } } },
+      '-',
+      { icon: 'info', label: '오디오 음질 정보', onClick: openAudioInfoSheet },
+      { icon: 'lyrics', label: '가사 보기', onClick: function () { if (!currentTrack || currentTrack.id !== t.id) playQueue([t], 0, t.title); openNowPlaying('lyrics'); } },
+      { icon: 'clock', label: sleepEndMs > Date.now() ? ('취침 타이머 (' + Math.ceil((sleepEndMs - Date.now()) / 60000) + '분)') : '취침 타이머', onClick: openSleepTimerSheet },
+      { icon: 'sliders', label: '비트퍼펙트 어시스트', onClick: function () { closeNowPlaying(); window.App.openBitPerfect(); } }
+    ]);
+  }
+
+  window.Player = {
+    init: init, playQueue: playQueue, playAt: playAt, playNext: playNext, addToQueue: addToQueue,
+    togglePlay: togglePlay, pause: pause, resume: resume, next: next, prev: prev,
+    seek: seek, setVolume: setVolume, toggleMute: toggleMute,
+    toggleShuffle: toggleShuffle, cycleRepeat: cycleRepeat,
+    openNowPlaying: openNowPlaying, closeNowPlaying: closeNowPlaying, setNpPane: setNpPane,
+    openTrackMenu: openTrackMenu, openAudioInfoSheet: openAudioInfoSheet, openSleepTimerSheet: openSleepTimerSheet,
+    syncOverrideConfig: syncOverrideConfig, triggerOverrideAnim: triggerOverrideAnim,
+    get overrideRemote() { return overrideRemote; },
+    get currentTrack() { return currentTrack; },
+    get queue() { return queue; },
+    get isPlaying() { return playing; },
+    get isNowPlayingOpen() { return npOpen; },
+    get posMs() { return posMs; },
+    get durMs() { return durMs; }
+  };
+})();

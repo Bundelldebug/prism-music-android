@@ -36,7 +36,12 @@ final class Icons {
             NOTHING_EAR = 100, NOTHING_EAR_OPEN = 101, NOTHING_HEADPHONE = 102,
             BOSE_QC_OVER = 103, BOSE_QC_EARBUDS = 104,
             SENNHEISER_MOMENTUM = 105, SENNHEISER_MTW4 = 106,
-            PIXEL_BUDS = 107, MARSHALL_OVER = 108;
+            PIXEL_BUDS = 107, MARSHALL_OVER = 108,
+            EARPHONES = 109, SPEAKERS = 110, DISPLAY_AUDIO = 111,
+            CREATIVE_PEBBLE = 112, CREATIVE_PEBBLE_RGB = 113, CREATIVE_PEBBLE_NOVA = 114,
+            EDIFIER_CLASSIC = 115, EDIFIER_ANGLED = 116, EDIFIER_MONITOR = 117, EDIFIER_G2000 = 118,
+            FIIO_K11 = 119, FIIO_K7 = 120, IFI_ZEN_DAC = 121, TOPPING_DX3 = 122,
+            OVERRIDE = 123;
 
     private static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final CornerPathEffect ROUND2 = new CornerPathEffect(2.2f);
@@ -666,15 +671,218 @@ final class Icons {
                 break;
             }
             case DAC: {
-                // Direct USB DAC dongle silhouette: plug + amp body + headphone jack
-                stroke(1.7f);
-                R.set(5.5f, 7.2f, 18.5f, 17.8f);
+                // Desktop DAC silhouette (screen + jack + rotary dial)
+                stroke(1.75f);
+                R.set(3.0f, 5.5f, 21.0f, 18.5f);
+                c.drawRoundRect(R, 2.2f, 2.2f, P);
+                stroke(1.35f);
+                R.set(5.4f, 8.0f, 11.6f, 11.2f);
+                c.drawRoundRect(R, 0.8f, 0.8f, P);
+                c.drawCircle(7.4f, 14.6f, 1.2f, P);
+                stroke(1.55f);
+                c.drawCircle(15.8f, 12.6f, 2.3f, P);
+                break;
+            }
+            case EARPHONES: {
+                // Hanging dual earphones silhouette
+                stroke(1.65f);
+                c.drawCircle(7.4f, 6.4f, 2.7f, P);
+                c.drawCircle(16.6f, 6.4f, 2.7f, P);
+                stroke(1.6f);
+                p.moveTo(9.1f, 8.8f);
+                p.lineTo(9.1f, 16.8f);
+                p.cubicTo(9.1f, 19.0f, 14.9f, 19.0f, 14.9f, 16.8f);
+                p.lineTo(14.9f, 8.8f);
+                c.drawPath(p, P);
+                fill();
+                c.drawCircle(7.4f, 6.4f, 0.8f, P);
+                c.drawCircle(16.6f, 6.4f, 0.8f, P);
+                break;
+            }
+            case SPEAKERS: {
+                // Upright 2-driver bookshelf/desktop speaker
+                stroke(1.75f);
+                R.set(5.0f, 2.8f, 19.0f, 21.2f);
                 c.drawRoundRect(R, 2.8f, 2.8f, P);
-                R.set(9.4f, 3.2f, 14.6f, 7.2f);
-                c.drawRoundRect(R, 1.1f, 1.1f, P);
-                c.drawLine(12f, 17.8f, 12f, 21f, P);
-                P.setStyle(Paint.Style.FILL);
-                c.drawCircle(12f, 12.5f, 1.5f, P);
+                stroke(1.65f);
+                c.drawCircle(12.0f, 14.5f, 3.4f, P);
+                fill();
+                c.drawCircle(12.0f, 7.2f, 1.4f, P);
+                c.drawCircle(12.0f, 14.5f, 1.1f, P);
+                break;
+            }
+            case DISPLAY_AUDIO: {
+                // Desktop monitor with center stand
+                stroke(1.75f);
+                R.set(3.0f, 4.0f, 21.0f, 15.8f);
+                c.drawRoundRect(R, 2.0f, 2.0f, P);
+                c.drawLine(12.0f, 15.8f, 12.0f, 19.6f, P);
+                stroke(1.85f);
+                c.drawLine(7.5f, 19.8f, 16.5f, 19.8f, P);
+                break;
+            }
+            case CREATIVE_PEBBLE: {
+                // Creative Pebble / V2 / V3 / Plus: round orb on flat base
+                stroke(1.7f);
+                c.drawCircle(12.0f, 11.2f, 7.4f, P);
+                stroke(1.45f);
+                c.drawCircle(12.0f, 11.2f, 4.0f, P);
+                stroke(1.85f);
+                c.drawLine(6.8f, 19.8f, 17.2f, 19.8f, P);
+                fill();
+                c.drawCircle(12.0f, 11.2f, 1.3f, P);
+                break;
+            }
+            case CREATIVE_PEBBLE_RGB: {
+                // Creative Pebble SE / Pro / X / X Plus: double outer ring orb on flat base
+                stroke(1.75f);
+                c.drawCircle(12.0f, 11.2f, 7.6f, P);
+                stroke(1.25f);
+                c.drawCircle(12.0f, 11.2f, 5.5f, P);
+                stroke(1.4f);
+                c.drawCircle(12.0f, 11.2f, 2.9f, P);
+                stroke(1.85f);
+                c.drawLine(6.8f, 19.8f, 17.2f, 19.8f, P);
+                break;
+            }
+            case CREATIVE_PEBBLE_NOVA: {
+                // Creative Pebble Nova: elevated orb on vertical pedestal stem
+                stroke(1.7f);
+                c.drawCircle(12.0f, 8.8f, 5.6f, P);
+                stroke(1.35f);
+                c.drawCircle(12.0f, 8.8f, 2.6f, P);
+                stroke(1.7f);
+                c.drawLine(12.0f, 14.4f, 12.0f, 20.2f, P);
+                stroke(1.85f);
+                c.drawLine(7.6f, 20.4f, 16.4f, 20.4f, P);
+                break;
+            }
+            case EDIFIER_CLASSIC: {
+                // Edifier R1280DB / R1280DBs / R1280T
+                stroke(1.7f);
+                R.set(5.8f, 2.6f, 18.2f, 21.4f);
+                c.drawRoundRect(R, 1.6f, 1.6f, P);
+                stroke(1.45f);
+                c.drawCircle(12.0f, 7.5f, 1.8f, P);
+                stroke(1.55f);
+                c.drawCircle(12.0f, 15.0f, 3.5f, P);
+                fill();
+                c.drawCircle(12.0f, 15.0f, 1.1f, P);
+                break;
+            }
+            case EDIFIER_ANGLED: {
+                // Edifier R1700BT / R1700BTs / R1850DB / R2000DB
+                stroke(1.7f);
+                p.moveTo(9.4f, 2.8f); p.lineTo(17.4f, 2.8f); p.lineTo(17.4f, 21.2f); p.lineTo(5.8f, 21.2f); p.close();
+                c.drawPath(p, P);
+                stroke(1.4f);
+                c.drawCircle(12.7f, 8.2f, 1.7f, P);
+                stroke(1.5f);
+                c.drawCircle(11.9f, 15.4f, 3.1f, P);
+                fill();
+                c.drawCircle(11.9f, 15.4f, 1.0f, P);
+                break;
+            }
+            case EDIFIER_MONITOR: {
+                // Edifier MR3 / MR4 / MR5 / M60
+                stroke(1.7f);
+                R.set(5.4f, 2.6f, 18.6f, 21.4f);
+                c.drawRoundRect(R, 1.2f, 1.2f, P);
+                stroke(1.35f);
+                c.drawCircle(12.0f, 7.5f, 2.2f, P);
+                stroke(1.55f);
+                c.drawCircle(12.0f, 15.2f, 3.6f, P);
+                fill();
+                c.drawCircle(12.0f, 7.5f, 0.8f, P);
+                c.drawCircle(12.0f, 15.2f, 1.1f, P);
+                break;
+            }
+            case EDIFIER_G2000: {
+                // Edifier G2000
+                stroke(1.7f);
+                p.moveTo(7.2f, 4.2f); p.lineTo(16.8f, 4.2f); p.lineTo(19.4f, 8.2f);
+                p.lineTo(19.4f, 18.8f); p.lineTo(4.6f, 18.8f); p.lineTo(4.6f, 8.2f); p.close();
+                c.drawPath(p, P);
+                stroke(1.55f);
+                c.drawCircle(12.0f, 12.4f, 3.6f, P);
+                stroke(1.3f);
+                c.drawCircle(12.0f, 12.4f, 1.4f, P);
+                stroke(1.7f);
+                c.drawLine(6.2f, 20.4f, 17.8f, 20.4f, P);
+                break;
+            }
+            case FIIO_K11: {
+                // FiiO K11 desktop DAC
+                stroke(1.7f);
+                R.set(2.8f, 7.5f, 21.2f, 17.3f);
+                c.drawRoundRect(R, 1.8f, 1.8f, P);
+                stroke(1.3f);
+                R.set(5.0f, 10.6f, 11.2f, 14.2f);
+                c.drawRoundRect(R, 0.8f, 0.8f, P);
+                stroke(1.5f);
+                c.drawCircle(16.9f, 12.4f, 2.0f, P);
+                fill();
+                c.drawCircle(13.1f, 12.4f, 0.8f, P);
+                break;
+            }
+            case FIIO_K7: {
+                // FiiO K7 desktop DAC/amp
+                stroke(1.7f);
+                R.set(2.8f, 6.2f, 21.2f, 18.2f);
+                c.drawRoundRect(R, 2.0f, 2.0f, P);
+                stroke(1.35f);
+                c.drawCircle(9.8f, 12.3f, 1.1f, P);
+                stroke(1.55f);
+                c.drawCircle(16.2f, 12.3f, 2.4f, P);
+                fill();
+                c.drawCircle(6.2f, 10.2f, 1.0f, P);
+                c.drawCircle(6.2f, 14.4f, 1.0f, P);
+                break;
+            }
+            case IFI_ZEN_DAC: {
+                // iFi ZEN DAC
+                stroke(1.7f);
+                p.moveTo(6.4f, 7.0f); p.lineTo(17.6f, 7.0f);
+                p.cubicTo(20.0f, 7.0f, 21.4f, 9.6f, 20.9f, 13.0f);
+                p.lineTo(20.1f, 16.1f);
+                p.cubicTo(19.7f, 17.3f, 18.4f, 17.8f, 17.0f, 17.8f);
+                p.lineTo(7.0f, 17.8f);
+                p.cubicTo(5.6f, 17.8f, 4.3f, 17.3f, 3.9f, 16.1f);
+                p.lineTo(3.1f, 13.0f);
+                p.cubicTo(2.6f, 9.6f, 4.0f, 7.0f, 6.4f, 7.0f);
+                p.close();
+                c.drawPath(p, P);
+                stroke(1.35f);
+                c.drawCircle(7.2f, 12.5f, 1.1f, P);
+                c.drawCircle(10.4f, 12.5f, 1.1f, P);
+                stroke(1.55f);
+                c.drawCircle(15.8f, 12.5f, 2.5f, P);
+                break;
+            }
+            case TOPPING_DX3: {
+                // Topping DX3 Pro+
+                stroke(1.7f);
+                R.set(2.8f, 6.2f, 21.2f, 18.2f);
+                c.drawRoundRect(R, 2.0f, 2.0f, P);
+                stroke(1.35f);
+                R.set(5.2f, 9.0f, 10.2f, 13.4f);
+                c.drawRoundRect(R, 0.8f, 0.8f, P);
+                stroke(1.55f);
+                c.drawCircle(16.2f, 12.2f, 2.4f, P);
+                fill();
+                c.drawCircle(7.7f, 15.6f, 1.0f, P);
+                break;
+            }
+            case OVERRIDE: {
+                // Cross-device handoff arrow out of rounded screen
+                stroke(1.7f);
+                R.set(3.2f, 6.0f, 13.4f, 18.0f);
+                c.drawRoundRect(R, 2.2f, 2.2f, P);
+                stroke(1.85f);
+                c.drawLine(12.5f, 12.0f, 20.5f, 12.0f, P);
+                p.reset();
+                p.moveTo(17.2f, 8.6f); p.lineTo(20.6f, 12.0f); p.lineTo(17.2f, 15.4f);
+                c.drawPath(p, P);
                 break;
             }
             case VIDEO: {
