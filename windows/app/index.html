@@ -92,6 +92,13 @@
 
       <!-- Floating Bottom Liquid Glass Music Bar Pill -->
       <div id="mini-wrap" class="mini-wrap">
+        <button id="remote-cd-pill" class="remote-cd-pill pg-surface is-hidden" type="button" title="다른 프리즘 기기에서 재생 중 · 클릭하여 이 기기로 오버라이드" aria-label="다른 기기에서 재생 이어받기">
+          <span class="rcd-disc">
+            <img id="remote-cd-img" class="rcd-img" alt="" draggable="false">
+            <span id="remote-cd-ph" class="rcd-ph"></span>
+            <span class="rcd-hole"></span>
+          </span>
+        </button>
         <div id="mini-player" class="mini-bar pg-surface is-hidden">
           <div class="mini-controls">
             <button id="mini-shuffle" class="mc-btn mc-sub" title="셔플 (S)"></button>
@@ -152,6 +159,8 @@
 
       <div class="np-handle-bar" title="클릭하거나 아래로 끌어 닫기"></div>
 
+      <div id="np-ov-recv-pill" class="np-ov-recv-pill pg-surface is-hidden" aria-hidden="true"></div>
+
       <div class="np-top-vol-pill" id="np-top-vol-pill">
         <button id="np-top-device" class="np-pill-btn" type="button" title="출력 기기"></button>
         <div class="np-top-vol-wrap" id="np-top-vol-wrap">
@@ -165,8 +174,9 @@
       <div class="np-left">
         <div class="np-art-stage">
           <canvas id="np-aura-canvas" class="np-aura-canvas"></canvas>
+          <div id="np-art-wave" class="np-art-wave" aria-hidden="true"></div>
           <div id="np-art-wrap" class="np-art-wrap">
-            <img id="np-art" class="np-art" alt="">
+            <img id="np-art" class="np-art" alt="" draggable="false">
             <div id="np-art-ph" class="np-art-ph"></div>
             <div id="np-ov-dest" class="np-ov-dest is-hidden" aria-hidden="true">
               <div id="np-ov-dest-ico" class="np-ov-dest-ico"></div>
@@ -274,8 +284,8 @@
     </div>
 
     <!-- Cover Long-Press Drag-to-Override Floating Dock -->
-    <div id="np-override-dock" class="np-override-dock" aria-hidden="true"></div>
-    <div id="np-drag-ghost" class="np-drag-ghost" aria-hidden="true"><img id="np-drag-ghost-img" alt=""></div>
+    <div id="np-override-dock" class="np-override-dock pg-surface" aria-hidden="true"></div>
+    <div id="np-drag-ghost" class="np-drag-ghost" aria-hidden="true"><img id="np-drag-ghost-img" alt="" draggable="false"></div>
   </section>
 
   <div id="glass-portal" class="glass-portal" aria-hidden="true"></div>

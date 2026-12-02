@@ -6,6 +6,7 @@
   'use strict';
 
   var S = 'fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"';
+  function mir(body) { return body + '<g transform="translate(24,0) scale(-1,1)">' + body + '</g>'; }
 
   // Exact 12-tooth gear from Icons.java:129-148
   function buildSettingsGear() {
@@ -316,10 +317,78 @@
       + '<path d="M17.2 5.1C20.1 5.3 21 7.9 20.2 10.2C19.6 11.7 17.9 11.7 16.8 11.4L16.1 17.8C15.9 19 14.1 18.8 14.2 17.5L14.6 10.6C14.5 7.2 15.5 5 17.2 5.1Z" ' + S + ' stroke-width="1.5"/>',
     airpodsPro: '<path d="M5.2 6C8.8 5.4 10.5 7.2 10 10.6L9.2 18C9 19.2 7.1 19 7.1 17.8L7.2 12.1C5.6 12.1 4.4 11.3 4.3 9.9Z" ' + S + ' stroke-width="1.55"/><path d="M4.5 6.6C1.7 6.8 1.6 11.4 4.4 11.2" ' + S + ' stroke-width="1.5"/><path d="M18.8 6C15.2 5.4 13.5 7.2 14 10.6L14.8 18C15 19.2 16.9 19 16.9 17.8L16.8 12.1C18.4 12.1 19.6 11.3 19.7 9.9Z" ' + S + ' stroke-width="1.55"/><path d="M19.5 6.6C22.3 6.8 22.4 11.4 19.6 11.2" ' + S + ' stroke-width="1.5"/>',
     airpodsMax: '<path d="M5.3 8.8C5.3 4.3 8 3 12 3C16 3 18.7 4.3 18.7 8.8" ' + S + ' stroke-width="1.65"/><line x1="5.4" y1="8.8" x2="5.4" y2="12" ' + S + ' stroke-width="1.3"/><line x1="18.6" y1="8.8" x2="18.6" y2="12" ' + S + ' stroke-width="1.3"/><rect x="3" y="12" width="4.8" height="8.6" rx="2" ' + S + ' stroke-width="1.55"/><rect x="16.2" y="12" width="4.8" height="8.6" rx="2" ' + S + ' stroke-width="1.55"/>',
-    sonyXm: '<path d="M5 10C5 4.4 7.8 3 12 3C16.2 3 19 4.4 19 10" ' + S + ' stroke-width="1.85"/><rect x="2.8" y="12" width="4.8" height="8.6" rx="2.4" ' + S + ' stroke-width="1.6"/><rect x="16.4" y="12" width="4.8" height="8.6" rx="2.4" ' + S + ' stroke-width="1.6"/>',
-    budsPro: '<circle cx="7" cy="11.5" r="3.6" ' + S + ' stroke-width="1.6"/><line x1="7" y1="15.1" x2="7.6" y2="20" ' + S + ' stroke-width="1.6"/><circle cx="17" cy="11.5" r="3.6" ' + S + ' stroke-width="1.6"/><line x1="17" y1="15.1" x2="16.4" y2="20" ' + S + ' stroke-width="1.6"/>',
-    nothingEar: '<path d="M4.9 5.8C8.1 5 10.4 6.8 10.3 10.6L10.3 18.6C10.3 19.8 6.7 19.8 6.7 18.6L6.7 11.6C5 11.6 4 10.4 4 8.6Z" ' + S + ' stroke-width="1.5"/><path d="M19.1 5.8C15.9 5 13.6 6.8 13.7 10.6L13.7 18.6C13.7 19.8 17.3 19.8 17.3 18.6L17.3 11.6C19 11.6 20 10.4 20 8.6Z" ' + S + ' stroke-width="1.5"/><rect x="7.8" y="12.3" width="1.4" height="4.2" rx="0.6" ' + S + ' stroke-width="1"/><rect x="14.8" y="12.3" width="1.4" height="4.2" rx="0.6" ' + S + ' stroke-width="1"/>',
-    marshall: '<path d="M5.2 9.8C5.2 4.6 8.1 3.1 12 3.1C15.9 3.1 18.8 4.6 18.8 9.8" ' + S + ' stroke-width="1.7"/><rect x="2.7" y="12.5" width="5.4" height="7.6" rx="1.4" ' + S + ' stroke-width="1.6"/><rect x="15.9" y="12.5" width="5.4" height="7.6" rx="1.6"/><circle cx="5.4" cy="16.3" r="0.9" fill="currentColor"/><circle cx="18.6" cy="16.3" r="0.9" fill="currentColor"/>',
+    // Mobile Bluetooth audio hardware icons (exact 1:1 Android Icons.java)
+    buds: '<path d="M9.01 11.49A3.45 3.45 0 1 1 5.89 5.51A3.45 3.45 0 0 1 9.01 11.49" ' + S + ' stroke-width="1.55"/>'
+      + '<path d="M6.5 9.7V19.25L7.65 20.2L8.8 19.25V11.75" ' + S + ' stroke-width="1.55"/>'
+      + '<path d="M4.05 8.2C1.75 8.7 1.75 11.85 3.65 12.75C4.65 13.2 5.65 12.65 6.15 11.9" ' + S + ' stroke-width="1.55"/>'
+      + '<line x1="7.85" y1="8.05" x2="8.75" y2="7.25" ' + S + ' stroke-width="1.55"/>'
+      + '<g transform="translate(24,0) scale(-1,1)">'
+      + '<path d="M9.01 11.49A3.45 3.45 0 1 1 5.89 5.51A3.45 3.45 0 0 1 9.01 11.49" ' + S + ' stroke-width="1.55"/>'
+      + '<path d="M6.5 9.7V19.25L7.65 20.2L8.8 19.25V11.75" ' + S + ' stroke-width="1.55"/>'
+      + '<path d="M4.05 8.2C1.75 8.7 1.75 11.85 3.65 12.75C4.65 13.2 5.65 12.65 6.15 11.9" ' + S + ' stroke-width="1.55"/>'
+      + '<line x1="7.85" y1="8.05" x2="8.75" y2="7.25" ' + S + ' stroke-width="1.55"/></g>',
+    buds4: '<path d="M9.7 12.75C7.45 11.35 7.35 7.35 9.45 5.45C11.65 3.55 16.45 3.65 18.35 6.55C19.85 8.85 18.95 12.25 16.05 13.45C15.25 13.8 14.35 13.95 13.65 13.9" ' + S + ' stroke-width="1.6"/>'
+      + '<path d="M9.45 5.45C6.35 5.15 4.65 7.45 4.95 10.05C5.2 12 7.15 13.15 9.55 12.75" ' + S + ' stroke-width="1.6"/>'
+      + '<g transform="rotate(24.5 11.4 14)"><rect x="9.4" y="6.25" width="4" height="14.9" rx="2" ' + S + ' stroke-width="1.6"/><line x1="11.4" y1="8.55" x2="11.4" y2="9.55" ' + S + ' stroke-width="1.65"/></g>',
+    budsOn: '<path d="M4.7 10.35C7.9 5.9 13.4 2.95 17.4 3.95C20.3 4.7 21.1 8.1 20.5 11.55L17.55 10.65C17.9 7.85 16.85 6.7 14.8 6.6C11.6 6.45 8.4 8.35 6.85 10.65Z" fill="currentColor"/>'
+      + '<path d="M7.25 20.35C10.05 20.25 11.55 18.25 11.45 15.6C11.35 13 9.65 11.35 7.25 11.55C4.75 11.75 3.35 13.45 3.85 16.05C4.15 17.85 4.8 19.35 5.95 19.95L5.65 17.85C5.55 17.1 6.55 17 6.75 17.75Z" fill="currentColor"/>'
+      + '<path d="M16.75 11.6C14.1 11.7 12.35 13.8 12.55 16.5C12.75 19 14.45 20.7 16.85 20.8C16.75 18 17.65 14.3 18.95 12.1C18.25 11.7 17.55 11.55 16.75 11.6Z" fill="currentColor"/>'
+      + '<path d="M19.9 12.8C18.9 14.8 18.2 17.8 18.2 20.4C18.2 20.9 18.75 21 19.05 20.5C20.4 18.6 21 15.6 20.5 13C20.4 12.5 20.1 12.45 19.9 12.8Z" fill="currentColor"/>',
+    buds2: mir('<g transform="rotate(-14 7.6 12.1)"><rect x="4.15" y="7.25" width="6.5" height="9.5" rx="3.25" ry="3.85" ' + S + ' stroke-width="1.55"/><line x1="7.65" y1="10.15" x2="7.65" y2="11.35" ' + S + ' stroke-width="1.55"/></g><path d="M4.35 11.05C1.75 11.55 1.75 15.15 4.15 15.85C4.95 16.08 5.75 15.75 6.2 15.25" ' + S + ' stroke-width="1.55"/>'),
+    budsLive: mir('<path d="M7.15 5.2C4.15 5.2 2.75 8.15 3.05 11.9C3.35 15.8 5.25 18.85 7.95 18.75C10.05 18.65 10.85 16.55 9.75 14.55C8.95 13.15 8.95 10.95 9.85 9.55C10.9 7.85 9.65 5.2 7.15 5.2Z" ' + S + ' stroke-width="1.55"/><circle cx="6.55" cy="8.35" r="0.9" fill="currentColor"/>'),
+    beatsOver: '<path d="M4.7 12.6C4.3 5.6 7.6 3.2 12 3.2C16.4 3.2 19.7 5.6 19.3 12.6" ' + S + ' stroke-width="1.9"/>'
+      + mir('<g transform="rotate(-7 5.5 16.3)"><rect x="3" y="12" width="4.9" height="8.4" rx="2.5" ry="3.8" ' + S + ' stroke-width="1.55"/><circle cx="5.45" cy="16.4" r="1.35" ' + S + ' stroke-width="1.1"/><line x1="4.5" y1="14.3" x2="4.5" y2="16.4" ' + S + ' stroke-width="1.1"/></g>'),
+    beatsFit: mir('<path d="M5.6 10.6C4.7 6.2 7.6 4 10.3 6.2C10.7 7.4 9.7 9.4 8.9 11.2" ' + S + ' stroke-width="1.55"/><g transform="rotate(14 7 14.8)"><rect x="4.1" y="11" width="5.9" height="7.2" rx="2.6" ' + S + ' stroke-width="1.55"/><rect x="5.4" y="12.7" width="3.2" height="3.7" rx="1.4" ' + S + ' stroke-width="1.1"/></g><path d="M4.3 15C2.1 15.8 2.4 18.6 4.8 18.3" ' + S + ' stroke-width="1.45"/>'),
+    beatsStudioBuds: mir('<path d="M4.4 8.2C7.4 7.4 10.4 9.8 9.7 13.9C9.1 17.2 4.7 17.6 3.8 14.8C3.2 12.6 3.3 8.6 4.4 8.2Z" ' + S + ' stroke-width="1.55"/><path d="M3.5 10.4C1.6 11 1.7 14.3 3.6 14.6" ' + S + ' stroke-width="1.55"/><g transform="rotate(-18 7.4 12)"><rect x="5.9" y="8.8" width="3" height="6.6" rx="1.5" ' + S + ' stroke-width="1.55"/></g>'),
+    beatsPowerbeats: mir('<path d="M6.3 11.8C2.9 9.4 3.3 4 7.2 4.2C10 4.4 10.6 7.7 8.9 10.7" ' + S + ' stroke-width="1.55"/><g transform="rotate(-14 7.6 15)"><rect x="5.1" y="10.7" width="4.9" height="8.5" rx="2.2" ' + S + ' stroke-width="1.55"/><line x1="7.55" y1="13" x2="7.55" y2="16.5" ' + S + ' stroke-width="1.1"/></g>'),
+    sonyWhXm5: '<path d="M5.2 8.8C5.2 4.2 8 3.1 12 3.1C16 3.1 18.8 4.2 18.8 8.8" ' + S + ' stroke-width="1.55"/>'
+      + mir('<line x1="5.2" y1="8.8" x2="5.2" y2="12.4" ' + S + ' stroke-width="1.15"/><g transform="rotate(-5 5.2 16.4)"><rect x="2.8" y="12.1" width="4.8" height="8.6" rx="2.4" ry="4" ' + S + ' stroke-width="1.55"/></g>'),
+    sonyWhXm6: '<path d="M5.1 9.8C5 4.3 7.8 3 12 3C16.2 3 19 4.3 18.9 9.8" ' + S + ' stroke-width="2"/>'
+      + mir('<rect x="4.1" y="9.7" width="2.3" height="2.5" rx="0.8" fill="currentColor"/><g transform="rotate(-4 5.2 16.6)"><rect x="2.7" y="12.2" width="5" height="8.6" rx="2.5" ry="3.9" ' + S + ' stroke-width="1.55"/></g>'),
+    sonyWhXm4: '<path d="M4.8 9.8C4.8 4.6 7.8 3.1 12 3.1C16.2 3.1 19.2 4.6 19.2 9.8" ' + S + ' stroke-width="1.8"/>'
+      + mir('<line x1="3.8" y1="10.4" x2="5.8" y2="10.4" ' + S + ' stroke-width="1.4"/><path d="M4.8 10.4C2.7 11.4 2.4 14.8 3.2 17.8" ' + S + ' stroke-width="1.4"/><g transform="rotate(-6 5.5 16.6)"><rect x="3.2" y="12.6" width="4.6" height="8" rx="2.3" ry="3.5" ' + S + ' stroke-width="1.55"/></g>'),
+    sonyWf: mir('<path d="M6.9 6.4C9.8 6.5 10.8 10 9.8 14.5C9 17.7 5.2 17.9 4 15.1C3 12.2 4.2 6.3 6.9 6.4Z" ' + S + ' stroke-width="1.55"/><path d="M3.6 12.8C1.7 13.6 2 16.5 4.1 16.4" ' + S + ' stroke-width="1.55"/><circle cx="7.1" cy="9.7" r="1.4" ' + S + ' stroke-width="1.2"/><circle cx="7.1" cy="13.8" r="0.7" fill="currentColor"/>'),
+    sonyWfXm6: mir('<g transform="rotate(14 6.8 12.2)"><rect x="4.3" y="6.2" width="5" height="12" rx="2.5" ry="4.2" ' + S + ' stroke-width="1.55"/><line x1="6.8" y1="8.1" x2="6.8" y2="16.1" ' + S + ' stroke-width="1.1"/></g><path d="M4.9 8.2C2.4 8.4 2.3 11.4 4.5 11.6" ' + S + ' stroke-width="1.45"/>'),
+    sonyLinkbuds: mir('<circle cx="6.7" cy="15" r="3.6" ' + S + ' stroke-width="1.55"/><circle cx="6.7" cy="15" r="1.3" ' + S + ' stroke-width="1.55"/><path d="M4.7 11.8C4.4 8.6 6 4.8 8.8 5.2C10 5.4 9.7 9.2 8.6 11.8" ' + S + ' stroke-width="1.55"/><circle cx="6.9" cy="9.1" r="0.9" ' + S + ' stroke-width="1.1"/>'),
+    sonyLinkbudsFit: mir('<path d="M5.1 11.3C5.5 6.3 8 4.3 9.7 5.8C10.5 6.8 9.5 9.7 8.7 11.6" ' + S + ' stroke-width="1.55"/><rect x="3.8" y="11" width="6.1" height="7.6" rx="3" ry="3.6" ' + S + ' stroke-width="1.55"/><path d="M3.8 13.4C1.7 14 1.8 16.9 4 16.9" ' + S + ' stroke-width="1.55"/>'),
+    jblTourPro: mir('<path d="M4.7 6.2C7.4 4.9 10.3 6.4 9.9 10.6L9.7 19L7 19.6L6.7 11.8C5.1 11.8 4 10.5 4.1 8.5C4.1 7.3 4.3 6.5 4.7 6.2Z" ' + S + ' stroke-width="1.5"/><path d="M4.2 7.2C1.8 7.7 1.8 11 4.3 11.1" ' + S + ' stroke-width="1.5"/><line x1="8.2" y1="12" x2="8.2" y2="17.8" ' + S + ' stroke-width="1.1"/><circle cx="7" cy="8.3" r="0.75" fill="currentColor"/>'),
+    jblTourOne: '<path d="M5 10.1C4.9 4.6 7.9 3.1 12 3.1C16.1 3.1 19.1 4.6 19 10.1" ' + S + ' stroke-width="1.85"/>'
+      + mir('<rect x="3.9" y="10.3" width="2.5" height="1.9" rx="0.7" ' + S + ' stroke-width="1.45"/><g transform="rotate(-4 5.2 16.5)"><rect x="2.8" y="12.2" width="4.8" height="8.4" rx="2" ry="2.6" ' + S + ' stroke-width="1.55"/><rect x="4.1" y="14" width="2.2" height="4.8" rx="1" ry="1.3" ' + S + ' stroke-width="1.05"/></g>'),
+    akgNBuds: mir('<path d="M5.5 6.2C8.8 5.5 10.6 7.9 9.8 11.9L9.2 16.9C8.9 18.2 6.6 18 6.6 16.6V13.2C4.5 12.8 3.7 10.9 4 8.6C4.2 7.2 4.8 6.4 5.5 6.2Z" ' + S + ' stroke-width="1.5"/><path d="M4 8C1.7 8.5 1.8 11.7 4.2 11.9" ' + S + ' stroke-width="1.5"/><rect x="7.2" y="8.7" width="1.4" height="4.5" rx="0.7" fill="currentColor"/>'),
+    akgNOver: '<path d="M5.2 10.2C5.2 4.6 8 3.1 12 3.1C16 3.1 18.8 4.6 18.8 10.2" ' + S + ' stroke-width="1.65"/>'
+      + mir('<line x1="5.2" y1="10.2" x2="5.5" y2="12.6" ' + S + ' stroke-width="1.25"/><circle cx="5.5" cy="16.3" r="3.7" ' + S + ' stroke-width="1.55"/><circle cx="5.5" cy="16.3" r="1.9" ' + S + ' stroke-width="1.05"/><circle cx="5.5" cy="16.3" r="0.65" fill="currentColor"/>'),
+    boOver: '<path d="M5.7 10C5.9 4.5 8.4 3.1 12 3.1C15.6 3.1 18.1 4.5 18.3 10" ' + S + ' stroke-width="1.6"/>'
+      + mir('<line x1="5.7" y1="10" x2="4.8" y2="12.8" ' + S + ' stroke-width="1.2"/><circle cx="5.4" cy="16.4" r="3.8" ' + S + ' stroke-width="1.55"/><circle cx="5.4" cy="16.4" r="2.3" ' + S + ' stroke-width="1.05"/><circle cx="5.4" cy="16.4" r="0.85" fill="currentColor"/>'),
+    boEx: mir('<circle cx="7.2" cy="8.9" r="3.55" ' + S + ' stroke-width="1.55"/><circle cx="7.2" cy="8.9" r="1.85" ' + S + ' stroke-width="1.05"/><rect x="6.35" y="12.45" width="1.7" height="7.25" rx="0.85" ' + S + ' stroke-width="1.5"/><path d="M3.8 7.5C1.7 8.1 1.7 11.1 3.9 11.2" ' + S + ' stroke-width="1.5"/>'),
+    boEq: mir('<circle cx="7.1" cy="12" r="3.7" ' + S + ' stroke-width="1.55"/><circle cx="7.1" cy="12" r="1.95" ' + S + ' stroke-width="1.05"/><path d="M3.7 10.3C1.8 11 1.8 13.8 3.8 14" ' + S + ' stroke-width="1.45"/>'),
+    bwPx: '<path d="M5.3 9.8C5.5 4.4 8.2 3.1 12 3.1C15.8 3.1 18.5 4.4 18.7 9.8" ' + S + ' stroke-width="1.65"/>'
+      + mir('<g transform="rotate(-5 5.4 16.4)"><rect x="3" y="12.1" width="4.7" height="8.5" rx="2.3" ry="3.9" ' + S + ' stroke-width="1.55"/><path d="M5.3 9.8C6.3 12.6 6.3 16.2 5.3 19.6" ' + S + ' stroke-width="1.35"/></g>'),
+    bwPi: mir('<g transform="rotate(16 6.8 12.2)"><rect x="3.4" y="7.6" width="6.8" height="9" rx="2.2" ry="3" ' + S + ' stroke-width="1.55"/><rect x="4.9" y="9.3" width="4" height="5.6" rx="1.3" ry="1.7" ' + S + ' stroke-width="1.1"/></g><path d="M4 11.4C1.8 12 1.9 15.1 4.1 15.1" ' + S + ' stroke-width="1.45"/>'),
+    oneplusBudsPro: mir('<path d="M5 5.6C8.1 5 10.2 7 9.6 10.8L9.1 18.8C9 19.9 7.1 19.9 7.1 18.7V11.7C5.3 11.8 4.2 10.7 4.1 8.8C4.1 7.1 4.4 5.9 5 5.6Z" ' + S + ' stroke-width="1.5"/><path d="M4.1 7.1C1.7 7.6 1.7 10.9 4.2 11" ' + S + ' stroke-width="1.5"/><line x1="7.1" y1="15.1" x2="9.3" y2="15.1" ' + S + ' stroke-width="1.25"/>'),
+    oneplusNordBuds: mir('<path d="M4.8 6.2C7.8 5.2 10.1 7.2 9.4 10.8C9.3 13 10.1 16 9.5 18.4C9.1 20.1 6.6 20.1 6.4 18.3C6 16.2 6.7 13.3 6.7 11.8C4.8 11.7 3.8 10.3 4 8.2C4.1 7.2 4.3 6.4 4.8 6.2Z" ' + S + ' stroke-width="1.5"/><path d="M4 7.2C1.7 7.8 1.7 10.9 4.1 11.1" ' + S + ' stroke-width="1.5"/><circle cx="8" cy="16.7" r="1.05" ' + S + ' stroke-width="1.1"/>'),
+    oppoEncoX: mir('<path d="M5 5.7C8.3 5 10.4 7.2 9.8 11C9.4 14 10.3 17.3 9.6 19.3C9.2 20.3 8.1 20.1 7.9 18.8C7.7 16.5 7.1 13.7 6.7 11.7C4.9 11.6 3.9 10.2 4 8.2C4.1 6.8 4.5 5.9 5 5.7Z" ' + S + ' stroke-width="1.5"/><path d="M4 7.1C1.7 7.6 1.7 10.8 4.1 10.9" ' + S + ' stroke-width="1.5"/><circle cx="7" cy="8.3" r="0.7" fill="currentColor"/>'),
+    oppoEncoAir: mir('<path d="M6.3 5.1C3.6 5.4 2.9 8 3.8 10.3C4.5 11.7 6 11.5 6.8 11.3C6.6 14.2 6 17.5 6.6 19.4C7 20.4 8.2 20.1 8.3 18.7C8.5 15.6 9.2 12.1 9.2 9.5C9.1 6.7 8 4.9 6.3 5.1Z" ' + S + ' stroke-width="1.5"/><circle cx="7.4" cy="17.8" r="0.65" ' + S + ' stroke-width="1.05"/>'),
+    vivoTws: mir('<path d="M5 5.9C8.2 5.2 10.2 7.4 9.6 11.2C9.3 13.6 9.4 16.8 8.9 19.1C8.7 20.1 7.4 20 7.4 18.9C7.4 16.4 7.2 13.5 6.5 11.8C4.8 11.6 4 10.2 4.1 8.2C4.2 6.9 4.5 6.1 5 5.9Z" ' + S + ' stroke-width="1.5"/><path d="M4.1 7.3C1.8 7.8 1.8 10.9 4.2 11" ' + S + ' stroke-width="1.5"/><circle cx="7" cy="8.4" r="0.7" fill="currentColor"/>'),
+    huaweiFreebudsPro: mir('<path d="M4.9 5.6C8.1 5 10.1 6.8 9.9 10.4L9.7 18.6C9.7 19.4 9.2 19.6 8.4 19.6H7.5C6.9 19.6 6.7 19.3 6.7 18.6V11.6C5 11.6 4.1 10.4 4.1 8.6C4.1 7 4.4 5.8 4.9 5.6Z" ' + S + ' stroke-width="1.5"/><path d="M4.1 7C1.7 7.5 1.7 10.7 4.2 10.9" ' + S + ' stroke-width="1.5"/><line x1="8.3" y1="11.8" x2="8.3" y2="18" ' + S + ' stroke-width="1.1"/>'),
+    huaweiFreebudsI: mir('<path d="M5 5.8C8.2 5 10.2 7 9.7 11.1L9.3 18.6C9.2 19.8 7.3 19.8 7.2 18.6L7 11.8C5.1 11.8 4.1 10.5 4.1 8.7C4.1 7.2 4.4 6 5 5.8Z" ' + S + ' stroke-width="1.5"/><path d="M4.1 7.3C1.7 7.7 1.7 10.9 4.2 11.1" ' + S + ' stroke-width="1.5"/>'),
+    huaweiFreebudsDrop: mir('<path d="M4.2 8.4C3.8 4.9 9.6 4.6 9.6 8.6C9.6 11.1 7.6 12 8.4 14.4C9.7 16.8 9.3 20.1 7.2 20.1C5.1 20.1 4.7 16.7 6.1 14.2C6.6 12.1 4.5 11.2 4.2 8.4Z" ' + S + ' stroke-width="1.55"/><circle cx="6.7" cy="8" r="0.75" fill="currentColor"/>'),
+    huaweiFreeclip: mir('<path d="M7.2 15.2C2.9 15.2 2.5 5.8 7.6 5.8C9.9 5.8 10.3 8.2 9.5 10.4" ' + S + ' stroke-width="1.55"/><circle cx="7.4" cy="15.2" r="2.45" fill="currentColor"/><rect x="7.4" y="8.1" width="2.9" height="3.9" rx="1.45" ' + S + ' stroke-width="1.45"/>'),
+    huaweiFreearc: mir('<path d="M5.6 13.8C3.4 11 3.6 5.4 7.4 4.8C9.9 4.5 10.5 6.8 9.2 9.4" ' + S + ' stroke-width="1.5"/><g transform="rotate(-24 6.7 15.8)"><rect x="4.1" y="13" width="5.2" height="5.8" rx="2.6" ry="2.9" ' + S + ' stroke-width="1.5"/><circle cx="6.7" cy="16" r="1" ' + S + ' stroke-width="1.05"/></g>'),
+    huaweiStudio: '<path d="M5.2 12.1C5.2 5 8 3.1 12 3.1C16 3.1 18.8 5 18.8 12.1" ' + S + ' stroke-width="1.45"/>'
+      + mir('<rect x="2.8" y="11.9" width="4.8" height="8.7" rx="2.2" ' + S + ' stroke-width="1.55"/><rect x="3.8" y="13.2" width="2.8" height="6.1" rx="1.2" ' + S + ' stroke-width="1.05"/>'),
+    nothingEar: mir('<path d="M4.9 5.8C8.1 5 10.4 6.8 10.3 10.6V18.6C10.3 19.8 6.7 19.8 6.7 18.6V11.6C5 11.6 4 10.4 4 8.6C4 7.1 4.4 6 4.9 5.8Z" ' + S + ' stroke-width="1.5"/><path d="M4 7.1C1.7 7.6 1.7 10.8 4.1 10.9" ' + S + ' stroke-width="1.5"/><rect x="7.65" y="11.9" width="1.7" height="4.5" rx="0.7" ' + S + ' stroke-width="1"/><circle cx="8.5" cy="17.8" r="0.7" fill="currentColor"/>'),
+    nothingEarOpen: mir('<path d="M6 12.8C3.8 9.6 4.4 4.5 7.6 4.7C9.8 4.9 10.2 7.6 9.2 10.4" ' + S + ' stroke-width="1.45"/><circle cx="9.1" cy="10.5" r="1.1" fill="currentColor"/><g transform="rotate(-22 6.5 15.8)"><rect x="3.8" y="13.7" width="5.5" height="4.1" rx="1.9" ' + S + ' stroke-width="1.5"/><circle cx="7.6" cy="15.75" r="0.65" fill="currentColor"/></g>'),
+    nothingHeadphone: '<path d="M5.3 11.6C5.3 4.9 8.1 3.1 12 3.1C15.9 3.1 18.7 4.9 18.7 11.6" ' + S + ' stroke-width="1.6"/>'
+      + mir('<rect x="2.5" y="11.8" width="5.7" height="8.5" rx="1.8" ' + S + ' stroke-width="1.55"/><rect x="3.7" y="13.4" width="3.3" height="5.3" rx="1.6" ' + S + ' stroke-width="1.1"/>'),
+    boseQcOver: '<path d="M4.9 9.6C4.9 4.4 7.8 3 12 3C16.2 3 19.1 4.4 19.1 9.6" ' + S + ' stroke-width="1.85"/>'
+      + mir('<line x1="4.9" y1="9.6" x2="5.5" y2="12.5" ' + S + ' stroke-width="1.65"/><g transform="rotate(-10 5.5 16.5)"><rect x="2.9" y="12.1" width="5" height="8.6" rx="2.5" ry="4" ' + S + ' stroke-width="1.55"/><line x1="4.6" y1="14.3" x2="4.6" y2="18.6" ' + S + ' stroke-width="1.1"/></g>'),
+    boseQcEarbuds: mir('<path d="M4 11C4.6 6.3 8.8 5.8 9.7 10.2" ' + S + ' stroke-width="1.5"/><rect x="3.8" y="9.4" width="6.2" height="8.8" rx="3" ry="4" ' + S + ' stroke-width="1.5"/><path d="M3.8 12.2C1.7 12.8 1.8 15.8 4 15.8" ' + S + ' stroke-width="1.5"/><line x1="7" y1="11.4" x2="7" y2="16" ' + S + ' stroke-width="1.05"/>'),
+    sennheiserMomentum: '<path d="M5.2 9.4C5.2 4.3 8.1 3 12 3C15.9 3 18.8 4.3 18.8 9.4" ' + S + ' stroke-width="1.8"/>'
+      + mir('<line x1="5.2" y1="9.4" x2="5.3" y2="12.2" ' + S + ' stroke-width="1.25"/><g transform="rotate(-5 5.3 16.4)"><rect x="2.9" y="12.1" width="4.8" height="8.5" rx="2.4" ry="3.9" ' + S + ' stroke-width="1.55"/><circle cx="5.3" cy="14.3" r="1.15" ' + S + ' stroke-width="1.1"/></g>'),
+    sennheiserMtw4: mir('<rect x="3.7" y="7.4" width="6.6" height="9.2" rx="2.4" ' + S + ' stroke-width="1.55"/><circle cx="7" cy="12" r="1.9" ' + S + ' stroke-width="1.05"/><path d="M3.7 10.3C1.7 10.9 1.7 14 3.8 14.1" ' + S + ' stroke-width="1.45"/>'),
+    pixelBuds: mir('<circle cx="6.9" cy="12.6" r="3.55" ' + S + ' stroke-width="1.55"/><path d="M5.6 9.2C6.4 7.1 9.1 7.2 9.7 9.8" ' + S + ' stroke-width="1.55"/><path d="M3.5 11.4C1.7 12 1.8 14.8 3.8 14.9" ' + S + ' stroke-width="1.55"/><circle cx="6.9" cy="12.6" r="1.6" ' + S + ' stroke-width="1"/>'),
+    marshallOver: '<path d="M5.2 9.8C5.2 4.6 8.1 3.1 12 3.1C15.9 3.1 18.8 4.6 18.8 9.8" ' + S + ' stroke-width="1.7"/>'
+      + mir('<line x1="4.6" y1="9.8" x2="4.2" y2="12.6" ' + S + ' stroke-width="1.25"/><line x1="6.2" y1="9.8" x2="6.6" y2="12.6" ' + S + ' stroke-width="1.25"/><rect x="2.7" y="12.6" width="5.4" height="7.4" rx="1.4" ' + S + ' stroke-width="1.55"/><circle cx="5.4" cy="16.3" r="0.9" fill="currentColor"/>'),
     plus: '<line x1="12" y1="5" x2="12" y2="19" ' + S + ' stroke-width="2.1"/><line x1="5" y1="12" x2="19" y2="12" ' + S + ' stroke-width="2.1"/>',
     trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13" ' + S + ' stroke-width="1.8"/>',
     folder: '<path d="M3.5 6.5A2 2 0 0 1 5.5 4.5h4.2l2 2h6.8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" ' + S + ' stroke-width="1.8"/>',
@@ -357,17 +426,98 @@
     // AirPods lineup (Image 1 + Max 2 / 5)
     if (n.indexOf('airpods max') >= 0 || n.indexOf('에어팟 맥스') >= 0) return 'airpodsMax';
     if (n.indexOf('airpods pro') >= 0 || n.indexOf('에어팟 프로') >= 0) return 'airpodsPro';
-    if (n.indexOf('airpods 3') >= 0 || n.indexOf('airpods (3') >= 0 || n.indexOf('airpods 4') >= 0 || n.indexOf('airpods 5') >= 0 || n.indexOf('에어팟 3') >= 0 || n.indexOf('에어팟 4') >= 0 || n.indexOf('에어팟 5') >= 0) return 'airpodsGen3';
+    if (n.indexOf('airpods 3') >= 0 || n.indexOf('airpods 4') >= 0 || n.indexOf('airpods 5') >= 0
+      || n.indexOf('airpods (3') >= 0 || n.indexOf('airpods (4') >= 0 || n.indexOf('airpods (5') >= 0
+      || n.indexOf('에어팟 3') >= 0 || n.indexOf('에어팟 4') >= 0 || n.indexOf('에어팟 5') >= 0) return 'airpodsGen3';
     if (n.indexOf('airpods') >= 0 || n.indexOf('에어팟') >= 0) return 'airpodsClassic';
 
-    if (n.indexOf('nothing') >= 0 && n.indexOf('headphone') < 0) return 'nothingEar';
-    if (n.indexOf('marshall') >= 0) return 'marshall';
-    if (n.indexOf('wh-') >= 0 || n.indexOf('quietcomfort') >= 0 || n.indexOf('momentum') >= 0 || n.indexOf('px7') >= 0 || n.indexOf('px8') >= 0 || n.indexOf('beoplay h') >= 0 || n.indexOf('studio pro') >= 0 || n.indexOf('sennheiser') >= 0 || n.indexOf('bose') >= 0 || n.indexOf('hyperx') >= 0 || n.indexOf('steelseries') >= 0 || n.indexOf('arctis') >= 0 || n.indexOf('razer') >= 0) return 'sonyXm';
-    if (k === 'headphones' || k === 'headset' || n.indexOf('headphone') >= 0 || n.indexOf('headset') >= 0 || n.indexOf('헤드폰') >= 0 || n.indexOf('헤드셋') >= 0) return 'headphones';
-    if (n.indexOf('buds') >= 0 || n.indexOf('버즈') >= 0 || n.indexOf('wf-') >= 0 || n.indexOf('enco') >= 0 || n.indexOf('freebuds') >= 0 || n.indexOf('tws') >= 0 || n.indexOf('pi8') >= 0 || n.indexOf('beoplay e') >= 0 || n.indexOf('linkbuds') >= 0 || n.indexOf('pixel buds') >= 0 || n.indexOf('ear (') >= 0 || n.indexOf('이어폰') >= 0 || n.indexOf('earphone') >= 0) return 'earphones';
+    // Beats series
+    if (n.indexOf('powerbeats') >= 0 || n.indexOf('파워비츠') >= 0) return 'beatsPowerbeats';
+    if (n.indexOf('beats fit') >= 0 || n.indexOf('비츠 핏') >= 0) return 'beatsFit';
+    if (n.indexOf('beats studio buds') >= 0 || n.indexOf('beats solo buds') >= 0 || n.indexOf('studio buds') >= 0 || n.indexOf('solo buds') >= 0) return 'beatsStudioBuds';
+    if (n.indexOf('beats studio') >= 0 || n.indexOf('beats solo') >= 0 || n.indexOf('studio3') >= 0 || n.indexOf('solo3') >= 0 || n.indexOf('solo4') >= 0) return 'beatsOver';
+
+    // Sony WH & WF & LinkBuds series
+    if (n.indexOf('linkbuds fit') >= 0 || n.indexOf('링크버즈 핏') >= 0 || n.indexOf('wf-ls910') >= 0) return 'sonyLinkbudsFit';
+    if (n.indexOf('linkbuds') >= 0 || n.indexOf('링크버즈') >= 0) return 'sonyLinkbuds';
+    if (n.indexOf('wh-1000xm6') >= 0 || n.indexOf('wh1000xm6') >= 0) return 'sonyWhXm6';
+    if (n.indexOf('wh-1000xm5') >= 0 || n.indexOf('wh1000xm5') >= 0 || n.indexOf('ult wear') >= 0) return 'sonyWhXm5';
+    if (n.indexOf('wh-1000xm') >= 0 || n.indexOf('wh1000xm') >= 0 || n.indexOf('wh-ch') >= 0 || n.indexOf('wh-xb') >= 0 || n.indexOf('wh-') >= 0) return 'sonyWhXm4';
+    if (n.indexOf('wf-1000xm6') >= 0 || n.indexOf('wf1000xm6') >= 0) return 'sonyWfXm6';
+    if (n.indexOf('wf-1000') >= 0 || n.indexOf('wf1000') >= 0 || n.indexOf('wf-c') >= 0 || n.indexOf('wf-') >= 0) return 'sonyWf';
+
+    // JBL Tour series
+    if (n.indexOf('tour pro') >= 0 || n.indexOf('투어 프로') >= 0) return 'jblTourPro';
+    if (n.indexOf('tour one') >= 0 || n.indexOf('투어 원') >= 0) return 'jblTourOne';
+
+    // AKG N series
+    if (n.indexOf('akg n5') >= 0 || n.indexOf('n5 hybrid') >= 0 || n.indexOf('n400') >= 0) return 'akgNBuds';
+    if (n.indexOf('akg n9') >= 0 || n.indexOf('akg n700') >= 0 || n.indexOf('n9 hybrid') >= 0 || n.indexOf('n700') >= 0 || n.indexOf('akg n') >= 0 || (n.indexOf('akg') >= 0 && n.indexOf('galaxy') < 0)) return 'akgNOver';
+
+    // Bang & Olufsen Beoplay series
+    if (n.indexOf('beoplay ex') >= 0 || n.indexOf('beoplay eleven') >= 0) return 'boEx';
+    if (n.indexOf('beoplay eq') >= 0 || n.indexOf('beoplay e8') >= 0 || n.indexOf('e8 sport') >= 0) return 'boEq';
+    if (n.indexOf('beoplay h') >= 0 || n.indexOf('beoplay portal') >= 0 || n.indexOf('beoplay') >= 0 || n.indexOf('b&o') >= 0 || n.indexOf('bang & olufsen') >= 0) return 'boOver';
+
+    // Bowers & Wilkins Pi / Px series
+    if (n.indexOf('b&w pi') >= 0 || n.indexOf('pi8') >= 0 || n.indexOf('pi7') >= 0 || n.indexOf('pi6') >= 0 || n.indexOf('pi5') >= 0 || (n.indexOf('bowers') >= 0 && n.indexOf('pi') >= 0)) return 'bwPi';
+    if (n.indexOf('b&w px') >= 0 || n.indexOf('px8') >= 0 || n.indexOf('px7') >= 0 || n.indexOf('bowers') >= 0) return 'bwPx';
+
+    // OnePlus Buds series
+    if (n.indexOf('nord buds') >= 0 || n.indexOf('원플러스 노드') >= 0) return 'oneplusNordBuds';
+    if (n.indexOf('oneplus buds') >= 0 || n.indexOf('원플러스 버즈') >= 0) return 'oneplusBudsPro';
+
+    // Oppo Enco series
+    if (n.indexOf('enco air') >= 0 || n.indexOf('엔코 에어') >= 0) return 'oppoEncoAir';
+    if (n.indexOf('enco') >= 0 || n.indexOf('oppo buds') >= 0 || n.indexOf('엔코') >= 0) return 'oppoEncoX';
+
+    // Vivo TWS series
+    if (n.indexOf('vivo tws') >= 0 || n.indexOf('tws 3') >= 0 || n.indexOf('tws 4') >= 0 || n.indexOf('tws 5') >= 0 || n.indexOf('tws air') >= 0 || n.indexOf('iqoo tws') >= 0) return 'vivoTws';
+
+    // Huawei FreeBuds / FreeClip / FreeArc series
+    if (n.indexOf('freearc') >= 0 || n.indexOf('프리아크') >= 0) return 'huaweiFreearc';
+    if (n.indexOf('freeclip') >= 0 || n.indexOf('프리클립') >= 0) return 'huaweiFreeclip';
+    if (n.indexOf('freebuds studio') >= 0) return 'huaweiStudio';
+    if (n.indexOf('freebuds pro') >= 0 || n.indexOf('프리버즈 프로') >= 0) return 'huaweiFreebudsPro';
+    if (n.indexOf('freebuds 4i') >= 0 || n.indexOf('freebuds 5i') >= 0 || n.indexOf('freebuds 6i') >= 0 || n.indexOf('freebuds se') >= 0 || n.indexOf('프리버즈 6i') >= 0 || n.indexOf('프리버즈 5i') >= 0 || n.indexOf('프리버즈 se') >= 0) return 'huaweiFreebudsI';
+    if (n.indexOf('freebuds 5') >= 0 || n.indexOf('freebuds 6') >= 0 || n.indexOf('프리버즈 5') >= 0 || n.indexOf('프리버즈 6') >= 0) return 'huaweiFreebudsDrop';
+    if (n.indexOf('freebuds') >= 0 || n.indexOf('프리버즈') >= 0) return 'huaweiFreebudsPro';
+
+    // Nothing & CMF series
+    if (n.indexOf('nothing headphone') >= 0 || n.indexOf('headphone (1)') >= 0 || n.indexOf('headphone 1') >= 0) return 'nothingHeadphone';
+    if (n.indexOf('ear (open)') >= 0 || n.indexOf('ear open') >= 0) return 'nothingEarOpen';
+    if (n.indexOf('nothing ear') >= 0 || n.indexOf('ear (a)') >= 0 || n.indexOf('ear (2)') >= 0 || n.indexOf('ear (3)') >= 0 || n.indexOf('ear (1)') >= 0 || n.indexOf('cmf buds') >= 0 || n.indexOf('낫싱 이어') >= 0) return 'nothingEar';
+
+    // Bose QuietComfort / Ultra series
+    if (n.indexOf('quietcomfort earbuds') >= 0 || n.indexOf('quietcomfort ultra earbuds') >= 0 || n.indexOf('qc ultra earbuds') >= 0 || n.indexOf('qc earbuds') >= 0 || n.indexOf('bose ultra open') >= 0) return 'boseQcEarbuds';
+    if (n.indexOf('quietcomfort') >= 0 || n.indexOf('bose qc') >= 0 || n.indexOf('qc ultra') >= 0 || n.indexOf('bose quiet') >= 0 || n.indexOf('bose nc') >= 0 || n.indexOf('bose 700') >= 0 || n.indexOf('qc45') >= 0 || n.indexOf('qc35') >= 0 || n.indexOf('보스') >= 0) return 'boseQcOver';
+
+    // Sennheiser Momentum / Accentum / MTW series
+    if (n.indexOf('momentum true wireless') >= 0 || n.indexOf('momentum tw') >= 0 || n.indexOf('mtw') >= 0 || n.indexOf('cx plus') >= 0 || n.indexOf('cx true wireless') >= 0) return 'sennheiserMtw4';
+    if (n.indexOf('momentum') >= 0 || n.indexOf('accentum') >= 0 || n.indexOf('젠하이저') >= 0) return 'sennheiserMomentum';
+
+    // Google Pixel Buds & Marshall series
+    if (n.indexOf('pixel buds') >= 0 || n.indexOf('픽셀 버즈') >= 0) return 'pixelBuds';
+    if (n.indexOf('marshall') >= 0 && n.indexOf('motif') < 0) return 'marshallOver';
+
+    // Samsung Galaxy Buds series
+    if (n.indexOf('buds on') >= 0 || n.indexOf('budson') >= 0 || n.indexOf('buds able') >= 0 || n.indexOf('budsable') >= 0 || n.indexOf('버즈 온') >= 0 || n.indexOf('버즈온') >= 0 || n.indexOf('버즈 에이블') >= 0 || n.indexOf('버즈에이블') >= 0) return 'budsOn';
+    if (n.indexOf('buds4') >= 0 || n.indexOf('buds 4') >= 0 || n.indexOf('버즈4') >= 0 || n.indexOf('버즈 4') >= 0 || n.indexOf('sm-r640') >= 0 || n.indexOf('sm-r540') >= 0) return 'buds4';
+    if (n.indexOf('buds3') >= 0 || n.indexOf('buds 3') >= 0 || n.indexOf('버즈3') >= 0 || n.indexOf('버즈 3') >= 0 || n.indexOf('sm-r630') >= 0 || n.indexOf('sm-r530') >= 0) return 'buds';
+    if (n.indexOf('buds live') >= 0 || n.indexOf('budslive') >= 0 || n.indexOf('버즈 라이브') >= 0 || n.indexOf('버즈라이브') >= 0 || n.indexOf('sm-r180') >= 0) return 'budsLive';
+    if (n.indexOf('buds2') >= 0 || n.indexOf('buds 2') >= 0 || n.indexOf('버즈2') >= 0 || n.indexOf('버즈 2') >= 0 || n.indexOf('buds pro') >= 0 || n.indexOf('버즈 프로') >= 0 || n.indexOf('buds fe') >= 0 || n.indexOf('버즈 fe') >= 0 || n.indexOf('buds+') >= 0 || n.indexOf('buds plus') >= 0 || n.indexOf('버즈+') >= 0 || n.indexOf('버즈 플러스') >= 0 || n.indexOf('buds core') >= 0 || n.indexOf('버즈 코어') >= 0 || n.indexOf('sm-r170') >= 0 || n.indexOf('sm-r175') >= 0 || n.indexOf('sm-r177') >= 0 || n.indexOf('sm-r190') >= 0 || n.indexOf('sm-r400') >= 0 || n.indexOf('sm-r510') >= 0 || n.indexOf('galaxy buds') >= 0 || n.indexOf('갤럭시 버즈') >= 0 || n.indexOf('sm-r') >= 0 || n.indexOf('버즈') >= 0) return 'buds2';
+
+    if (k === 'headphones' || k === 'headset' || n.indexOf('headphone') >= 0 || n.indexOf('headset') >= 0 || n.indexOf('hd 6') >= 0 || n.indexOf('hd 8') >= 0 || n.indexOf('hd 5') >= 0 || n.indexOf('dt 7') >= 0 || n.indexOf('dt 9') >= 0 || n.indexOf('ath-') >= 0 || n.indexOf('hyperx') >= 0 || n.indexOf('steelseries') >= 0 || n.indexOf('arctis') >= 0 || n.indexOf('razer') >= 0 || n.indexOf('헤드폰') >= 0 || n.indexOf('헤드셋') >= 0) return 'headphones';
+    if (n.indexOf('earphone') >= 0 || n.indexOf('iem') >= 0 || n.indexOf('이어폰') >= 0) return 'earphones';
+    if (n.indexOf('buds') >= 0 || n.indexOf('tws') >= 0 || n.indexOf('jabra') >= 0 || n.indexOf('az80') >= 0 || n.indexOf('az60') >= 0 || n.indexOf('liberty') >= 0 || n.indexOf('이어버드') >= 0) return 'earbuds';
     if (k === 'dac' || n.indexOf('dac') >= 0 || n.indexOf('fiio') >= 0 || n.indexOf('moondrop') >= 0 || n.indexOf('dragonfly') >= 0) return 'dac';
     if (k === 'speaker' || n.indexOf('speaker') >= 0 || n.indexOf('스피커') >= 0 || n.indexOf('realtek') >= 0) return 'speaker';
     return 'speaker';
+  }
+
+  function isPrismConnectName(name) {
+    var s = String(name || '').trim().toLowerCase();
+    return s === 'prism' || s === 'prism pc' || s.indexOf('prism (') === 0 || s.indexOf('prism pc (') === 0;
   }
 
   function connectDeviceIcon(name, type, formFactor) {
@@ -382,13 +532,13 @@
     if (/z\s*fold|z\s*flip|\bfold\b|\bflip\b|sm-f9|sm-f7|sm-w9|find n|mate x|magic v|mix fold|razr|phantom v|폴드|플립/.test(n)) {
       return 'deviceFoldable';
     }
-    if (t === 'tablet' || /ipad|galaxy tab|tab s|tab a|sm-x|sm-t|xiaomi pad|matepad|tablet|태블릿/.test(n)) {
+    if (t === 'tablet' || /ipad|galaxy tab|갤럭시 탭|tab s|tab a|sm-x|sm-t|xiaomi pad|샤오미 패드|legion tab|y700|magicpad|매직패드|oppo pad|oneplus pad|vivo pad|iqoo pad|matepad|tablet|태블릿/.test(n)) {
       return 'deviceTablet';
     }
-    if (t === 'computer' || /prism pc|windows|macbook|imac|desktop|laptop|\bpc\b|web player/.test(n)) {
+    if (t === 'computer' || t === 'windows' || /prism pc|windows|macbook|imac|desktop|laptop|galaxy book|갤럭시 북|lg gram|lg 그램|thinkpad|spectre|omnibook|zenbook|\brog\b|\bswift\b|\bpc\b|web player/.test(n)) {
       return 'devicePc';
     }
-    if (t === 'smartphone' || /iphone|galaxy s|galaxy a|pixel|sm-s|sm-a|sm-g|prism android|android|\bphone\b|휴대전화/.test(n)) {
+    if (t === 'smartphone' || t === 'android' || /iphone|galaxy s|갤럭시 s|galaxy a|pixel|xiaomi|샤오미|oneplus|원플러스|oppo|오포|vivo|비보|iqoo|honor|아너|motorola|모토로라|sm-s|sm-a|sm-g|prism android|android|\bphone\b|휴대전화/.test(n)) {
       return 'devicePhone';
     }
     return deviceIconForName(name, type);
@@ -397,10 +547,11 @@
   window.Icons = {
     svg: function (name, cls) {
       var d = P[name] || P.note;
-      return '<svg viewBox="0 0 24 24"' + (cls ? ' class="' + cls + '"' : '') + ' aria-hidden="true">' + d + '</svg>';
+      return '<svg viewBox="0 0 24 24" shape-rendering="geometricPrecision"' + (cls ? ' class="' + cls + '"' : '') + ' aria-hidden="true">' + d + '</svg>';
     },
     deviceIconForName: deviceIconForName,
     connectDeviceIcon: connectDeviceIcon,
+    isPrismConnectName: isPrismConnectName,
     keys: function () { return Object.keys(P); }
   };
 })();

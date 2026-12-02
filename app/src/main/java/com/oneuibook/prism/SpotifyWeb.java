@@ -40,6 +40,38 @@ final class SpotifyWeb {
     private static final List<Runnable> waiting = new ArrayList<>();
     private static int reconnectAttempts;
     private static long lastReconnectMs;
+    private static volatile long preservePlayUntilMs;
+
+    /** Keeps Spotify Web Playback SDK alive when backgrounded or switched away via Override. */
+    private static final class SpotifyWebView extends WebView {
+        SpotifyWebView(android.content.Context c) { super(c); }
+
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged((Player.playing || android.os.SystemClock.elapsedRealtime() < preservePlayUntilMs)
+                    ? android.view.View.VISIBLE : visibility);
+        }
+
+        @Override protected void onVisibilityChanged(android.view.View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, (Player.playing || android.os.SystemClock.elapsedRealtime() < preservePlayUntilMs)
+                    ? android.view.View.VISIBLE : visibility);
+        }
+
+        @Override public void onPause() {
+            if (Player.playing || android.os.SystemClock.elapsedRealtime() < preservePlayUntilMs) return;
+            super.onPause();
+        }
+    }
+
+    static void wakeForBackground() {
+        preservePlayUntilMs = android.os.SystemClock.elapsedRealtime() + 15_000L;
+        if (web != null) {
+            try {
+                web.onResume();
+                web.resumeTimers();
+            } catch (Throwable ignored) {}
+            activate();
+        }
+    }
 
     static boolean ready() { return deviceId != null; }
 
@@ -158,9 +190,9 @@ final class SpotifyWeb {
      * app from Recents must not stop the song (the media notification keeps controlling it).
      */
     private static void attach(Activity a, ViewGroup root) {
-        if (ctx != null) ctx.setBaseContext(a);
+        if (ctx != null && a != null) ctx.setBaseContext(a);
         if (web.getParent() instanceof ViewGroup) ((ViewGroup) web.getParent()).removeView(web);
-        root.addView(web, 0, new FrameLayout.LayoutParams(1, 1));
+        if (root != null) root.addView(web, 0, new FrameLayout.LayoutParams(1, 1));
     }
 
     /** The activity is going away (closed from Recents, or re-created): keep the player, drop the activity. */
@@ -197,10 +229,10 @@ final class SpotifyWeb {
     }
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
-    static void start(Activity a, ViewGroup root) {
+    static void start(android.content.Context a, ViewGroup root) {
         if (web != null && failed) stop();
-        if (web != null) { attach(a, root); return; }
-        if (!Spotify.loggedIn() || !Spotify.hasScope("streaming")) return;
+        if (web != null) { if (a instanceof Activity) attach((Activity) a, root); return; }
+        if (a == null || !Spotify.loggedIn() || !Spotify.hasScope("streaming")) return;
         failed = false;
         error = null;
         Spotify.prewarm();
@@ -208,7 +240,7 @@ final class SpotifyWeb {
         if (!sdkFile.isFile() || System.currentTimeMillis() - sdkFile.lastModified() > SDK_TTL_MS) refreshSdkCache(sdkFile);
         bridgeNonce = newNonce();
         ctx = new android.content.MutableContextWrapper(a);
-        web = new WebView(ctx);
+        web = new SpotifyWebView(ctx);
         WebSettings s = web.getSettings();
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
@@ -243,37 +275,15 @@ final class SpotifyWeb {
             }
         });
         web.addJavascriptInterface(new Bridge(), "Prism");
-        // 1px, invisible, but attached so the page keeps running
-        root.addView(web, 0, new FrameLayout.LayoutParams(1, 1));
+        // 1px, invisible, but attached when a window exists so the SDK stays active
+        if (root != null) root.addView(web, 0, new FrameLayout.LayoutParams(1, 1));
         web.setAlpha(0f);
         web.loadDataWithBaseURL("https://prism.local/", buildHtml(playerDeviceName(a)), "text/html", "utf-8", null);
     }
 
     /** Builds a distinct Spotify Connect device name ("Prism (<device>)") so multiple Prism devices are distinguishable. */
     static String playerDeviceName(android.content.Context c) {
-        String label = null;
-        if (c != null) {
-            try {
-                label = android.provider.Settings.Global.getString(c.getContentResolver(), android.provider.Settings.Global.DEVICE_NAME);
-            } catch (Throwable ignored) {}
-            if (label == null || label.trim().isEmpty()) {
-                try {
-                    label = android.provider.Settings.Secure.getString(c.getContentResolver(), "bluetooth_name");
-                } catch (Throwable ignored) {}
-            }
-        }
-        if (label == null || label.trim().isEmpty() || "unknown".equalsIgnoreCase(label.trim())) {
-            String model = android.os.Build.MODEL == null ? "" : android.os.Build.MODEL.trim();
-            String mfr = android.os.Build.MANUFACTURER == null ? "" : android.os.Build.MANUFACTURER.trim();
-            if (!model.isEmpty() && !"robolectric".equalsIgnoreCase(model)) {
-                if (!mfr.isEmpty() && !model.toLowerCase(java.util.Locale.US).startsWith(mfr.toLowerCase(java.util.Locale.US))) {
-                    label = mfr.substring(0, 1).toUpperCase(java.util.Locale.US) + mfr.substring(1) + " " + model;
-                } else {
-                    label = model;
-                }
-            }
-        }
-        return formatConnectName(label);
+        return formatConnectName(DeviceNames.localDeviceName(c));
     }
 
     static String formatConnectName(String deviceLabel) {

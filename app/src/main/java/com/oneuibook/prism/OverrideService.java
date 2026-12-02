@@ -1,6 +1,7 @@
 package com.oneuibook.prism;
 
 import android.content.Context;
+import android.content.Intent;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 
@@ -54,6 +55,8 @@ final class OverrideService {
     private OverrideService() {}
 
     static final String PREF_ENABLED = "override_enabled";
+    static final String PREF_BG_OPEN = "override_bg_open";
+    static final String PREF_BG_PROMPTED = "override_bg_prompted";
     static final String PREF_CUSTOM_HOSTS = "override_custom_hosts";
     private static final String PREF_KNOWN_HOSTS = "override_known_hosts";
     static final int DISCOVERY_PORT = 48392;
@@ -78,6 +81,9 @@ final class OverrideService {
 
     static final class Peer {
         String id, name, platform, formFactor, host, acctTag, source, version;
+        String trackId, trackTitle, trackArtist, trackArt;
+        long posMs, durMs;
+        boolean streamable;
         final List<String> hosts = new ArrayList<>();
         int port;
         boolean playing;
@@ -88,6 +94,7 @@ final class OverrideService {
         void onPeersChanged(List<Peer> peers);
         void onIncomingOverride(JSONObject msg);
         void onRemoteControl(JSONObject msg);
+        default void onPullRequest(JSONObject msg) {}
     }
 
     private static final Object LOCK = new Object();
@@ -101,10 +108,12 @@ final class OverrideService {
     private static Listener listener;
     private static boolean enabled;
     private static String deviceId = "";
-    private static String deviceName = Build.MODEL == null || Build.MODEL.isEmpty() ? "Prism Android" : Build.MODEL;
+    private static String deviceName = DeviceNames.resolve(null, Build.MODEL == null || Build.MODEL.isEmpty() ? "Prism Android" : Build.MODEL, Build.MANUFACTURER);
     private static String activeSource = "";
     private static boolean activePlaying;
     private static JSONObject lastSnapshot = new JSONObject();
+    private static JSONObject pendingIncomingOverride;
+    private static long lastSnapshotBeaconMs;
 
     private static volatile boolean running;
     private static ServerSocket tcpServer;
@@ -116,6 +125,23 @@ final class OverrideService {
     static boolean enabled(Context c) {
         if (c == null) return false;
         return MainActivity.prefs(c).getBoolean(PREF_ENABLED, true);
+    }
+
+    static boolean bgOpenEnabled(Context c) {
+        if (c == null) return false;
+        return MainActivity.prefs(c).getBoolean(PREF_BG_OPEN, false);
+    }
+
+    static void setBgOpenEnabled(Context c, boolean on) {
+        if (c == null) return;
+        MainActivity.prefs(c).edit().putBoolean(PREF_BG_OPEN, on).putBoolean(PREF_BG_PROMPTED, true).apply();
+        OverrideKeepAliveService.sync(c);
+    }
+
+    static synchronized JSONObject consumePendingOverride() {
+        JSONObject out = pendingIncomingOverride;
+        pendingIncomingOverride = null;
+        return out;
     }
 
     static void setListener(Listener l) {
@@ -260,6 +286,7 @@ final class OverrideService {
     static void syncConfig(Context c) {
         if (c == null) return;
         appCtx = c.getApplicationContext();
+        deviceName = DeviceNames.localDeviceName(appCtx);
         ensureDeviceId(appCtx);
         boolean en = enabled(appCtx);
         List<String> keys = en ? collectAccountKeys(appCtx) : Collections.emptyList();
@@ -280,15 +307,84 @@ final class OverrideService {
         }
         if (shouldRun) startListeners(appCtx);
         else stop();
+        OverrideKeepAliveService.sync(appCtx);
         if (cleared) notifyPeers();
     }
 
     static void updateSnapshot(JSONObject snap) {
+        boolean stateChanged;
         synchronized (LOCK) {
+            String prevTid = "";
+            JSONObject prevTr = lastSnapshot != null ? lastSnapshot.optJSONObject("track") : null;
+            if (prevTr != null) prevTid = prevTr.optString("id", "");
             lastSnapshot = snap != null ? snap : new JSONObject();
             activeSource = lastSnapshot.optString("source", "");
             activePlaying = lastSnapshot.optBoolean("playing", false);
+            JSONObject nextTr = lastSnapshot.optJSONObject("track");
+            String nextTid = nextTr != null ? nextTr.optString("id", "") : "";
+            stateChanged = activePlaying != (snap != null && snap.optBoolean("_wasPlaying", activePlaying))
+                    || !prevTid.equals(nextTid);
         }
+        long now = System.currentTimeMillis();
+        if (running && (stateChanged || now - lastSnapshotBeaconMs > 1800L)) {
+            lastSnapshotBeaconMs = now;
+            Spotify.IO.execute(OverrideService::sendBeacon);
+        }
+    }
+
+    private static String trunc(String s, int max) {
+        if (s == null) return "";
+        return s.length() <= max ? s : s.substring(0, max);
+    }
+
+    private static void appendTrackSummary(JSONObject dst, JSONObject snap) {
+        if (dst == null || snap == null) return;
+        try {
+            JSONObject tr = snap.optJSONObject("track");
+            String src = snap.optString("source", "");
+            boolean stream = "spotify".equals(src) || "ytm".equals(src);
+            dst.put("st", stream);
+            if (tr != null && stream) {
+                dst.put("tid", trunc(tr.optString("id", tr.optString("uri", "")), 64));
+                dst.put("title", trunc(tr.optString("title", tr.optString("name", "")), 60));
+                dst.put("artist", trunc(tr.optString("artist", ""), 48));
+                dst.put("art", trunc(tr.optString("art", ""), 260));
+                dst.put("posMs", Math.max(0L, snap.optLong("positionMs", 0L)));
+                dst.put("durMs", Math.max(0L, tr.optLong("duration", 0L)));
+            } else {
+                dst.put("tid", "");
+                dst.put("title", "");
+                dst.put("artist", "");
+                dst.put("art", "");
+                dst.put("posMs", 0L);
+                dst.put("durMs", 0L);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /** Returns the most recently active remote peer that is currently playing a streamable track, or null. */
+    static Peer activePlayingPeer() {
+        Peer best = null;
+        for (Peer p : getPeers()) {
+            if (p != null && p.playing && p.streamable && p.trackId != null && !p.trackId.isEmpty()) {
+                if (best == null || p.lastSeenMs > best.lastSeenMs) best = p;
+            }
+        }
+        return best;
+    }
+
+    /** Test seam for injecting peers without live sockets. */
+    static void upsertPeerForTest(Peer p) {
+        if (p == null || p.id == null || p.id.isEmpty()) return;
+        synchronized (LOCK) {
+            PEERS.put(p.id, p);
+        }
+        notifyPeers();
+    }
+
+    static void clearPeersForTest() {
+        synchronized (LOCK) { PEERS.clear(); }
+        notifyPeers();
     }
 
     static String detectFormFactor(Context c) {
@@ -548,6 +644,7 @@ final class OverrideService {
                                         .put("ver", MainActivity.VERSION)
                                         .put("ts", System.currentTimeMillis())
                                         .put("nonce", hexNonce(12));
+                                synchronized (LOCK) { appendTrackSummary(body, lastSnapshot); }
                                 String env = encryptEnvelope(dk, body);
                                 try (Socket s = new Socket()) {
                                     s.connect(new InetSocketAddress(host, tPort), 1200);
@@ -567,7 +664,8 @@ final class OverrideService {
                                                 dec.optString("src", ""),
                                                 dec.optBoolean("playing", false),
                                                 dec.optString("ver", ""),
-                                                dec.optJSONArray("ips")
+                                                dec.optJSONArray("ips"),
+                                                dec
                                         );
                                     }
                                 }
@@ -588,16 +686,18 @@ final class OverrideService {
             JSONArray tags = new JSONArray();
             String nm, src;
             boolean pl;
+            JSONObject snapCopy;
             synchronized (LOCK) {
                 if (!enabled || KEYS_BY_TAG.isEmpty()) return;
                 for (String t : KEYS_BY_TAG.keySet()) tags.put(t);
                 nm = deviceName;
                 src = activeSource;
                 pl = activePlaying;
+                snapCopy = lastSnapshot;
             }
             JSONArray ips = new JSONArray();
             for (String ip : localIpv4List()) ips.put(ip);
-            byte[] bytes = new JSONObject()
+            JSONObject pktObj = new JSONObject()
                     .put("t", "b")
                     .put("id", deviceId)
                     .put("name", nm)
@@ -608,8 +708,13 @@ final class OverrideService {
                     .put("ips", ips)
                     .put("src", src)
                     .put("playing", pl)
-                    .put("ver", MainActivity.VERSION)
-                    .toString().getBytes(StandardCharsets.UTF_8);
+                    .put("ver", MainActivity.VERSION);
+            appendTrackSummary(pktObj, snapCopy);
+            byte[] bytes = pktObj.toString().getBytes(StandardCharsets.UTF_8);
+            if (bytes.length > 1400) {
+                pktObj.remove("art");
+                bytes = pktObj.toString().getBytes(StandardCharsets.UTF_8);
+            }
             if (bytes.length <= 1400) broadcastUdp(bytes);
         } catch (Throwable ignored) {}
     }
@@ -650,8 +755,18 @@ final class OverrideService {
     }
 
     private static void upsertPeer(String pid, String nm, String plat, String ff, String primaryHost, int pPort,
-                                   String matchTag, String src, boolean pl, String ver, JSONArray ipsArr) {
+                                   String matchTag, String src, boolean pl, String ver, JSONArray ipsArr, JSONObject meta) {
         if (pid == null || pid.isEmpty() || pid.equals(deviceId) || pPort <= 0 || pPort > 65535) return;
+        String resolvedName = DeviceNames.resolve(appCtx, nm, "");
+        if (resolvedName.isEmpty()) resolvedName = nm == null ? "Prism" : nm;
+        String tid = meta == null ? "" : meta.optString("tid", "");
+        String tTitle = meta == null ? "" : meta.optString("title", "");
+        String tArtist = meta == null ? "" : meta.optString("artist", "");
+        String tArt = meta == null ? "" : meta.optString("art", "");
+        long posMs = meta == null ? 0L : Math.max(0L, meta.optLong("posMs", 0L));
+        long durMs = meta == null ? 0L : Math.max(0L, meta.optLong("durMs", 0L));
+        boolean streamable = meta != null && meta.optBoolean("st", "spotify".equals(src) || "ytm".equals(src));
+
         boolean changed = false;
         synchronized (LOCK) {
             Peer existing = PEERS.get(pid);
@@ -661,10 +776,12 @@ final class OverrideService {
                 PEERS.put(pid, existing);
                 changed = true;
             }
-            if (!nm.equals(existing.name) || !primaryHost.equals(existing.host) || pPort != existing.port
+            if (!resolvedName.equals(existing.name) || !primaryHost.equals(existing.host) || pPort != existing.port
                     || !src.equals(existing.source) || pl != existing.playing
+                    || streamable != existing.streamable
+                    || !tid.equals(existing.trackId) || !tArt.equals(existing.trackArt)
                     || (ff != null && !ff.isEmpty() && !ff.equals(existing.formFactor))) changed = true;
-            existing.name = nm;
+            existing.name = resolvedName;
             existing.platform = plat;
             if (ff != null && !ff.isEmpty()) existing.formFactor = ff;
             existing.host = primaryHost;
@@ -672,6 +789,13 @@ final class OverrideService {
             existing.acctTag = matchTag;
             existing.source = src;
             existing.playing = pl;
+            existing.streamable = streamable;
+            existing.trackId = tid;
+            existing.trackTitle = tTitle;
+            existing.trackArtist = tArtist;
+            existing.trackArt = tArt;
+            existing.posMs = posMs;
+            existing.durMs = durMs;
             existing.version = ver;
             existing.lastSeenMs = System.currentTimeMillis();
             if (!primaryHost.isEmpty() && !existing.hosts.contains(primaryHost)) existing.hosts.add(0, primaryHost);
@@ -729,7 +853,8 @@ final class OverrideService {
                         msg.optString("src", ""),
                         msg.optBoolean("playing", false),
                         msg.optString("ver", ""),
-                        msg.optJSONArray("ips")
+                        msg.optJSONArray("ips"),
+                        msg
                 );
             } catch (Throwable ignored) {
                 if (!running) break;
@@ -794,7 +919,35 @@ final class OverrideService {
                 if (!"spotify".equals(src) && !"ytm".equals(src)) return;
                 msg.put("senderHost", s.getInetAddress().getHostAddress());
                 msg.put("acctTag", used[0].tag);
-                if (l != null) Spotify.MAIN.post(() -> l.onIncomingOverride(msg));
+                if (MainActivity.isForeground && l != null) {
+                    Spotify.MAIN.post(() -> l.onIncomingOverride(msg));
+                } else {
+                    synchronized (LOCK) { pendingIncomingOverride = msg; }
+                    if (appCtx != null) {
+                        Spotify.MAIN.post(() -> Player.handleIncomingOverrideBackground(appCtx, msg));
+                        if (bgOpenEnabled(appCtx)) launchAppForIncomingOverride(appCtx, msg);
+                    }
+                }
+            } else if ("pull_override".equals(cmd)) {
+                String sh = s.getInetAddress().getHostAddress();
+                msg.put("senderHost", sh);
+                msg.put("acctTag", used[0].tag);
+                upsertPeer(
+                        msg.optString("senderId"),
+                        msg.optString("senderName", "Prism"),
+                        msg.optString("senderPlatform", "windows"),
+                        msg.optString("ff", ""),
+                        sh,
+                        msg.optInt("senderPort", DEFAULT_TCP_PORT),
+                        used[0].tag,
+                        msg.optString("src", ""),
+                        false,
+                        msg.optString("ver", ""),
+                        msg.optJSONArray("ips"),
+                        msg
+                );
+                if (l != null) Spotify.MAIN.post(() -> l.onPullRequest(msg));
+                else if (appCtx != null) Spotify.MAIN.post(() -> Player.handlePullRequest(appCtx, msg));
             } else if ("hello".equals(cmd)) {
                 JSONArray myIps = new JSONArray();
                 for (String ip : localIpv4List()) myIps.put(ip);
@@ -802,6 +955,7 @@ final class OverrideService {
                         .put("ff", detectFormFactor(appCtx))
                         .put("src", activeSource).put("playing", activePlaying)
                         .put("ver", MainActivity.VERSION);
+                synchronized (LOCK) { appendTrackSummary(resp, lastSnapshot); }
                 String sh = s.getInetAddress().getHostAddress();
                 upsertPeer(
                         msg.optString("senderId"),
@@ -814,7 +968,8 @@ final class OverrideService {
                         msg.optString("src", ""),
                         msg.optBoolean("playing", false),
                         msg.optString("ver", ""),
-                        msg.optJSONArray("ips")
+                        msg.optJSONArray("ips"),
+                        msg
                 );
             } else if ("control".equals(cmd)) {
                 String act = msg.optString("action");
@@ -897,5 +1052,60 @@ final class OverrideService {
                 if (cb != null) Spotify.MAIN.post(() -> cb.done(false, null, msg));
             }
         });
+    }
+
+    static void requestPullOverride(Peer target, SendCb cb) {
+        if (target == null) {
+            if (cb != null) cb.done(false, null, "No target");
+            return;
+        }
+        try {
+            JSONArray myIps = new JSONArray();
+            for (String ip : localIpv4List()) myIps.put(ip);
+            JSONObject payload = new JSONObject()
+                    .put("cmd", "pull_override")
+                    .put("ff", detectFormFactor(appCtx))
+                    .put("ips", myIps)
+                    .put("ver", MainActivity.VERSION);
+            sendPayload(target.host, target.port, target.acctTag, payload, cb);
+        } catch (Throwable t) {
+            if (cb != null) cb.done(false, null, t.getMessage());
+        }
+    }
+
+    private static void launchAppForIncomingOverride(Context c, JSONObject msg) {
+        if (c == null || "robolectric".equals(Build.FINGERPRINT)) return;
+        try {
+            Intent launch = new Intent(c, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    .putExtra("override_incoming_anim", true)
+                    .putExtra("override_payload", msg.toString());
+            c.startActivity(launch);
+        } catch (Throwable ignored) {
+            // Fallback high-priority launch intent if OEM restricts background activity start without overlay permission
+            try {
+                android.app.NotificationManager nm = c.getSystemService(android.app.NotificationManager.class);
+                if (nm == null) return;
+                String chId = "override_launch";
+                nm.createNotificationChannel(new android.app.NotificationChannel(
+                        chId, c.getString(R.string.override_title), android.app.NotificationManager.IMPORTANCE_HIGH));
+                Intent launch = new Intent(c, MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .putExtra("override_incoming_anim", true)
+                        .putExtra("override_payload", msg.toString());
+                android.app.PendingIntent pi = android.app.PendingIntent.getActivity(
+                        c, 91, launch, android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+                String from = DeviceNames.resolve(c, msg.optString("senderName", "Prism"), "");
+                android.app.Notification n = new android.app.Notification.Builder(c, chId)
+                        .setSmallIcon(R.drawable.ic_stat_prism)
+                        .setContentTitle(c.getString(R.string.override_received_from, from))
+                        .setContentText(msg.optJSONObject("track") != null ? msg.optJSONObject("track").optString("title", "") : "")
+                        .setContentIntent(pi)
+                        .setFullScreenIntent(pi, true)
+                        .setAutoCancel(true)
+                        .build();
+                nm.notify(91, n);
+            } catch (Throwable ignored2) {}
+        }
     }
 }

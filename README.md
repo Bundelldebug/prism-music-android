@@ -37,34 +37,44 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / Shader 
 <td width="50%"><img src="docs/images/pc-player.png" alt="Prism Windows PC expanded player"></td>
 </tr>
 <tr>
-<td align="center">Windows PC Workspace · Spotify Startup Accent (9.5 A1A6)</td>
+<td align="center">Windows PC Workspace · Spotify Startup Accent (9.5 A1A7)</td>
 <td align="center">Windows PC Player · Ultra Mode &amp; Pebble V3</td>
 </tr>
 </table>
 
 </div>
 
-> The five top Android screens are real-device captures; Android `9.5 A1A4/A1A5/A1A6` logic and views are checked via Robolectric (`PrismUiTest`, 23 tests), and the Windows PC captures (`pc-*.png`) are captured from `Prism.exe` (`9.5 A1A6`) via Chromium DevTools Protocol with sample local/loopback fixtures. Two-device physical LAN/VPN/Tailscale Override playback, live hardware audio output, live signed-in Spotify/YouTube Music streaming, and physical-device frame timing or Cloudflare-protected Namuwiki live fetches were verified structurally/loopback rather than on two live physical devices.
+> The five top Android screens are real-device captures; Android `9.5 A1A4`–`9.5 A1A7` logic and views are verified via Robolectric (`PrismUiTest`, 24 tests), and the Windows PC captures (`pc-*.png`) are captured from `Prism.exe` (`9.5 A1A7`) via Chromium DevTools Protocol with sample/loopback fixtures. Two-device physical LAN/VPN/Tailscale Override playback, cold background auto-launch on a physical phone, live hardware audio output, live signed-in Spotify/YouTube Music streaming, and live phone-frame timing were verified structurally/via loopback rather than across two live hardware devices.
 
 ## Contents
 
-[What's New in 9.5 A1A6](#whats-new-in-95-a1a6) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
+[What's New in 9.5 A1A7](#whats-new-in-95-a1a7) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
 
-## What's New in 9.5 A1A6
+## What's New in 9.5 A1A7
 
-- **Per-Track Local Lyrics & Template Importer (PC · Android)**:
-  - Add, edit, and permanently store per-track local lyrics (`LRC`, Enhanced LRC, or plain text with `original || translation` pairs), prioritized ahead of online providers and cache.
-  - Fetch editable lyrics templates from **Namuwiki**, **LRCLIB**, **NetEase**, **QQ Music**, **Kugou**, or current loaded lyrics (including direct `https://namu.wiki/w/...` URL input and `.lrc`/`.txt` file import) with instant format/line-count validation before saving.
-- **Suck-In Override Handoff & Clean Sender Reset (PC · Android)**:
-  - Improved Override peer discovery and reliability (35s peer TTL, parallel direct TCP probes, default `48393` port fallback retry, and `position_ms`/`seekSec` handoff without issuing a global `/me/player/pause` that could pause the receiver).
-  - Dragging album artwork onto an Override target card triggers a **suck-in cover animation** straight into the target card, shows the destination device icon and `Sent to <device>` in the album-art slot, and closes Now Playing while hiding the mini player on the sender.
-- **Form-Factor Device Icons (PC · Android)**:
-  - Override and Spotify Connect device lists/badges distinguish **Bar Phone**, **Foldable** (book-style dual panel with center crease), **Tablet**, and **PC** icons instead of a generic speaker glyph (`pc-override-suck.png`).
-- **PC Startup Spotify Accent & Android Navigation Optimization**:
-  - Launching Windows PC on **Spotify** now applies Spotify's configured accent color immediately at startup instead of staying red until the first click (`pc-home.png`).
-  - Kept visited Android tab views (`View.INVISIBLE`) with GPU hardware-layer transitions (`.withLayer()`), deferred dirty rebuilds and `onResume()` background syncs, cached `SimpleDateFormat` formatters, and reused draw buffers in `NowPlaying` for smoother Settings → Home navigation.
+- **Official Product Names & Filtered Override Lists (PC · Android)**:
+  - Filtered out Prism's own Spotify Web Playback SDK shadow devices (`Prism (...)`, `Prism PC (...)`) from Override and Spotify Connect target pickers so cross-device Prism handoffs route exclusively through encrypted `OverrideService`.
+  - Resolves raw hardware model codes into official marketing names across Samsung Galaxy (phones, tablets, Galaxy Book), Xiaomi/Redmi/POCO, Lenovo, Motorola, Honor, Oppo, OnePlus, Vivo, iQOO, LG gram/UltraPC, HP, ASUS, MSI, and Acer (`SM-S948N -> 갤럭시 S26 울트라` / `Galaxy S26 Ultra`, `16Z90S -> LG 그램 16`).
+- **Liquid Glass Droplet-to-Pill Override Choreo & Split-Pane Drag (PC · Android)**:
+  - Long-pressing album artwork works seamlessly even with **Lyrics** or **Queue** panels open on unfolded foldables, tablets, and Windows PC (`pc-override-pill-hover.png`).
+  - Holding artwork triggers a glowing border wave outward, drops a Liquid Glass droplet from top-center into a horizontal device pill, shrinks the cover while illuminating the active pill on hover, and eats + ascends cleanly back into top-center on release.
+- **Receiver Glass Pop-Up Animation & Background Auto-Open Policy (PC · Android)**:
+  - Incoming Overrides wake/foreground the receiver and spring Now Playing open from the bottom with a top sender badge; includes a first-launch background policy prompt and toggle in **Settings** (`OverrideKeepAliveService` on Android, System Tray persistence on Windows PC).
+- **Remote Active-Peer Rotating Liquid Glass CD Pill (PC · Android)**:
+  - When another same-account Prism peer is actively playing while the local device is paused, a compact spinning circular Liquid Glass CD album cover appears at bottom-left (`pc-remote-cd.png`). Tapping it pulls playback immediately onto the local device; pausing everywhere or disconnecting restores the standard mini bar.
+- **PC Audio Icon Parity & Anti-Aliased UI Rendering (PC)**:
+  - Ported the complete mobile audio hardware icon catalog (Galaxy Buds / Buds3 / Buds4 / Buds Live / Buds2, Sony WH/WF/LinkBuds, Bose, Sennheiser, Huawei, Nothing, Pixel Buds, Marshall, Beats, JBL, AKG, B&O, B&W, OnePlus, OPPO, vivo) to Windows PC.
+  - Replaced jagged `mask-composite: xor` borders with anti-aliased specular rims and upgraded `glass.js` optical refraction map resolution (`maxSide = 480`, DPR-aware) for razor-sharp HiDPI corners.
 
 <table>
+<tr>
+<td width="50%"><img src="docs/images/pc-override-pill-hover.png" alt="Prism Windows PC Liquid Glass Pill Hover with Lyrics Open"></td>
+<td width="50%"><img src="docs/images/pc-remote-cd.png" alt="Prism Windows PC Remote Active-Peer Spinning CD Pill"></td>
+</tr>
+<tr>
+<td align="center">Cover Long-Press Liquid Glass Pill &amp; Color Wave over Open Lyrics (9.5 A1A7 PC)</td>
+<td align="center">Remote Active-Peer Spinning Liquid Glass CD Pull Pill (9.5 A1A7 PC)</td>
+</tr>
 <tr>
 <td width="50%"><img src="docs/images/pc-lyrics-editor.png" alt="Prism Windows PC Local Lyrics &amp; Template Editor"></td>
 <td width="50%"><img src="docs/images/pc-override-suck.png" alt="Prism Windows PC Override Suck-in &amp; Foldable Icon"></td>

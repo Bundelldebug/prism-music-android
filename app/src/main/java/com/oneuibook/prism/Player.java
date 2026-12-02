@@ -343,7 +343,16 @@ final class Player {
     }
 
     static void handleIncomingOverride(MainActivity act, JSONObject msg) {
+        handleIncomingOverride(act, act, msg, true);
+    }
+
+    static void handleIncomingOverrideBackground(android.content.Context ctx, JSONObject msg) {
+        handleIncomingOverride(MainActivity.activeInstance, ctx, msg, MainActivity.activeInstance != null && MainActivity.isForeground);
+    }
+
+    static void handleIncomingOverride(MainActivity act, android.content.Context ctx, JSONObject msg, boolean popUpAnim) {
         if (msg == null) return;
+        android.content.Context app = act != null ? act.getApplicationContext() : (ctx != null ? ctx.getApplicationContext() : LocalMusic.app);
         String src = msg.optString("source");
         if (!"spotify".equals(src) && !"ytm".equals(src)) return;
         Track incoming = trackFromOverrideJson(msg.optJSONObject("track"), src);
@@ -383,12 +392,21 @@ final class Player {
             }
         }
         final long seekMs = Math.max(0L, msg.optLong("positionMs", 0L));
-        String senderName = msg.optString("senderName", "Prism");
+        String rawSender = msg.optString("senderName", "Prism");
+        String senderName = DeviceNames.resolve(app, rawSender, "");
+        if (senderName.isEmpty()) senderName = rawSender;
+        int senderIcon = AudioInfo.connectDeviceIcon(senderName, msg.optString("senderPlatform", ""), msg.optString("ff", ""));
 
         if ("ytm".equals(src)) {
+            YouTubeMusic.wakeForBackground();
             YouTubeMusic.play(qList, idx, "YouTube Music");
             if (seekMs > 800L) Spotify.MAIN.postDelayed(() -> YouTubeMusic.seek(seekMs), 550L);
+            if (app != null) LocalMusic.PlaybackService.claimControl(app);
         } else {
+            if (app != null && (SpotifyWeb.web == null || SpotifyWeb.failed)) {
+                SpotifyWeb.start(act != null ? act : app, act != null ? act.root : null);
+            }
+            SpotifyWeb.wakeForBackground();
             setActiveQueue(qList);
             List<String> uris = new ArrayList<>();
             int uriIdx = 0;
@@ -404,11 +422,34 @@ final class Player {
                 uriIdx = 0;
             }
             if (!uris.isEmpty()) playUris(uris, uriIdx, incoming, seekMs);
+            if (app != null) LocalMusic.PlaybackService.claimControl(app);
         }
         if (!msg.optBoolean("playing", true)) {
             Spotify.MAIN.postDelayed(() -> { if (playing) toggle(); }, 450L);
         }
-        if (act != null && act.overrideFx != null) act.overrideFx.showReceive(senderName, incoming.art);
+        if (popUpAnim && act != null && act.np != null) {
+            act.np.openFromOverrideReceive(senderName, senderIcon);
+        } else if (act != null && act.overrideFx != null) {
+            act.overrideFx.showReceive(senderName, incoming.art);
+        }
+    }
+
+    static void handlePullRequest(android.content.Context ctx, JSONObject msg) {
+        if (msg == null || track == null || local()) return;
+        String host = msg.optString("senderHost", "");
+        String tag = msg.optString("acctTag", "");
+        if (host.isEmpty() || tag.isEmpty()) return;
+        OverrideService.Peer req = new OverrideService.Peer();
+        req.id = msg.optString("senderId", "");
+        req.name = DeviceNames.resolve(ctx, msg.optString("senderName", "Prism"), "");
+        if (req.name.isEmpty()) req.name = msg.optString("senderName", "Prism");
+        req.platform = msg.optString("senderPlatform", "windows");
+        req.formFactor = msg.optString("ff", "");
+        req.host = host;
+        req.port = msg.optInt("senderPort", OverrideService.DEFAULT_TCP_PORT);
+        req.acctTag = tag;
+        MainActivity act = MainActivity.activeInstance;
+        sendOverride(req, act, () -> finishOverrideSenderIdle(act));
     }
 
     static void handleRemoteControl(MainActivity act, JSONObject msg) {
@@ -710,7 +751,10 @@ final class Player {
         if (overrideRemote != null && overrideRemote.peerName != null && !overrideRemote.peerName.isEmpty()) {
             return overrideRemote.peerName;
         }
-        if (!onThisPhone()) return deviceName == null || deviceName.isEmpty() ? "Spotify" : deviceName;
+        if (!onThisPhone()) {
+            String dn = DeviceNames.resolve(c, deviceName, "");
+            return dn.isEmpty() ? (deviceName == null || deviceName.isEmpty() ? "Spotify" : deviceName) : dn;
+        }
         android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(android.content.Context.AUDIO_SERVICE);
         if (am != null) {
             if (!outputWatch) {
@@ -855,7 +899,11 @@ final class Player {
         stamp = SystemClock.elapsedRealtime();
         optimistic();
         // play inside Prism (in-app Spotify Connect device) instead of handing off to the Spotify app
-        if ((SpotifyWeb.web == null || SpotifyWeb.failed) && activity instanceof MainActivity) ((MainActivity) activity).startSpotifyPlayer();
+        if ((SpotifyWeb.web == null || SpotifyWeb.failed)) {
+            if (activity instanceof MainActivity) ((MainActivity) activity).startSpotifyPlayer();
+            else if (LocalMusic.app != null && Spotify.loggedIn() && Spotify.hasScope("streaming")) SpotifyWeb.start(LocalMusic.app, null);
+        }
+        SpotifyWeb.wakeForBackground();
         SpotifyWeb.activate();
         SpotifyWeb.whenReady(() -> {
             if (seq != playSeq) return;

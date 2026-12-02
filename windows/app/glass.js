@@ -70,13 +70,15 @@
 
   // Exact Glass.java:69-88 + liquid-glass-web convex inward-sampling SDF refraction map (1:1 aspect ratio)
   function buildOpticalMap(w, h, radius, edgeW, outerW, refr, outerRefr) {
-    var maxDim = 160;
-    var ratio = Math.min(1, maxDim / Math.max(w, h, 1));
-    var cw = Math.max(24, Math.round(w * ratio));
-    var ch = Math.max(24, Math.round(h * ratio));
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var scaleRatio = clamp(dpr, 1, 1.8);
+    var maxSide = 480;
+    var ratio = Math.min(scaleRatio, maxSide / Math.max(w, h, 1));
+    var cw = Math.max(48, Math.round(w * ratio));
+    var ch = Math.max(48, Math.round(h * ratio));
     var rr = Math.min(radius * ratio, cw * 0.5, ch * 0.5);
-    var eW = Math.max(3, edgeW * ratio);
-    var oW = Math.max(1.5, outerW * ratio);
+    var eW = Math.max(4, edgeW * ratio);
+    var oW = Math.max(2, outerW * ratio);
 
     var canvas = document.createElement('canvas');
     canvas.width = cw;
@@ -126,7 +128,7 @@
         // sample INWARD (-nx, -ny) for convex liquid magnification, smoothstep over outer 1.6px to prevent edge stair-steps!
         var lip = 1 - smoothstep(0, oW, depth);
         var bend = refr * bevel(depth, eW) + outerRefr * bevel(depth, oW) * lip;
-        var edgeFade = smoothstep(0, 1.6, depth);
+        var edgeFade = smoothstep(0, Math.max(2.2, 2.4 * ratio), depth);
 
         var dx = -nx * bend * edgeFade;
         var dy = -ny * bend * edgeFade;
@@ -157,9 +159,9 @@
   function getOpticalFilter(w, h, radius, scale, chroma) {
     var defs = ensureDefs();
     if (!defs) return '';
-    var qw = Math.max(32, Math.round(w / 14) * 14);
-    var qh = Math.max(32, Math.round(h / 12) * 12);
-    var qr = Math.min(Math.round(radius / 4) * 4, Math.floor(Math.min(qw, qh) * 0.5));
+    var qw = Math.max(32, Math.round(w / 4) * 4);
+    var qh = Math.max(32, Math.round(h / 4) * 4);
+    var qr = Math.min(Math.round(radius / 2) * 2, Math.floor(Math.min(qw, qh) * 0.5));
     var key = 'g_' + qw + 'x' + qh + '_r' + qr + '_s' + scale + (chroma ? '_c' : '');
     if (filterCache.has(key)) return filterCache.get(key);
 

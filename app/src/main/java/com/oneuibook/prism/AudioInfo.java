@@ -328,7 +328,7 @@ final class AudioInfo {
         if ("pc".equals(ff) || "computer".equals(ff) || "desktop".equals(ff)) return Icons.DEVICE_PC;
         if ("phone".equals(ff) || "smartphone".equals(ff)) return Icons.DEVICE_PHONE;
 
-        String n = name == null ? "" : name.toLowerCase(Locale.US);
+        String n = DeviceNames.resolve(null, name, "").toLowerCase(Locale.US);
         String t = type == null ? "" : type.toLowerCase(Locale.US);
         if (n.contains("z fold") || n.contains("z flip") || n.contains("fold") || n.contains("flip")
                 || n.contains("sm-f9") || n.contains("sm-f7") || n.contains("sm-w9")
@@ -337,18 +337,27 @@ final class AudioInfo {
                 || n.contains("폴드") || n.contains("플립")) {
             return Icons.DEVICE_FOLDABLE;
         }
-        if ("tablet".equals(t) || n.contains("ipad") || n.contains("galaxy tab") || n.contains("tab s")
-                || n.contains("tab a") || n.contains("sm-x") || n.contains("sm-t")
-                || n.contains("xiaomi pad") || n.contains("matepad") || n.contains("tablet") || n.contains("태블릿")) {
+        if ("tablet".equals(t) || n.contains("ipad") || n.contains("galaxy tab") || n.contains("갤럭시 탭")
+                || n.contains("tab s") || n.contains("tab a") || n.contains("sm-x") || n.contains("sm-t")
+                || n.contains("xiaomi pad") || n.contains("샤오미 패드") || n.contains("legion tab") || n.contains("y700")
+                || n.contains("magicpad") || n.contains("매직패드") || n.contains("oppo pad") || n.contains("oneplus pad")
+                || n.contains("vivo pad") || n.contains("iqoo pad") || n.contains("matepad") || n.contains("tablet") || n.contains("태블릿")) {
             return Icons.DEVICE_TABLET;
         }
-        if ("computer".equals(t) || n.contains("prism pc") || n.contains("windows") || n.contains("macbook")
-                || n.contains("imac") || n.contains("desktop") || n.contains("laptop") || n.contains(" pc")
+        if ("computer".equals(t) || "windows".equals(t) || n.contains("prism pc") || n.contains("windows")
+                || n.contains("macbook") || n.contains("imac") || n.contains("desktop") || n.contains("laptop")
+                || n.contains("galaxy book") || n.contains("갤럭시 북") || n.contains("lg gram") || n.contains("lg 그램")
+                || n.contains("thinkpad") || n.contains("spectre") || n.contains("omnibook") || n.contains("zenbook")
+                || n.contains("rog ") || n.contains("swift ") || n.contains(" pc")
                 || n.startsWith("pc ") || "pc".equals(n) || n.contains("web player")) {
             return Icons.DEVICE_PC;
         }
-        if ("smartphone".equals(t) || n.contains("iphone") || n.contains("galaxy s") || n.contains("galaxy a")
-                || n.contains("pixel") || n.contains("sm-s") || n.contains("sm-a") || n.contains("sm-g")
+        if ("smartphone".equals(t) || "android".equals(t) || n.contains("iphone") || n.contains("galaxy s")
+                || n.contains("갤럭시 s") || n.contains("galaxy a") || n.contains("pixel") || n.contains("xiaomi")
+                || n.contains("샤오미") || n.contains("oneplus") || n.contains("원플러스") || n.contains("oppo")
+                || n.contains("오포") || n.contains("vivo") || n.contains("비보") || n.contains("iqoo")
+                || n.contains("honor") || n.contains("아너") || n.contains("motorola") || n.contains("모토로라")
+                || n.contains("sm-s") || n.contains("sm-a") || n.contains("sm-g")
                 || n.contains("prism android") || n.contains("android") || n.contains("phone") || n.contains("휴대전화")) {
             return Icons.DEVICE_PHONE;
         }

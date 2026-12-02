@@ -538,4 +538,16 @@
     <string name="lyrics_check_plain">Check OK · %1$d plain lines%2$s</string>
     <string name="lyrics_check_empty">Empty · Fetch a template or type lyrics below</string>
     <string name="override_sent_to">Sent to %1$s</string>
+    <string name="override_received_from">Continued from %1$s</string>
+    <string name="override_bg_open">Auto-open on incoming Override</string>
+    <string name="override_bg_open_sub">Keep Override listening active in the background and automatically open Prism when another device hands off playback.</string>
+    <string name="override_bg_prompt_title">Background Override &amp; Auto-Open</string>
+    <string name="override_bg_prompt_msg">Allow Prism to stay ready in the background and automatically open with playback when you send an Override from another device? You can turn this off anytime in Settings → Cross-device handoff.</string>
+    <string name="override_bg_prompt_allow">Enable &amp; Grant Permission</string>
+    <string name="override_bg_prompt_later">Keep Off</string>
+    <string name="override_bg_perm_status">Background &amp; Overlay permission</string>
+    <string name="override_bg_perm_ok">Granted · Ready to open automatically</string>
+    <string name="override_bg_perm_needed">Tap to grant Display over other apps / Battery unrestricted</string>
+    <string name="override_cd_pull_hint">Playing on %1$s · Tap to Override here</string>
+    <string name="override_pull_requested">Taking over playback from %1$s…</string>
 </resources>

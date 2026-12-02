@@ -15,9 +15,12 @@
   var overrideRemote = null;
   var overrideHandedOff = false;
   var overridePeers = [];
+  var activeRemoteCdPeer = null;
   var overrideSnapTimer = 0;
   var overrideFxTimer = 0;
   var ovSuckTimer = 0;
+  var ovRecvPillTimer = 0;
+  var ovPopupTimer = 0;
   var playing = false;
   var posMs = 0;
   var durMs = 0;
@@ -139,9 +142,11 @@
     });
     window.Bridge.on('override.peersChanged', function (peers) {
       if (Array.isArray(peers)) overridePeers = peers;
+      updateRemoteCdPill();
     });
     window.Bridge.on('override.incoming', handleIncomingOverride);
     window.Bridge.on('override.remoteCmd', handleRemoteControl);
+    window.Bridge.on('override.pullRequest', handlePullRequest);
 
     syncOverrideConfig();
     syncVolumeUI();
@@ -217,6 +222,20 @@
   }
 
   function bindControls() {
+    if ($('remote-cd-pill')) {
+      $('remote-cd-pill').addEventListener('click', function () {
+        var pr = activeRemoteCdPeer;
+        if (!pr) return;
+        window.Bridge.toast((pr.name || '다른 기기') + '에서 재생을 가져오는 중…');
+        window.Bridge.invoke('override.pull', {
+          host: pr.host,
+          port: pr.port,
+          acctTag: pr.acctTag
+        }).catch(function (e) {
+          window.Bridge.toast('이어받기 실패: ' + ((e && e.message) || '연결 오류'));
+        });
+      });
+    }
     $('mini-open-trigger').addEventListener('click', function () { openNowPlaying(); });
     $('mini-play').addEventListener('click', togglePlay);
     $('mini-prev').addEventListener('click', prev);
@@ -390,7 +409,18 @@
 
   function pushOverrideSnapshot() {
     var en = !window.Bridge.prefs || window.Bridge.prefs.overrideEnabled !== false;
-    if (!en || !currentTrack) return;
+    if (!en) return;
+    if (!currentTrack) {
+      window.Bridge.invoke('override.snapshot', {
+        source: '',
+        track: null,
+        queue: [],
+        queueIndex: 0,
+        positionMs: 0,
+        playing: false
+      }).catch(function () {});
+      return;
+    }
     var win = buildOverrideWindow(queue, currentTrack, queueIdx);
     window.Bridge.invoke('override.snapshot', {
       source: currentTrack.source || '',
@@ -421,11 +451,62 @@
       clearInterval(overrideSnapTimer);
       overrideSnapTimer = 0;
       updateDevicePillLabel();
+      updateRemoteCdPill();
     } else {
       pushOverrideSnapshot();
+      updateRemoteCdPill();
       if (!overrideSnapTimer) {
         overrideSnapTimer = setInterval(function () { if (playing) pushOverrideSnapshot(); }, 2500);
       }
+    }
+  }
+
+  function getActiveRemotePeer() {
+    if (window.Bridge.prefs && window.Bridge.prefs.overrideEnabled === false) return null;
+    if (!Array.isArray(overridePeers) || !overridePeers.length) return null;
+    for (var i = 0; i < overridePeers.length; i++) {
+      var pr = overridePeers[i];
+      if (!pr || !pr.playing) continue;
+      var src = String(pr.src || '').toLowerCase();
+      if (pr.streamable === true || src === 'spotify' || src === 'ytm') return pr;
+    }
+    return null;
+  }
+
+  function updateRemoteCdPill() {
+    var peer = (!playing) ? getActiveRemotePeer() : null;
+    activeRemoteCdPeer = peer;
+    var pill = $('remote-cd-pill');
+    var img = $('remote-cd-img');
+    var ph = $('remote-cd-ph');
+    var mini = $('mini-player');
+    if (pill) {
+      if (peer) {
+        var art = peer.trackArt || '';
+        if (img) {
+          img.onerror = function () {
+            img.classList.remove('has-img');
+            img.removeAttribute('src');
+            if (ph) { ph.innerHTML = window.Icons.svg('music'); ph.classList.remove('is-hidden'); }
+          };
+          if (art) {
+            img.src = art;
+            img.classList.add('has-img');
+            if (ph) ph.classList.add('is-hidden');
+          } else {
+            img.removeAttribute('src');
+            img.classList.remove('has-img');
+            if (ph) { ph.innerHTML = window.Icons.svg('music'); ph.classList.remove('is-hidden'); }
+          }
+        }
+        pill.title = (peer.name || '다른 기기') + (peer.trackTitle ? (' · ' + peer.trackTitle) : '') + ' 재생 중 — 클릭하여 이 기기로 이어받기';
+        pill.classList.remove('is-hidden');
+      } else {
+        pill.classList.add('is-hidden');
+      }
+    }
+    if (mini) {
+      mini.classList.toggle('is-hidden', !currentTrack || !!peer);
     }
   }
 
@@ -480,6 +561,8 @@
     if ($('np-art-wrap')) $('np-art-wrap').classList.remove('is-ov-lifting');
     closeNowPlaying();
     updateTrackVisuals();
+    pushOverrideSnapshot();
+    updateRemoteCdPill();
   }
 
   function runOverrideSuckOut(targetName, targetIcon, targetRect, fromGhost) {
@@ -638,7 +721,31 @@
     var seekMs = Math.max(0, Number(msg.positionMs || 0));
     playQueue(q, idx, '오버라이드', null, seekMs);
     if (msg.playing === false) setTimeout(function () { pause(); }, 250);
-    triggerOverrideAnim('receive', msg.senderName || '다른 기기', tr.art || '');
+    openNowPlayingFromOverride(msg.senderName || '다른 기기');
+    updateRemoteCdPill();
+  }
+
+  function handlePullRequest(msg) {
+    if (!msg || (window.Bridge.prefs && window.Bridge.prefs.overrideEnabled === false)) return;
+    if (!playing || !currentTrack || (currentTrack.source !== 'spotify' && currentTrack.source !== 'ytm')) return;
+    var targetPeer = null;
+    if (msg.peerId && Array.isArray(overridePeers)) {
+      for (var i = 0; i < overridePeers.length; i++) {
+        if (overridePeers[i] && overridePeers[i].id === msg.peerId) { targetPeer = overridePeers[i]; break; }
+      }
+    }
+    if (!targetPeer && msg.host && msg.port) {
+      targetPeer = {
+        id: msg.peerId || '',
+        host: msg.host,
+        port: Number(msg.port),
+        acctTag: msg.acctTag || '',
+        name: msg.senderName || '다른 기기',
+        platform: msg.platform || 'android',
+        formFactor: msg.formFactor || 'phone'
+      };
+    }
+    if (targetPeer) sendOverrideToPeer(targetPeer);
   }
 
   function handleRemoteControl(msg) {
@@ -1010,7 +1117,7 @@
 
   function updateTrackVisuals() {
     var t = currentTrack;
-    if ($('mini-player')) $('mini-player').classList.toggle('is-hidden', !t);
+    updateRemoteCdPill();
     if (t && $('np-ov-dest')) $('np-ov-dest').classList.add('is-hidden');
     if (t && $('np-art-wrap')) $('np-art-wrap').classList.remove('is-ov-lifting');
     var title = t ? t.title : '재생 중인 곡 없음';
@@ -1166,6 +1273,8 @@
       }
       if ($('np-art-wrap')) $('np-art-wrap').classList.toggle('is-paused', !playing && window.Bridge.prefs.shrinkPaused !== false);
       pausedSettled = false;
+      pushOverrideSnapshot();
+      updateRemoteCdPill();
       syncLoops();
     }
     if (currentTrack) syncSmtcTimeline(false);
@@ -1774,6 +1883,35 @@
     syncLoops();
   }
 
+  function openNowPlayingFromOverride(senderName) {
+    var el = $('now-playing');
+    if (el) {
+      clearTimeout(ovPopupTimer);
+      el.classList.add('is-ov-popup');
+      ovPopupTimer = setTimeout(function () {
+        if ($('now-playing')) $('now-playing').classList.remove('is-ov-popup');
+      }, 680);
+    }
+    openNowPlaying();
+    var recvPill = $('np-ov-recv-pill');
+    if (recvPill) {
+      clearTimeout(ovRecvPillTimer);
+      var nm = senderName || '다른 기기';
+      recvPill.innerHTML = window.Icons.svg('override') + '<span>' + window.Bridge.escapeHtml(nm + '에서 이어받음') + '</span>';
+      recvPill.classList.remove('is-hidden');
+      recvPill.setAttribute('aria-hidden', 'false');
+      void recvPill.offsetWidth;
+      recvPill.classList.add('is-visible');
+      ovRecvPillTimer = setTimeout(function () {
+        recvPill.classList.remove('is-visible');
+        recvPill.setAttribute('aria-hidden', 'true');
+        setTimeout(function () {
+          if (!recvPill.classList.contains('is-visible')) recvPill.classList.add('is-hidden');
+        }, 320);
+      }, 2800);
+    }
+  }
+
   function closeNowPlaying() {
     if (!npOpen) return;
     npOpen = false;
@@ -1871,7 +2009,11 @@
 
       if (window.Spotify.isConnected()) {
         window.Spotify.getDevices().then(function (devs) {
-          var others = devs.filter(function (d) { return !(window.Spotify.sdkDeviceId && d.id === window.Spotify.sdkDeviceId); });
+          var others = devs.filter(function (d) {
+            if (window.Spotify.sdkDeviceId && d.id === window.Spotify.sdkDeviceId) return false;
+            if (window.Icons && window.Icons.isPrismConnectName && window.Icons.isPrismConnectName(d.name)) return false;
+            return true;
+          });
           if (!others.length) return;
           var spHdr = document.createElement('div');
           spHdr.className = 'ov-sec-hdr';
@@ -2184,15 +2326,21 @@
     });
   }
 
-  // ---- Long-press Album Cover -> Drag up to Override Dock (Item 10) ----
+  // ---- Long-press Album Cover -> Color Wave + Droplet->Liquid Glass Pill Override ----
   function bindCoverOverrideDrag() {
     var wrap = $('np-art-wrap');
+    var wave = $('np-art-wave');
     var dock = $('np-override-dock');
     var ghost = $('np-drag-ghost');
     var ghostImg = $('np-drag-ghost-img');
     if (!wrap || !dock || !ghost) return;
 
+    wrap.addEventListener('dragstart', function (e) { e.preventDefault(); });
+    if ($('np-art')) $('np-art').addEventListener('dragstart', function (e) { e.preventDefault(); });
+
     var holdTimer = 0;
+    var dockDropTimer = 0;
+    var dockHideTimer = 0;
     var active = false;
     var downX = 0, downY = 0;
     var hotCard = null;
@@ -2226,6 +2374,7 @@
         });
       });
       renderDockCards();
+      if (window.__PRISM_TEST__) return;
       window.Bridge.invoke('override.probe').then(function (ps) {
         if (!active || !Array.isArray(ps)) return;
         overridePeers = ps;
@@ -2242,7 +2391,11 @@
       if (window.Spotify && window.Spotify.isConnected()) {
         window.Spotify.getDevices().then(function (devs) {
           if (!active) return;
-          devs.filter(function (d) { return !(window.Spotify.sdkDeviceId && d.id === window.Spotify.sdkDeviceId); }).forEach(function (d) {
+          devs.filter(function (d) {
+            if (window.Spotify.sdkDeviceId && d.id === window.Spotify.sdkDeviceId) return false;
+            if (window.Icons && window.Icons.isPrismConnectName && window.Icons.isPrismConnectName(d.name)) return false;
+            return true;
+          }).forEach(function (d) {
             dragTargets.push({
               type: 'spotify', id: d.id, name: d.name || 'Spotify Connect',
               sub: (d.type || 'Connect') + ' · Spotify Connect',
@@ -2254,8 +2407,18 @@
       }
     }
 
+    function resetDockInstant() {
+      clearTimeout(dockDropTimer);
+      clearTimeout(dockHideTimer);
+      dock.classList.remove('is-open', 'is-active-glow', 'is-retracting');
+      dock.setAttribute('aria-hidden', 'true');
+      ghost.classList.remove('is-hover-hot');
+      if (wave) wave.classList.remove('is-pulsing');
+    }
+
     function stopDrag(commit) {
       clearTimeout(holdTimer);
+      clearTimeout(dockDropTimer);
       if (!active) return;
       active = false;
       var dropCard = hotCard;
@@ -2265,18 +2428,25 @@
       if (dropCard && chosenIdx >= 0) dropCard.classList.add('is-sucked');
       if (hotCard) hotCard.classList.remove('is-hot');
       hotCard = null;
+      ghost.classList.remove('is-hover-hot');
       var tg = (commit && chosenIdx >= 0 && dragTargets[chosenIdx]) ? dragTargets[chosenIdx] : null;
       if (tg) {
-        setTimeout(function () {
-          dock.classList.remove('is-open');
-          dock.setAttribute('aria-hidden', 'true');
-        }, 320);
+        dock.classList.add('is-active-glow');
+        clearTimeout(dockHideTimer);
+        dockHideTimer = setTimeout(function () {
+          dock.classList.add('is-retracting');
+          setTimeout(function () {
+            dock.classList.remove('is-open', 'is-active-glow', 'is-retracting');
+            dock.setAttribute('aria-hidden', 'true');
+          }, 390);
+        }, 340);
         if (tg.type === 'peer') {
           sendOverrideToPeer(tg.peer, { rect: suckRect, fromGhost: true }).then(function (ok) {
             if (!ok) {
               wrap.classList.remove('is-ov-lifting');
               ghost.classList.remove('is-open', 'is-sucking');
               ghost.setAttribute('aria-hidden', 'true');
+              resetDockInstant();
             }
           });
         } else if (tg.type === 'spotify') {
@@ -2286,8 +2456,7 @@
         }
       } else {
         wrap.classList.remove('is-ov-lifting');
-        dock.classList.remove('is-open');
-        dock.setAttribute('aria-hidden', 'true');
+        resetDockInstant();
         ghost.classList.remove('is-open', 'is-sucking');
         ghost.setAttribute('aria-hidden', 'true');
       }
@@ -2302,20 +2471,30 @@
       holdTimer = setTimeout(function () {
         if (!npOpen) return;
         active = true;
+        clearTimeout(dockHideTimer);
         try { wrap.setPointerCapture(e.pointerId); } catch (_) {}
         wrap.classList.add('is-ov-lifting');
+        if (wave) {
+          wave.classList.remove('is-pulsing');
+          void wave.offsetWidth;
+          wave.classList.add('is-pulsing');
+        }
         if (currentTrack.art) { ghostImg.src = currentTrack.art; ghostImg.style.display = 'block'; }
         else { ghostImg.removeAttribute('src'); ghostImg.style.display = 'none'; }
-        ghost.classList.remove('is-sucking');
+        ghost.classList.remove('is-sucking', 'is-hover-hot');
         ghost.style.left = downX + 'px';
         ghost.style.top = downY + 'px';
         ghost.style.transform = 'translate(-50%, -50%) scale(0.88)';
         ghost.classList.add('is-open');
         ghost.setAttribute('aria-hidden', 'false');
-        dock.classList.add('is-open');
-        dock.setAttribute('aria-hidden', 'false');
-        populateTargets();
-      }, 320);
+        dock.classList.remove('is-retracting', 'is-active-glow');
+        dockDropTimer = setTimeout(function () {
+          if (!active) return;
+          dock.classList.add('is-open');
+          dock.setAttribute('aria-hidden', 'false');
+          populateTargets();
+        }, 90);
+      }, 280);
     });
 
     window.addEventListener('pointermove', function (e) {
@@ -2326,7 +2505,9 @@
       ghost.style.left = e.clientX + 'px';
       ghost.style.top = e.clientY + 'px';
       var upFrac = Math.max(0, Math.min(1, (downY - e.clientY) / Math.max(120, window.innerHeight * 0.42)));
-      ghost.style.transform = 'translate(-50%, -50%) scale(' + (0.88 - 0.36 * upFrac).toFixed(3) + ')';
+      if (!hotCard) {
+        ghost.style.transform = 'translate(-50%, -50%) scale(' + (0.88 - 0.36 * upFrac).toFixed(3) + ')';
+      }
 
       var nextHot = null;
       dock.querySelectorAll('.np-ov-card').forEach(function (card) {
@@ -2339,6 +2520,8 @@
         if (hotCard) hotCard.classList.remove('is-hot');
         hotCard = nextHot;
         if (hotCard) hotCard.classList.add('is-hot');
+        ghost.classList.toggle('is-hover-hot', !!hotCard);
+        dock.classList.toggle('is-active-glow', !!hotCard);
       }
     });
 
@@ -2351,11 +2534,14 @@
     togglePlay: togglePlay, pause: pause, resume: resume, next: next, prev: prev,
     seek: seek, setVolume: setVolume, toggleMute: toggleMute,
     toggleShuffle: toggleShuffle, cycleRepeat: cycleRepeat,
-    openNowPlaying: openNowPlaying, closeNowPlaying: closeNowPlaying, setNpPane: setNpPane,
+    openNowPlaying: openNowPlaying, openNowPlayingFromOverride: openNowPlayingFromOverride, closeNowPlaying: closeNowPlaying, setNpPane: setNpPane,
     openTrackMenu: openTrackMenu, openAudioInfoSheet: openAudioInfoSheet, openSleepTimerSheet: openSleepTimerSheet,
     openLocalLyricsSheet: openLocalLyricsSheet, finishOverrideSenderIdle: finishOverrideSenderIdle, runOverrideSuckOut: runOverrideSuckOut,
     syncOverrideConfig: syncOverrideConfig, triggerOverrideAnim: triggerOverrideAnim,
+    updateRemoteCdPill: updateRemoteCdPill, handleIncomingOverride: handleIncomingOverride,
+    setOverridePeersForTest: function (ps) { overridePeers = Array.isArray(ps) ? ps : []; updateRemoteCdPill(); },
     get overrideRemote() { return overrideRemote; },
+    get activeRemoteCdPeer() { return activeRemoteCdPeer; },
     get currentTrack() { return currentTrack; },
     get queue() { return queue; },
     get isPlaying() { return playing; },

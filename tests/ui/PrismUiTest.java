@@ -2149,9 +2149,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1A6", MainActivity.VERSION);
-        assertEquals("9.5 A1A7", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1A7", MainActivity.VERSION));
+        assertEquals("9.5 A1A7", MainActivity.VERSION);
+        assertEquals("9.5 A1A8", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1A8", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2786,9 +2786,9 @@ public class PrismUiTest {
         MainActivity a = ctrl.get();
         idle(150);
 
-        // 1) Version bumped to 9.5 A1A6
-        assertEquals("9.5 A1A6", MainActivity.VERSION);
-        assertEquals("9.5 A1A6", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        // 1) Version bumped to 9.5 A1A7
+        assertEquals("9.5 A1A7", MainActivity.VERSION);
+        assertEquals("9.5 A1A7", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -2846,5 +2846,85 @@ public class PrismUiTest {
         assertTrue("overrideHandedOff set after handoff idle", Player.overrideHandedOff);
         assertTrue("NowPlaying closed on finishOverrideSenderIdle", !a.np.isOpen());
         Player.clearOverrideRemote();
+    }
+
+    @Test public void verifyA1A7Features() throws Exception {
+        ActivityController<MainActivity> ctrl = Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity a = ctrl.get();
+        idle(150);
+
+        // 1) Official product names across all required phone/tablet/laptop makers
+        assertTrue(DeviceNames.resolve(a, "SM-S948N", "samsung").contains("S26"));
+        assertTrue(DeviceNames.resolve(a, "SM-F966N", "samsung").contains("Fold"));
+        assertTrue(DeviceNames.resolve(a, "SM-X920", "samsung").contains("Tab"));
+        assertTrue(DeviceNames.resolve(a, "Galaxy Book6 Ultra - PVAL", "samsung").contains("6"));
+        assertTrue(DeviceNames.resolve(a, "24129PN74G", "Xiaomi").contains("Xiaomi"));
+        assertTrue(DeviceNames.resolve(a, "TB371FC", "Lenovo").contains("Lenovo"));
+        assertTrue(DeviceNames.resolve(a, "XT2451-3", "motorola").contains("Motorola"));
+        assertTrue(DeviceNames.resolve(a, "PTP-N49", "HONOR").toUpperCase(java.util.Locale.US).contains("HONOR"));
+        assertTrue(DeviceNames.resolve(a, "CPH2659", "OPPO").contains("OPPO"));
+        assertTrue(DeviceNames.resolve(a, "CPH2611", "OnePlus").contains("OnePlus"));
+        assertTrue(DeviceNames.resolve(a, "V2413", "vivo").contains("vivo"));
+        assertTrue(DeviceNames.resolve(a, "V2408", "iQOO").contains("iQOO"));
+        assertTrue(DeviceNames.resolve(a, "16Z90S-G.AA7BK", "LG Electronics").contains("16"));
+        assertTrue(DeviceNames.resolve(a, "HP Spectre x360", "HP").contains("HP"));
+        assertTrue(DeviceNames.resolve(a, "GU605MV", "ASUSTeK").contains("ASUS"));
+        assertTrue(DeviceNames.resolve(a, "MSI Stealth 16", "Micro-Star").contains("MSI"));
+        assertTrue(DeviceNames.resolve(a, "SFG14-72", "Acer").contains("Acer"));
+
+        // 2) Prism Spotify Connect shadow device filter
+        assertTrue(DeviceNames.isPrismConnectName("Prism (SM-S948N)"));
+        assertTrue(DeviceNames.isPrismConnectName("Prism PC (Galaxy Book6 Ultra)"));
+        assertTrue(!DeviceNames.isPrismConnectName("Bose SoundLink Revolve"));
+
+        // 3) Background auto-open Override policy preference persistence
+        OverrideService.setBgOpenEnabled(a, true);
+        assertTrue("OverrideService bgOpenEnabled persisted true", OverrideService.bgOpenEnabled(a));
+        OverrideService.setBgOpenEnabled(a, false);
+        assertTrue("OverrideService bgOpenEnabled persisted false", !OverrideService.bgOpenEnabled(a));
+
+        // 4) Remote active-peer rotating CD cover pill toggle in Dock
+        OverrideService.clearPeersForTest();
+        Player.playing = false;
+        OverrideService.Peer remotePeer = new OverrideService.Peer();
+        remotePeer.id = "remote-a1a7";
+        remotePeer.name = "갤럭시 북6 울트라";
+        remotePeer.platform = "windows";
+        remotePeer.formFactor = "pc";
+        remotePeer.playing = true;
+        remotePeer.streamable = true;
+        remotePeer.source = "spotify";
+        remotePeer.trackId = "sp:supernova";
+        remotePeer.trackTitle = "Supernova";
+        remotePeer.trackArtist = "aespa";
+        remotePeer.lastSeenMs = System.currentTimeMillis();
+        OverrideService.upsertPeerForTest(remotePeer);
+        idle(150);
+        assertNotNull("Dock selects active playing remote peer for CD pill", a.dock.remoteCdPeer);
+        assertEquals("remote-a1a7", a.dock.remoteCdPeer.id);
+
+        remotePeer.playing = false;
+        OverrideService.upsertPeerForTest(remotePeer);
+        idle(150);
+        assertEquals("Dock clears CD pill when remote peer pauses", null, a.dock.remoteCdPeer);
+        OverrideService.clearPeersForTest();
+
+        // 5) Receiver pop-up open animation (openFromOverrideReceive)
+        Player.Track t = new Player.Track();
+        t.id = "sp:supernova";
+        t.name = "Supernova";
+        t.artist = "aespa";
+        t.duration = 179_000L;
+        Player.track = t;
+        Player.playing = true;
+        a.np.openFromOverrideReceive("갤럭시 북6 울트라", Icons.DEVICE_PC);
+        idle(220);
+        assertTrue("NowPlaying opens on incoming Override receive", a.np.isOpen());
+        a.np.openPanel(1);
+        idle(120);
+        a.np.close();
+        idle(150);
+        Player.track = null;
+        Player.playing = false;
     }
 }

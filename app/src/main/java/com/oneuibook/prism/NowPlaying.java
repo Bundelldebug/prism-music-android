@@ -291,6 +291,50 @@ final class NowPlaying extends FrameLayout {
     private long bgClockMs() { return aodFrozen ? aodFrozenMs : SystemClock.uptimeMillis(); }
 
     // ---------------------------------------------------------------- open / close
+    void openFromOverrideReceive(String senderName, int senderIcon) {
+        if (Player.track == null) return;
+        ovSucking = false;
+        ovDestShown = 0f;
+        ovEatActive = false;
+        ovEatP = 0f;
+        if (dragAnim != null) { dragAnim.cancel(); dragAnim = null; }
+        if (getVisibility() != VISIBLE) {
+            setVisibility(VISIBLE);
+            dragY = 0;
+            onTrack();
+            onPlayer();
+        }
+        int W = getWidth() > 0 ? getWidth() : Ui.screenW;
+        int H = getHeight() > 0 ? getHeight() : Ui.screenH;
+        float w = Math.min(W * 0.84f, Ui.dpf(540));
+        float h = Ui.dpf(60);
+        miniR.set((W - w) / 2f, H + Ui.dpf(24), (W + w) / 2f, H + Ui.dpf(24) + h);
+        float s = Ui.dpf(44);
+        miniArt.set(miniR.left + Ui.dpf(14), miniR.centerY() - s / 2f, miniR.left + Ui.dpf(14) + s, miniR.centerY() + s / 2f);
+        dock.setMiniHidden(true);
+        Player.setFast(true);
+        View host = (View) getParent();
+        if (sideAnim != null) sideAnim.cancel();
+        sideK = panel == 0 ? 0f : 1f;
+        if (host != null && host.getWidth() / Ui.density >= 600 && host.getHeight() / Ui.density >= 480 && panel == 0
+                && !Dock.wideRailFor(host.getWidth(), host.getHeight())) post(() -> setPanel(2));
+        animateOpen(1f, 540, new PathInterpolator(0.18f, 0.92f, 0.24f, 1.04f));
+        ovRecvLabel = getContext().getString(R.string.override_received_from,
+                senderName == null || senderName.isEmpty() ? "Prism" : senderName);
+        ovRecvIcon = senderIcon;
+        if (ovRecvAnim != null) ovRecvAnim.cancel();
+        ovRecvAnim = Ui.animate(0f, 1f, 1850, new android.view.animation.LinearInterpolator(), a -> {
+            float t = (float) a.getAnimatedValue();
+            float inK = Ui.clamp(t / 0.16f, 0f, 1f);
+            float outK = Ui.clamp((1f - t) / 0.20f, 0f, 1f);
+            ovRecvBadgeP = Math.min(inK, outK);
+            invalidate();
+        });
+        tickerRunning = true;
+        removeCallbacks(ticker);
+        post(ticker);
+    }
+
     void open() {
         if (Player.track == null) { Player.toast(R.string.nothing_playing); return; }
         ovSucking = false;
@@ -893,6 +937,7 @@ final class NowPlaying extends FrameLayout {
                 brc.clipPath(clip);
                 drawBackground(brc, bgMix);
                 if (aodHideControls < 0.99f && !ovDragActive) drawArt(brc, artRadius);
+                if (ovWaveP > 0.01f && ovWaveP < 0.99f) drawOverrideBorderWave(brc, artRadius);
                 brc.restoreToCount(bsave);
             } finally {
                 bgNode.endRecording();
@@ -904,12 +949,15 @@ final class NowPlaying extends FrameLayout {
             if (bgMix > 0f) drawBackground(c, bgMix);
             // artwork
             if (aodHideControls < 0.99f && !ovDragActive) drawArt(c, artRadius);
+            if (ovWaveP > 0.01f && ovWaveP < 0.99f) drawOverrideBorderWave(c, artRadius);
         }
         c.restoreToCount(save);
         super.dispatchDraw(c);
-        if (ovDockP > 0.01f || ovDragActive || ovSucking) drawOverrideDragDock(c);
+        if (ovDockP > 0.01f || ovDragActive || ovSucking || ovEatActive) drawOverrideDragDock(c);
+        if (ovRecvBadgeP > 0.01f) drawOverrideReceiveBadge(c);
         // morphing: every frame; fully open: freeze when AOD is open, paused, or hidden to save GPU/battery
-        if (p > 0 && p < 1 || dragY > 0 || ovDragActive || ovSucking) postInvalidateOnAnimation();
+        if (p > 0 && p < 1 || dragY > 0 || ovDragActive || ovSucking || ovEatActive
+                || (ovWaveP > 0.01f && ovWaveP < 0.99f) || ovRecvBadgeP > 0.01f) postInvalidateOnAnimation();
         else if (bgMix > 0 && !aodFrozen && isShown() && (Player.playing || palMix < 0.999f)) postInvalidateDelayed(90);
     }
 
@@ -2329,11 +2377,13 @@ final class NowPlaying extends FrameLayout {
                 List<OverrideService.Peer> peers = OverrideService.getPeers();
                 for (OverrideService.Peer pr : peers) {
                     boolean active = Player.overrideRemote != null && pr.id.equals(Player.overrideRemote.peerId);
-                    final int pIcon = AudioInfo.connectDeviceIcon(pr.name, pr.platform, pr.formFactor);
-                    GlassMenu.Entry pe = new GlassMenu.Entry(pr.name + "  ·  " + c.getString(R.string.override_title),
+                    final String dispName = DeviceNames.resolve(c, pr.name, "");
+                    final String useName = dispName.isEmpty() ? pr.name : dispName;
+                    final int pIcon = AudioInfo.connectDeviceIcon(useName, pr.platform, pr.formFactor);
+                    GlassMenu.Entry pe = new GlassMenu.Entry(useName + "  ·  " + c.getString(R.string.override_title),
                             pIcon, active, () -> {
                                 RectF fromR = new RectF(art);
-                                Player.sendOverride(pr, main, () -> startOverrideSuckAnim(pr.name, pIcon, fromR, getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56)));
+                                Player.sendOverride(pr, main, () -> startOverrideSuckAnim(useName, pIcon, fromR, getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56)));
                             });
                     pe.checkable = true;
                     e.add(pe);
@@ -2344,17 +2394,20 @@ final class NowPlaying extends FrameLayout {
                 if (ds != null) for (int i = 0; i < ds.length(); i++) {
                     JSONObject d = ds.optJSONObject(i);
                     final String devId = d.optString("id");
-                    final String devName = d.optString("name");
+                    final String rawDevName = d.optString("name");
+                    if (DeviceNames.isPrismConnectName(rawDevName)) continue;
+                    final String devName = DeviceNames.resolve(c, rawDevName, "");
+                    final String showName = devName.isEmpty() ? rawDevName : devName;
                     final String devType = d.optString("type");
-                    final int dIcon = AudioInfo.connectDeviceIcon(devName, devType, "");
-                    GlassMenu.Entry en = new GlassMenu.Entry(devName + "  ·  " + devType,
+                    final int dIcon = AudioInfo.connectDeviceIcon(showName, devType, "");
+                    GlassMenu.Entry en = new GlassMenu.Entry(showName + "  ·  " + devType,
                             dIcon,
                             Player.overrideRemote == null && d.optBoolean("is_active"),
                             () -> {
                                 Player.clearOverrideRemote();
                                 Player.transfer(devId);
                                 if (!SpotifyWeb.deviceId.equals(devId)) {
-                                    startOverrideSuckAnim(devName, dIcon, new RectF(art), getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56));
+                                    startOverrideSuckAnim(showName, dIcon, new RectF(art), getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56));
                                 }
                             });
                     en.checkable = true;
@@ -2399,11 +2452,13 @@ final class NowPlaying extends FrameLayout {
             if (ovOn) {
                 for (OverrideService.Peer pr : OverrideService.getPeers()) {
                     boolean active = Player.overrideRemote != null && pr.id.equals(Player.overrideRemote.peerId);
-                    final int pIcon = AudioInfo.connectDeviceIcon(pr.name, pr.platform, pr.formFactor);
-                    GlassMenu.Entry pe = new GlassMenu.Entry(pr.name + "  ·  " + c.getString(R.string.override_title),
+                    final String dispName = DeviceNames.resolve(c, pr.name, "");
+                    final String useName = dispName.isEmpty() ? pr.name : dispName;
+                    final int pIcon = AudioInfo.connectDeviceIcon(useName, pr.platform, pr.formFactor);
+                    GlassMenu.Entry pe = new GlassMenu.Entry(useName + "  ·  " + c.getString(R.string.override_title),
                             pIcon, active, () -> {
                                 RectF fromR = new RectF(art);
-                                Player.sendOverride(pr, main, () -> startOverrideSuckAnim(pr.name, pIcon, fromR, getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56)));
+                                Player.sendOverride(pr, main, () -> startOverrideSuckAnim(useName, pIcon, fromR, getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56)));
                             });
                     pe.checkable = true;
                     e.add(pe);
@@ -2413,16 +2468,19 @@ final class NowPlaying extends FrameLayout {
             if (ds != null) for (int i = 0; i < ds.length(); i++) {
                 JSONObject d = ds.optJSONObject(i);
                 final String devId = d.optString("id");
-                final String devName = d.optString("name");
+                final String rawDevName = d.optString("name");
+                if (DeviceNames.isPrismConnectName(rawDevName)) continue;
+                final String devName = DeviceNames.resolve(c, rawDevName, "");
+                final String showName = devName.isEmpty() ? rawDevName : devName;
                 final String devType = d.optString("type");
-                final int dIcon = AudioInfo.connectDeviceIcon(devName, devType, "");
-                GlassMenu.Entry en = new GlassMenu.Entry(devName, dIcon,
+                final int dIcon = AudioInfo.connectDeviceIcon(showName, devType, "");
+                GlassMenu.Entry en = new GlassMenu.Entry(showName, dIcon,
                         Player.overrideRemote == null && d.optBoolean("is_active"),
                         () -> {
                             Player.clearOverrideRemote();
                             Player.transfer(devId);
                             if (!SpotifyWeb.deviceId.equals(devId)) {
-                                startOverrideSuckAnim(devName, dIcon, new RectF(art), getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56));
+                                startOverrideSuckAnim(showName, dIcon, new RectF(art), getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56));
                             }
                         });
                 en.checkable = true;
@@ -2478,13 +2536,82 @@ final class NowPlaying extends FrameLayout {
     private int ovSuckIcon = Icons.DEVICE_PHONE;
     private ValueAnimator ovSuckAnim;
 
+    private final Glass.Surface ovDockGlass = new Glass.Surface();
+    private final Glass.Surface ovRecvGlass = new Glass.Surface();
+    private float ovWaveP;
+    private ValueAnimator ovWaveAnim;
+    private boolean ovEatActive;
+    private float ovEatP;
+    private float ovRecvBadgeP;
+    private String ovRecvLabel = "";
+    private int ovRecvIcon = Icons.DEVICE_PHONE;
+    private ValueAnimator ovRecvAnim;
+
+    {
+        ovDockGlass.blurDp = 6f;
+        ovDockGlass.refractDp = 18f;
+        ovDockGlass.edgeDp = 24f;
+        ovDockGlass.outerDp = 7f;
+        ovDockGlass.outerRefractDp = 12f;
+        ovDockGlass.chroma = 0.35f;
+        ovDockGlass.vibrance = 1.65f;
+        ovDockGlass.rim = 0.48f;
+        ovRecvGlass.blurDp = 5f;
+        ovRecvGlass.refractDp = 16f;
+        ovRecvGlass.edgeDp = 20f;
+        ovRecvGlass.vibrance = 1.5f;
+        ovRecvGlass.rim = 0.42f;
+    }
+
+    private void drawOverrideBorderWave(Canvas c, float radius) {
+        if (art.width() <= 1f) return;
+        float k = Ui.clamp(ovWaveP, 0f, 1f);
+        int waveCol = pal != null && pal.length > 1 ? pal[1] : Ui.ACCENT;
+        for (int i = 0; i < 2; i++) {
+            float wk = Ui.clamp((k - i * 0.16f) / 0.84f, 0f, 1f);
+            if (wk <= 0.01f || wk >= 0.99f) continue;
+            float spread = Ui.dpf(34) * wk;
+            float a = (1f - wk) * (i == 0 ? 0.92f : 0.60f);
+            ovPaint.setStyle(Paint.Style.STROKE);
+            ovPaint.setShader(null);
+            ovPaint.setStrokeWidth(Ui.dpf(i == 0 ? 3.2f : 2f) * (1f - wk * 0.4f));
+            ovPaint.setColor(Ui.alpha(i == 0 ? waveCol : Ui.ACCENT, a));
+            tmp.set(art.left - spread, art.top - spread, art.right + spread, art.bottom + spread);
+            c.drawRoundRect(tmp, radius + spread, radius + spread, ovPaint);
+        }
+        ovPaint.setStyle(Paint.Style.FILL);
+    }
+
+    private void drawOverrideReceiveBadge(Canvas c) {
+        int W = getWidth();
+        if (W <= 0 || ovRecvLabel.isEmpty()) return;
+        float k = Ui.clamp(ovRecvBadgeP, 0f, 1f);
+        ovTextPaint.setTypeface(Ui.bold);
+        ovTextPaint.setTextSize(Ui.dpf(13.5f));
+        float tw = ovTextPaint.measureText(ovRecvLabel);
+        float pw = Math.min(W - Ui.dpf(40), tw + Ui.dpf(54));
+        float ph = Ui.dpf(40);
+        float cy = Ui.statusInset + Ui.dpf(28) - (1f - k) * Ui.dpf(20);
+        RectF r = tmp;
+        r.set((W - pw) / 2f, cy - ph / 2f, (W + pw) / 2f, cy + ph / 2f);
+        ovRecvGlass.shapes(r, ph / 2f, null, 0, null, 0);
+        ovRecvGlass.alpha = k;
+        ovRecvGlass.tint = Ui.alpha(0xFF141824, 0.72f);
+        ovRecvGlass.draw(c, this, main.backdrop);
+        Icons.draw(c, ovRecvIcon, r.left + Ui.dpf(22), r.centerY(), Ui.dpf(18), Ui.alpha(Ui.ACCENT, k));
+        ovTextPaint.setColor(0xFFFFFFFF);
+        ovTextPaint.setAlpha((int) (255 * k));
+        c.drawText(ovRecvLabel, r.left + Ui.dpf(38), r.centerY() + Ui.dpf(4.8f), ovTextPaint);
+    }
+
     private void loadOvTargets() {
         ovTargets.clear();
         Context c = getContext();
         for (OverrideService.Peer pr : OverrideService.getPeers()) {
             OvTarget t = new OvTarget();
             t.peer = pr;
-            t.label = pr.name == null || pr.name.isEmpty() ? "Prism" : pr.name;
+            String disp = DeviceNames.resolve(c, pr.name, "");
+            t.label = disp.isEmpty() ? (pr.name == null || pr.name.isEmpty() ? "Prism" : pr.name) : disp;
             t.sub = ("windows".equals(pr.platform) ? "Windows PC" : "Android") + " · " + c.getString(R.string.override_title);
             t.icon = AudioInfo.connectDeviceIcon(t.label, pr.platform, pr.formFactor);
             ovTargets.add(t);
@@ -2499,10 +2626,12 @@ final class NowPlaying extends FrameLayout {
                             JSONObject d = ds.optJSONObject(i);
                             if (d == null) continue;
                             String id = d.optString("id");
-                            if (id.isEmpty() || id.equals(SpotifyWeb.deviceId)) continue;
+                            String rawNm = d.optString("name", "");
+                            if (id.isEmpty() || id.equals(SpotifyWeb.deviceId) || DeviceNames.isPrismConnectName(rawNm)) continue;
+                            String disp = DeviceNames.resolve(getContext(), rawNm, "");
                             OvTarget t = new OvTarget();
                             t.devId = id;
-                            t.label = d.optString("name", "Spotify");
+                            t.label = disp.isEmpty() ? (rawNm.isEmpty() ? "Spotify" : rawNm) : disp;
                             t.sub = d.optString("type", "Connect");
                             t.icon = AudioInfo.connectDeviceIcon(t.label, t.sub, "");
                             ovTargets.add(t);
@@ -2517,9 +2646,9 @@ final class NowPlaying extends FrameLayout {
 
     private RectF currentDragArtRect(int H) {
         float upFrac = Ui.clamp((downY - ovFingerY) / Math.max(1f, H * 0.42f), 0f, 1f);
-        float dragScale = Ui.lerp(0.86f, 0.48f, upFrac);
-        float dw = art.width() * dragScale;
-        float dh = art.height() * dragScale;
+        float hoverShrink = ovHoverIdx >= 0 ? 0.38f : Ui.lerp(0.84f, 0.48f, upFrac);
+        float dw = art.width() * hoverShrink;
+        float dh = art.height() * hoverShrink;
         float dx = Ui.lerp(art.centerX(), ovFingerX, 0.85f);
         float dy = Ui.lerp(art.centerY(), ovFingerY, 0.92f);
         return new RectF(dx - dw / 2f, dy - dh / 2f, dx + dw / 2f, dy + dh / 2f);
@@ -2532,21 +2661,33 @@ final class NowPlaying extends FrameLayout {
         ovSuckTargetX = targetCx;
         ovSuckTargetY = targetCy;
         ovSucking = true;
+        ovEatActive = true;
         ovSuckP = 0f;
+        ovEatP = 0f;
         ovDestShown = 0f;
+        if (ovDockAnim != null) ovDockAnim.cancel();
         if (ovSuckAnim != null) ovSuckAnim.cancel();
-        ovSuckAnim = Ui.animate(0f, 1f, 1150, new PathInterpolator(0.22f, 0f, 0.16f, 1f), a -> {
+        ovSuckAnim = Ui.animate(0f, 1f, 1280, new PathInterpolator(0.22f, 0f, 0.16f, 1f), a -> {
             float t = (float) a.getAnimatedValue();
-            ovSuckP = Ui.clamp(t / 0.34f, 0f, 1f);
+            ovSuckP = Ui.clamp(t / 0.30f, 0f, 1f);
+            ovEatP = Ui.clamp((t - 0.24f) / 0.62f, 0f, 1f);
             ovDestShown = Ui.clamp((t - 0.18f) / 0.24f, 0f, 1f);
-            if (t >= 0.34f) ovSucking = false;
+            if (t >= 0.30f) ovSucking = false;
+            if (t >= 0.86f) {
+                ovEatActive = false;
+                ovDockP = 0f;
+            } else {
+                ovDockP = Math.max(0f, 1f - ovEatP);
+            }
             invalidate();
         });
         ovSuckAnim.addListener(new android.animation.AnimatorListenerAdapter() {
             boolean canceled;
-            @Override public void onAnimationCancel(android.animation.Animator a) { canceled = true; ovSucking = false; }
+            @Override public void onAnimationCancel(android.animation.Animator a) { canceled = true; ovSucking = false; ovEatActive = false; }
             @Override public void onAnimationEnd(android.animation.Animator a) {
                 ovSucking = false;
+                ovEatActive = false;
+                ovDockP = 0f;
                 if (!canceled) {
                     ovDestShown = 0f;
                     Player.finishOverrideSenderIdle(main);
@@ -2590,16 +2731,24 @@ final class NowPlaying extends FrameLayout {
     }
 
     private void beginCoverOverrideDrag() {
-        if (dragging || panel != 0 || openP < 0.95f || Player.local() || !OverrideService.enabled(getContext())) return;
+        if (dragging || (!wide && panel != 0) || openP < 0.95f || Player.local() || !OverrideService.enabled(getContext())) return;
         ovDragActive = true;
+        ovEatActive = false;
+        ovEatP = 0f;
         ovHoverIdx = -1;
         ovFingerX = downX;
         ovFingerY = downY;
         try { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignored) {}
         OverrideService.probe();
         loadOvTargets();
+        if (ovWaveAnim != null) ovWaveAnim.cancel();
+        ovWaveP = 0f;
+        ovWaveAnim = Ui.animate(0f, 1f, 520, Ui.DECEL, a -> {
+            ovWaveP = (float) a.getAnimatedValue();
+            invalidate();
+        });
         if (ovDockAnim != null) ovDockAnim.cancel();
-        ovDockAnim = Ui.animate(ovDockP, 1f, 300, Ui.EMPHASIZED, a -> {
+        ovDockAnim = Ui.animate(ovDockP, 1f, 440, new PathInterpolator(0.22f, 1.16f, 0.36f, 1f), a -> {
             ovDockP = (float) a.getAnimatedValue();
             invalidate();
         });
@@ -2612,11 +2761,6 @@ final class NowPlaying extends FrameLayout {
         RectF releaseRect = currentDragArtRect(getHeight());
         ovDragActive = false;
         ovHoverIdx = -1;
-        if (ovDockAnim != null) ovDockAnim.cancel();
-        ovDockAnim = Ui.animate(ovDockP, 0f, chosen != null ? 360 : 240, Ui.EMPHASIZED, a -> {
-            ovDockP = (float) a.getAnimatedValue();
-            invalidate();
-        });
         if (chosen != null) {
             try { performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP); } catch (Throwable ignored) {}
             final float tx = chosen.hit.centerX(), ty = chosen.hit.centerY();
@@ -2627,6 +2771,12 @@ final class NowPlaying extends FrameLayout {
                 Player.transfer(chosen.devId);
                 startOverrideSuckAnim(chosen.label, chosen.icon, releaseRect, tx, ty);
             }
+        } else {
+            if (ovDockAnim != null) ovDockAnim.cancel();
+            ovDockAnim = Ui.animate(ovDockP, 0f, 260, Ui.EMPHASIZED, a -> {
+                ovDockP = (float) a.getAnimatedValue();
+                invalidate();
+            });
         }
         invalidate();
     }
@@ -2634,74 +2784,100 @@ final class NowPlaying extends FrameLayout {
     private void drawOverrideDragDock(Canvas c) {
         int W = getWidth(), H = getHeight();
         if (W <= 0 || H <= 0) return;
-        float k = Ui.clamp(ovDockP, 0f, 1f);
+        float k = ovEatActive
+                ? Ui.clamp(1f - Math.max(0f, (ovEatP - 0.35f) / 0.65f), 0f, 1f)
+                : Ui.clamp(ovDockP, 0f, 1f);
         if (k > 0.01f) {
-            // Subtle focus veil over top zone so target cards read cleanly over any bright cover background
+            // Subtle focus veil over top zone so Liquid Glass pill reads crisply over any artwork
             ovPaint.setStyle(Paint.Style.FILL);
             ovPaint.setShader(null);
-            ovPaint.setColor(Ui.alpha(0xFF0A0B10, 0.36f * k));
+            ovPaint.setColor(Ui.alpha(0xFF0A0B10, 0.34f * k));
             c.drawRect(0, 0, W, H, ovPaint);
 
             int count = Math.min(4, Math.max(1, ovTargets.size()));
             float padSide = Ui.dpf(18);
-            float gap = Ui.dpf(10);
+            float gap = Ui.dpf(8);
             float availW = Math.min(Ui.dpf(660), W - padSide * 2f);
-            float cardW = Math.max(Ui.dpf(116), (availW - gap * (count - 1)) / count);
-            float totalW = cardW * count + gap * (count - 1);
-            float startX = (W - totalW) / 2f;
-            float cardH = Ui.dpf(72);
-            float topY = Ui.statusInset + Ui.dpf(20) - (1f - k) * Ui.dpf(26);
+            float fullPillW = ovTargets.isEmpty()
+                    ? Math.min(Ui.dpf(300), availW)
+                    : Math.min(availW, Math.max(Ui.dpf(200), count * Ui.dpf(154) + gap * (count - 1) + Ui.dpf(20)));
+            float dropP = Ui.clamp(k * 1.35f, 0f, 1f);
+            float expandP = Ui.clamp((k - 0.18f) / 0.82f, 0f, 1f);
+            float pillW = Ui.lerp(Ui.dpf(52), fullPillW, expandP);
+            float pillH = Ui.lerp(Ui.dpf(52), Ui.dpf(78), expandP);
+            float restTop = Ui.statusInset + Ui.dpf(16);
+            float startTop = Ui.statusInset - Ui.dpf(56);
+            float topY = ovEatActive
+                    ? Ui.lerp(restTop, startTop, Ui.clamp((ovEatP - 0.42f) / 0.58f, 0f, 1f))
+                    : Ui.lerp(startTop, restTop, dropP);
 
-            ovTextPaint.setColor(0xFFFFFFFF);
-            ovTextPaint.setTextSize(Ui.dpf(13.5f));
-            ovTextPaint.setTypeface(Ui.semibold);
-            ovSubPaint.setColor(0xB8FFFFFF);
-            ovSubPaint.setTextSize(Ui.dpf(11f));
-            ovSubPaint.setTypeface(Ui.regular);
-            ovTextMeasure.set(ovTextPaint);
-            ovSubMeasure.set(ovSubPaint);
+            RectF outerPill = new RectF((W - pillW) / 2f, topY, (W + pillW) / 2f, topY + pillH);
+            float pillRad = pillH / 2f;
+            boolean pillActiveGlow = ovHoverIdx >= 0 || ovEatActive;
+            ovDockGlass.shapes(outerPill, pillRad, null, 0, null, 0);
+            ovDockGlass.alpha = k;
+            ovDockGlass.tint = pillActiveGlow
+                    ? Ui.mix(Ui.alpha(0xFF161924, 0.78f), Ui.alpha(Ui.ACCENT, 0.44f), 0.55f)
+                    : Ui.alpha(0xFF161924, 0.74f);
+            ovDockGlass.strokeColor = pillActiveGlow ? Ui.alpha(Ui.ACCENT, 0.88f * k) : Ui.alpha(0xFFFFFFFF, 0.34f * k);
+            ovDockGlass.draw(c, this, main.backdrop);
 
-            if (ovTargets.isEmpty()) {
-                float pw = Math.min(Ui.dpf(280), W - padSide * 2f);
-                float px = (W - pw) / 2f;
-                RectF box = new RectF(px, topY, px + pw, topY + Ui.dpf(54));
-                ovPaint.setColor(Ui.alpha(0xFF1A1D26, 0.90f * k));
-                c.drawRoundRect(box, Ui.dpf(22), Ui.dpf(22), ovPaint);
+            // Outer specular active halo around Liquid Glass pill when hovered or eating cover
+            if (pillActiveGlow) {
                 ovPaint.setStyle(Paint.Style.STROKE);
-                ovPaint.setStrokeWidth(Ui.dpf(1.2f));
-                ovPaint.setColor(Ui.alpha(0xFFFFFFFF, 0.25f * k));
-                c.drawRoundRect(box, Ui.dpf(22), Ui.dpf(22), ovPaint);
+                ovPaint.setStrokeWidth(Ui.dpf(2f));
+                ovPaint.setColor(Ui.alpha(Ui.ACCENT, 0.85f * k));
+                c.drawRoundRect(outerPill, pillRad, pillRad, ovPaint);
                 ovPaint.setStyle(Paint.Style.FILL);
-                Icons.draw(c, Icons.OVERRIDE, box.left + Ui.dpf(24), box.centerY(), Ui.dpf(20), Ui.alpha(Ui.ACCENT, k));
-                ovTextPaint.setAlpha((int) (240 * k));
-                c.drawText(getContext().getString(R.string.override_drag_searching), box.left + Ui.dpf(44), box.centerY() + Ui.dpf(5), ovTextPaint);
-            } else {
-                for (int i = 0; i < count; i++) {
-                    OvTarget t = ovTargets.get(i);
-                    boolean hot = ovDragActive && i == ovHoverIdx;
-                    float sc = hot ? 1.06f : 1f;
-                    float cx = startX + i * (cardW + gap) + cardW / 2f;
-                    float cy = topY + cardH / 2f;
-                    float hw = (cardW * sc) / 2f;
-                    float hh = (cardH * sc) / 2f;
-                    t.hit.set(cx - hw, cy - hh, cx + hw, cy + hh);
+            }
 
-                    ovPaint.setColor(Ui.alpha(hot ? Ui.ACCENT : 0xFF191C24, (hot ? 0.36f : 0.88f) * k));
-                    c.drawRoundRect(t.hit, Ui.dpf(22), Ui.dpf(22), ovPaint);
-                    ovPaint.setStyle(Paint.Style.STROKE);
-                    ovPaint.setStrokeWidth(Ui.dpf(hot ? 2f : 1.1f));
-                    ovPaint.setColor(Ui.alpha(hot ? Ui.ACCENT : 0xFFFFFFFF, (hot ? 0.95f : 0.26f) * k));
-                    c.drawRoundRect(t.hit, Ui.dpf(22), Ui.dpf(22), ovPaint);
-                    ovPaint.setStyle(Paint.Style.FILL);
+            float innerAlpha = Ui.clamp((expandP - 0.25f) / 0.75f, 0f, 1f) * k;
+            if (innerAlpha > 0.02f) {
+                ovTextPaint.setColor(0xFFFFFFFF);
+                ovTextPaint.setTextSize(Ui.dpf(13f));
+                ovTextPaint.setTypeface(Ui.semibold);
+                ovSubPaint.setColor(0xB8FFFFFF);
+                ovSubPaint.setTextSize(Ui.dpf(10.8f));
+                ovSubPaint.setTypeface(Ui.regular);
+                ovTextMeasure.set(ovTextPaint);
+                ovSubMeasure.set(ovSubPaint);
 
-                    Icons.draw(c, t.icon, t.hit.left + Ui.dpf(24), t.hit.centerY(), Ui.dpf(20), Ui.alpha(hot ? 0xFFFFFFFF : Ui.ACCENT, k));
-                    float maxTw = t.hit.width() - Ui.dpf(50);
-                    String l1 = android.text.TextUtils.ellipsize(t.label, ovTextMeasure, maxTw, android.text.TextUtils.TruncateAt.END).toString();
-                    String l2 = android.text.TextUtils.ellipsize(t.sub, ovSubMeasure, maxTw, android.text.TextUtils.TruncateAt.END).toString();
-                    ovTextPaint.setAlpha((int) (255 * k));
-                    ovSubPaint.setAlpha((int) (200 * k));
-                    c.drawText(l1, t.hit.left + Ui.dpf(42), t.hit.centerY() - Ui.dpf(2), ovTextPaint);
-                    c.drawText(l2, t.hit.left + Ui.dpf(42), t.hit.centerY() + Ui.dpf(15), ovSubPaint);
+                if (ovTargets.isEmpty()) {
+                    Icons.draw(c, Icons.OVERRIDE, outerPill.left + Ui.dpf(28), outerPill.centerY(), Ui.dpf(20), Ui.alpha(Ui.ACCENT, innerAlpha));
+                    ovTextPaint.setAlpha((int) (240 * innerAlpha));
+                    c.drawText(getContext().getString(R.string.override_drag_searching), outerPill.left + Ui.dpf(48), outerPill.centerY() + Ui.dpf(4.8f), ovTextPaint);
+                } else {
+                    float innerLeft = outerPill.left + Ui.dpf(10);
+                    float innerW = Math.max(Ui.dpf(80), outerPill.width() - Ui.dpf(20));
+                    float cardW = (innerW - gap * (count - 1)) / count;
+                    float cardH = outerPill.height() - Ui.dpf(14);
+                    for (int i = 0; i < count; i++) {
+                        OvTarget t = ovTargets.get(i);
+                        boolean hot = (ovDragActive && i == ovHoverIdx) || (ovEatActive && Math.abs(t.hit.centerX() - ovSuckTargetX) < Ui.dpf(8));
+                        float sc = hot ? 1.04f : 1f;
+                        float cx = innerLeft + i * (cardW + gap) + cardW / 2f;
+                        float cy = outerPill.centerY();
+                        float hw = (cardW * sc) / 2f;
+                        float hh = (cardH * sc) / 2f;
+                        t.hit.set(cx - hw, cy - hh, cx + hw, cy + hh);
+
+                        ovPaint.setColor(Ui.alpha(hot ? Ui.ACCENT : 0xFFFFFFFF, (hot ? 0.34f : 0.12f) * innerAlpha));
+                        c.drawRoundRect(t.hit, cardH / 2f, cardH / 2f, ovPaint);
+                        ovPaint.setStyle(Paint.Style.STROKE);
+                        ovPaint.setStrokeWidth(Ui.dpf(hot ? 1.6f : 0.8f));
+                        ovPaint.setColor(Ui.alpha(hot ? Ui.ACCENT : 0xFFFFFFFF, (hot ? 0.95f : 0.20f) * innerAlpha));
+                        c.drawRoundRect(t.hit, cardH / 2f, cardH / 2f, ovPaint);
+                        ovPaint.setStyle(Paint.Style.FILL);
+
+                        Icons.draw(c, t.icon, t.hit.left + Ui.dpf(22), t.hit.centerY(), Ui.dpf(19), Ui.alpha(hot ? 0xFFFFFFFF : Ui.ACCENT, innerAlpha));
+                        float maxTw = Math.max(Ui.dpf(20), t.hit.width() - Ui.dpf(46));
+                        String l1 = android.text.TextUtils.ellipsize(t.label, ovTextMeasure, maxTw, android.text.TextUtils.TruncateAt.END).toString();
+                        String l2 = android.text.TextUtils.ellipsize(t.sub, ovSubMeasure, maxTw, android.text.TextUtils.TruncateAt.END).toString();
+                        ovTextPaint.setAlpha((int) (255 * innerAlpha));
+                        ovSubPaint.setAlpha((int) (198 * innerAlpha));
+                        c.drawText(l1, t.hit.left + Ui.dpf(38), t.hit.centerY() - Ui.dpf(2), ovTextPaint);
+                        c.drawText(l2, t.hit.left + Ui.dpf(38), t.hit.centerY() + Ui.dpf(14), ovSubPaint);
+                    }
                 }
             }
         }
@@ -2770,7 +2946,7 @@ final class NowPlaying extends FrameLayout {
                 if (vt != null) vt.recycle();
                 vt = VelocityTracker.obtain();
                 vt.addMovement(e);
-                if (openP > 0.95f && panel == 0 && art.contains(downX, downY) && OverrideService.enabled(getContext()) && !Player.local()) {
+                if (openP > 0.95f && (panel == 0 || wide) && art.contains(downX, downY) && OverrideService.enabled(getContext()) && !Player.local()) {
                     postDelayed(ovLongPressRun, 320L);
                 }
                 return false;
@@ -2779,7 +2955,7 @@ final class NowPlaying extends FrameLayout {
                 if (vt != null) vt.addMovement(e);
                 float dy = e.getY() - downY, dx = e.getX() - downX;
                 if (Math.hypot(dx, dy) > slop) removeCallbacks(ovLongPressRun);
-                boolean inPanel = panel != 0 && downY > panelRect.top && downY < panelRect.bottom;
+                boolean inPanel = panel != 0 && panelRect.contains(downX, downY);
                 if (!dragging && !seek.scrubbing && !inPanel && dy > slop * 1.5f && dy > Math.abs(dx) * 1.3f && openP > 0.95f) {
                     dragging = true;
                     downY = e.getY();

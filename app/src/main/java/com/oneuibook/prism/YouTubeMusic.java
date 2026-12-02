@@ -1989,6 +1989,18 @@ final class YouTubeMusic {
         return sb.toString();
     }
 
+    static void wakeForBackground() {
+        wantPlaying = true;
+        preservePlayUntilMs = SystemClock.elapsedRealtime() + 15_000L;
+        ensureWeb();
+        if (web != null) {
+            try {
+                web.onResume();
+                web.resumeTimers();
+            } catch (Throwable ignored) {}
+        }
+    }
+
     /** Re-attaches an already running YTM WebView into a newly created Activity (survives rotation / fold / unfold). */
     static void attachWeb(Activity a, ViewGroup root) {
         if (web == null || a == null || root == null) return;

@@ -1619,7 +1619,7 @@
     wrap.appendChild(gApp);
 
     var gInfo = makeGroup('');
-    gInfo.appendChild(makeNavRow('info', '정보', '9.5 A1A3', function () { window.App.pushView('settings_sub', { key: 'about' }); }));
+    gInfo.appendChild(makeNavRow('info', '정보', (window.Bridge.info && window.Bridge.info.version) || '9.5 A1A7', function () { window.App.pushView('settings_sub', { key: 'about' }); }));
     wrap.appendChild(gInfo);
 
     container.appendChild(wrap);
@@ -1873,6 +1873,10 @@
         p.overrideEnabled = v; window.Bridge.savePrefs();
         if (window.Player && window.Player.syncOverrideConfig) window.Player.syncOverrideConfig();
       }));
+      gOv.appendChild(makeToggleRow('chevronUp', '백그라운드(트레이) 오버라이드 자동 열기', '창을 닫아도 트레이에서 대기하며 다른 기기에서 오버라이드를 보내면 자동으로 앱을 열고 재생합니다', !!p.overrideBgOpen, function (v) {
+        p.overrideBgOpen = v; window.Bridge.savePrefs();
+        window.Bridge.invoke('override.setBgPolicy', { enabled: v }).catch(function () {});
+      }));
       var ovHostsWrap = document.createElement('div');
       ovHostsWrap.className = 'set-input-row';
       ovHostsWrap.innerHTML = '<div class="oneui-row no-icon"><div class="oneui-row-left"><div class="oneui-row-title">직접 연결 / Tailscale / VPN IP</div><div class="oneui-row-sub">동일 망 외에도 Tailscale(100.x) · VPN IP를 자동/수동 탐색합니다</div></div></div>'
@@ -2100,7 +2104,7 @@
 
     // ------------------------------------------------------------ 11. 정보 (AboutPage)
     } else {
-      var curVer = (window.Bridge.info && window.Bridge.info.version) || '9.5 A1A5';
+      var curVer = (window.Bridge.info && window.Bridge.info.version) || '9.5 A1A7';
       var gAb = makeGroup('');
       gAb.appendChild(makeSimpleRow('info', '버전', '', curVer));
       gAb.appendChild(makeSimpleRow('music', '음악 서비스', '', 'Spotify · YouTube Music · 내 기기 음악'));

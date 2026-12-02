@@ -531,4 +531,16 @@
     <string name="lyrics_check_plain">チェック完了 · 通常歌詞 %1$d行%2$s</string>
     <string name="lyrics_check_empty">歌詞が空です · テンプレート取得または直接入力してください</string>
     <string name="override_sent_to">%1$sへ送信</string>
+    <string name="override_received_from">%1$sから引き継ぎ</string>
+    <string name="override_bg_open">バックグラウンド・終了時の自動起動</string>
+    <string name="override_bg_open_sub">バックグラウンドで受信待機し、オーバーライド受信時に Prism を自動で開いて再生します。</string>
+    <string name="override_bg_prompt_title">バックグラウンドオーバーライド自動起動</string>
+    <string name="override_bg_prompt_msg">Prism が閉じている時やバックグラウンド時でも、他端末からのオーバーライド受信で自動的にアプリを開いて再生しますか？設定からいつでもオフにできます。</string>
+    <string name="override_bg_prompt_allow">許可してオンにする</string>
+    <string name="override_bg_prompt_later">使わない</string>
+    <string name="override_bg_perm_status">バックグラウンド・オーバーレイ権限</string>
+    <string name="override_bg_perm_ok">許可済み · 自動起動に対応</string>
+    <string name="override_bg_perm_needed">タップして他のアプリの上に表示 / バッテリー制限を解除</string>
+    <string name="override_cd_pull_hint">%1$s で再生中 · タップしてこの端末へオーバーライド</string>
+    <string name="override_pull_requested">%1$s から再生を引き継いでいます…</string>
 </resources>

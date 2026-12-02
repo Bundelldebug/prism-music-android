@@ -26,10 +26,12 @@ namespace PrismPC
 
         static readonly object Sync = new object();
         static string deviceId = "";
-        static string deviceName = Environment.MachineName;
+        static string deviceName = DeviceNames.GetLocalOfficialName();
         static bool enabled = false;
         static string activeSource = "";
         static bool activePlaying = false;
+        static string activeTrackId = "";
+        static long lastSnapshotBeaconMs = 0;
         static string customHostsRaw = "";
         static readonly List<string> CustomHosts = new List<string>();
         static readonly List<string> TailscaleCache = new List<string>();
@@ -57,6 +59,13 @@ namespace PrismPC
             public string Source;
             public bool Playing;
             public string Version;
+            public string TrackId;
+            public string TrackTitle;
+            public string TrackArtist;
+            public string TrackArt;
+            public long PosMs;
+            public long DurMs;
+            public bool Streamable;
             public long LastSeenMs;
         }
 
@@ -75,6 +84,7 @@ namespace PrismPC
         public static Action<List<Dictionary<string, object>>> OnPeersChanged;
         public static Action<Dictionary<string, object>> OnIncomingOverride;
         public static Action<Dictionary<string, object>> OnRemoteControl;
+        public static Action<Dictionary<string, object>> OnPullRequest;
 
         static long NowMs()
         {
@@ -235,7 +245,8 @@ namespace PrismPC
             lock (Sync)
             {
                 enabled = isEnabled;
-                if (!string.IsNullOrEmpty(devName)) deviceName = devName.Trim();
+                string official = DeviceNames.GetLocalOfficialName();
+                deviceName = !string.IsNullOrEmpty(official) ? official : (!string.IsNullOrEmpty(devName) ? devName.Trim() : Environment.MachineName);
                 activeSource = src ?? "";
                 activePlaying = playing;
                 if (customHosts != null)
@@ -273,11 +284,56 @@ namespace PrismPC
 
         public static void UpdateSnapshot(Dictionary<string, object> snap)
         {
+            bool changed;
             lock (Sync)
             {
+                bool prevPlaying = activePlaying;
+                string prevTid = activeTrackId;
                 lastSnapshot = snap ?? new Dictionary<string, object>();
                 activeSource = Json.Str(lastSnapshot, "source");
                 activePlaying = Json.Bool(lastSnapshot, "playing");
+                Dictionary<string, object> tr = Json.Obj(lastSnapshot, "track");
+                activeTrackId = tr != null ? Json.Str(tr, "id", Json.Str(tr, "uri")) : "";
+                changed = (prevPlaying != activePlaying) || (prevTid != activeTrackId);
+            }
+            long now = NowMs();
+            if (running && (changed || now - lastSnapshotBeaconMs > 1800))
+            {
+                lastSnapshotBeaconMs = now;
+                ThreadPool.QueueUserWorkItem(delegate { SendBeacon(); });
+            }
+        }
+
+        static string Trunc(string s, int max)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.Length <= max ? s : s.Substring(0, max);
+        }
+
+        static void AppendTrackSummary(Dictionary<string, object> dst, Dictionary<string, object> snap)
+        {
+            if (dst == null || snap == null) return;
+            string src = Json.Str(snap, "source");
+            bool stream = (src == "spotify" || src == "ytm");
+            dst["st"] = stream;
+            Dictionary<string, object> tr = Json.Obj(snap, "track");
+            if (tr != null && stream)
+            {
+                dst["tid"] = Trunc(Json.Str(tr, "id", Json.Str(tr, "uri")), 64);
+                dst["title"] = Trunc(Json.Str(tr, "title", Json.Str(tr, "name")), 60);
+                dst["artist"] = Trunc(Json.Str(tr, "artist"), 48);
+                dst["art"] = Trunc(Json.Str(tr, "art"), 260);
+                dst["posMs"] = Math.Max(0L, Json.Long(snap, "positionMs"));
+                dst["durMs"] = Math.Max(0L, Json.Long(tr, "duration"));
+            }
+            else
+            {
+                dst["tid"] = "";
+                dst["title"] = "";
+                dst["artist"] = "";
+                dst["art"] = "";
+                dst["posMs"] = 0L;
+                dst["durMs"] = 0L;
             }
         }
 
@@ -331,7 +387,14 @@ namespace PrismPC
                         { "acctTag", p.MatchTag },
                         { "source", p.Source },
                         { "playing", p.Playing },
-                        { "version", p.Version }
+                        { "version", p.Version },
+                        { "streamable", p.Streamable },
+                        { "trackId", p.TrackId ?? "" },
+                        { "trackTitle", p.TrackTitle ?? "" },
+                        { "trackArtist", p.TrackArtist ?? "" },
+                        { "trackArt", p.TrackArt ?? "" },
+                        { "posMs", p.PosMs },
+                        { "durMs", p.DurMs }
                     });
                 }
             }
@@ -555,9 +618,19 @@ namespace PrismPC
         }
 
         static void UpsertPeer(string pid, string nm, string plat, string ff, string primaryHost, int pPort,
-            string matchTag, string src, bool pl, string ver, ArrayList ipsArr)
+            string matchTag, string src, bool pl, string ver, ArrayList ipsArr, Dictionary<string, object> meta)
         {
             if (string.IsNullOrEmpty(pid) || pid == deviceId || pPort <= 0 || pPort > 65535) return;
+            string resolved = DeviceNames.ResolveFriendlyName(nm);
+            if (string.IsNullOrEmpty(resolved)) resolved = string.IsNullOrEmpty(nm) ? "Prism" : nm;
+            string tid = meta != null ? Json.Str(meta, "tid") : "";
+            string tTitle = meta != null ? Json.Str(meta, "title") : "";
+            string tArtist = meta != null ? Json.Str(meta, "artist") : "";
+            string tArt = meta != null ? Json.Str(meta, "art") : "";
+            long posMs = meta != null ? Math.Max(0L, Json.Long(meta, "posMs")) : 0L;
+            long durMs = meta != null ? Math.Max(0L, Json.Long(meta, "durMs")) : 0L;
+            bool streamable = meta != null && Json.Bool(meta, "st", src == "spotify" || src == "ytm");
+
             bool changed = false;
             lock (Sync)
             {
@@ -568,10 +641,11 @@ namespace PrismPC
                     Peers[pid] = existing;
                     changed = true;
                 }
-                if (existing.Name != nm || existing.Host != primaryHost || existing.Port != pPort || existing.Source != src || existing.Playing != pl
+                if (existing.Name != resolved || existing.Host != primaryHost || existing.Port != pPort || existing.Source != src || existing.Playing != pl
+                    || existing.Streamable != streamable || existing.TrackId != tid || existing.TrackArt != tArt
                     || (!string.IsNullOrEmpty(ff) && existing.FormFactor != ff))
                     changed = true;
-                existing.Name = nm;
+                existing.Name = resolved;
                 existing.Platform = plat;
                 if (!string.IsNullOrEmpty(ff)) existing.FormFactor = ff;
                 existing.Host = primaryHost;
@@ -579,6 +653,13 @@ namespace PrismPC
                 existing.MatchTag = matchTag;
                 existing.Source = src;
                 existing.Playing = pl;
+                existing.Streamable = streamable;
+                existing.TrackId = tid;
+                existing.TrackTitle = tTitle;
+                existing.TrackArtist = tArtist;
+                existing.TrackArt = tArt;
+                existing.PosMs = posMs;
+                existing.DurMs = durMs;
                 existing.Version = ver;
                 existing.LastSeenMs = NowMs();
                 if (!string.IsNullOrEmpty(primaryHost) && !existing.Hosts.Contains(primaryHost)) existing.Hosts.Insert(0, primaryHost);
@@ -695,7 +776,8 @@ namespace PrismPC
                                                 Json.Str(dec, "src"),
                                                 Json.Bool(dec, "playing"),
                                                 Json.Str(dec, "ver"),
-                                                Json.Arr(dec, "ips")
+                                                Json.Arr(dec, "ips"),
+                                                dec
                                             );
                                         }
                                     }
@@ -717,6 +799,7 @@ namespace PrismPC
             List<string> tags;
             string nm, src;
             bool pl;
+            Dictionary<string, object> snapCopy;
             lock (Sync)
             {
                 if (!enabled || KeysByTag.Count == 0) return;
@@ -724,8 +807,9 @@ namespace PrismPC
                 nm = deviceName;
                 src = activeSource;
                 pl = activePlaying;
+                snapCopy = lastSnapshot;
             }
-            string json = Json.Stringify(new Dictionary<string, object>
+            Dictionary<string, object> pkt = new Dictionary<string, object>
             {
                 { "t", "b" },
                 { "id", deviceId },
@@ -738,8 +822,15 @@ namespace PrismPC
                 { "src", src },
                 { "playing", pl },
                 { "ver", AppInfo.Version }
-            });
+            };
+            AppendTrackSummary(pkt, snapCopy);
+            string json = Json.Stringify(pkt);
             byte[] bytes = Encoding.UTF8.GetBytes(json);
+            if (bytes.Length > 1400)
+            {
+                pkt.Remove("art");
+                bytes = Encoding.UTF8.GetBytes(Json.Stringify(pkt));
+            }
             if (bytes.Length <= 1400) BroadcastUdp(bytes);
         }
 
@@ -844,7 +935,8 @@ namespace PrismPC
                         Json.Str(msg, "src"),
                         Json.Bool(msg, "playing"),
                         Json.Str(msg, "ver"),
-                        Json.Arr(msg, "ips")
+                        Json.Arr(msg, "ips"),
+                        msg
                     );
                 }
                 catch
@@ -948,6 +1040,29 @@ namespace PrismPC
                         Action<Dictionary<string, object>> cb = OnIncomingOverride;
                         if (cb != null) cb(fwd);
                     }
+                    else if (cmd == "pull_override")
+                    {
+                        string sh = ((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString();
+                        Dictionary<string, object> fwd = new Dictionary<string, object>(msg);
+                        fwd["senderHost"] = sh;
+                        fwd["acctTag"] = dk.Tag;
+                        UpsertPeer(
+                            Json.Str(msg, "senderId"),
+                            Json.Str(msg, "senderName", "Prism"),
+                            Json.Str(msg, "senderPlatform", "android"),
+                            Json.Str(msg, "ff", ""),
+                            sh,
+                            Json.Int(msg, "senderPort", DefaultTcpPort),
+                            dk.Tag,
+                            Json.Str(msg, "src"),
+                            false,
+                            Json.Str(msg, "ver"),
+                            Json.Arr(msg, "ips"),
+                            msg
+                        );
+                        Action<Dictionary<string, object>> pcb = OnPullRequest;
+                        if (pcb != null) pcb(fwd);
+                    }
                     else if (cmd == "hello")
                     {
                         resp["port"] = tcpPort;
@@ -956,6 +1071,7 @@ namespace PrismPC
                         resp["src"] = activeSource;
                         resp["playing"] = activePlaying;
                         resp["ver"] = AppInfo.Version;
+                        lock (Sync) { AppendTrackSummary(resp, lastSnapshot); }
                         string sh = ((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString();
                         UpsertPeer(
                             Json.Str(msg, "senderId"),
@@ -968,7 +1084,8 @@ namespace PrismPC
                             Json.Str(msg, "src"),
                             Json.Bool(msg, "playing"),
                             Json.Str(msg, "ver"),
-                            Json.Arr(msg, "ips")
+                            Json.Arr(msg, "ips"),
+                            msg
                         );
                     }
                     else if (cmd == "control")
@@ -1066,6 +1183,18 @@ namespace PrismPC
                 }
             }
             throw new ApiException(lastErr != null ? lastErr.Message : "대상 기기에 연결하지 못했어요");
+        }
+
+        public static Dictionary<string, object> RequestPull(string host, int port, string acctTag)
+        {
+            Dictionary<string, object> payload = new Dictionary<string, object>
+            {
+                { "cmd", "pull_override" },
+                { "ff", "pc" },
+                { "ips", GetLocalIpv4s() },
+                { "ver", AppInfo.Version }
+            };
+            return SendPayload(host, port, acctTag, payload);
         }
     }
 }

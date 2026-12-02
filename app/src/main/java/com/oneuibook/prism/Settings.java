@@ -662,11 +662,22 @@ final class Settings {
             content.addView(fx, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.media_notif_source_icon_note)));
             Widgets.Group ovG = new Widgets.Group(m, m.getString(R.string.override_group));
-            toggleRow(ovG, Icons.OVERRIDE, m.getString(R.string.override_title), OverrideService.PREF_ENABLED, true, m::syncOverride);
+            toggleRow(ovG, Icons.OVERRIDE, m.getString(R.string.override_title), OverrideService.PREF_ENABLED, true, () -> {
+                m.syncOverride();
+                OverrideKeepAliveService.sync(m);
+            });
+            toggleRow(ovG, Icons.CHEVRON_UP, m.getString(R.string.override_bg_open), OverrideService.PREF_BG_OPEN, false, () -> {
+                if (OverrideService.bgOpenEnabled(m)) m.requestBgOverridePermissions();
+                OverrideKeepAliveService.sync(m);
+            });
+            boolean permOk = android.provider.Settings.canDrawOverlays(m);
+            ovG.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.override_bg_perm_status),
+                    m.getString(permOk ? R.string.override_bg_perm_ok : R.string.override_bg_perm_needed), true, v -> m.requestBgOverridePermissions());
             String curHosts = OverrideService.getCustomHosts(m);
             ovG.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.override_custom_hosts),
                     curHosts.isEmpty() ? m.getString(R.string.not_set) : curHosts, true, v -> promptOverrideHosts(m));
             content.addView(ovG, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.override_bg_open_sub)));
             content.addView(Widgets.caption(m, m.getString(R.string.override_note)));
             Widgets.Group aodG = new Widgets.Group(m, m.getString(R.string.aod_title));
             aodG.row(Icons.AOD, Ui.ACCENT, m.getString(R.string.aod_open), null, true, v -> m.openAod());

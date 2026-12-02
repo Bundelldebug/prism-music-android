@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1A6";
+    static final String VERSION = "9.5 A1A7";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -39,7 +39,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     NowPlaying np;
     AodOverlay aod;
     OverrideOverlay overrideFx;
-    private static MainActivity activeInstance;
+    static volatile MainActivity activeInstance;
+    static volatile boolean isForeground;
     private final NavStack[] tabs = new NavStack[4];
     private int tab;
     private Pages.SearchPage searchPage;
@@ -324,15 +325,56 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     @Override protected void onResume() {
         super.onResume();
         activeInstance = this;
+        isForeground = true;
         Player.activity = this;
         Player.start(this);
         root.post(() -> {
             if (isFinishing() || isDestroyed()) return;
             syncAutoAodReceiver();
             syncOverride();
+            OverrideKeepAliveService.sync(this);
             YouTubeMusic.refreshAccountHandle(this, this::syncOverride);
             PrismWidget.refreshAll(this);
+            JSONObject pendingOv = OverrideService.consumePendingOverride();
+            if (pendingOv != null) {
+                Player.handleIncomingOverride(MainActivity.this, MainActivity.this, pendingOv, true);
+            }
+            promptBgOverrideOnce();
         });
+    }
+
+    private void promptBgOverrideOnce() {
+        if ("robolectric".equals(android.os.Build.FINGERPRINT)) return;
+        SharedPreferences p = prefs(this);
+        if (p.getBoolean(OverrideService.PREF_BG_PROMPTED, false)) return;
+        p.edit().putBoolean(OverrideService.PREF_BG_PROMPTED, true).apply();
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.override_bg_prompt_title)
+                .setMessage(R.string.override_bg_prompt_msg)
+                .setPositiveButton(R.string.override_bg_prompt_allow, (d, w) -> {
+                    OverrideService.setBgOpenEnabled(this, true);
+                    requestBgOverridePermissions();
+                })
+                .setNegativeButton(R.string.override_bg_prompt_later, (d, w) -> OverrideService.setBgOpenEnabled(this, false))
+                .show();
+    }
+
+    void requestBgOverridePermissions() {
+        if ("robolectric".equals(android.os.Build.FINGERPRINT)) return;
+        try {
+            if (!android.provider.Settings.canDrawOverlays(this)) {
+                Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+                return;
+            }
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                Intent i = new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+            }
+        } catch (Throwable ignored) {}
     }
 
     static void syncOverrideGlobal() {
@@ -342,19 +384,26 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     void syncOverride() {
         OverrideService.setListener(new OverrideService.Listener() {
-            @Override public void onPeersChanged(List<OverrideService.Peer> peers) {}
+            @Override public void onPeersChanged(List<OverrideService.Peer> peers) {
+                if (dock != null) dock.onOverridePeersChanged();
+            }
             @Override public void onIncomingOverride(JSONObject msg) {
                 Player.handleIncomingOverride(MainActivity.this, msg);
             }
             @Override public void onRemoteControl(JSONObject msg) {
                 Player.handleRemoteControl(MainActivity.this, msg);
             }
+            @Override public void onPullRequest(JSONObject msg) {
+                Player.handlePullRequest(MainActivity.this, msg);
+            }
         });
         OverrideService.syncConfig(this);
+        if (dock != null) dock.onOverridePeersChanged();
     }
 
     @Override protected void onPause() {
         super.onPause();
+        isForeground = false;
         boolean keepAutoAod = aod != null && aod.isAutoLockActive();
         if (!keepAutoAod && aod != null && aod.isOpen()) aod.closeImmediate();
         if (!keepAutoAod && autoAodRxRegistered) {
@@ -375,6 +424,18 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     private void handleIntent(Intent i) {
         if (i == null) return;
+        String ovJson = i.getStringExtra("override_payload");
+        if (ovJson != null && !ovJson.isEmpty()) {
+            i.removeExtra("override_payload");
+            OverrideService.consumePendingOverride();
+            try {
+                final JSONObject msg = new JSONObject(ovJson);
+                if (root != null) {
+                    root.post(() -> Player.handleIncomingOverride(MainActivity.this, MainActivity.this, msg, true));
+                }
+            } catch (Throwable ignored) {}
+            return;
+        }
         if (i.getBooleanExtra("open_queue", false)) {
             if (Player.track != null && np != null) root.post(() -> np.openPanel(2));
             return;
@@ -796,6 +857,16 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         }
     }
 
+    @Override public void onPullRemoteOverride(OverrideService.Peer peer) {
+        if (peer == null) return;
+        String name = DeviceNames.resolve(this, peer.name, "");
+        if (name.isEmpty()) name = peer.name == null ? "Prism" : peer.name;
+        Toast.makeText(this, getString(R.string.override_pull_requested, name), Toast.LENGTH_SHORT).show();
+        OverrideService.requestPullOverride(peer, (ok, resp, err) -> {
+            if (!ok) Toast.makeText(this, R.string.override_failed, Toast.LENGTH_SHORT).show();
+        });
+    }
+
     @Override public void onBack() { onBackPressed(); }
 
     /** Starts the in-app Spotify player, or asks to reconnect once if the old login lacks "streaming". */
@@ -818,7 +889,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         }
         if (Player.activity == this) Player.activity = null;
         if (activeInstance == this) activeInstance = null;
-        if (isFinishing()) OverrideService.stop();
+        isForeground = false;
+        if (isFinishing() && !OverrideService.bgOpenEnabled(this)) OverrideService.stop();
         if (isFinishing() && !Player.playing) NpuAudio.release();
         // closing the app (Recents swipe / back) while Spotify plays in-app: the player keeps running in this process
         // under the media service, like any music app. Paused, or a re-creation: just let go of this window.

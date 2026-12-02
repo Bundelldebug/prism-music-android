@@ -37,34 +37,44 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / 셰이�
 <td width="50%"><img src="docs/images/pc-player.png" alt="프리즘 Windows PC 펼친 재생 화면"></td>
 </tr>
 <tr>
-<td align="center">Windows PC 메인 화면 · Spotify 시작 강조색 (9.5 A1A6)</td>
+<td align="center">Windows PC 메인 화면 · Spotify 시작 강조색 (9.5 A1A7)</td>
 <td align="center">Windows PC 재생 화면 · Ultra / Hi-Res+ · 새로고침 버튼</td>
 </tr>
 </table>
 
 </div>
 
-> 위 Android 다섯 화면은 실기기 촬영 화면이며, 아래 `9.5 A1A6` 신규 기능 이미지는 Windows PC `Prism.exe` (`9.5 A1A6`) DevTools E2E 검증 캡처입니다. 서로 다른 두 실기기 간 물리 네트워크/VPN 오버라이드 전송, 실기기 유선·블루투스 출력 및 실계정 스트리밍 재생, 실기기 설정 → 홈 프레임 전환 체감, 나무위키 직접 네트워크 요청은 실기기 환경에서 직접 확인하지 못했습니다.
+> 위 Android 다섯 화면은 실기기 촬영 화면이며, `9.5 A1A4`–`9.5 A1A7` 신규 기능은 Android Robolectric(`PrismUiTest`, 24개 테스트)과 Windows PC `Prism.exe` (`9.5 A1A7`) Chromium DevTools E2E로 검증했습니다. 서로 다른 두 실기기 간 물리 네트워크/VPN 오버라이드 전송, 백그라운드/종료 상태 실기기 자동 실행, 실기기 유선·블루투스 출력 및 실계정 스트리밍 재생은 실기기 환경에서 직접 확인하지 못했습니다.
 
 ## 차례
 
-[9.5 A1A6 주요 변경 사항](#95-a1a6-주요-변경-사항) · [주요 기능](#주요-기능) · [홈 화면 위젯](#홈-화면-위젯-android) · [설치](#설치) · [음악 서비스 연결](#음악-서비스-연결) · [개인정보와 보안](#개인정보와-보안) · [빌드](#빌드)
+[9.5 A1A7 주요 변경 사항](#95-a1a7-주요-변경-사항) · [주요 기능](#주요-기능) · [홈 화면 위젯](#홈-화면-위젯-android) · [설치](#설치) · [음악 서비스 연결](#음악-서비스-연결) · [개인정보와 보안](#개인정보와-보안) · [빌드](#빌드)
 
-## 9.5 A1A6 주요 변경 사항
+## 9.5 A1A7 주요 변경 사항
 
-- **곡별 로컬 가사 저장 & 외부 가사 템플릿 편집기 (PC · Android 공통)**:
-  - 곡마다 LRC·단어 싱크·일반 텍스트(`원문 || 번역` 포함) 로컬 가사를 영구 저장하고 온라인/캐시보다 최우선으로 불러옵니다.
-  - **나무위키**(직접 URL 입력 포함) · **LRCLIB** · **NetEase** · **QQ** · **Kugou** · 현재 가사에서 편집 가능한 템플릿을 가져오거나 `.lrc`/`.txt` 파일을 불러와 형식·줄 수 검사 결과를 즉시 확인하고 수정 후 저장할 수 있습니다.
-- **오버라이드(Override) 빨려들어가기 애니메이션 · 안정성 · 보낸 기기 대기 복귀 (PC · Android 공통)**:
-  - 피어 유지 시간 상향(35초 TTL), 병렬 직접 탐색, 기본 포트(`48393`) 재시도, 전역 일시정지 대신 로컬 재생기만 중단하고 `position_ms`/`seekSec`을 정확히 전달하도록 수정했습니다.
-  - 앨범 아트를 대상 기기 카드로 끌어 놓으면 앨범 아트가 해당 기기 카드로 빨려들어가는 애니메이션과 함께 기존 앨범 아트 자리에 대상 기기 아이콘과 **`<기기명>으로 보냄`** 상태가 표시되며, 직후 보낸 기기의 펼친 플레이어와 하단 미니 바가 닫혀 비재생 상태로 전환됩니다.
-- **기기 형태별 전용 아이콘 (PC · Android 공통)**:
-  - 오버라이드 목록·Spotify Connect 기기 목록·대상 표시에서 바형 **휴대폰**, 좌우 힌지가 구분된 **폴더블**, **태블릿**, **PC** 전용 아이콘을 표시합니다(`pc-override-suck.png`).
-- **PC 시작 강조색 수정 & Android 탭 전환 최적화**:
-  - Windows PC가 Spotify 소스로 시작할 때 첫 클릭 전부터 설정된 강조색이 즉시 적용됩니다(`pc-home.png`).
-  - Android에서 한 번 연 탭을 파괴하거나 `View.GONE`으로 숨기지 않고 `View.INVISIBLE` + GPU 하드웨어 레이어(`.withLayer()`) 전환, 더티 리빌드/`onResume()` 동기화 지연 실행, `SimpleDateFormat` 재사용 및 `NowPlaying` 드로잉 버퍼 재사용으로 비주얼 손실 없이 설정 → 홈 복귀 버벅임을 개선했습니다.
+- **공식 제품명 표시 & `Prism (...)` 중복 기기 필터링 (PC · Android 공통)**:
+  - 오버라이드 및 Spotify Connect 대상 목록에서 프리즘 내부 SDK 그림자 기기(`Prism (...)`, `Prism PC (...)`)를 제외해 프리즘 기기 간 전환이 전용 암호화 채널로만 정확하게 동작합니다.
+  - 삼성 갤럭시(스마트폰·태블릿·갤럭시 북), Xiaomi/Redmi/POCO, Lenovo, Motorola, Honor, Oppo, OnePlus, Vivo, iQOO, LG 그램/울트라PC, HP, ASUS, MSI, Acer의 모델 코드를 공식 제품명으로 변환해 표시합니다(예: `SM-S948N` &rarr; `갤럭시 S26 울트라`, `16Z90S` &rarr; `LG 그램 16`).
+- **리퀴드 글래스 알약 오버라이드 모션 & 가사/대기열 분할 드래그 (PC · Android 공통)**:
+  - 폴더블 펼침·태블릿·PC에서 가사나 대기열 패널이 열려 있는 상태에서도 앨범 커버 롱프레스 드래그 오버라이드가 동작합니다(`pc-override-pill-hover.png`).
+  - 커버를 꾹 누르면 테두리 컬러 웨이브가 퍼지고 상단 중앙에서 물방울 형태로 떨어진 리퀴드 글래스 알약이 기기 선택 바가 되며, 커버를 올리면 작아지며 알약이 강조 색상으로 빛나고 손을 떼면 커버를 삼킨 채 중앙 상단으로 올라갑니다.
+- **수신 기기 팝업 애니메이션 & 백그라운드 자동 열기 정책 (PC · Android 공통)**:
+  - 오버라이드를 받으면 수신 기기에서도 아래에서 위로 튀어 오르는 글래스 팝업 애니메이션과 함께 재생 화면이 열리며, 첫 실행 시 백그라운드 자동 열기 권한/정책을 묻고 설정에서 언제든 끄고 켤 수 있습니다(`OverrideKeepAliveService` / Windows 트레이 대기).
+- **원격 재생 중 기기 원형 리퀴드 글래스 CD 커버 알약 (PC · Android 공통)**:
+  - 같은 계정의 다른 프리즘 기기가 음악을 재생 중일 때 대기 기기의 하단 왼쪽에는 회전하는 원형 CD 커버 글래스 알약이 표시되며(`pc-remote-cd.png`), 클릭/탭 한 번으로 현재 기기로 즉시 오버라이드를 당겨옵니다. 모든 기기가 일시정지되거나 연결 기기가 1대뿐이면 평소처럼 멈춘 상태의 미니 바로 복귀합니다.
+- **PC 오디오 기기 아이콘 완전 이식 & UI 계단 현상 제거 (PC)**:
+  - 모바일에 있던 갤럭시 버즈 전 시리즈·Sony WH/WF/LinkBuds·Bose·Sennheiser·Huawei·Nothing·Pixel Buds·Marshall·Beats·JBL·AKG·B&amp;O·B&amp;W·OnePlus·OPPO·vivo 전용 아이콘을 PC 버전에 1:1 이식했습니다.
+  - `mask-composite: xor` 테두리의 HiDPI 계단 현상을 안티앨리어싱 림/하이라이트로 교체하고 리퀴드 글래스 굴절 맵 해상도(`maxSide = 480`, DPR 대응)를 상향했습니다.
 
 <table>
+<tr>
+<td width="50%"><img src="docs/images/pc-override-pill-hover.png" alt="프리즘 PC 가사 열림 상태에서 리퀴드 글래스 알약 드래그"></td>
+<td width="50%"><img src="docs/images/pc-remote-cd.png" alt="프리즘 PC 원격 재생 중 원형 리퀴드 글래스 CD 알약"></td>
+</tr>
+<tr>
+<td align="center">가사 열림 상태에서 커버 컬러 웨이브 &amp; 리퀴드 글래스 알약 드래그 (9.5 A1A7 PC)</td>
+<td align="center">다른 기기 재생 중 좌하단 회전 CD 커버 원터치 이어받기 알약 (9.5 A1A7 PC)</td>
+</tr>
 <tr>
 <td width="50%"><img src="docs/images/pc-lyrics-editor.png" alt="프리즘 PC 로컬 가사 및 템플릿 편집기"></td>
 <td width="50%"><img src="docs/images/pc-override-suck.png" alt="프리즘 PC 오버라이드 빨려들어가기 및 폴더블 아이콘"></td>

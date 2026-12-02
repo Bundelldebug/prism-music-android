@@ -832,6 +832,40 @@
     bindWindowResize();
   }
 
+  function maybePromptOverrideBgPolicy() {
+    var p = window.Bridge && window.Bridge.prefs;
+    if (!p || p.overrideEnabled === false || p.overrideBgPrompted) return;
+    if (navigator.webdriver || window.__PRISM_TEST__) return;
+    p.overrideBgPrompted = true;
+    window.Bridge.savePrefs();
+    setTimeout(function () {
+      window.Glass.sheet('백그라운드 오버라이드 자동 열기', function (body, close) {
+        var msg = document.createElement('div');
+        msg.style.cssText = 'font-size:14px;line-height:1.58;color:var(--fg);padding:4px 4px 16px;';
+        msg.textContent = '창을 닫아도 시스템 트레이에서 프리즘을 유지해 다른 기기에서 오버라이드를 보내면 즉시 앱을 열고 재생을 시작할까요? 설정 > 기기 간 이어듣기에서 언제든 끄고 켤 수 있어요.';
+        body.appendChild(msg);
+
+        var row = document.createElement('div');
+        row.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;';
+        var later = document.createElement('button');
+        later.type = 'button'; later.className = 'pill-btn'; later.textContent = '나중에';
+        later.onclick = function () { close(); };
+        var allow = document.createElement('button');
+        allow.type = 'button'; allow.className = 'pill-btn primary'; allow.textContent = '허용';
+        allow.onclick = function () {
+          p.overrideBgOpen = true;
+          window.Bridge.savePrefs();
+          window.Bridge.invoke('override.setBgPolicy', { enabled: true }).catch(function () {});
+          window.Bridge.toast('백그라운드 오버라이드 자동 열기가 켜졌어요');
+          close();
+        };
+        row.appendChild(later);
+        row.appendChild(allow);
+        body.appendChild(row);
+      });
+    }, 650);
+  }
+
   function bootstrap() {
     Promise.all([
       window.Bridge.initInfo().catch(function () {}),
@@ -846,6 +880,7 @@
       initChromeIcons();
       bindChromeEvents();
       window.Player.init();
+      window.Bridge.invoke('override.setBgPolicy', { enabled: !!window.Bridge.prefs.overrideBgOpen }).catch(function () {});
 
       return Promise.all([
         window.LocalMusic.scan(false).catch(function () {}),
@@ -872,6 +907,7 @@
       renderSidebar();
       syncChromeUI();
       renderCurrent();
+      maybePromptOverrideBgPolicy();
     });
   }
 

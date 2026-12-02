@@ -43,6 +43,8 @@ final class Dock extends FrameLayout {
         default void onSidebar() {}
         /** Tablet music bar's right-hand buttons: {@link #MINI_MORE}, {@link #MINI_LYRICS}, {@link #MINI_QUEUE}. */
         default void onMiniAction(int which, RectF anchor) {}
+        /** Rotating circular CD pill tapped: pull active Override playback from another Prism device. */
+        default void onPullRemoteOverride(OverrideService.Peer peer) {}
     }
 
     static final int MINI_MORE = 0, MINI_LYRICS = 1, MINI_QUEUE = 2;
@@ -99,6 +101,20 @@ final class Dock extends FrameLayout {
     private float artPop = 1f;
     private String artUrl;
 
+    // Remote active-peer rotating CD Liquid Glass pill
+    OverrideService.Peer remoteCdPeer;
+    private float remoteCdShow;
+    private ValueAnimator remoteCdAnim;
+    private float cdAngle;
+    private long cdLastMs;
+    private Bitmap remoteCdBmp;
+    private String remoteCdArtUrl;
+    private final Glass.Surface cdGlass = new Glass.Surface();
+    final RectF cdRect = new RectF();
+    private final android.graphics.Path cdClipPath = new android.graphics.Path();
+    private final Paint cdArtPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Matrix cdArtM = new Matrix();
+
     final EditText field;
     private boolean miniVisible;
     private float miniShow;          // animated 0..1
@@ -106,7 +122,8 @@ final class Dock extends FrameLayout {
 
     // touch
     private static final int T_NONE = 0, T_TAB = 1, T_SEARCH = 2, T_MINI = 3, T_MINI_PLAY = 4, T_MINI_NEXT = 5, T_HOME_CIRCLE = 6,
-            T_MINI_PREV = 7, T_MINI_SHUF = 8, T_MINI_REP = 9, T_SIDE = 10, T_MINI_MORE = 11, T_MINI_LYR = 12, T_MINI_QUEUE = 13;
+            T_MINI_PREV = 7, T_MINI_SHUF = 8, T_MINI_REP = 9, T_SIDE = 10, T_MINI_MORE = 11, T_MINI_LYR = 12, T_MINI_QUEUE = 13,
+            T_REMOTE_CD = 14;
     private int touch = T_NONE;
     private float downX, downY;
     private boolean dragging;
@@ -143,6 +160,14 @@ final class Dock extends FrameLayout {
         miniGlass.chroma = 0f;
         miniGlass.vibrance = 1.7f;
         miniGlass.rim = 0.32f;
+        cdGlass.blurDp = 2.2f;
+        cdGlass.refractDp = 18f;
+        cdGlass.edgeDp = 24f;
+        cdGlass.outerDp = 7f;
+        cdGlass.outerRefractDp = 12f;
+        cdGlass.chroma = 0f;
+        cdGlass.vibrance = 1.65f;
+        cdGlass.rim = 0.45f;
         lensGlass.blur = false;
         lensGlass.refractDp = 22f;
         lensGlass.edgeDp = 28f;
@@ -217,7 +242,10 @@ final class Dock extends FrameLayout {
     boolean animating() {
         return (morphAnim != null && morphAnim.isRunning()) || lensX.running || lift.running || miniPress.running || searchPress.running || barPress.running
                 || (collapseAnim != null && collapseAnim.isRunning()) || (searchAnim != null && searchAnim.isRunning())
-                || (miniShowAnim != null && miniShowAnim.isRunning()) || artPop < 1f;
+                || (miniShowAnim != null && miniShowAnim.isRunning())
+                || (remoteCdAnim != null && remoteCdAnim.isRunning())
+                || (remoteCdShow > 0.01f && remoteCdPeer != null && isShown())
+                || artPop < 1f;
     }
 
     private boolean unifiedG() { return Ui.gStyle && !rail && !tablet; }
@@ -263,7 +291,47 @@ final class Dock extends FrameLayout {
         field.clearFocus();
     }
 
+    void onOverridePeersChanged() {
+        refreshRemoteCdState();
+        invalidate();
+    }
+
+    void refreshRemoteCdState() {
+        OverrideService.Peer p = (!Player.playing && OverrideService.enabled(getContext()))
+                ? OverrideService.activePlayingPeer() : null;
+        boolean wantCd = p != null;
+        boolean wasCd = remoteCdPeer != null;
+        String prevArt = remoteCdArtUrl;
+        remoteCdPeer = p;
+        if (wantCd != wasCd) {
+            if (remoteCdAnim != null) remoteCdAnim.cancel();
+            remoteCdAnim = Ui.animate(remoteCdShow, wantCd ? 1f : 0f, 360, Ui.EMPHASIZED, a -> {
+                remoteCdShow = (float) a.getAnimatedValue();
+                invalidate();
+            });
+            if (wantCd) {
+                cdLastMs = android.os.SystemClock.uptimeMillis();
+                setCollapsed(false);
+            }
+        }
+        String nextArt = p == null ? null : p.trackArt;
+        if (p != null && nextArt != null && !nextArt.isEmpty() && !nextArt.equals(prevArt)) {
+            remoteCdArtUrl = nextArt;
+            Img.load(nextArt, b -> {
+                if (!nextArt.equals(remoteCdArtUrl)) return;
+                remoteCdBmp = b;
+                if (b != null) cdArtPaint.setShader(new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+                invalidate();
+            });
+        } else if (p == null) {
+            remoteCdArtUrl = null;
+            remoteCdBmp = null;
+            cdArtPaint.setShader(null);
+        }
+    }
+
     private void onPlayer() {
+        refreshRemoteCdState();
         boolean vis = Player.track != null;
         if (vis != miniVisible) {
             miniVisible = vis;
@@ -391,6 +459,9 @@ final class Dock extends FrameLayout {
             circle.set(Ui.lerp(left + pw + gap, left, search), top, fr, top + h);
             float mw = Math.min(cw - Ui.dpf(40), Ui.dpf(860)), bottom = bottomY();
             mini.set(cl + (cw - mw) / 2f, bottom - Ui.dpf(56), cl + (cw + mw) / 2f, bottom);
+            float cds = Ui.dpf(56);
+            float cdL = cl + Ui.dpf(20);
+            cdRect.set(cdL, bottom - cds, cdL + cds, bottom);
             return;
         }
         // tablets: keep the bar a comfortable width, centred
@@ -418,6 +489,8 @@ final class Dock extends FrameLayout {
             float miniR = wideRail ? W - m - cs - gap : Ui.lerp(W - m - cs - gap, W - m, search);
             float liftY = (cs + gap) * search;
             mini.set(m, bottom - Ui.dpf(56) - liftY, miniR, bottom - Ui.dpf(2) - liftY);
+            float cds = Ui.dpf(56);
+            cdRect.set(m, bottom - Ui.dpf(2) - liftY - cds, m + cds, bottom - Ui.dpf(2) - liftY);
             return;
         }
         if (unifiedG()) {
@@ -430,6 +503,8 @@ final class Dock extends FrameLayout {
             float gmh = Ui.dpf(54);
             float expBottom = top - Ui.dpf(8);
             mini.set(left, expBottom - gmh, left + barW, expBottom);
+            float cds = Ui.dpf(56);
+            cdRect.set(left, expBottom - cds, left + cds, expBottom);
             return;
         }
         float h = barH();
@@ -448,6 +523,8 @@ final class Dock extends FrameLayout {
         float cl = m + h + gap, cr = W - m - h - gap;
         float effCm = cm * (1f - search);
         mini.set(Ui.lerp(e.left, cl, effCm), Ui.lerp(e.top, top, effCm), Ui.lerp(e.right, cr, effCm), Ui.lerp(e.bottom, bottom, effCm));
+        float cds = Ui.dpf(56);
+        cdRect.set(m, expBottom - cds, m + cds, expBottom);
     }
 
     private static final float SLOT_PAD = 14f;
@@ -554,6 +631,7 @@ final class Dock extends FrameLayout {
         }
 
         drawMini(canvas);
+        drawRemoteCd(canvas);
 
         // tablet sidebar open: its own tab list replaces the top pill, which fades out in place
         float barA = tablet ? 1f - Ui.clamp(sideP * 1.6f, 0f, 1f) : 1f;
@@ -717,8 +795,59 @@ final class Dock extends FrameLayout {
     /** Left edge of the cover in the music bar — the player opens out of / closes into exactly this square. */
     private float miniArtX() { return wideBar() ? tabletBtn(4) + Ui.dpf(34) : mini.left + Ui.dpf(15); }
 
+    private void drawRemoteCd(Canvas c) {
+        float k = remoteCdShow;
+        if (k <= 0.01f || miniHidden || cdRect.width() <= 1f) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (cdLastMs > 0) {
+            float dt = Math.min(0.08f, (now - cdLastMs) / 1000f);
+            cdAngle = (cdAngle + dt * 42f) % 360f;
+        }
+        cdLastMs = now;
+        float sc = Ui.lerp(0.74f, 1f, k);
+        float cx = cdRect.centerX(), cy = cdRect.centerY();
+        float hr = (cdRect.width() * 0.5f) * sc;
+        RectF r = tmp;
+        r.set(cx - hr, cy - hr, cx + hr, cy + hr);
+
+        cdGlass.shapes(r, hr, null, 0, null, 0);
+        cdGlass.alpha = k;
+        cdGlass.tint = Ui.barTint();
+        cdGlass.blurDp = Ui.barBlur();
+        cdGlass.draw(c, this, backdrop);
+
+        float pad = Ui.dpf(4.5f) * sc;
+        float ar = Math.max(4f, hr - pad);
+        RectF artR = new RectF(cx - ar, cy - ar, cx + ar, cy + ar);
+        int sv = c.save();
+        cdClipPath.reset();
+        cdClipPath.addCircle(cx, cy, ar, android.graphics.Path.Direction.CW);
+        c.clipPath(cdClipPath);
+        c.rotate(cdAngle, cx, cy);
+        if (remoteCdBmp != null && cdArtPaint.getShader() != null) {
+            float bs = Math.max(artR.width() / remoteCdBmp.getWidth(), artR.height() / remoteCdBmp.getHeight());
+            cdArtM.setScale(bs, bs);
+            cdArtM.postTranslate(artR.left, artR.top);
+            cdArtPaint.getShader().setLocalMatrix(cdArtM);
+            cdArtPaint.setAlpha((int) (255 * k));
+            c.drawCircle(cx, cy, ar, cdArtPaint);
+            cdArtPaint.setAlpha(255);
+        } else {
+            fill.setColor(Ui.alpha(Ui.ACCENT, 0.28f * k));
+            c.drawCircle(cx, cy, ar, fill);
+            Icons.draw(c, Icons.NOTE, cx, cy, ar * 0.9f, Ui.alpha(Ui.text(), k));
+        }
+        c.restoreToCount(sv);
+
+        // Spinning CD center spindle ring + bright Liquid Glass specular highlight
+        fill.setColor(Ui.alpha(0xFFFFFFFF, 0.72f * k));
+        c.drawCircle(cx, cy, Ui.dpf(5.5f) * sc, fill);
+        fill.setColor(Ui.alpha(Ui.dark ? 0xFF15171E : 0xFFE9ECF4, 0.95f * k));
+        c.drawCircle(cx, cy, Ui.dpf(2.6f) * sc, fill);
+    }
+
     private void drawMini(Canvas c) {
-        float show = miniShow;
+        float show = miniShow * (1f - remoteCdShow);
         if (show <= 0.01f || miniHidden) return;
         miniGlass.shapes(mini, mini.height() / 2f, null, 0, null, 0);
         miniGlass.alpha = show;
@@ -921,6 +1050,9 @@ final class Dock extends FrameLayout {
                             new RectF(cx - Ui.dpf(22), mini.top, cx + Ui.dpf(22), mini.bottom));
                 } else if (t == T_SIDE && up && listener != null) {
                     listener.onSidebar();
+                } else if (t == T_REMOTE_CD && up && listener != null && remoteCdPeer != null) {
+                    try { performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP); } catch (Throwable ignored) {}
+                    listener.onPullRemoteOverride(remoteCdPeer);
                 } else if (t == T_SEARCH) {
                     searchPress.to(0f);
                     if (up && !inSearch() && listener != null) listener.onSearch();
@@ -943,7 +1075,11 @@ final class Dock extends FrameLayout {
 
     private int hit(float x, float y) {
         float slop = Ui.dpf(4);
-        if (miniShow > 0.5f && !miniHidden && x >= mini.left - slop && x <= mini.right + slop && y >= mini.top - slop && y <= mini.bottom + slop) {
+        if (remoteCdShow > 0.5f && !miniHidden && remoteCdPeer != null
+                && x >= cdRect.left - slop && x <= cdRect.right + slop && y >= cdRect.top - slop && y <= cdRect.bottom + slop) {
+            return T_REMOTE_CD;
+        }
+        if (miniShow > 0.5f && remoteCdShow <= 0.5f && !miniHidden && x >= mini.left - slop && x <= mini.right + slop && y >= mini.top - slop && y <= mini.bottom + slop) {
             if (wideBar()) {
                 int[] kinds = {T_MINI_SHUF, T_MINI_PREV, T_MINI_PLAY, T_MINI_NEXT, T_MINI_REP};
                 for (int i = 0; i < 5; i++) if (Math.abs(x - tabletBtn(i)) < Ui.dpf(22)) return kinds[i];
@@ -998,6 +1134,7 @@ final class Dock extends FrameLayout {
         miniGlass.invalidateCache();
         barGlass.invalidateCache();
         lensGlass.invalidateCache();
+        cdGlass.invalidateCache();
         if (backdrop != null && (!backdrop.recorded || !backdrop.node.hasDisplayList())) {
             backdrop.invalidate();
         }

@@ -20,7 +20,7 @@ namespace PrismPC
     {
         public const string Id = "Prism";
         public const string Title = "프리즘";
-        public const string Version = "9.5 A1A6";
+        public const string Version = "9.5 A1A7";
         public const string Repo = "Bundelldebug/prism-music-android";
     }
 
@@ -157,6 +157,9 @@ namespace PrismPC
         double ytmPendingSeek = 0;
         string spotifyBridgeNonce = "";
         string ytmBridgeNonce = "";
+        NotifyIcon trayIcon;
+        bool overrideBgOpen = false;
+        bool explicitExit = false;
 
         static string NewNonce()
         {
@@ -302,9 +305,19 @@ namespace PrismPC
                 lastWinState = WindowState;
                 EmitEvent("window.state", new Dictionary<string, object> { { "maximized", WindowState == FormWindowState.Maximized } });
             };
-            FormClosing += delegate { SaveBounds(); };
+            FormClosing += delegate(object s, FormClosingEventArgs e)
+            {
+                SaveBounds();
+                if (overrideBgOpen && e.CloseReason == CloseReason.UserClosing && !explicitExit && Program.TestScript == null)
+                {
+                    e.Cancel = true;
+                    EnsureTrayIcon();
+                    Hide();
+                }
+            };
             FormClosed += delegate
             {
+                if (trayIcon != null) { try { trayIcon.Visible = false; trayIcon.Dispose(); } catch { } trayIcon = null; }
                 OverrideService.Stop();
                 AudioDevice.StopMonitor();
                 Program.SetPlaybackKeepAlive(false);
@@ -319,11 +332,19 @@ namespace PrismPC
             };
             OverrideService.OnIncomingOverride = delegate(Dictionary<string, object> msg)
             {
+                if (overrideBgOpen && !IsDisposed)
+                {
+                    BeginInvoke((Action)delegate { BringToFrontWindow(true); });
+                }
                 EmitEvent("override.incoming", msg);
             };
             OverrideService.OnRemoteControl = delegate(Dictionary<string, object> msg)
             {
                 EmitEvent("override.remoteCmd", msg);
+            };
+            OverrideService.OnPullRequest = delegate(Dictionary<string, object> msg)
+            {
+                EmitEvent("override.pullRequest", msg);
             };
 
             AudioDevice.StartMonitor(delegate(Dictionary<string, object> dev)
@@ -443,16 +464,42 @@ namespace PrismPC
                 DwmSetWindowAttribute(Handle, 33, ref corner, sizeof(int));
                 int d = dark ? 1 : 0;
                 DwmSetWindowAttribute(Handle, 20, ref d, sizeof(int));
-                BackColor = dark ? Color.Black : Color.White;
+                Color bg = dark ? Color.Black : Color.FromArgb(245, 246, 250);
+                BackColor = bg;
+                if (uiWeb != null) uiWeb.DefaultBackgroundColor = bg;
             }
             catch { }
         }
 
-        public void BringToFrontWindow()
+        void EnsureTrayIcon()
+        {
+            if (trayIcon != null || Program.TestScript != null) return;
+            try
+            {
+                trayIcon = new NotifyIcon
+                {
+                    Text = "프리즘 · 오버라이드 대기 중",
+                    Icon = Icon ?? SystemIcons.Application,
+                    Visible = true
+                };
+                ContextMenuStrip menu = new ContextMenuStrip();
+                menu.Items.Add("프리즘 열기", null, delegate { BeginInvoke((Action)delegate { BringToFrontWindow(true); }); });
+                menu.Items.Add("끝내기", null, delegate { explicitExit = true; BeginInvoke((Action)delegate { Close(); }); });
+                trayIcon.ContextMenuStrip = menu;
+                trayIcon.DoubleClick += delegate { BeginInvoke((Action)delegate { BringToFrontWindow(true); }); };
+            }
+            catch { }
+        }
+
+        public void BringToFrontWindow(bool wakeOverride = false)
         {
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             Show();
             Activate();
+            if (wakeOverride)
+            {
+                try { TopMost = true; TopMost = false; } catch { }
+            }
             try { SetForegroundWindow(Handle); } catch { }
         }
 
@@ -471,7 +518,7 @@ namespace PrismPC
 
                 uiWeb = new WebView2();
                 uiWeb.Dock = DockStyle.Fill;
-                uiWeb.DefaultBackgroundColor = Color.Transparent;
+                uiWeb.DefaultBackgroundColor = BackColor;
                 Controls.Add(uiWeb);
                 await uiWeb.EnsureCoreWebView2Async(env);
 
@@ -588,7 +635,7 @@ namespace PrismPC
                 e.State = CoreWebView2PermissionState.Deny;
             };
 
-            string safeName = (string.IsNullOrEmpty(deviceName) ? ("Prism (" + Environment.MachineName + ")") : deviceName)
+            string safeName = (string.IsNullOrEmpty(deviceName) ? ("Prism (" + DeviceNames.GetLocalOfficialName() + ")") : deviceName)
                 .Replace("\\", "\\\\").Replace("'", "\\'").Replace("<", "").Replace(">", "");
 
             string sdkHtml = "<!doctype html><html><head><meta charset='utf-8'><title>프리즘</title>"
@@ -1106,7 +1153,8 @@ setInterval(function(){
                         { "version", AppInfo.Version },
                         { "port", MediaServer.Port },
                         { "token", MediaServer.SessionToken },
-                        { "machine", Environment.MachineName },
+                        { "machine", DeviceNames.GetLocalOfficialName() },
+                        { "rawMachine", Environment.MachineName },
                         { "accent", Library.SystemAccentHex() },
                         { "maximized", WindowState == FormWindowState.Maximized },
                         { "ytmSignedIn", Vault.HasSecret("ytm_cookie") },
@@ -1469,9 +1517,17 @@ setInterval(function(){
                 // Cross-Device Encrypted Override
                 case "override.config":
                     OverrideService.Configure(Json.Bool(a, "enabled", true), Json.Arr(a, "accounts"),
-                        Json.Str(a, "deviceName", Environment.MachineName), Json.Str(a, "src"), Json.Bool(a, "playing"),
+                        Json.Str(a, "deviceName", DeviceNames.GetLocalOfficialName()), Json.Str(a, "src"), Json.Bool(a, "playing"),
                         a != null && a.ContainsKey("customHosts") ? Json.Str(a, "customHosts") : null);
                     return OverrideService.SelfInfo();
+                case "override.setBgPolicy":
+                    overrideBgOpen = Json.Bool(a, "enabled", false);
+                    if (!IsDisposed) BeginInvoke((Action)delegate
+                    {
+                        if (overrideBgOpen) EnsureTrayIcon();
+                        else if (trayIcon != null) { try { trayIcon.Visible = false; trayIcon.Dispose(); } catch { } trayIcon = null; }
+                    });
+                    return overrideBgOpen;
                 case "override.selfInfo":
                     return OverrideService.SelfInfo();
                 case "override.peers":
@@ -1485,9 +1541,14 @@ setInterval(function(){
                 case "override.send":
                     return OverrideService.SendPayload(Json.Str(a, "host"), Json.Int(a, "port"),
                         Json.Str(a, "acctTag"), Json.Obj(a, "payload"));
+                case "override.pull":
+                    return OverrideService.RequestPull(Json.Str(a, "host"), Json.Int(a, "port"),
+                        Json.Str(a, "acctTag"));
                 case "override.control":
                     return OverrideService.SendPayload(Json.Str(a, "host"), Json.Int(a, "port"),
                         Json.Str(a, "acctTag"), Json.Obj(a, "payload"));
+                case "device.resolveName":
+                    return DeviceNames.ResolveFriendlyName(Json.Str(a, "name"));
 
                 default:
                     throw new ApiException("Unknown method: " + method);
