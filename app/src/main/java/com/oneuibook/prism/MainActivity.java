@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1A8";
+    static final String VERSION = "9.5 A1A9";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -570,8 +570,11 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     void pop() { tabs[tab].pop(); }
 
-    /** Foldable inner screens keep the tab rail on the right: leave room for it. */
-    int sideInset() { return Dock.railFor(Ui.screenW, Ui.screenH) ? Ui.dp(20 + 64 + 12) : 0; }
+    /** Foldable inner screens (or wide cover screens with right-rail enabled) keep a safe right margin for buttons. */
+    int sideInset() {
+        if (Dock.coverRailFor(Ui.screenW, Ui.screenH)) return Ui.dp(12 + 54 + 10);
+        return Dock.railFor(Ui.screenW, Ui.screenH) ? Ui.dp(20 + 64 + 12) : 0;
+    }
 
     int bottomPadding() { return dock == null ? Ui.dp(200) : dock.chromeHeight() + Ui.dp(12); }
 
@@ -862,6 +865,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         String name = DeviceNames.resolve(this, peer.name, "");
         if (name.isEmpty()) name = peer.name == null ? "Prism" : peer.name;
         Toast.makeText(this, getString(R.string.override_pull_requested, name), Toast.LENGTH_SHORT).show();
+        if ("spotify".equals(peer.source) && Spotify.loggedIn() && Spotify.hasScope("streaming")) {
+            startSpotifyPlayer();
+            SpotifyWeb.wakeForBackground();
+        } else if ("ytm".equals(peer.source)) {
+            YouTubeMusic.wakeForBackground();
+        }
         OverrideService.requestPullOverride(peer, (ok, resp, err) -> {
             if (!ok) Toast.makeText(this, R.string.override_failed, Toast.LENGTH_SHORT).show();
         });

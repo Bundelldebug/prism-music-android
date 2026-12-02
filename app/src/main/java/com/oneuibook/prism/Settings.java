@@ -345,6 +345,10 @@ final class Settings {
             }
             Widgets.Group ui = new Widgets.Group(m, m.getString(R.string.set_interface));
             toggleRow(ui, Icons.CONTENT, m.getString(R.string.keep_expanded), "keep_expanded", false, () -> m.dock.setCollapsed(false));
+            toggleRow(ui, Icons.SIDEBAR, m.getString(R.string.cover_right_rail), "cover_right_rail", false, () -> {
+                Ui.coverRightRail = MainActivity.prefs(m).getBoolean("cover_right_rail", false);
+                m.recreate();
+            });
             int raise = MainActivity.prefs(m).getInt("raise_dp", Dock.RAISE_DEFAULT);
             View rr = ui.row(Icons.CHEVRON_UP, Ui.ACCENT, m.getString(R.string.raise_controls), raise + " dp", false, null);
             Widgets.GlassSlider sl = new Widgets.GlassSlider(m, raise / 24f, 12);

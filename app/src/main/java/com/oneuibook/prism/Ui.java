@@ -105,6 +105,7 @@ final class Ui {
         glass = p.getBoolean("glass", true);
         glassT = readGlassT(p);
         unfoldTablet = "tablet".equals(p.getString("unfold_ui", "fold"));
+        coverRightRail = p.getBoolean("cover_right_rail", false);
         gStyle = "oneui".equals(p.getString("player_style", "prism"));
         ACCENT = resolveAccent(c, accentKey(p));
         Typeface base = Typeface.SANS_SERIF;
@@ -163,6 +164,8 @@ final class Ui {
     static float glassT = 0.5f;
     /** Unfolded foldables: true = the tablet UI (top tabs, sidebar) instead of the foldable right-hand rail. */
     static boolean unfoldTablet;
+    /** Wide foldable cover screen: group navigation/search controls along the right safe edge. */
+    static boolean coverRightRail;
     /**
      * App style. A (false) = the glass look; G (true) = frosted translucent pills: same shapes and springy motion,
      * no refraction / lens / rim. Stored as player_style ("prism" = A, "oneui" = G).
@@ -182,6 +185,9 @@ final class Ui {
         return glassT >= 0.5f ? mix(medium, high, (glassT - 0.5f) * 2f) : mix(opaque, medium, glassT * 2f);
     }
     static int barTint() {
+        if (gStyle) {
+            return dark ? glassBlend(0xFF20222A, 0xD820222A, 0xA820222A) : glassBlend(0xFFFFFFFF, 0xECFFFFFF, 0xC8FFFFFF);
+        }
         return dark ? glassBlend(0xFF1C1C1E, 0xA61C1C1E, 0x521C1C1E) : glassBlend(0xFFFAFAFC, 0xA8FAFAFC, 0x40FFFFFF);
     }
     static float barBlur() { return glassT >= 0.5f ? lerp(6f, 2f, (glassT - 0.5f) * 2f) : 6f; }

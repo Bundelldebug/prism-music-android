@@ -1138,10 +1138,12 @@ public class PrismUiTest {
                     .put("type", "album").put("id", "al4").put("uri", "spotify:album:al4").put("name", "Completeness"));
             Pages.DetailPage albPage = new Pages.DetailPage(ia, albItem);
             ia.push(albPage);
-            Thread.sleep(100);
-            idle(700);
             java.lang.reflect.Field trField = Pages.DetailPage.class.getDeclaredField("tracks");
             trField.setAccessible(true);
+            for (int w = 0; w < 25 && ((java.util.List<?>) trField.get(albPage)).isEmpty(); w++) {
+                Thread.sleep(80);
+                idle(150);
+            }
             assertEquals("Album recovered tracks via search fallback", 1, ((java.util.List<?>) trField.get(albPage)).size());
             ia.pop(); idle(250);
 
@@ -1150,8 +1152,10 @@ public class PrismUiTest {
                     .put("type", "playlist").put("id", "pl9512").put("uri", "spotify:playlist:pl9512").put("name", "My Playlist"));
             Pages.DetailPage plPage = new Pages.DetailPage(ia, plItem);
             ia.push(plPage);
-            Thread.sleep(100);
-            idle(700);
+            for (int w = 0; w < 25 && ((java.util.List<?>) trField.get(plPage)).isEmpty(); w++) {
+                Thread.sleep(80);
+                idle(150);
+            }
             assertEquals("Playlist loaded via /items?limit=50", 1, ((java.util.List<?>) trField.get(plPage)).size());
             assertTrue("Playlist fallback used limit=50 not limit=100", seenReqs.contains("GET /playlists/pl9512/items?limit=50"));
             assertTrue("Playlist not blocked", !Spotify.isBlocked("pl9512"));
@@ -2149,9 +2153,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1A8", MainActivity.VERSION);
-        assertEquals("9.5 A1A9", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1A9", MainActivity.VERSION));
+        assertEquals("9.5 A1A9", MainActivity.VERSION);
+        assertEquals("9.5 A1B1", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1B1", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2786,9 +2790,9 @@ public class PrismUiTest {
         MainActivity a = ctrl.get();
         idle(150);
 
-        // 1) Version bumped to 9.5 A1A8
-        assertEquals("9.5 A1A8", MainActivity.VERSION);
-        assertEquals("9.5 A1A8", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        // 1) Version bumped to 9.5 A1A9
+        assertEquals("9.5 A1A9", MainActivity.VERSION);
+        assertEquals("9.5 A1A9", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -2903,6 +2907,18 @@ public class PrismUiTest {
         assertNotNull("Dock selects active playing remote peer for CD pill", a.dock.remoteCdPeer);
         assertEquals("remote-a1a7", a.dock.remoteCdPeer.id);
         assertTrue("Dock.animating() stays false once CD pill fade-in completes (no 120Hz redraw loop)", !a.dock.animating());
+        a.dock.layout(0, 0, Math.round(420 * Ui.density), Math.round(880 * Ui.density));
+        assertTrue("CD pill positioned on right above Search", a.dock.cdRect.centerX() > a.dock.getWidth() * 0.5f);
+
+        // Remote Spotify Connect poll (playing=true on PC) must not count as playingLocally() on Android
+        Player.playing = true;
+        Player.deviceId = "pc-remote-spotify-id";
+        assertTrue("Remote Spotify Connect device is not playingLocally()", !Player.playingLocally());
+        a.dock.refreshRemoteCdState();
+        idle(100);
+        assertNotNull("CD pill stays visible when Spotify polls remote playback", a.dock.remoteCdPeer);
+        Player.playing = false;
+        Player.deviceId = "";
 
         remotePeer.playing = false;
         OverrideService.upsertPeerForTest(remotePeer);
@@ -2910,6 +2926,34 @@ public class PrismUiTest {
         assertEquals("Dock clears CD pill when remote peer pauses", null, a.dock.remoteCdPeer);
         OverrideService.clearPeersForTest();
         OverrideKeepAliveService.clearLegacyNotifications(a);
+
+        // Wide cover screen right-rail option + right safe area
+        boolean prevCoverRail = Ui.coverRightRail;
+        int prevW = Ui.screenW, prevH = Ui.screenH;
+        try {
+            Ui.coverRightRail = true;
+            Ui.screenW = Math.round(420 * Ui.density);
+            Ui.screenH = Math.round(840 * Ui.density);
+            assertTrue("coverRailFor enabled on portrait cover screen", Dock.coverRailFor(Ui.screenW, Ui.screenH));
+            assertTrue("railFor enabled when coverRightRail is on", Dock.railFor(Ui.screenW, Ui.screenH));
+            assertTrue("sideInset reserves right safe area for coverRightRail", a.sideInset() > 0);
+        } finally {
+            Ui.coverRightRail = prevCoverRail;
+            Ui.screenW = prevW;
+            Ui.screenH = prevH;
+        }
+
+        // G-style scroll chrome transition sanity check
+        boolean prevG = Ui.gStyle;
+        try {
+            Ui.gStyle = true;
+            a.header.setScroll(0.5f, 0.8f);
+            a.dock.setCollapsed(true);
+            idle(120);
+        } finally {
+            Ui.gStyle = prevG;
+            a.dock.setCollapsed(false);
+        }
 
         // 5) Receiver pop-up open animation (openFromOverrideReceive)
         Player.Track t = new Player.Track();

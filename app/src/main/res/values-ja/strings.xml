@@ -151,6 +151,8 @@
     <string name="show_all">すべて表示</string>
     <string name="set_interface">インターフェース</string>
     <string name="keep_expanded">タブバーを常に展開</string>
+    <string name="cover_right_rail">ワイドカバー画面の右側ボタン配置</string>
+    <string name="cover_right_rail_note">ワイド比率折りたたみ端末のカバー画面でも、タブ・検索・上部ボタンを右側セーフエリアにまとめます。</string>
     <string name="raise_controls">下部コントロールの高さ</string>
     <string name="raise_note">下部のタブバー・検索・ミュージックバーを画面下端からどれだけ浮かせるかを決めます。</string>
     <string name="continue_playing">続けて再生</string>

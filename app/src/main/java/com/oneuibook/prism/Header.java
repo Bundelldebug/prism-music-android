@@ -157,13 +157,15 @@ final class Header extends View {
 
     private void layoutRects() {
         float top = Ui.statusInset + Ui.dpf(14);
-        // foldable inner screen: the pill stands upright, matching the vertical tab rail
-        boolean rail = Dock.railFor(getRootView().getWidth() > 0 ? getRootView().getWidth() : Ui.screenW, getRootView().getHeight() > 0 ? getRootView().getHeight() : Ui.screenH);
+        int rw = getRootView().getWidth() > 0 ? getRootView().getWidth() : Ui.screenW;
+        int rh = getRootView().getHeight() > 0 ? getRootView().getHeight() : Ui.screenH;
+        boolean rail = Dock.railFor(rw, rh);
+        boolean coverRail = Dock.coverRailFor(rw, rh);
         vertical = rail && icons.length > 1;
-        // on the foldable rail the buttons share the right-hand control column (60dp wide, 20dp margin)
-        float h = Ui.dpf(rail ? 60 : 46);
-        float len = icons.length <= 1 ? h : Ui.dpf(rail ? 112 : 100);
-        float right = getWidth() - Ui.dpf(rail ? 20 : 16);
+        // folded wide cover right-rail uses compact 54dp pills; unfolded foldable uses 60dp
+        float h = Ui.dpf(coverRail ? 54 : (rail ? 60 : 46));
+        float len = icons.length <= 1 ? h : Ui.dpf(coverRail ? 102 : (rail ? 112 : 100));
+        float right = getWidth() - Ui.dpf(coverRail ? 12 : (rail ? 20 : 16));
         if (vertical) pill.set(right - h, top, right, top + len);
         else pill.set(right - len, top, right, top + h);
         if (icons.length == 0) pill.setEmpty();
@@ -211,19 +213,23 @@ final class Header extends View {
         }
         if (contentAlpha <= 0.01f) return;
         int fg = Ui.text();
-        // back button: in G style a clean borderless chevron (<); in A style a glass circle
+        // G style (One UI 8.5/9.0): top icons are borderless at scroll 0 and float inside frosted pills once scrolled
+        float gScrollSurface = (Ui.gStyle && !vertical) ? Ui.clamp(blurAlpha * 1.45f, 0f, 1f) : 1f;
+        // back button: in G style a clean chevron at top -> floating frosted circle on scroll; in A style a glass circle
         float bp = backP.value;
         float titleX = Ui.lerp(Ui.dpf(Ui.gStyle ? 22 : 16), backRect.right + Ui.dpf(Ui.gStyle ? 6 : 12), Ui.clamp(bp, 0f, 1f));
         if (bp > 0.01f) {
             float s = Ui.lerp(0.35f, 1f, bp), ba = Ui.clamp(bp, 0f, 1f) * contentAlpha;
+            float gs = Ui.gStyle ? Ui.lerp(0.92f, 1f, gScrollSurface) : 1f;
             RectF br = tmpRect;
-            br.set(backRect.centerX() - backRect.width() / 2f * s, backRect.centerY() - backRect.height() / 2f * s,
-                    backRect.centerX() + backRect.width() / 2f * s, backRect.centerY() + backRect.height() / 2f * s);
-            if (!Ui.gStyle) {
+            br.set(backRect.centerX() - backRect.width() / 2f * s * gs, backRect.centerY() - backRect.height() / 2f * s * gs,
+                    backRect.centerX() + backRect.width() / 2f * s * gs, backRect.centerY() + backRect.height() / 2f * s * gs);
+            if (!Ui.gStyle || gScrollSurface > 0.02f) {
                 backGlass.shapes(br, br.height() / 2f, null, 0, null, 0);
-                backGlass.alpha = ba;
+                backGlass.alpha = ba * gScrollSurface;
                 backGlass.tint = Ui.barTint();
-                backGlass.blurDp = Ui.barBlur();
+                backGlass.blurDp = Ui.gStyle ? 22f : Ui.barBlur();
+                backGlass.shadowAlpha = Ui.gStyle ? 0.14f : 0.07f;
                 backGlass.draw(c, this, backdrop);
             }
             Icons.draw(c, Icons.BACK, br.centerX() - Ui.dpf(1), br.centerY(), Ui.dpf(Ui.gStyle ? 24 : 22) * s, Ui.alpha(fg, ba));
@@ -254,18 +260,19 @@ final class Header extends View {
             float baseline = rowCy + titlePaint.getTextSize() * 0.36f;
             c.drawText(t, 0, t.length(), titleX, baseline - Ui.dpf(3) * (1f - titleAlpha), titlePaint);
         }
-        // pill action buttons: in G style, keep a crisp frosted pill surface even at top so icons always pop cleanly
+        // pill action buttons: in G style, borderless icons at top -> floating frosted pill on scroll
         float k = morph.value;
         RectF from = fromPill.isEmpty() ? pointAt(pill.isEmpty() ? fromPill : pill) : fromPill;
         RectF to = pill.isEmpty() ? pointAt(fromPill) : pill;
         drawn.set(Ui.lerp(from.left, to.left, k), Ui.lerp(from.top, to.top, k), Ui.lerp(from.right, to.right, k), Ui.lerp(from.bottom, to.bottom, k));
         float pillA = pill.isEmpty() ? 1f - Ui.clamp(k, 0f, 1f) : (fromPill.isEmpty() ? Ui.clamp(k * 1.5f, 0f, 1f) : 1f);
         if (drawn.width() > 1 && pillA > 0.01f && !pillHidden) {
-            float surfaceA = Ui.gStyle ? Ui.clamp(0.68f + blurAlpha * 0.32f, 0f, 1f) : 1f;
+            float surfaceA = gScrollSurface;
             pillGlass.shapes(drawn, Math.min(drawn.width(), drawn.height()) / 2f, null, 0, null, 0);
             pillGlass.alpha = contentAlpha * pillA * surfaceA;
             pillGlass.tint = Ui.barTint();
-            pillGlass.blurDp = Ui.barBlur();
+            pillGlass.blurDp = Ui.gStyle ? 22f : Ui.barBlur();
+            pillGlass.shadowAlpha = Ui.gStyle ? 0.14f : 0.07f;
             // pressing the pill makes it glow white under the finger before the menu drops out of it
             pillGlass.pressX = touchX; pillGlass.pressY = touchY;
             pillGlass.pressR = Ui.dpf(40);

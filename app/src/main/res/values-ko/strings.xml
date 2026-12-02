@@ -151,6 +151,8 @@
     <string name="show_all">모두 보기</string>
     <string name="set_interface">인터페이스</string>
     <string name="keep_expanded">탭바 항상 펼치기</string>
+    <string name="cover_right_rail">와이드 커버 화면 오른쪽 버튼 배치</string>
+    <string name="cover_right_rail_note">와이드 비율 폴더블 커버 화면에서 탭·검색·상단 버튼을 펼친 화면처럼 오른쪽 안전 영역에 모읍니다.</string>
     <string name="raise_controls">하단 컨트롤 높이</string>
     <string name="raise_note">하단 탭바·검색·음악 바를 화면 아래 가장자리에서 얼마나 띄울지 정해요.</string>
     <string name="continue_playing">계속 재생</string>

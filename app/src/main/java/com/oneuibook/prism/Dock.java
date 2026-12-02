@@ -253,8 +253,7 @@ final class Dock extends FrameLayout {
     private int slotCount() { return unifiedG() ? 5 : 4; }
 
     void setCollapsed(boolean c) {
-        // G style keeps its unified floating bottom bar clean and steady like One UI 8.5/9.x
-        float target = (c && miniVisible && !rail && !tablet && !unifiedG() && !Settings.pref(getContext(), "keep_expanded", false)) ? 1f : 0f;
+        float target = (c && (miniVisible || unifiedG()) && !rail && !tablet && !Settings.pref(getContext(), "keep_expanded", false)) ? 1f : 0f;
         // slow scrolls call this on every scroll event: never restart an animation already heading there
         if (target == collapseTarget && (collapseAnim != null && collapseAnim.isRunning() || Math.abs(collapse - target) < 0.001f)) return;
         collapseTarget = target;
@@ -298,7 +297,7 @@ final class Dock extends FrameLayout {
     }
 
     void refreshRemoteCdState() {
-        OverrideService.Peer p = (!Player.playing && OverrideService.enabled(getContext()))
+        OverrideService.Peer p = (!Player.playingLocally() && OverrideService.enabled(getContext()))
                 ? OverrideService.activePlayingPeer() : null;
         boolean wantCd = p != null;
         boolean wasCd = remoteCdPeer != null;
@@ -376,12 +375,20 @@ final class Dock extends FrameLayout {
      * a vertical pill at the bottom right holding the four tabs AND search (icon + label), a wide floating music
      * bar with the transport controls to its left, small page titles at the top.
      */
-    static boolean wideRailFor(int wPx, int hPx) { return railFor(wPx, hPx); }   // every unfolded foldable (9.5.31)
+    /** Wide cover screen right-rail mode when user enables right-edge button grouping. */
+    static boolean coverRailFor(int wPx, int hPx) {
+        if (!Ui.coverRightRail) return false;
+        float wd = wPx / Ui.density, hd = hPx / Ui.density;
+        return wd < 600f && hd > wd;
+    }
+
+    static boolean wideRailFor(int wPx, int hPx) { return railFor(wPx, hPx); }   // every right-rail screen
     boolean wideRail;
     /** Wide music bar with shuffle / previous / play / next / repeat … more / lyrics / queue. */
-    private boolean wideBar() { return tablet || wideRail; }
+    private boolean wideBar() { return tablet || (wideRail && getWidth() / Ui.density >= 560f); }
 
     static boolean railFor(int wPx, int hPx) {
+        if (coverRailFor(wPx, hPx)) return true;
         float wd = wPx / Ui.density, hd = hPx / Ui.density;
         float aspect = Math.max(wd, hd) / Math.max(1f, Math.min(wd, hd));
         return !Ui.unfoldTablet && wd >= 600 && aspect < 1.35f;
@@ -464,51 +471,53 @@ final class Dock extends FrameLayout {
             float mw = Math.min(cw - Ui.dpf(40), Ui.dpf(860)), bottom = bottomY();
             mini.set(cl + (cw - mw) / 2f, bottom - Ui.dpf(56), cl + (cw + mw) / 2f, bottom);
             float cds = Ui.dpf(56);
-            float cdL = cl + Ui.dpf(20);
-            cdRect.set(cdL, bottom - cds, cdL + cds, bottom);
+            float cdR = W - Ui.dpf(20);
+            cdRect.set(cdR - cds, bottom - cds, cdR, bottom);
             return;
         }
         // tablets: keep the bar a comfortable width, centred
-        float m = rail ? Ui.dpf(20) : Math.max(Ui.dpf(20), (W - Ui.dpf(560)) / 2f);
+        boolean coverRail = coverRailFor((int) W, (int) H);
+        float m = rail ? Ui.dpf(coverRail ? 12 : 20) : Math.max(Ui.dpf(20), (W - Ui.dpf(560)) / 2f);
         float cp = pillK(), cm = miniK();
         float bottom = bottomY();
         float mh = Ui.dpf(50);
         if (rail) {
-            // icon-only vertical tab pill, centred on the screen's height — on a wide foldable (Apple Music-like)
-            // it sits at the bottom right instead, right above the round search button
-            float rw = Ui.dpf(60), len = Ui.dpf(SLOT_PAD * 2 + 4 * 54);
-            float cs = Ui.dpf(60);   // same 60dp column as the rail and the header pill
-            float right = W - Ui.dpf(20);
+            // vertical tab pill on the right safe edge above the round search button
+            float rw = Ui.dpf(coverRail ? 54 : 60), len = Ui.dpf(SLOT_PAD * 2 + 4 * (coverRail ? 48 : 54));
+            float cs = Ui.dpf(coverRail ? 54 : 60);
+            float right = W - m;
             float top = wideRail ? Math.max(Ui.statusInset + Ui.dpf(90), bottom - cs - gap - len) : (H - len) / 2f;
             pill.set(right - rw, top, right, top + len);
-            // search stays at the bottom right, beside the music bar; it widens into the field
             RectF railCircle = tmp;
             railCircle.set(W - m - cs, bottom - cs, W - m, bottom);
-            // with the keyboard up the field rises beside the tab pill: then it stops left of the pill's column
             float beside = wideRail ? Ui.clamp((pill.bottom + gap - railCircle.top) / cs, 0f, 1f) : 0f;
             float fieldR = Ui.lerp(railCircle.right, pill.left - gap, search * beside);
-            circle.set(Ui.lerp(railCircle.left, m, search), railCircle.top, fieldR, railCircle.bottom);
-            // In search mode, lift the mini player pill smoothly above the full-width search bar
-            // wide foldable: the tab pill sits right above the search button, so the lifted bar stops left of it
+            circle.set(Ui.lerp(railCircle.left, coverRail ? Ui.dpf(16) : m, search), railCircle.top, fieldR, railCircle.bottom);
+            float miniL = coverRail ? Ui.dpf(16) : m;
             float miniR = wideRail ? W - m - cs - gap : Ui.lerp(W - m - cs - gap, W - m, search);
             float liftY = (cs + gap) * search;
-            mini.set(m, bottom - Ui.dpf(56) - liftY, miniR, bottom - Ui.dpf(2) - liftY);
-            float cds = Ui.dpf(56);
-            cdRect.set(m, bottom - Ui.dpf(2) - liftY - cds, m + cds, bottom - Ui.dpf(2) - liftY);
+            mini.set(miniL, bottom - Ui.dpf(56) - liftY, miniR, bottom - Ui.dpf(2) - liftY);
+            float cds = Ui.dpf(coverRail ? 52 : 56);
+            float cdCx = pill.centerX();
+            float cdBot = pill.top - gap;
+            cdRect.set(cdCx - cds * 0.5f, cdBot - cds, cdCx + cds * 0.5f, cdBot);
             return;
         }
         if (unifiedG()) {
-            // One UI 8.5/9.x: one centred floating pill holding tabs + search; search morphs the pill itself into a search bar
+            // One UI 8.5/9.0: floating translucent pill holding 4 tabs + search; hides down smoothly on scroll
             float barW = Math.min(W - Ui.dpf(32), Ui.dpf(420));
-            float h = Ui.lerp(Ui.dpf(60), Ui.dpf(54), search);
-            float left = (W - barW) / 2f, top = bottom - h;
-            pill.set(left, top, left + barW, bottom);
+            float h = Ui.lerp(Ui.dpf(64), Ui.dpf(54), search);
+            float gHideY = cp * (1f - search) * (h + Ui.navInset + Ui.dpf(28));
+            float left = (W - barW) / 2f, top = bottom - h + gHideY;
+            pill.set(left, top, left + barW, bottom + gHideY);
             circle.setEmpty();
             float gmh = Ui.dpf(54);
-            float expBottom = top - Ui.dpf(8);
-            mini.set(left, expBottom - gmh, left + barW, expBottom);
+            float miniBot = Ui.lerp(bottom - h - Ui.dpf(8), bottom, cp * (1f - search));
+            mini.set(left, miniBot - gmh, left + barW, miniBot);
             float cds = Ui.dpf(56);
-            cdRect.set(left, expBottom - cds, left + cds, expBottom);
+            float searchSlotCx = left + Ui.dpf(5f) + ((barW - Ui.dpf(10f)) / 5f) * 4.5f;
+            float cdBot = Ui.lerp(bottom - h - gap, bottom - Ui.dpf(2), cp);
+            cdRect.set(searchSlotCx - cds * 0.5f, cdBot - cds, searchSlotCx + cds * 0.5f, cdBot);
             return;
         }
         float h = barH();
@@ -528,7 +537,9 @@ final class Dock extends FrameLayout {
         float effCm = cm * (1f - search);
         mini.set(Ui.lerp(e.left, cl, effCm), Ui.lerp(e.top, top, effCm), Ui.lerp(e.right, cr, effCm), Ui.lerp(e.bottom, bottom, effCm));
         float cds = Ui.dpf(56);
-        cdRect.set(m, expBottom - cds, m + cds, expBottom);
+        float searchCx = searchLeftNormal + h * 0.5f;
+        float cdBot = top - gap;
+        cdRect.set(searchCx - cds * 0.5f, cdBot - cds, searchCx + cds * 0.5f, cdBot);
     }
 
     private static final float SLOT_PAD = 14f;
@@ -677,11 +688,15 @@ final class Dock extends FrameLayout {
 
     private void drawBar(Canvas c, float k, float l) {
         // glass: pill + search bubble (+ lens bulge while lifted), smooth-unioned only while lifted
+        float gAlpha = unifiedG() ? 1f - Ui.clamp(pillK() * (1f - search) * 1.35f, 0f, 1f) : 1f;
+        if (gAlpha <= 0.01f) return;
         RectF second = circle.isEmpty() ? null : circle;
         barGlass.shapes(pill, pill.height() / 2f, second, second == null ? 0 : circle.height() / 2f, l > 0.02f && !Ui.gStyle ? lens : null, lens.height() / 2f);
         barGlass.smoothK = Ui.dpf(16) * l;
+        barGlass.alpha = gAlpha;
         barGlass.tint = Ui.barTint();
-        barGlass.blurDp = Ui.barBlur();
+        barGlass.blurDp = Ui.gStyle ? 22f : Ui.barBlur();
+        barGlass.shadowAlpha = Ui.gStyle ? 0.18f : 0.16f;
         // touch glow blooms under the finger inside the glass
         barGlass.pressX = touchX; barGlass.pressY = touchY;
         barGlass.pressR = Ui.dpf(44);
@@ -689,20 +704,21 @@ final class Dock extends FrameLayout {
         barGlass.draw(c, this, backdrop);
 
         // resting selection capsule
-        float restA = Ui.gStyle ? (1f - k) : (1f - l) * (1f - k);
+        float restA = (Ui.gStyle ? (1f - k) : (1f - l) * (1f - k)) * gAlpha;
         if (restA > 0.01f) {
-            // G style: One UI 8.5/9.x crisp pill capsule (soft accent tint); A style: light-grey capsule
-            int capCol = Ui.gStyle ? Ui.alpha(Ui.ACCENT, Ui.dark ? 0.24f : 0.14f) : (Ui.dark ? 0x2EFFFFFF : 0x17000000);
+            // G style: One UI 8.5/9.0 soft neutral capsule with crisp contrast; A style: light-grey capsule
+            int capCol = Ui.gStyle ? (Ui.dark ? 0x26FFFFFF : 0x15000000) : (Ui.dark ? 0x2EFFFFFF : 0x17000000);
             fill.setColor(Ui.alpha(capCol, restA));
             c.drawRoundRect(lens, lens.height() / 2f, lens.height() / 2f, fill);
         }
 
-        drawTabs(c, k, Ui.text(), false);
-        // accent copy of the tab glyphs, visible only under the lens / selection capsule
+        int baseTabCol = Ui.gStyle ? Ui.alpha(Ui.text(), 0.70f * gAlpha) : Ui.alpha(Ui.text(), gAlpha);
+        drawTabs(c, k, baseTabCol, false);
+        // selected copy of the tab glyphs, visible only under the lens / selection capsule
         if (1f - k > 0.01f) {
             c.save();
             c.clipRect(lens);
-            drawTabs(c, k, Ui.ACCENT, true);
+            drawTabs(c, k, Ui.alpha(Ui.gStyle ? Ui.text() : Ui.ACCENT, gAlpha), true);
             c.restore();
         }
 
@@ -888,10 +904,6 @@ final class Dock extends FrameLayout {
                 c.drawCircle(cx, cy, ar, fill);
                 Icons.draw(c, Icons.NOTE, cx, cy, ar * 0.9f, Ui.text());
             }
-            fill.setColor(Ui.alpha(0xFFFFFFFF, 0.72f));
-            c.drawCircle(cx, cy, Ui.dpf(5.5f), fill);
-            fill.setColor(Ui.alpha(Ui.dark ? 0xFF15171E : 0xFFE9ECF4, 0.95f));
-            c.drawCircle(cx, cy, Ui.dpf(2.6f), fill);
         }
     }
 

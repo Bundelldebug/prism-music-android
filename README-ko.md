@@ -37,27 +37,33 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / 셰이�
 <td width="50%"><img src="docs/images/pc-player.png" alt="프리즘 Windows PC 펼친 재생 화면"></td>
 </tr>
 <tr>
-<td align="center">Windows PC 메인 화면 · Spotify 시작 강조색 (9.5 A1A8)</td>
+<td align="center">Windows PC 메인 화면 · Spotify 시작 강조색 (9.5 A1A9)</td>
 <td align="center">Windows PC 재생 화면 · Ultra / Hi-Res+ · 새로고침 버튼</td>
 </tr>
 </table>
 
 </div>
 
-> 위 Android 다섯 화면은 실기기 촬영 화면이며, `9.5 A1A4`–`9.5 A1A8` 신규 기능·최적화는 Android Robolectric(`PrismUiTest`, 24개 테스트)과 Windows PC `Prism.exe` DevTools E2E로 검증했습니다. 실기기 프레임 체감·두 실기기 간 물리 네트워크 오버라이드 전송·백그라운드 자동 실행·실계정 스트리밍 출력은 실기기 환경에서 직접 확인하지 못했습니다.
+> 위 Android 다섯 화면은 실기기 촬영 화면이며, `9.5 A1A4`–`9.5 A1A9` 신규 기능·최적화는 Android Robolectric(`PrismUiTest`, 24개 테스트)과 Windows PC `Prism.exe` (`9.5 A1A9`) DevTools E2E로 검증했습니다. 실기기 프레임 체감·두 실기기 간 물리 네트워크 오버라이드 전송·백그라운드 자동 실행·실계정 스트리밍 출력은 실기기 환경에서 직접 확인하지 못했습니다.
 
 ## 차례
 
-[9.5 A1A8 주요 변경 사항](#95-a1a8-주요-변경-사항) · [주요 기능](#주요-기능) · [홈 화면 위젯](#홈-화면-위젯-android) · [설치](#설치) · [음악 서비스 연결](#음악-서비스-연결) · [개인정보와 보안](#개인정보와-보안) · [빌드](#빌드)
+[9.5 A1A9 주요 변경 사항](#95-a1a9-주요-변경-사항) · [주요 기능](#주요-기능) · [홈 화면 위젯](#홈-화면-위젯-android) · [설치](#설치) · [음악 서비스 연결](#음악-서비스-연결) · [개인정보와 보안](#개인정보와-보안) · [빌드](#빌드)
 
-## 9.5 A1A8 주요 변경 사항
+## 9.5 A1A9 주요 변경 사항
 
-- **모바일 심각한 버벅임 수정 & 백그라운드 상주 알림 완전 제거 (Android)**:
-  - 원격 재생 중 CD 커버 알약이 떠 있을 때 매 프레임 `Dock`과 `Backdrop` 전체 AGSL 셰이더가 재드로잉되던 원인을 제거하고, 전용 경량 자식 뷰(`CdDiscView`)의 하드웨어 회전(`ObjectAnimator(View.ROTATION)`)으로 분리해 페이드 인 완료 후 `Dock.animating()`이 즉시 유휴 상태로 전환되도록 개선했습니다.
-  - `OverrideService` 소켓·멀티캐스트 시작/중지를 메인 UI 스레드에서 전용 `OVERRIDE_IO` 풀로 분리해 `Spotify.IO` 경합을 차단하고, `localIpv4List()` · `DeviceNames.localDeviceName()` 캐시, `syncConfig()` 동일 설정 중복 실행 방지, 메모리 기반 `known_hosts` 중복 디스크 쓰기 제거, 비콘·프로브 주기 완화(`5초~15초`)를 적용했습니다.
-  - 백그라운드 대기용 포그라운드 서비스 알림(`#19`)과 풀스크린 오버라이드 알림 폴백(`#91`)을 완전히 제거하고 불필요한 매니페스트 권한(`FOREGROUND_SERVICE_DATA_SYNC`, `USE_FULL_SCREEN_INTENT`, `RECEIVE_BOOT_COMPLETED`)을 삭제했으며 기존 설치본의 레거시 채널도 앱 실행 시 정리합니다.
-- **9.5 A1A7 기능 통합 포함 (PC · Android 공통)**:
-  - 삼성 갤럭시/갤럭시 북·Xiaomi·Lenovo·Motorola·Honor·Oppo·OnePlus·Vivo·iQOO·LG 그램·HP·ASUS·MSI·Acer 공식 제품명 변환, `Prism (...)` Connect 그림자 기기 필터링, 가사/대기열 분할 화면 커버 드래그 오버라이드, 컬러 웨이브→물방울→리퀴드 글래스 알약→흡수 상승 모션, 수신 팝업 애니메이션, 좌하단 원격 회전 CD 커버 원터치 이어받기, PC 오디오 기기 아이콘 1:1 이식 및 HiDPI 테두리 안티앨리어싱.
+- **G 스타일 One UI 8.5/9.0 상·하단 플로팅 바 & 스크롤 전환 풀체인지 (Android · PC)**:
+  - 스크롤 최상단에서는 `<` 뒤로가기 및 상단 액션 아이콘이 배경 위에 깔끔하게 직접 놓이고, 아래로 스크롤하면 불투명 유리 원형 버튼과 캡슐 알약이 그림자와 함께 부드럽게 떠오르도록 개편했습니다.
+  - 하단 플로팅 탭 알약(`unifiedG`)을 참고 영상의 One UI 8.5/9.0 스타일에 맞춰 부드러운 중립 반투명 선택 캡슐(`0x15000000` 라이트 / `0x26FFFFFF` 다크)과 스크롤 다운 시 아래로 자연스럽게 숨고 올라오는 모션으로 개편했습니다.
+- **원격 회전 CD 커버 구멍 제거 & 검색 버튼 위 배치 (Android · PC)**:
+  - 중앙 스핀들 구멍을 제거해 원형 앨범 커버 전체가 깔끔하게 회전하며, 배치를 왼쪽 끝이 아닌 검색 버튼 위쪽(A 스타일 검색 버튼 위 / G 스타일 검색 슬롯 위 / 폴더블 오른쪽 레일 위 / 태블릿·PC 우측 하단)으로 변경했습니다.
+- **오버라이드 안정성 및 모바일↔PC CD 이어받기 수정 (Android · PC)**:
+  - Android에서 다른 기기(PC 등)의 Spotify 재생 폴링을 내 기기 재생으로 오인해 CD 대신 일반 알약으로 덮이던 버그를 `Player.playingLocally()` 판별로 해결했습니다.
+  - PC판 `handlePullRequest` 필드 매핑(`senderId`/`senderHost`/`senderPort`) 오류를 수정하고 pull 시 다중 IP 전달 및 Spotify SDK 사전 준비를 추가해 양방향 원터치 CD 끌어오기가 정확히 동작하도록 개선했습니다.
+- **부드러운 투명 리퀴드 글래스 알약 오버라이드 애니메이션 (Android · PC)**:
+  - 어두운 배경 틴트·어두운 오버레이를 걷어내고 `NowPlaying` 블러 아트워크(`bgNode`)를 직접 굴절시키는 투명한 리퀴드 글래스 알약과 스프링 호버 축소(`ovHoverSpring`), 손 뗄 때 지연 없는 흡수 모션을 적용했습니다.
+- **와이드 커버 화면 오른쪽 버튼 배치 & 안전 영역 옵션 (Android)**:
+  - 설정 → 화면에 **와이드 커버 화면 오른쪽 버튼 배치**(`cover_right_rail`) 옵션을 추가하고 오른쪽 버튼 열 전체(`sideInset()`)를 콘텐츠 안전 영역으로 분리했습니다.
 
 <table>
 <tr>

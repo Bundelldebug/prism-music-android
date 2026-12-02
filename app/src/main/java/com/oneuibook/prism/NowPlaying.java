@@ -252,6 +252,7 @@ final class NowPlaying extends FrameLayout {
 
         artScale.value = artScale.target = 1f;
         artScale.onUpdate = this::invalidate;
+        ovHoverSpring.onUpdate = this::invalidate;
 
         Player.listeners.add(playerL);
         Player.trackListeners.add(trackL);
@@ -318,7 +319,7 @@ final class NowPlaying extends FrameLayout {
         sideK = panel == 0 ? 0f : 1f;
         if (host != null && host.getWidth() / Ui.density >= 600 && host.getHeight() / Ui.density >= 480 && panel == 0
                 && !Dock.wideRailFor(host.getWidth(), host.getHeight())) post(() -> setPanel(2));
-        animateOpen(1f, 540, new PathInterpolator(0.18f, 0.92f, 0.24f, 1.04f));
+        animateOpen(1f, 500, new PathInterpolator(0.20f, 0.94f, 0.28f, 1.0f));
         ovRecvLabel = getContext().getString(R.string.override_received_from,
                 senderName == null || senderName.isEmpty() ? "Prism" : senderName);
         ovRecvIcon = senderIcon;
@@ -956,7 +957,7 @@ final class NowPlaying extends FrameLayout {
         if (ovDockP > 0.01f || ovDragActive || ovSucking || ovEatActive) drawOverrideDragDock(c);
         if (ovRecvBadgeP > 0.01f) drawOverrideReceiveBadge(c);
         // morphing: every frame; fully open: freeze when AOD is open, paused, or hidden to save GPU/battery
-        if (p > 0 && p < 1 || dragY > 0 || ovDragActive || ovSucking || ovEatActive
+        if (p > 0 && p < 1 || dragY > 0 || ovDragActive || ovSucking || ovEatActive || ovHoverSpring.running
                 || (ovWaveP > 0.01f && ovWaveP < 0.99f) || ovRecvBadgeP > 0.01f) postInvalidateOnAnimation();
         else if (bgMix > 0 && !aodFrozen && isShown() && (Player.playing || palMix < 0.999f)) postInvalidateDelayed(90);
     }
@@ -2538,6 +2539,9 @@ final class NowPlaying extends FrameLayout {
 
     private final Glass.Surface ovDockGlass = new Glass.Surface();
     private final Glass.Surface ovRecvGlass = new Glass.Surface();
+    private final Ui.Spring ovHoverSpring = new Ui.Spring(420f, 0.78f, 0.002f);
+    private final RectF ovOuterPill = new RectF();
+    private final RectF ovSuckTmp = new RectF();
     private float ovWaveP;
     private ValueAnimator ovWaveAnim;
     private boolean ovEatActive;
@@ -2548,19 +2552,22 @@ final class NowPlaying extends FrameLayout {
     private ValueAnimator ovRecvAnim;
 
     {
-        ovDockGlass.blurDp = 6f;
-        ovDockGlass.refractDp = 18f;
-        ovDockGlass.edgeDp = 24f;
+        ovDockGlass.blurDp = 3.5f;
+        ovDockGlass.refractDp = 20f;
+        ovDockGlass.edgeDp = 26f;
         ovDockGlass.outerDp = 7f;
         ovDockGlass.outerRefractDp = 12f;
-        ovDockGlass.chroma = 0.35f;
+        ovDockGlass.chroma = 0.25f;
         ovDockGlass.vibrance = 1.65f;
-        ovDockGlass.rim = 0.48f;
-        ovRecvGlass.blurDp = 5f;
-        ovRecvGlass.refractDp = 16f;
-        ovRecvGlass.edgeDp = 20f;
-        ovRecvGlass.vibrance = 1.5f;
-        ovRecvGlass.rim = 0.42f;
+        ovDockGlass.rim = 0.50f;
+        ovDockGlass.shadowAlpha = 0.14f;
+        ovRecvGlass.blurDp = 3.5f;
+        ovRecvGlass.refractDp = 18f;
+        ovRecvGlass.edgeDp = 22f;
+        ovRecvGlass.vibrance = 1.55f;
+        ovRecvGlass.rim = 0.45f;
+        ovRecvGlass.tint = Ui.alpha(0xFFFFFFFF, 0.16f);
+        ovRecvGlass.strokeColor = Ui.alpha(0xFFFFFFFF, 0.48f);
     }
 
     private void drawOverrideBorderWave(Canvas c, float radius) {
@@ -2646,7 +2653,7 @@ final class NowPlaying extends FrameLayout {
 
     private RectF currentDragArtRect(int H) {
         float upFrac = Ui.clamp((downY - ovFingerY) / Math.max(1f, H * 0.42f), 0f, 1f);
-        float hoverShrink = ovHoverIdx >= 0 ? 0.38f : Ui.lerp(0.84f, 0.48f, upFrac);
+        float hoverShrink = Ui.lerp(Ui.lerp(0.84f, 0.50f, upFrac), 0.38f, Ui.clamp(ovHoverSpring.value, 0f, 1f));
         float dw = art.width() * hoverShrink;
         float dh = art.height() * hoverShrink;
         float dx = Ui.lerp(art.centerX(), ovFingerX, 0.85f);
@@ -2667,13 +2674,13 @@ final class NowPlaying extends FrameLayout {
         ovDestShown = 0f;
         if (ovDockAnim != null) ovDockAnim.cancel();
         if (ovSuckAnim != null) ovSuckAnim.cancel();
-        ovSuckAnim = Ui.animate(0f, 1f, 1280, new PathInterpolator(0.22f, 0f, 0.16f, 1f), a -> {
+        ovSuckAnim = Ui.animate(0f, 1f, 960, new PathInterpolator(0.20f, 0f, 0.14f, 1f), a -> {
             float t = (float) a.getAnimatedValue();
-            ovSuckP = Ui.clamp(t / 0.30f, 0f, 1f);
-            ovEatP = Ui.clamp((t - 0.24f) / 0.62f, 0f, 1f);
-            ovDestShown = Ui.clamp((t - 0.18f) / 0.24f, 0f, 1f);
-            if (t >= 0.30f) ovSucking = false;
-            if (t >= 0.86f) {
+            ovSuckP = Ui.clamp(t / 0.34f, 0f, 1f);
+            ovEatP = Ui.clamp((t - 0.24f) / 0.58f, 0f, 1f);
+            ovDestShown = Ui.clamp((t - 0.16f) / 0.24f, 0f, 1f);
+            if (t >= 0.34f) ovSucking = false;
+            if (t >= 0.84f) {
                 ovEatActive = false;
                 ovDockP = 0f;
             } else {
@@ -2736,6 +2743,7 @@ final class NowPlaying extends FrameLayout {
         ovEatActive = false;
         ovEatP = 0f;
         ovHoverIdx = -1;
+        ovHoverSpring.snap(0f);
         ovFingerX = downX;
         ovFingerY = downY;
         try { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignored) {}
@@ -2743,12 +2751,12 @@ final class NowPlaying extends FrameLayout {
         loadOvTargets();
         if (ovWaveAnim != null) ovWaveAnim.cancel();
         ovWaveP = 0f;
-        ovWaveAnim = Ui.animate(0f, 1f, 520, Ui.DECEL, a -> {
+        ovWaveAnim = Ui.animate(0f, 1f, 480, Ui.DECEL, a -> {
             ovWaveP = (float) a.getAnimatedValue();
             invalidate();
         });
         if (ovDockAnim != null) ovDockAnim.cancel();
-        ovDockAnim = Ui.animate(ovDockP, 1f, 440, new PathInterpolator(0.22f, 1.16f, 0.36f, 1f), a -> {
+        ovDockAnim = Ui.animate(ovDockP, 1f, 400, new PathInterpolator(0.22f, 1f, 0.36f, 1f), a -> {
             ovDockP = (float) a.getAnimatedValue();
             invalidate();
         });
@@ -2761,11 +2769,13 @@ final class NowPlaying extends FrameLayout {
         RectF releaseRect = currentDragArtRect(getHeight());
         ovDragActive = false;
         ovHoverIdx = -1;
+        ovHoverSpring.to(0f);
         if (chosen != null) {
             try { performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP); } catch (Throwable ignored) {}
             final float tx = chosen.hit.centerX(), ty = chosen.hit.centerY();
             if (chosen.peer != null) {
-                Player.sendOverride(chosen.peer, main, () -> startOverrideSuckAnim(chosen.label, chosen.icon, releaseRect, tx, ty));
+                startOverrideSuckAnim(chosen.label, chosen.icon, releaseRect, tx, ty);
+                Player.sendOverride(chosen.peer, main, null);
             } else if (chosen.devId != null && !chosen.devId.isEmpty()) {
                 Player.clearOverrideRemote();
                 Player.transfer(chosen.devId);
@@ -2788,10 +2798,10 @@ final class NowPlaying extends FrameLayout {
                 ? Ui.clamp(1f - Math.max(0f, (ovEatP - 0.35f) / 0.65f), 0f, 1f)
                 : Ui.clamp(ovDockP, 0f, 1f);
         if (k > 0.01f) {
-            // Subtle focus veil over top zone so Liquid Glass pill reads crisply over any artwork
+            // Very soft luminance dim (keep crystal-clear frosted Liquid Glass aesthetic)
             ovPaint.setStyle(Paint.Style.FILL);
             ovPaint.setShader(null);
-            ovPaint.setColor(Ui.alpha(0xFF0A0B10, 0.34f * k));
+            ovPaint.setColor(Ui.alpha(0xFF0A0B10, 0.06f * k));
             c.drawRect(0, 0, W, H, ovPaint);
 
             int count = Math.min(4, Math.max(1, ovTargets.size()));
@@ -2811,23 +2821,22 @@ final class NowPlaying extends FrameLayout {
                     ? Ui.lerp(restTop, startTop, Ui.clamp((ovEatP - 0.42f) / 0.58f, 0f, 1f))
                     : Ui.lerp(startTop, restTop, dropP);
 
-            RectF outerPill = new RectF((W - pillW) / 2f, topY, (W + pillW) / 2f, topY + pillH);
+            ovOuterPill.set((W - pillW) / 2f, topY, (W + pillW) / 2f, topY + pillH);
             float pillRad = pillH / 2f;
-            boolean pillActiveGlow = ovHoverIdx >= 0 || ovEatActive;
-            ovDockGlass.shapes(outerPill, pillRad, null, 0, null, 0);
+            float glowMix = ovEatActive ? 1f : Ui.clamp(ovHoverSpring.value, 0f, 1f);
+            ovDockGlass.shapes(ovOuterPill, pillRad, null, 0, null, 0);
+            ovDockGlass.extra = bgRecorded ? bgNode : null;
             ovDockGlass.alpha = k;
-            ovDockGlass.tint = pillActiveGlow
-                    ? Ui.mix(Ui.alpha(0xFF161924, 0.78f), Ui.alpha(Ui.ACCENT, 0.44f), 0.55f)
-                    : Ui.alpha(0xFF161924, 0.74f);
-            ovDockGlass.strokeColor = pillActiveGlow ? Ui.alpha(Ui.ACCENT, 0.88f * k) : Ui.alpha(0xFFFFFFFF, 0.34f * k);
-            ovDockGlass.draw(c, this, main.backdrop);
+            ovDockGlass.tint = Ui.mix(Ui.alpha(0xFFFFFFFF, 0.14f), Ui.alpha(Ui.ACCENT, 0.34f), glowMix);
+            ovDockGlass.strokeColor = Ui.mix(Ui.alpha(0xFFFFFFFF, 0.46f), Ui.alpha(Ui.ACCENT, 0.92f), glowMix);
+            ovDockGlass.draw(c, this, bgRecorded ? null : main.backdrop);
 
             // Outer specular active halo around Liquid Glass pill when hovered or eating cover
-            if (pillActiveGlow) {
+            if (glowMix > 0.04f) {
                 ovPaint.setStyle(Paint.Style.STROKE);
-                ovPaint.setStrokeWidth(Ui.dpf(2f));
-                ovPaint.setColor(Ui.alpha(Ui.ACCENT, 0.85f * k));
-                c.drawRoundRect(outerPill, pillRad, pillRad, ovPaint);
+                ovPaint.setStrokeWidth(Ui.dpf(1.8f));
+                ovPaint.setColor(Ui.alpha(Ui.ACCENT, 0.78f * k * glowMix));
+                c.drawRoundRect(ovOuterPill, pillRad, pillRad, ovPaint);
                 ovPaint.setStyle(Paint.Style.FILL);
             }
 
@@ -2836,36 +2845,39 @@ final class NowPlaying extends FrameLayout {
                 ovTextPaint.setColor(0xFFFFFFFF);
                 ovTextPaint.setTextSize(Ui.dpf(13f));
                 ovTextPaint.setTypeface(Ui.semibold);
-                ovSubPaint.setColor(0xB8FFFFFF);
+                ovSubPaint.setColor(0xCCFFFFFF);
                 ovSubPaint.setTextSize(Ui.dpf(10.8f));
                 ovSubPaint.setTypeface(Ui.regular);
                 ovTextMeasure.set(ovTextPaint);
                 ovSubMeasure.set(ovSubPaint);
 
                 if (ovTargets.isEmpty()) {
-                    Icons.draw(c, Icons.OVERRIDE, outerPill.left + Ui.dpf(28), outerPill.centerY(), Ui.dpf(20), Ui.alpha(Ui.ACCENT, innerAlpha));
+                    Icons.draw(c, Icons.OVERRIDE, ovOuterPill.left + Ui.dpf(28), ovOuterPill.centerY(), Ui.dpf(20), Ui.alpha(Ui.ACCENT, innerAlpha));
                     ovTextPaint.setAlpha((int) (240 * innerAlpha));
-                    c.drawText(getContext().getString(R.string.override_drag_searching), outerPill.left + Ui.dpf(48), outerPill.centerY() + Ui.dpf(4.8f), ovTextPaint);
+                    c.drawText(getContext().getString(R.string.override_drag_searching), ovOuterPill.left + Ui.dpf(48), ovOuterPill.centerY() + Ui.dpf(4.8f), ovTextPaint);
                 } else {
-                    float innerLeft = outerPill.left + Ui.dpf(10);
-                    float innerW = Math.max(Ui.dpf(80), outerPill.width() - Ui.dpf(20));
+                    float innerLeft = ovOuterPill.left + Ui.dpf(10);
+                    float innerW = Math.max(Ui.dpf(80), ovOuterPill.width() - Ui.dpf(20));
                     float cardW = (innerW - gap * (count - 1)) / count;
-                    float cardH = outerPill.height() - Ui.dpf(14);
+                    float cardH = ovOuterPill.height() - Ui.dpf(14);
                     for (int i = 0; i < count; i++) {
                         OvTarget t = ovTargets.get(i);
                         boolean hot = (ovDragActive && i == ovHoverIdx) || (ovEatActive && Math.abs(t.hit.centerX() - ovSuckTargetX) < Ui.dpf(8));
-                        float sc = hot ? 1.04f : 1f;
+                        float cg = hot ? (ovEatActive ? 1f : Ui.clamp(ovHoverSpring.value, 0.25f, 1f)) : 0f;
+                        float sc = Ui.lerp(1f, 1.04f, cg);
                         float cx = innerLeft + i * (cardW + gap) + cardW / 2f;
-                        float cy = outerPill.centerY();
+                        float cy = ovOuterPill.centerY();
                         float hw = (cardW * sc) / 2f;
                         float hh = (cardH * sc) / 2f;
                         t.hit.set(cx - hw, cy - hh, cx + hw, cy + hh);
 
-                        ovPaint.setColor(Ui.alpha(hot ? Ui.ACCENT : 0xFFFFFFFF, (hot ? 0.34f : 0.12f) * innerAlpha));
+                        ovPaint.setColor(Ui.mix(Ui.alpha(0xFFFFFFFF, 0.16f), Ui.alpha(Ui.ACCENT, 0.42f), cg));
+                        ovPaint.setAlpha(Math.round(android.graphics.Color.alpha(ovPaint.getColor()) * innerAlpha));
                         c.drawRoundRect(t.hit, cardH / 2f, cardH / 2f, ovPaint);
                         ovPaint.setStyle(Paint.Style.STROKE);
-                        ovPaint.setStrokeWidth(Ui.dpf(hot ? 1.6f : 0.8f));
-                        ovPaint.setColor(Ui.alpha(hot ? Ui.ACCENT : 0xFFFFFFFF, (hot ? 0.95f : 0.20f) * innerAlpha));
+                        ovPaint.setStrokeWidth(Ui.dpf(hot ? 1.5f : 0.8f));
+                        ovPaint.setColor(Ui.mix(Ui.alpha(0xFFFFFFFF, 0.28f), Ui.alpha(Ui.ACCENT, 0.94f), cg));
+                        ovPaint.setAlpha(Math.round(android.graphics.Color.alpha(ovPaint.getColor()) * innerAlpha));
                         c.drawRoundRect(t.hit, cardH / 2f, cardH / 2f, ovPaint);
                         ovPaint.setStyle(Paint.Style.FILL);
 
@@ -2874,7 +2886,7 @@ final class NowPlaying extends FrameLayout {
                         String l1 = android.text.TextUtils.ellipsize(t.label, ovTextMeasure, maxTw, android.text.TextUtils.TruncateAt.END).toString();
                         String l2 = android.text.TextUtils.ellipsize(t.sub, ovSubMeasure, maxTw, android.text.TextUtils.TruncateAt.END).toString();
                         ovTextPaint.setAlpha((int) (255 * innerAlpha));
-                        ovSubPaint.setAlpha((int) (198 * innerAlpha));
+                        ovSubPaint.setAlpha((int) (210 * innerAlpha));
                         c.drawText(l1, t.hit.left + Ui.dpf(38), t.hit.centerY() - Ui.dpf(2), ovTextPaint);
                         c.drawText(l2, t.hit.left + Ui.dpf(38), t.hit.centerY() + Ui.dpf(14), ovSubPaint);
                     }
@@ -2883,25 +2895,24 @@ final class NowPlaying extends FrameLayout {
         }
 
         if (ovSucking && ovSuckStartRect.width() > 1) {
-            // Pull cover straight into target card center while shrinking cleanly
             float sp = Ui.clamp(ovSuckP, 0f, 1f);
             float ease = sp * sp * (3f - 2f * sp);
             float dw = ovSuckStartRect.width() * Ui.lerp(1f, 0.08f, ease);
             float dh = ovSuckStartRect.height() * Ui.lerp(1f, 0.08f, ease);
             float cx = Ui.lerp(ovSuckStartRect.centerX(), ovSuckTargetX, ease);
             float cy = Ui.lerp(ovSuckStartRect.centerY(), ovSuckTargetY, ease);
-            RectF sr = new RectF(cx - dw / 2f, cy - dh / 2f, cx + dw / 2f, cy + dh / 2f);
+            ovSuckTmp.set(cx - dw / 2f, cy - dh / 2f, cx + dw / 2f, cy + dh / 2f);
             float rad = Ui.dpf(16) * Ui.lerp(0.8f, 0.2f, ease);
-            int sc = c.saveLayerAlpha(sr.left - 8, sr.top - 8, sr.right + 8, sr.bottom + 8, Math.round(255 * (1f - ease * 0.88f)));
+            int sc = c.saveLayerAlpha(ovSuckTmp.left - 8, ovSuckTmp.top - 8, ovSuckTmp.right + 8, ovSuckTmp.bottom + 8, Math.round(255 * (1f - ease * 0.88f)));
             if (artBmp != null && artPaint.getShader() != null) {
-                float bmpSc = Math.max(sr.width() / artBmp.getWidth(), sr.height() / artBmp.getHeight());
+                float bmpSc = Math.max(ovSuckTmp.width() / artBmp.getWidth(), ovSuckTmp.height() / artBmp.getHeight());
                 artM.setScale(bmpSc, bmpSc);
-                artM.postTranslate(sr.left, sr.top);
+                artM.postTranslate(ovSuckTmp.left, ovSuckTmp.top);
                 artPaint.getShader().setLocalMatrix(artM);
-                c.drawRoundRect(sr, rad, rad, artPaint);
+                c.drawRoundRect(ovSuckTmp, rad, rad, artPaint);
             } else {
                 ovPaint.setColor(0xE0252730);
-                c.drawRoundRect(sr, rad, rad, ovPaint);
+                c.drawRoundRect(ovSuckTmp, rad, rad, ovPaint);
             }
             c.restoreToCount(sc);
             if (sp > 0.35f) {
@@ -2992,6 +3003,7 @@ final class NowPlaying extends FrameLayout {
                     }
                     if (nextHover != ovHoverIdx) {
                         ovHoverIdx = nextHover;
+                        ovHoverSpring.to(ovHoverIdx >= 0 ? 1f : 0f);
                         if (ovHoverIdx >= 0) try { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
                     }
                     invalidate();

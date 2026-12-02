@@ -37,27 +37,33 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / Shader 
 <td width="50%"><img src="docs/images/pc-player.png" alt="Prism Windows PC expanded player"></td>
 </tr>
 <tr>
-<td align="center">Windows PC Workspace · Spotify Startup Accent (9.5 A1A8)</td>
+<td align="center">Windows PC Workspace · Spotify Startup Accent (9.5 A1A9)</td>
 <td align="center">Windows PC Player · Ultra Mode &amp; Pebble V3</td>
 </tr>
 </table>
 
 </div>
 
-> The five top Android screens are real-device captures; Android `9.5 A1A4`–`9.5 A1A8` logic and views are verified via Robolectric (`PrismUiTest`, 24 tests), and the Windows PC captures (`pc-*.png`) are captured from `Prism.exe` via Chromium DevTools Protocol with sample/loopback fixtures. Two-device physical LAN/VPN/Tailscale Override playback, cold background auto-launch on a physical phone, live hardware audio output, live signed-in Spotify/YouTube Music streaming, and physical-device frame smoothness were verified structurally/via Robolectric and loopback rather than on physical Android hardware.
+> The five top Android screens are real-device captures; Android `9.5 A1A4`–`9.5 A1A9` logic and views are verified via Robolectric (`PrismUiTest`, 24 tests), and the Windows PC captures (`pc-*.png`) are captured from `Prism.exe` (`9.5 A1A9`) via Chromium DevTools Protocol with sample/loopback fixtures. Two-device physical LAN/VPN/Tailscale Override playback, cold background auto-launch on a physical phone, live hardware audio output, live signed-in Spotify/YouTube Music streaming, and physical-device frame smoothness were verified structurally/via Robolectric and loopback rather than on physical Android hardware.
 
 ## Contents
 
-[What's New in 9.5 A1A8](#whats-new-in-95-a1a8) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
+[What's New in 9.5 A1A9](#whats-new-in-95-a1a9) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
 
-## What's New in 9.5 A1A8
+## What's New in 9.5 A1A9
 
-- **Critical Android Performance & Zero Background Notifications (Android)**:
-  - Fixed the 120Hz full-`Dock` + `Backdrop` AGSL redraw storm caused while the remote spinning CD pill was active by offloading disc rotation onto a lightweight hardware-rotated `CdDiscView` (`ObjectAnimator(View.ROTATION)`) so `Dock.animating()` stays idle once faded in.
-  - Moved `OverrideService` discovery/sockets off the Main UI thread onto a dedicated `OVERRIDE_IO` pool with cached `localIpv4List()`, cached `DeviceNames.localDeviceName()`, unchanged-signature dedup in `syncConfig()`, in-memory `known_hosts` tracking (no periodic `SharedPreferences` writes), and relaxed beacon/probe intervals (`5s–15s`).
-  - Completely removed `OverrideKeepAliveService` foreground notifications (`#19`) and full-screen Override launch notification fallbacks (`#91`), removing unused `FOREGROUND_SERVICE_DATA_SYNC`, `USE_FULL_SCREEN_INTENT`, and `RECEIVE_BOOT_COMPLETED` permissions while cleaning up legacy notification channels on startup.
-- **9.5 A1A7 Foundation Included (PC · Android)**:
-  - Official marketing names across Samsung Galaxy/Galaxy Book, Xiaomi/Redmi/POCO, Lenovo, Motorola, Honor, Oppo, OnePlus, Vivo, iQOO, LG gram, HP, ASUS, MSI, and Acer; filtered internal `Prism (...)` Connect devices; Liquid Glass droplet-to-pill Override motion with split-pane drag (Lyrics/Queue open); receiver glass pop-up animation; remote spinning Liquid Glass CD pull pill; complete PC mobile audio icon parity & anti-aliased HiDPI rendering.
+- **G-Style One UI 8.5/9.0 Floating Bar & Scroll-Driven Header Overhaul (Android · PC)**:
+  - Refactored `Header` in G style so back & action icons sit cleanly borderless at scroll top and smoothly morph into luminous floating frosted pills (`22dp` blur + soft elevation shadow) when scrolling.
+  - Updated `Dock` in G style (`unifiedG`) to use a soft neutral translucent active-tab capsule (`0x15000000` light / `0x26FFFFFF` dark) matching One UI 8.5/9.0 Phone/Settings navigation bars and smoothly slide the floating bottom tab pill away while scrolling down.
+- **Solid Rotating CD Cover Pill Positioned Above Search (Android · PC)**:
+  - Removed the center spindle hole from the remote active-peer CD pill so full circular album artwork rotates cleanly, and positioned the circular pill directly above the Search button (above the Search button on A-style, above the rightmost Search slot on G-style, above the right-rail stack on foldables, and at bottom-right on tablet/PC).
+- **Override Reliability & Mobile↔PC CD Pull Fixes (Android · PC)**:
+  - Fixed Android falsely reporting remote Spotify Connect playback (`!onThisPhone()`) as `playing = true` via `Player.playingLocally()`, preventing remote playback from hiding the spinning CD pill.
+  - Fixed PC `handlePullRequest` field mapping (`senderId`/`senderHost`/`senderPort`/`senderPlatform`/`ff`), populated multi-interface IPs on pull-back, and pre-warmed `SpotifyWeb` on pull taps.
+- **Smooth Translucent Liquid Glass Override Pill & Zero-Stall Sucks (Android · PC)**:
+  - Replaced dark charcoal dock tinting and heavy screen dimming with clear translucent Liquid Glass refracting live `NowPlaying` artwork (`bgNode`), zero per-frame allocations (`ovOuterPill`), spring-eased hover shrinking (`ovHoverSpring`), and instant cover suck-in on release.
+- **Wide Foldable Cover Screen Right-Rail Option & Safe Area (Android)**:
+  - Added **Right-side buttons on wide cover screen** (`cover_right_rail`) in Settings → Appearance/Interface, grouping tabs/search/actions along the right safe edge (`sideInset()` reserved) just like unfolded foldables.
 
 <table>
 <tr>

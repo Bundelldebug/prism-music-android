@@ -1619,7 +1619,7 @@
     wrap.appendChild(gApp);
 
     var gInfo = makeGroup('');
-    gInfo.appendChild(makeNavRow('info', '정보', (window.Bridge.info && window.Bridge.info.version) || '9.5 A1A8', function () { window.App.pushView('settings_sub', { key: 'about' }); }));
+    gInfo.appendChild(makeNavRow('info', '정보', (window.Bridge.info && window.Bridge.info.version) || '9.5 A1A9', function () { window.App.pushView('settings_sub', { key: 'about' }); }));
     wrap.appendChild(gInfo);
 
     container.appendChild(wrap);
@@ -2104,7 +2104,7 @@
 
     // ------------------------------------------------------------ 11. 정보 (AboutPage)
     } else {
-      var curVer = (window.Bridge.info && window.Bridge.info.version) || '9.5 A1A8';
+      var curVer = (window.Bridge.info && window.Bridge.info.version) || '9.5 A1A9';
       var gAb = makeGroup('');
       gAb.appendChild(makeSimpleRow('info', '버전', '', curVer));
       gAb.appendChild(makeSimpleRow('music', '음악 서비스', '', 'Spotify · YouTube Music · 내 기기 음악'));

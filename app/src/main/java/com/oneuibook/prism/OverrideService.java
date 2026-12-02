@@ -395,7 +395,9 @@ final class OverrideService {
     static Peer activePlayingPeer() {
         Peer best = null;
         for (Peer p : getPeers()) {
-            if (p != null && p.playing && p.streamable && p.trackId != null && !p.trackId.isEmpty()) {
+            boolean stream = p != null && p.playing && p.streamable
+                    && ((p.trackId != null && !p.trackId.isEmpty()) || "spotify".equals(p.source) || "ytm".equals(p.source));
+            if (stream) {
                 if (best == null || p.lastSeenMs > best.lastSeenMs) best = p;
             }
         }

@@ -407,6 +407,15 @@
     return { list: slice, index: matchIdx - start };
   }
 
+  function isPlayingLocally() {
+    if (!playing || !currentTrack) return false;
+    var isRemoteSp = currentTrack.source === 'spotify'
+      && window.Spotify && window.Spotify.activeDeviceId
+      && window.Spotify.activeDeviceId !== window.Spotify.sdkDeviceId
+      && remoteConnectName;
+    return !isRemoteSp;
+  }
+
   function pushOverrideSnapshot() {
     var en = !window.Bridge.prefs || window.Bridge.prefs.overrideEnabled !== false;
     if (!en) return;
@@ -428,7 +437,7 @@
       queue: win.list,
       queueIndex: win.index,
       positionMs: Math.round(posMs || 0),
-      playing: !!playing
+      playing: isPlayingLocally()
     }).catch(function () {});
   }
 
@@ -474,7 +483,7 @@
   }
 
   function updateRemoteCdPill() {
-    var peer = (!playing) ? getActiveRemotePeer() : null;
+    var peer = (!isPlayingLocally()) ? getActiveRemotePeer() : null;
     activeRemoteCdPeer = peer;
     var pill = $('remote-cd-pill');
     var img = $('remote-cd-img');
@@ -727,25 +736,31 @@
 
   function handlePullRequest(msg) {
     if (!msg || (window.Bridge.prefs && window.Bridge.prefs.overrideEnabled === false)) return;
-    if (!playing || !currentTrack || (currentTrack.source !== 'spotify' && currentTrack.source !== 'ytm')) return;
+    if (!currentTrack || (currentTrack.source !== 'spotify' && currentTrack.source !== 'ytm')) return;
+    var pid = msg.senderId || msg.peerId || '';
+    var host = msg.senderHost || msg.host || '';
+    var port = Number(msg.senderPort || msg.port || 48393);
     var targetPeer = null;
-    if (msg.peerId && Array.isArray(overridePeers)) {
+    if (pid && Array.isArray(overridePeers)) {
       for (var i = 0; i < overridePeers.length; i++) {
-        if (overridePeers[i] && overridePeers[i].id === msg.peerId) { targetPeer = overridePeers[i]; break; }
+        if (overridePeers[i] && overridePeers[i].id === pid) { targetPeer = overridePeers[i]; break; }
       }
     }
-    if (!targetPeer && msg.host && msg.port) {
+    if (!targetPeer && host && port > 0) {
       targetPeer = {
-        id: msg.peerId || '',
-        host: msg.host,
-        port: Number(msg.port),
+        id: pid,
+        host: host,
+        port: port,
         acctTag: msg.acctTag || '',
         name: msg.senderName || '다른 기기',
-        platform: msg.platform || 'android',
-        formFactor: msg.formFactor || 'phone'
+        platform: msg.senderPlatform || msg.platform || 'android',
+        formFactor: msg.ff || msg.formFactor || 'phone'
       };
     }
-    if (targetPeer) sendOverrideToPeer(targetPeer);
+    if (targetPeer) {
+      if (host && (!targetPeer.host || targetPeer.host !== host)) targetPeer = Object.assign({}, targetPeer, { host: host, port: port });
+      sendOverrideToPeer(targetPeer);
+    }
   }
 
   function handleRemoteControl(msg) {

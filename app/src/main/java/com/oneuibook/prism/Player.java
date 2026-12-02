@@ -216,7 +216,8 @@ final class Player {
     private static void pushOverrideSnapshot() {
         if (track == null || local()) return;
         String src = ytm() ? "ytm" : "spotify";
-        String key = (track.id == null ? "" : track.id) + "|" + (playing ? "1" : "0");
+        boolean localPl = playingLocally();
+        String key = (track.id == null ? "" : track.id) + "|" + (localPl ? "1" : "0");
         long now = SystemClock.elapsedRealtime();
         if (key.equals(lastSnapshotKey) && now - lastSnapshotPushMs < 1800L) return;
         lastSnapshotKey = key;
@@ -230,7 +231,7 @@ final class Player {
                     .put("queue", qArr)
                     .put("queueIndex", curIdx)
                     .put("positionMs", position())
-                    .put("playing", playing);
+                    .put("playing", localPl);
             OverrideService.updateSnapshot(snap);
         } catch (Throwable ignored) {}
     }
@@ -448,6 +449,14 @@ final class Player {
         req.host = host;
         req.port = msg.optInt("senderPort", OverrideService.DEFAULT_TCP_PORT);
         req.acctTag = tag;
+        req.hosts.add(host);
+        JSONArray ips = msg.optJSONArray("ips");
+        if (ips != null) {
+            for (int i = 0; i < ips.length(); i++) {
+                String ip = ips.optString(i, "");
+                if (!ip.isEmpty() && !ip.startsWith("127.") && !req.hosts.contains(ip)) req.hosts.add(ip);
+            }
+        }
         MainActivity act = MainActivity.activeInstance;
         sendOverride(req, act, () -> finishOverrideSenderIdle(act));
     }
@@ -742,6 +751,9 @@ final class Player {
         if (overrideRemote != null) return false;
         return local() || ytm() || (SpotifyWeb.ready() && SpotifyWeb.deviceId.equals(deviceId));
     }
+
+    /** True only when this device is actively playing audio locally (ignores remote Spotify Connect polls). */
+    static boolean playingLocally() { return playing && onThisPhone(); }
 
     /**
      * Label for the output chip: on this phone → the connected earphones/headset/DAC by name, else "이 휴대전화";
