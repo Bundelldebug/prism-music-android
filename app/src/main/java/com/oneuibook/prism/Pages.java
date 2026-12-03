@@ -3122,10 +3122,14 @@ final class Pages {
         }
     }
 
-    // ------------------------------------------------------------------ Recap (Spotify + YouTube Music + Local)
+    // ------------------------------------------------------------------ Recap (Spotify + YouTube Music + Local + Prism All)
     static final class RecapPage extends Page {
-        private int sourceMode; // 0 = Spotify, 1 = YouTube Music, 2 = Local
-        private int periodIdx = 2; // Default: 2 = 전체 기간 (All time / long_term)
+        private int sourceMode; // 0 = Spotify, 1 = YouTube Music, 2 = Local, 3 = Prism (전체 통합)
+        private int periodIdx; // Non-Spotify: 0=분기별, 1=연말, 2=이번 달, 3=전체; Spotify: 0=4주, 1=6개월, 2=전체, 3=연말
+        private String selectedQuarter;
+        private String selectedYear;
+        private String selectedSpWrappedId;
+        private LinearLayout subFilterHost;
         private LinearLayout body;
         private int req;
 
@@ -3135,35 +3139,45 @@ final class Pages {
 
         RecapPage(MainActivity m, int initialMode) {
             super(m, m.getString(R.string.recap_title), true);
-            this.sourceMode = Math.max(0, Math.min(2, initialMode));
+            this.sourceMode = Math.max(0, Math.min(3, initialMode));
+            this.periodIdx = this.sourceMode == 0 ? 2 : 3;
             back = true;
             headerIcons = new int[0];
         }
 
         @Override void build() {
             MainActivity m = main;
-            // 3-way Source switcher pills: Spotify / YouTube Music / Local
+            // 4-way Source switcher pills: Prism / Spotify / YT Music / Local
             LinearLayout srcRow = new LinearLayout(m);
             srcRow.setOrientation(LinearLayout.HORIZONTAL);
             srcRow.setPadding(Ui.dp(16), Ui.dp(6), Ui.dp(16), Ui.dp(8));
-            srcRow.addView(segPill(m, "Spotify", sourceMode == 0, v -> { sourceMode = 0; rebuild(); }),
-                    new LinearLayout.LayoutParams(0, Ui.dp(38), 1f));
-            srcRow.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(6), 1));
-            srcRow.addView(segPill(m, "YT Music", sourceMode == 1, v -> { sourceMode = 1; rebuild(); }),
-                    new LinearLayout.LayoutParams(0, Ui.dp(38), 1f));
-            srcRow.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(6), 1));
-            srcRow.addView(segPill(m, m.getString(R.string.recap_local), sourceMode == 2, v -> { sourceMode = 2; rebuild(); }),
-                    new LinearLayout.LayoutParams(0, Ui.dp(38), 1f));
+            srcRow.addView(segPill(m, m.getString(R.string.recap_prism), sourceMode == 3, v -> { sourceMode = 3; periodIdx = 3; selectedQuarter = null; selectedYear = null; rebuild(); }),
+                    new LinearLayout.LayoutParams(0, Ui.dp(36), 1f));
+            srcRow.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(5), 1));
+            srcRow.addView(segPill(m, "Spotify", sourceMode == 0, v -> { sourceMode = 0; periodIdx = 2; selectedSpWrappedId = null; rebuild(); }),
+                    new LinearLayout.LayoutParams(0, Ui.dp(36), 1f));
+            srcRow.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(5), 1));
+            srcRow.addView(segPill(m, "YT Music", sourceMode == 1, v -> { sourceMode = 1; periodIdx = 3; selectedQuarter = null; selectedYear = null; rebuild(); }),
+                    new LinearLayout.LayoutParams(0, Ui.dp(36), 1f));
+            srcRow.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(5), 1));
+            srcRow.addView(segPill(m, m.getString(R.string.recap_local), sourceMode == 2, v -> { sourceMode = 2; periodIdx = 3; selectedQuarter = null; selectedYear = null; rebuild(); }),
+                    new LinearLayout.LayoutParams(0, Ui.dp(36), 1f));
             content.addView(srcRow, Widgets.MW);
 
             String[] periods = sourceMode != 0
-                    ? new String[]{m.getString(R.string.recap_month), m.getString(R.string.recap_year), m.getString(R.string.recap_all)}
-                    : new String[]{m.getString(R.string.chart_short), m.getString(R.string.chart_medium), m.getString(R.string.chart_long)};
-            Widgets.Chips pChips = new Widgets.Chips(m, periods, idx -> { periodIdx = idx; load(); });
+                    ? new String[]{m.getString(R.string.recap_quarter), m.getString(R.string.recap_yearend), m.getString(R.string.recap_month), m.getString(R.string.recap_all)}
+                    : new String[]{m.getString(R.string.chart_short), m.getString(R.string.chart_medium), m.getString(R.string.chart_long), m.getString(R.string.recap_yearend)};
+            periodIdx = Math.max(0, Math.min(periods.length - 1, periodIdx));
+            Widgets.Chips pChips = new Widgets.Chips(m, periods, idx -> { periodIdx = idx; refreshSubFilters(); load(); });
             pChips.set(periodIdx, false);
             LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            pl.bottomMargin = Ui.dp(10);
+            pl.bottomMargin = Ui.dp(8);
             content.addView(pChips, pl);
+
+            subFilterHost = new LinearLayout(m);
+            subFilterHost.setOrientation(LinearLayout.VERTICAL);
+            content.addView(subFilterHost, Widgets.MW);
+            refreshSubFilters();
 
             body = new LinearLayout(m);
             body.setOrientation(LinearLayout.VERTICAL);
@@ -3171,8 +3185,62 @@ final class Pages {
             load();
         }
 
+        private String activeSourceKey() {
+            if (sourceMode == 1) return "ytm";
+            if (sourceMode == 2) return "local";
+            if (sourceMode == 0) return "spotify";
+            return "all";
+        }
+
+        private String formatQuarterLabel(MainActivity m, String qk) {
+            if (qk == null) return "";
+            int qPos = qk.indexOf("-Q");
+            if (qPos > 0) {
+                try {
+                    int qn = Integer.parseInt(qk.substring(qPos + 2));
+                    return m.getString(R.string.recap_quarter_fmt, qk.substring(0, qPos), qn);
+                } catch (Exception ignored) {}
+            }
+            return qk;
+        }
+
+        private void refreshSubFilters() {
+            if (subFilterHost == null) return;
+            subFilterHost.removeAllViews();
+            MainActivity m = main;
+            if (sourceMode == 0) return;
+            String sk = activeSourceKey();
+            if (periodIdx == 0) {
+                List<String> qs = Recap.availableQuarters(m, sk);
+                if (selectedQuarter == null || !qs.contains(selectedQuarter)) selectedQuarter = qs.get(0);
+                String[] lbls = new String[qs.size()];
+                for (int i = 0; i < qs.size(); i++) lbls[i] = formatQuarterLabel(m, qs.get(i));
+                Widgets.Chips subChips = new Widgets.Chips(m, lbls, idx -> {
+                    selectedQuarter = qs.get(idx);
+                    load();
+                });
+                subChips.set(Math.max(0, qs.indexOf(selectedQuarter)), false);
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                slp.bottomMargin = Ui.dp(10);
+                subFilterHost.addView(subChips, slp);
+            } else if (periodIdx == 1) {
+                List<String> ys = Recap.availableYears(m, sk);
+                if (selectedYear == null || !ys.contains(selectedYear)) selectedYear = ys.get(0);
+                String[] lbls = new String[ys.size()];
+                for (int i = 0; i < ys.size(); i++) lbls[i] = m.getString(R.string.recap_year_fmt, ys.get(i));
+                Widgets.Chips subChips = new Widgets.Chips(m, lbls, idx -> {
+                    selectedYear = ys.get(idx);
+                    load();
+                });
+                subChips.set(Math.max(0, ys.indexOf(selectedYear)), false);
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                slp.bottomMargin = Ui.dp(10);
+                subFilterHost.addView(subChips, slp);
+            }
+        }
+
         private static TextView segPill(Context c, String label, boolean sel, View.OnClickListener click) {
-            TextView tv = Ui.text(c, label, 13f, sel ? Ui.bold : Ui.medium, sel ? 0xFFFFFFFF : Ui.text());
+            TextView tv = Ui.text(c, label, 12.5f, sel ? Ui.bold : Ui.medium, sel ? 0xFFFFFFFF : Ui.text());
             tv.setGravity(Gravity.CENTER);
             tv.setBackground(Widgets.chipBg(sel ? Ui.ACCENT : Ui.chip()));
             tv.setOnClickListener(click);
@@ -3194,32 +3262,102 @@ final class Pages {
             return clp;
         }
 
-        private static List<Widgets.Item> filterOfficialSpotifyRecapPlaylists(JSONObject plsObj) {
+        static boolean isYearEndSpotifyTitle(String name) {
+            if (name == null) return false;
+            String low = name.toLowerCase(Locale.US);
+            return low.contains("your top songs") || low.contains("wrapped")
+                    || name.contains("내 최애 곡") || name.contains("연말결산") || name.contains("연말 결산")
+                    || name.contains("トップソング")
+                    || (low.matches(".*20\\d\\d.*") && (low.contains("top songs") || name.contains("최애") || name.contains("인기") || name.contains("리캡")));
+        }
+
+        private static int extractYearFromTitle(String name) {
+            if (name == null) return 0;
+            java.util.regex.Matcher mt = java.util.regex.Pattern.compile("20(\\d\\d)").matcher(name);
+            return mt.find() ? (2000 + Integer.parseInt(mt.group(1))) : 0;
+        }
+
+        static List<Widgets.Item> filterOfficialSpotifyRecapPlaylists(JSONObject plsObj) {
             List<Widgets.Item> out = new ArrayList<>();
             JSONArray arr = plsObj == null ? null : plsObj.optJSONArray("items");
             if (arr == null) return out;
+            java.util.HashSet<String> seen = new java.util.HashSet<>();
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
                 if (o == null) continue;
                 JSONObject own = o.optJSONObject("owner");
                 String oid = own != null ? own.optString("id", "") : "";
+                String odn = own != null ? own.optString("display_name", "") : "";
                 String name = o.optString("name", "");
                 String low = name.toLowerCase(Locale.US);
-                if ("spotify".equalsIgnoreCase(oid) && (low.contains("top songs") || low.contains("wrapped")
+                boolean bySpotify = "spotify".equalsIgnoreCase(oid) || "spotify".equalsIgnoreCase(odn);
+                boolean officialTitle = low.contains("top songs") || low.contains("wrapped") || low.contains("your top")
                         || low.contains("on repeat") || low.contains("repeat rewind")
-                        || low.contains("best of") || name.contains("인기곡") || name.contains("리캡"))) {
+                        || low.contains("best of") || name.contains("인기곡") || name.contains("인기 곡")
+                        || name.contains("최애 곡") || name.contains("최애곡")
+                        || name.contains("연말결산") || name.contains("연말 결산") || name.contains("리캡")
+                        || name.contains("トップソング") || name.contains("まとめ");
+                if ((bySpotify && officialTitle) || isYearEndSpotifyTitle(name)) {
+                    String pid = o.optString("id");
+                    if (!pid.isEmpty() && !seen.add(pid)) continue;
                     Widgets.Item it = new Widgets.Item();
                     it.type = "playlist";
-                    it.id = o.optString("id");
+                    it.id = pid;
                     it.uri = o.optString("uri");
                     it.title = name;
-                    it.subtitle = "Spotify";
+                    it.subtitle = odn.isEmpty() ? "Spotify" : odn;
                     it.image = Spotify.image(o, 300);
                     it.raw = o;
                     out.add(it);
                 }
             }
+            out.sort((a, b) -> {
+                int ya = isYearEndSpotifyTitle(a.title) ? Math.max(1, extractYearFromTitle(a.title)) : 0;
+                int yb = isYearEndSpotifyTitle(b.title) ? Math.max(1, extractYearFromTitle(b.title)) : 0;
+                return Integer.compare(yb, ya);
+            });
             return out;
+        }
+
+        private static JSONObject fetchSpotifyPlaylistsPaged() {
+            JSONObject first = null;
+            try { first = Spotify.callCached("/me/playlists?limit=50"); } catch (Exception ignored) {}
+            if (first == null) return null;
+            try {
+                String next = first.optString("next", "");
+                JSONArray items = first.optJSONArray("items");
+                if (next != null && !next.isEmpty() && !"null".equals(next) && items != null && items.length() >= 50) {
+                    JSONObject second = Spotify.callCached("/me/playlists?limit=50&offset=50");
+                    JSONArray arr2 = second == null ? null : second.optJSONArray("items");
+                    if (arr2 != null && arr2.length() > 0) {
+                        JSONArray merged = new JSONArray();
+                        for (int i = 0; i < items.length(); i++) merged.put(items.opt(i));
+                        for (int i = 0; i < arr2.length(); i++) merged.put(arr2.opt(i));
+                        JSONObject copy = new JSONObject(first.toString());
+                        copy.put("items", merged);
+                        return copy;
+                    }
+                }
+            } catch (Exception ignored) {}
+            return first;
+        }
+
+        private static List<Widgets.Item> fetchPlaylistTracksSync(String plId) {
+            if (plId == null || plId.isEmpty()) return java.util.Collections.emptyList();
+            JSONObject o = null;
+            try { o = Spotify.callCached("/playlists/" + Spotify.enc(plId) + "/items?limit=50"); } catch (Exception ignored) {}
+            if (o == null || o.optJSONArray("items") == null || o.optJSONArray("items").length() == 0) {
+                try { o = Spotify.callCached("/playlists/" + Spotify.enc(plId) + "/tracks?limit=50"); } catch (Exception ignored) {}
+            }
+            if (o == null) return java.util.Collections.emptyList();
+            return items(o.optJSONArray("items"));
+        }
+
+        private String currentOnDevicePeriodParam() {
+            if (periodIdx == 0) return selectedQuarter != null ? ("quarter:" + selectedQuarter) : "quarter";
+            if (periodIdx == 1) return selectedYear != null ? ("year:" + selectedYear) : "year";
+            if (periodIdx == 2) return "month";
+            return "all";
         }
 
         private void load() {
@@ -3227,13 +3365,14 @@ final class Pages {
             MainActivity m = main;
             body.removeAllViews();
             if (sourceMode == 1) {
-                // YouTube Music Recap: fetch Official YouTube Music Recap first, with on-device YTM history fallback!
+                // YouTube Music Recap: Official Recap on 이번 달 / 전체 기간, plus 분기별 / 연말 리캡 via on-device YTM history + official playlists!
                 body.addView(Widgets.spinner(m, 160));
-                String p = periodIdx == 0 ? "month" : (periodIdx == 1 ? "year" : "all");
+                final String p = currentOnDevicePeriodParam();
+                final boolean preferHistoryPeriod = (periodIdx == 0 || periodIdx == 1);
                 YouTubeMusic.fetchOfficialRecap(off -> {
                     if (my != req) return;
                     body.removeAllViews();
-                    if (off != null && off.fromOfficial && (!off.topTracks.isEmpty() || !off.playlists.isEmpty())) {
+                    if (!preferHistoryPeriod && off != null && off.fromOfficial && (!off.topTracks.isEmpty() || !off.playlists.isEmpty())) {
                         String topAr = off.topArtists.isEmpty() ? "" : off.topArtists.get(0).title;
                         body.addView(heroCard(m, off.headline, off.periodLabel, off.statSummary, topAr, true));
                         if (!off.playlists.isEmpty()) {
@@ -3269,13 +3408,20 @@ final class Pages {
                         }
                         return;
                     }
-                    renderOnDeviceRecap(m, true, p);
+                    if (off != null && !off.playlists.isEmpty()) {
+                        body.addView(Widgets.section(m, m.getString(R.string.recap_official_playlists)));
+                        LinearLayout row = Widgets.rail(body, 10);
+                        int sz = Widgets.squareDp();
+                        for (Widgets.Item pl : off.playlists) {
+                            Widgets.addToRail(row, Widgets.squareCard(m, pl, sz, v -> m.openItem(pl)), Ui.dp(sz));
+                        }
+                    }
+                    renderOnDeviceRecap(m, "ytm", p);
                 });
                 return;
             }
-            if (sourceMode == 2) {
-                String p = periodIdx == 0 ? "month" : (periodIdx == 1 ? "year" : "all");
-                renderOnDeviceRecap(m, false, p);
+            if (sourceMode == 2 || sourceMode == 3) {
+                renderOnDeviceRecap(m, sourceMode == 3 ? "all" : "local", currentOnDevicePeriodParam());
                 return;
             }
 
@@ -3285,18 +3431,93 @@ final class Pages {
                 return;
             }
             body.addView(Widgets.spinner(m, 180));
-            String range = periodIdx == 0 ? "short_term" : (periodIdx == 1 ? "medium_term" : "long_term");
+            final boolean isYearEnd = (periodIdx == 3);
+            final String range = periodIdx == 0 ? "short_term" : (periodIdx == 1 ? "medium_term" : "long_term");
             Spotify.IO.execute(() -> {
-                JSONObject trObj = null, arObj = null, plObj = null;
+                JSONObject trObj = null, arObj = null;
+                JSONObject plObj = fetchSpotifyPlaylistsPaged();
+                final List<Widgets.Item> offPls = filterOfficialSpotifyRecapPlaylists(plObj);
                 try { trObj = Spotify.callCached("/me/top/tracks?limit=20&time_range=" + range); } catch (Exception ignored) {}
                 try { arObj = Spotify.callCached("/me/top/artists?limit=15&time_range=" + range); } catch (Exception ignored) {}
-                try { plObj = Spotify.callCached("/me/playlists?limit=30"); } catch (Exception ignored) {}
                 final List<Widgets.Item> topT = items(trObj == null ? null : trObj.optJSONArray("items"));
                 final List<Widgets.Item> topA = items(arObj == null ? null : arObj.optJSONArray("items"));
-                final List<Widgets.Item> offPls = filterOfficialSpotifyRecapPlaylists(plObj);
+
+                Widgets.Item pickedWrapped = null;
+                List<Widgets.Item> wrappedTracks = java.util.Collections.emptyList();
+                if (isYearEnd && !offPls.isEmpty()) {
+                    for (Widgets.Item wpl : offPls) {
+                        if (selectedSpWrappedId != null && selectedSpWrappedId.equals(wpl.id)) { pickedWrapped = wpl; break; }
+                    }
+                    if (pickedWrapped == null) {
+                        for (Widgets.Item wpl : offPls) {
+                            if (isYearEndSpotifyTitle(wpl.title)) { pickedWrapped = wpl; break; }
+                        }
+                        if (pickedWrapped == null) pickedWrapped = offPls.get(0);
+                        selectedSpWrappedId = pickedWrapped.id;
+                    }
+                    wrappedTracks = fetchPlaylistTracksSync(pickedWrapped.id);
+                }
+                final Widgets.Item finalWrapped = pickedWrapped;
+                final List<Widgets.Item> finalWrappedTracks = wrappedTracks;
+
                 Spotify.MAIN.post(() -> {
                     if (my != req) return;
                     body.removeAllViews();
+                    if (isYearEnd) {
+                        if (offPls.size() > 1) {
+                            String[] wNames = new String[offPls.size()];
+                            int curIdx = 0;
+                            for (int i = 0; i < offPls.size(); i++) {
+                                wNames[i] = offPls.get(i).title;
+                                if (finalWrapped != null && finalWrapped.id.equals(offPls.get(i).id)) curIdx = i;
+                            }
+                            Widgets.Chips wChips = new Widgets.Chips(m, wNames, idx -> {
+                                selectedSpWrappedId = offPls.get(idx).id;
+                                load();
+                            });
+                            wChips.set(curIdx, false);
+                            LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                            wlp.bottomMargin = Ui.dp(10);
+                            body.addView(wChips, wlp);
+                        }
+                        List<Widgets.Item> showTracks = !finalWrappedTracks.isEmpty() ? finalWrappedTracks : topT;
+                        if (finalWrapped != null && !showTracks.isEmpty()) {
+                            String topArtist = !topA.isEmpty() ? topA.get(0).title : (showTracks.get(0).subtitle != null ? showTracks.get(0).subtitle : "");
+                            body.addView(heroCard(m, m.getString(R.string.recap_spotify_wrapped), finalWrapped.title,
+                                    m.getString(R.string.n_tracks, showTracks.size()), topArtist, false));
+                            if (!offPls.isEmpty()) {
+                                body.addView(Widgets.section(m, m.getString(R.string.recap_official_playlists)));
+                                LinearLayout row = Widgets.rail(body, 10);
+                                int sz = Widgets.squareDp();
+                                for (Widgets.Item pl : offPls) Widgets.addToRail(row, Widgets.squareCard(m, pl, sz, v -> m.openItem(pl)), Ui.dp(sz));
+                            }
+                            if (!topA.isEmpty()) {
+                                body.addView(Widgets.section(m, m.getString(R.string.recap_top_artists)));
+                                LinearLayout aCard = rankedListCard(m);
+                                for (int i = 0; i < topA.size(); i++) {
+                                    Widgets.Item x = topA.get(i);
+                                    aCard.addView(Widgets.rankedArtistRow(m, x, i + 1, v -> m.openItem(x)), Widgets.MW);
+                                }
+                                body.addView(aCard, cardParams());
+                            }
+                            body.addView(Widgets.section(m, m.getString(R.string.recap_top_tracks)));
+                            LinearLayout card = rankedListCard(m);
+                            for (int i = 0; i < showTracks.size(); i++) {
+                                final int idx = i;
+                                card.addView(Widgets.rankedTrackRow(m, showTracks.get(i), i + 1,
+                                        v -> m.playList(showTracks, idx, finalWrapped.title), v -> m.trackMenu(showTracks.get(idx), v)), Widgets.MW);
+                            }
+                            body.addView(card, cardParams());
+                            return;
+                        }
+                        // Fallback to Prism's recorded yearly Spotify stats if user has no saved Wrapped playlist
+                        Recap.Summary spYear = Recap.spotifySummary(m, "year");
+                        if (spYear.totalPlays > 0) {
+                            renderOnDeviceRecap(m, "spotify", "year");
+                            return;
+                        }
+                    }
+
                     if (topT.isEmpty() && topA.isEmpty() && offPls.isEmpty()) {
                         body.addView(Widgets.messageCard(m, Icons.RECAP, m.getString(R.string.recap_empty), null, null));
                         return;
@@ -3332,8 +3553,10 @@ final class Pages {
             });
         }
 
-        private void renderOnDeviceRecap(MainActivity m, boolean isYtm, String p) {
-            Recap.Summary s = isYtm ? Recap.ytmSummary(m, p) : Recap.localSummary(m, p);
+        private void renderOnDeviceRecap(MainActivity m, String sourceKey, String p) {
+            boolean isYtm = "ytm".equals(sourceKey);
+            boolean isSp = "spotify".equals(sourceKey);
+            Recap.Summary s = Recap.summaryForSource(m, p, sourceKey);
             if (s.totalPlays == 0) {
                 body.addView(Widgets.messageCard(m, Icons.RECAP, m.getString(R.string.recap_empty),
                         isYtm && !YouTubeMusic.signedIn(m) ? m.getString(R.string.ytm_sign_in) : null,
@@ -3343,9 +3566,23 @@ final class Pages {
             String statTime = s.totalMs >= 3600_000L
                     ? m.getString(R.string.recap_hours, s.totalMs / 3600_000f)
                     : m.getString(R.string.recap_mins, Math.max(1, (int) (s.totalMs / 60_000L)));
+            String kicker;
+            if (p != null && p.startsWith("quarter")) {
+                String qk = p.length() > 8 ? p.substring(8) : Recap.currentQuarterKey();
+                kicker = formatQuarterLabel(m, qk);
+            } else if (p != null && p.startsWith("year")) {
+                String yk = p.length() > 5 ? p.substring(5) : Recap.currentYear();
+                kicker = m.getString(R.string.recap_year_fmt, yk);
+            } else {
+                kicker = m.getString(isYtm ? R.string.recap_ytm : (isSp ? R.string.recap_spotify : ("all".equals(sourceKey) ? R.string.recap_prism : R.string.recap_local)));
+            }
+            String subStat = m.getString(R.string.recap_plays, s.totalPlays)
+                    + " · " + m.getString(R.string.recap_unique_stats, s.uniqueTracks, s.uniqueArtists);
+            if (p != null && p.startsWith("year") && s.peakMonth > 0) {
+                subStat += "\n" + m.getString(R.string.recap_peak_month, s.peakMonth);
+            }
             String topAr = s.topArtists.isEmpty() ? "" : s.topArtists.get(0).name;
-            body.addView(heroCard(m, m.getString(isYtm ? R.string.recap_ytm : R.string.recap_local),
-                    statTime, m.getString(R.string.recap_plays, s.totalPlays), topAr, isYtm));
+            body.addView(heroCard(m, kicker, statTime, subStat, topAr, isYtm));
 
             if (!s.topArtists.isEmpty()) {
                 body.addView(Widgets.section(m, m.getString(R.string.recap_top_artists)));
@@ -3358,7 +3595,7 @@ final class Pages {
                     it.subtitle = m.getString(R.string.recap_plays, ar.plays);
                     it.image = ar.art;
                     aCard.addView(Widgets.rankedArtistRow(m, it, i + 1, v -> {
-                        if (!isYtm) {
+                        if (!isYtm && !isSp) {
                             String uri = "lartist:" + ar.name;
                             if (!LocalMusic.tracksFor(uri).isEmpty()) { m.openUri(uri, ar.name); return; }
                         }
@@ -3372,29 +3609,33 @@ final class Pages {
                 body.addView(Widgets.section(m, m.getString(R.string.recap_top_tracks)));
                 List<Widgets.Item> playItems = new ArrayList<>();
                 for (Recap.Entry e : s.topTracks) {
-                    Player.Track tr = new Player.Track();
-                    tr.id = e.id; tr.uri = e.uri; tr.name = e.name; tr.artist = e.artist; tr.album = e.album;
-                    tr.art = e.art; tr.artSmall = e.art; tr.duration = e.durationMs;
+                    boolean entryYtm = e.uri != null && e.uri.startsWith("ytm:");
+                    boolean entrySp = (e.uri != null && e.uri.startsWith("spotify:")) || (e.id != null && e.id.startsWith("sp:"));
                     Widgets.Item it = new Widgets.Item();
-                    it.type = isYtm || (e.uri != null && e.uri.startsWith("ytm:")) ? "ytm_track" : "ltrack";
-                    it.id = e.id; it.uri = e.uri; it.title = e.name;
+                    it.id = e.id;
+                    it.uri = e.uri;
+                    it.title = e.name;
                     it.subtitle = e.artist + " · " + m.getString(R.string.recap_plays, e.plays);
-                    it.image = e.art; it.track = tr;
+                    it.image = e.art;
+                    if (entrySp) {
+                        it.type = "track";
+                    } else {
+                        Player.Track tr = new Player.Track();
+                        tr.id = e.id; tr.uri = e.uri; tr.name = e.name; tr.artist = e.artist; tr.album = e.album;
+                        tr.art = e.art; tr.artSmall = e.art; tr.duration = e.durationMs;
+                        it.type = entryYtm ? "ytm_track" : "ltrack";
+                        it.track = tr;
+                    }
                     playItems.add(it);
                 }
-                LinearLayout card = new LinearLayout(m);
-                card.setOrientation(LinearLayout.VERTICAL);
-                card.setBackground(Ui.round(Ui.card(), Ui.cardRadius()));
-                card.setClipToOutline(true);
-                for (int i = 0; i < Math.min(15, playItems.size()); i++) {
+                LinearLayout card = rankedListCard(m);
+                for (int i = 0; i < Math.min(20, playItems.size()); i++) {
                     final int idx = i;
                     Widgets.Item it = playItems.get(i);
-                    card.addView(Widgets.rankedTrackRow(m, it, i + 1, v -> m.playList(playItems, idx, isYtm ? m.getString(R.string.recap_ytm) : null),
+                    card.addView(Widgets.rankedTrackRow(m, it, i + 1, v -> m.playList(playItems, idx, kicker),
                             v -> m.trackMenu(it, v)), Widgets.MW);
                 }
-                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                clp.leftMargin = clp.rightMargin = Ui.dp(16);
-                body.addView(card, clp);
+                body.addView(card, cardParams());
             }
             if (!s.topAlbums.isEmpty()) {
                 body.addView(Widgets.section(m, m.getString(R.string.recap_top_albums)));
@@ -3408,7 +3649,7 @@ final class Pages {
                     it.subtitle = al.artist + " · " + m.getString(R.string.recap_plays, al.plays);
                     it.image = al.art;
                     Widgets.addToRail(row, Widgets.squareCard(m, it, sz, v -> {
-                        if (!isYtm) {
+                        if (!isYtm && !isSp) {
                             for (Widgets.Item g : localGroups(true)) {
                                 if (al.name != null && al.name.equalsIgnoreCase(g.title)) { m.openItem(g); return; }
                             }

@@ -386,6 +386,14 @@
     <string name="recap_top_artists">Top artists</string>
     <string name="recap_top_albums">Top albums</string>
     <string name="recap_month">This month</string>
+    <string name="recap_quarter">Quarterly</string>
+    <string name="recap_yearend">Year-End Recap</string>
+    <string name="recap_prism">Prism</string>
+    <string name="recap_quarter_fmt">%1$s Q%2$d</string>
+    <string name="recap_year_fmt">%1$s Year-End</string>
+    <string name="recap_spotify_wrapped">Spotify Year-End / Wrapped</string>
+    <string name="recap_peak_month">Peak month: Month %1$d</string>
+    <string name="recap_unique_stats">%1$d tracks · %2$d artists</string>
     <string name="recap_year">This year</string>
     <string name="recap_all">All time</string>
     <string name="recap_empty">Listen to more songs to build your Recap.</string>
@@ -552,4 +560,6 @@
     <string name="override_bg_perm_needed">Tap to grant Display over other apps / Battery unrestricted</string>
     <string name="override_cd_pull_hint">Playing on %1$s · Tap to Override here</string>
     <string name="override_pull_requested">Taking over playback from %1$s…</string>
+    <string name="override_offline_sub">App closed (standby)</string>
+    <string name="override_offline_waiting">%1$s is closed. Playback will transfer automatically if opened within 30s.</string>
 </resources>

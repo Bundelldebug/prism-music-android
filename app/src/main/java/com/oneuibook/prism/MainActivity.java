@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1A9";
+    static final String VERSION = "9.5 A1B1";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -209,11 +209,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         }
     }
 
-    /** The foldable rail stands the header pill upright, so the header needs more height there. */
+    /** The foldable rail stands the header pill upright with the back circle directly below it. */
     private int headerHeight() {
         int W = root != null && root.getWidth() > 0 ? root.getWidth() : Ui.screenW;
         int H = root != null && root.getHeight() > 0 ? root.getHeight() : Ui.screenH;
-        return Ui.statusInset + Ui.dp(Dock.railFor(W, H) ? 172 : 88);
+        if (Dock.coverRailFor(W, H)) return Ui.statusInset + Ui.dp(196);
+        return Ui.statusInset + Ui.dp(Dock.railFor(W, H) ? 216 : 88);
     }
 
     private void fitHeader() {
@@ -385,6 +386,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     void syncOverride() {
         OverrideService.setListener(new OverrideService.Listener() {
             @Override public void onPeersChanged(List<OverrideService.Peer> peers) {
+                Player.onOverridePeersUpdated(MainActivity.this, peers);
                 if (dock != null) dock.onOverridePeersChanged();
             }
             @Override public void onIncomingOverride(JSONObject msg) {
@@ -588,6 +590,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     void syncHeader() {
         Page p = currentPage();
         int[] src = p.headerIcons;
+        if ((src == null || src.length == 0) && p.back && Dock.railFor(Ui.screenW, Ui.screenH)) {
+            src = new int[]{Icons.QUEUE, Icons.PROFILE};
+        }
         int[] resolved = src;
         if (src != null && src.length > 0) {
             for (int ic : src) {

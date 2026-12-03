@@ -59,6 +59,9 @@ final class OverrideService {
     static final String PREF_BG_PROMPTED = "override_bg_prompted";
     static final String PREF_CUSTOM_HOSTS = "override_custom_hosts";
     private static final String PREF_KNOWN_HOSTS = "override_known_hosts";
+    private static final String PREF_KNOWN_PEERS = "override_known_peers";
+    private static final long PEER_OFFLINE_CUTOFF_MS = 35_000L;
+    private static final long PEER_EXPIRE_MS = 30L * 86_400_000L;
     static final int DISCOVERY_PORT = 48392;
     static final int DEFAULT_TCP_PORT = 48393;
     private static final String MULTICAST_ADDR = "239.255.77.83";
@@ -84,6 +87,7 @@ final class OverrideService {
         String trackId, trackTitle, trackArtist, trackArt;
         long posMs, durMs;
         boolean streamable;
+        boolean online = true;
         final List<String> hosts = new ArrayList<>();
         int port;
         boolean playing;
@@ -330,6 +334,16 @@ final class OverrideService {
             if (!shouldRun) {
                 cleared = !PEERS.isEmpty();
                 PEERS.clear();
+            } else {
+                Iterator<Map.Entry<String, Peer>> it = PEERS.entrySet().iterator();
+                while (it.hasNext()) {
+                    Peer ep = it.next().getValue();
+                    if (ep.acctTag == null || !KEYS_BY_TAG.containsKey(ep.acctTag)) {
+                        it.remove();
+                        cleared = true;
+                    }
+                }
+                if (loadKnownPeersLocked(app)) cleared = true;
             }
         }
         if (cleared) notifyPeers();
@@ -391,11 +405,11 @@ final class OverrideService {
         } catch (Throwable ignored) {}
     }
 
-    /** Returns the most recently active remote peer that is currently playing a streamable track, or null. */
+    /** Returns the most recently active online remote peer that is currently playing a streamable track, or null. */
     static Peer activePlayingPeer() {
         Peer best = null;
         for (Peer p : getPeers()) {
-            boolean stream = p != null && p.playing && p.streamable
+            boolean stream = p != null && p.online && p.playing && p.streamable
                     && ((p.trackId != null && !p.trackId.isEmpty()) || "spotify".equals(p.source) || "ytm".equals(p.source));
             if (stream) {
                 if (best == null || p.lastSeenMs > best.lastSeenMs) best = p;
@@ -418,6 +432,85 @@ final class OverrideService {
         notifyPeers();
     }
 
+    private static boolean loadKnownPeersLocked(Context c) {
+        if (c == null) return false;
+        boolean added = false;
+        try {
+            String raw = MainActivity.prefs(c).getString(PREF_KNOWN_PEERS, "[]");
+            JSONArray arr = new JSONArray(raw);
+            long expiry = System.currentTimeMillis() - PEER_EXPIRE_MS;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String pid = o.optString("id");
+                String tag = o.optString("acctTag");
+                int pPort = o.optInt("port", DEFAULT_TCP_PORT);
+                long seen = o.optLong("lastSeenMs", 0L);
+                if (pid.isEmpty() || pid.equals(deviceId) || tag.isEmpty() || !KEYS_BY_TAG.containsKey(tag) || pPort <= 0 || seen < expiry) continue;
+                if (PEERS.containsKey(pid)) continue;
+                Peer p = new Peer();
+                p.id = pid;
+                p.name = o.optString("name", "Prism");
+                p.platform = o.optString("platform", "windows");
+                p.formFactor = o.optString("formFactor", "");
+                p.host = o.optString("host", "");
+                p.port = pPort;
+                p.acctTag = tag;
+                p.version = o.optString("version", "");
+                p.lastSeenMs = seen;
+                p.online = false;
+                p.playing = false;
+                p.streamable = false;
+                JSONArray hs = o.optJSONArray("hosts");
+                if (hs != null) {
+                    for (int j = 0; j < hs.length(); j++) {
+                        String h = hs.optString(j);
+                        if (!h.isEmpty() && !h.startsWith("127.") && !p.hosts.contains(h)) p.hosts.add(h);
+                    }
+                }
+                if (!p.host.isEmpty() && !p.hosts.contains(p.host)) p.hosts.add(0, p.host);
+                PEERS.put(pid, p);
+                added = true;
+            }
+        } catch (Throwable ignored) {}
+        return added;
+    }
+
+    private static void saveKnownPeersAsync() {
+        final Context c = appCtx;
+        if (c == null) return;
+        final String jsonOut;
+        synchronized (LOCK) {
+            try {
+                List<Peer> copy = new ArrayList<>(PEERS.values());
+                Collections.sort(copy, (a, b) -> Long.compare(b.lastSeenMs, a.lastSeenMs));
+                long expiry = System.currentTimeMillis() - PEER_EXPIRE_MS;
+                JSONArray arr = new JSONArray();
+                for (Peer p : copy) {
+                    if (arr.length() >= 12) break;
+                    if (p.id == null || p.id.isEmpty() || p.lastSeenMs < expiry) continue;
+                    JSONArray hs = new JSONArray();
+                    for (String h : p.hosts) if (h != null && !h.isEmpty()) hs.put(h);
+                    arr.put(new JSONObject()
+                            .put("id", p.id)
+                            .put("name", p.name == null ? "Prism" : p.name)
+                            .put("platform", p.platform == null ? "windows" : p.platform)
+                            .put("formFactor", p.formFactor == null ? "" : p.formFactor)
+                            .put("host", p.host == null ? "" : p.host)
+                            .put("hosts", hs)
+                            .put("port", p.port)
+                            .put("acctTag", p.acctTag == null ? "" : p.acctTag)
+                            .put("version", p.version == null ? "" : p.version)
+                            .put("lastSeenMs", p.lastSeenMs));
+                }
+                jsonOut = arr.toString();
+            } catch (Throwable ignored) { return; }
+        }
+        OVERRIDE_IO.execute(() -> {
+            try { MainActivity.prefs(c).edit().putString(PREF_KNOWN_PEERS, jsonOut).apply(); } catch (Throwable ignored) {}
+        });
+    }
+
     static String detectFormFactor(Context c) {
         if (c != null && Settings.isFoldable(c)) return "foldable";
         String model = ((Build.MODEL == null ? "" : Build.MODEL) + " " + (Build.DEVICE == null ? "" : Build.DEVICE)).toLowerCase(Locale.US);
@@ -429,20 +522,38 @@ final class OverrideService {
     }
 
     static List<Peer> getPeers() {
-        long cutoff = System.currentTimeMillis() - 35_000L;
+        long now = System.currentTimeMillis();
+        long cutoff = now - PEER_OFFLINE_CUTOFF_MS;
+        long expiryCutoff = now - PEER_EXPIRE_MS;
         List<Peer> out = new ArrayList<>();
-        boolean removed = false;
+        boolean changed = false;
         synchronized (LOCK) {
             Iterator<Map.Entry<String, Peer>> it = PEERS.entrySet().iterator();
             while (it.hasNext()) {
-                if (it.next().getValue().lastSeenMs < cutoff) {
+                Peer p = it.next().getValue();
+                if (p.lastSeenMs < expiryCutoff) {
                     it.remove();
-                    removed = true;
+                    changed = true;
+                } else if (p.online && p.lastSeenMs < cutoff) {
+                    p.online = false;
+                    p.playing = false;
+                    p.streamable = false;
+                    p.trackId = "";
+                    p.trackTitle = "";
+                    p.trackArtist = "";
+                    p.trackArt = "";
+                    p.posMs = 0L;
+                    p.durMs = 0L;
+                    changed = true;
                 }
             }
             out.addAll(PEERS.values());
         }
-        if (removed) notifyPeers();
+        Collections.sort(out, (a, b) -> {
+            if (a.online != b.online) return a.online ? -1 : 1;
+            return Long.compare(b.lastSeenMs, a.lastSeenMs);
+        });
+        if (changed) notifyPeers();
         return out;
     }
 
@@ -811,6 +922,7 @@ final class OverrideService {
         boolean streamable = meta != null && meta.optBoolean("st", "spotify".equals(src) || "ytm".equals(src));
 
         boolean changed = false;
+        boolean persist = false;
         synchronized (LOCK) {
             Peer existing = PEERS.get(pid);
             if (existing == null) {
@@ -818,12 +930,17 @@ final class OverrideService {
                 existing.id = pid;
                 PEERS.put(pid, existing);
                 changed = true;
+                persist = true;
             }
-            if (!resolvedName.equals(existing.name) || !primaryHost.equals(existing.host) || pPort != existing.port
+            if (!existing.online || !resolvedName.equals(existing.name) || !primaryHost.equals(existing.host) || pPort != existing.port) {
+                persist = true;
+            }
+            if (!existing.online || !resolvedName.equals(existing.name) || !primaryHost.equals(existing.host) || pPort != existing.port
                     || !src.equals(existing.source) || pl != existing.playing
                     || streamable != existing.streamable
                     || !tid.equals(existing.trackId) || !tArt.equals(existing.trackArt)
                     || (ff != null && !ff.isEmpty() && !ff.equals(existing.formFactor))) changed = true;
+            existing.online = true;
             existing.name = resolvedName;
             existing.platform = plat;
             if (ff != null && !ff.isEmpty()) existing.formFactor = ff;
@@ -841,17 +958,19 @@ final class OverrideService {
             existing.durMs = durMs;
             existing.version = ver;
             existing.lastSeenMs = System.currentTimeMillis();
-            if (!primaryHost.isEmpty() && !existing.hosts.contains(primaryHost)) existing.hosts.add(0, primaryHost);
+            if (!primaryHost.isEmpty() && !existing.hosts.contains(primaryHost)) { existing.hosts.add(0, primaryHost); persist = true; }
             if (ipsArr != null) {
                 for (int i = 0; i < ipsArr.length(); i++) {
                     String ip = ipsArr.optString(i);
                     if (ip != null && !ip.isEmpty() && !ip.startsWith("127.") && !existing.hosts.contains(ip)) {
                         existing.hosts.add(ip);
+                        persist = true;
                     }
                 }
             }
         }
         rememberHost(primaryHost);
+        if (persist) saveKnownPeersAsync();
         if (changed) notifyPeers();
     }
 
@@ -1061,8 +1180,8 @@ final class OverrideService {
                 if (host != null && !host.isEmpty()) tryHosts.add(host);
                 synchronized (LOCK) {
                     for (Peer p : PEERS.values()) {
-                        if (acctTag.equals(p.acctTag) && p.port == port && p.hosts.contains(host)) {
-                            for (String h : p.hosts) if (!tryHosts.contains(h)) tryHosts.add(h);
+                        if (acctTag.equals(p.acctTag) && (host.equals(p.host) || p.hosts.contains(host))) {
+                            for (String h : p.hosts) if (h != null && !h.isEmpty() && !tryHosts.contains(h)) tryHosts.add(h);
                         }
                     }
                 }

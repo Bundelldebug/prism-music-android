@@ -57,6 +57,8 @@ final class Player {
     static volatile boolean overrideHandedOff;
     private static long lastSnapshotPushMs;
     private static String lastSnapshotKey = "";
+    private static String lastRecapSpKey = "";
+    private static long lastRecapSpMs;
     static boolean playing, shuffle, liked, hasDevice;
     static boolean adPlaying, adSkippable;
     static int adRemainSec;
@@ -113,6 +115,15 @@ final class Player {
         for (Runnable r : new ArrayList<>(listeners)) r.run();
         android.content.Context ctx = activity != null ? activity : LocalMusic.app;
         if (ctx != null) PrismWidget.refreshThrottled(ctx);
+        if (playing && track != null && !local() && !ytm() && overrideRemote == null && ctx != null) {
+            String spKey = track.id != null && !track.id.isEmpty() ? track.id : (track.name == null ? "" : track.name);
+            long nowMs = SystemClock.elapsedRealtime();
+            if (!spKey.isEmpty() && (!spKey.equals(lastRecapSpKey) || nowMs - lastRecapSpMs > 180_000L)) {
+                lastRecapSpKey = spKey;
+                lastRecapSpMs = nowMs;
+                Recap.recordPlay(ctx, track);
+            }
+        }
         pushOverrideSnapshot();
     }
 
@@ -267,6 +278,31 @@ final class Player {
         optimistic();
     }
 
+    private static String pendingOvPeerId;
+    private static String pendingOvTrackId;
+    private static long pendingOvUntilMs;
+
+    static void clearPendingOverride() {
+        pendingOvPeerId = null;
+        pendingOvTrackId = null;
+        pendingOvUntilMs = 0L;
+    }
+
+    static void onOverridePeersUpdated(MainActivity act, List<OverrideService.Peer> peers) {
+        if (pendingOvPeerId == null || peers == null || track == null || local()) return;
+        if (System.currentTimeMillis() > pendingOvUntilMs || pendingOvTrackId == null || !pendingOvTrackId.equals(track.id)) {
+            clearPendingOverride();
+            return;
+        }
+        for (OverrideService.Peer pr : peers) {
+            if (pr != null && pr.online && pendingOvPeerId.equals(pr.id)) {
+                clearPendingOverride();
+                sendOverride(pr, act, null);
+                break;
+            }
+        }
+    }
+
     static void sendOverride(OverrideService.Peer peer, MainActivity act) {
         sendOverride(peer, act, null);
     }
@@ -281,6 +317,10 @@ final class Player {
             JSONArray qArr = new JSONArray();
             int curIdx = buildOverrideWindow(snapshotQueueList(), track, qArr);
             final String artUrl = track.art;
+            final String tidSnapshot = track.id;
+            final boolean wasOffline = !peer.online;
+            final String dispName = DeviceNames.resolve(act != null ? act : LocalMusic.app, peer.name, "");
+            final String peerLabel = dispName.isEmpty() ? (peer.name == null ? "Prism" : peer.name) : dispName;
             JSONObject payload = new JSONObject()
                     .put("cmd", "override")
                     .put("source", src)
@@ -291,9 +331,19 @@ final class Player {
                     .put("playing", true);
             OverrideService.sendPayload(peer.host, peer.port, peer.acctTag, payload, (ok, resp, err) -> {
                 if (!ok) {
-                    toast(R.string.override_failed);
+                    if (wasOffline && peer.id != null && !peer.id.isEmpty()) {
+                        pendingOvPeerId = peer.id;
+                        pendingOvTrackId = tidSnapshot;
+                        pendingOvUntilMs = System.currentTimeMillis() + 30_000L;
+                        OverrideService.probe();
+                        if (act != null) Toast.makeText(act, act.getString(R.string.override_offline_waiting, peerLabel), Toast.LENGTH_LONG).show();
+                        else toast(R.string.override_failed);
+                    } else {
+                        toast(R.string.override_failed);
+                    }
                     return;
                 }
+                clearPendingOverride();
                 String targetName = resp != null ? resp.optString("deviceName", peer.name) : peer.name;
                 stopLocalForOverride();
                 if (onSentUi != null) {

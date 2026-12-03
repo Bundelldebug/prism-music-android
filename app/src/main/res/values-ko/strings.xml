@@ -386,6 +386,14 @@
     <string name="recap_top_artists">가장 많이 들은 아티스트</string>
     <string name="recap_top_albums">자주 들은 앨범</string>
     <string name="recap_month">이번 달</string>
+    <string name="recap_quarter">분기별</string>
+    <string name="recap_yearend">연말 리캡</string>
+    <string name="recap_prism">프리즘</string>
+    <string name="recap_quarter_fmt">%1$s년 %2$d분기</string>
+    <string name="recap_year_fmt">%1$s년 연말</string>
+    <string name="recap_spotify_wrapped">Spotify 공식 연말 리캡</string>
+    <string name="recap_peak_month">가장 많이 들은 달: %1$d월</string>
+    <string name="recap_unique_stats">감상 곡 %1$d개 · 아티스트 %2$d명</string>
     <string name="recap_year">올해</string>
     <string name="recap_all">전체 기간</string>
     <string name="recap_empty">음악을 조금 더 감상하면 나만의 리캡이 만들어져요.</string>
@@ -552,4 +560,6 @@
     <string name="override_bg_perm_needed">눌러서 다른 앱 위에 표시 · 배터리 최적화 제외 허용</string>
     <string name="override_cd_pull_hint">%1$s에서 재생 중 · 눌러서 이 기기로 오버라이드</string>
     <string name="override_pull_requested">%1$s에서 재생을 가져오는 중…</string>
+    <string name="override_offline_sub">앱 꺼짐 (대기)</string>
+    <string name="override_offline_waiting">%1$s의 프리즘 앱이 꺼져 있어요. 30초 안에 앱을 열면 자동으로 이어집니다.</string>
 </resources>

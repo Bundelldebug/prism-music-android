@@ -802,12 +802,50 @@
       .then(function () { invalidateCachePrefix('/me/playlists', '/playlists/' + encodeURIComponent(raw)); return true; });
   }
 
+  function isYearEndWrappedName(nm) {
+    var s = String(nm || '');
+    return /(your top songs|wrapped|내 최애 곡|연말\s*결산|トップソング)/i.test(s)
+      || (/20\d\d/.test(s) && /(top songs|최애|인기|리캡|wrapped)/i.test(s));
+  }
+
+  function extractYearNum(nm) {
+    var m = String(nm || '').match(/20(\d\d)/);
+    return m ? (2000 + Number(m[1])) : 0;
+  }
+
   function isOfficialRecapPlaylist(rawPl) {
     if (!rawPl || !rawPl.name) return false;
-    var ownerId = (rawPl.owner && rawPl.owner.id) || '';
+    var ownerId = ((rawPl.owner && rawPl.owner.id) || '').toLowerCase();
+    var ownerName = ((rawPl.owner && rawPl.owner.display_name) || '').toLowerCase();
     var nm = String(rawPl.name || '');
-    return ownerId.toLowerCase() === 'spotify'
-      && /(top songs|wrapped|on repeat|repeat rewind|내 인기곡|리캡|best of)/i.test(nm);
+    var bySpotify = ownerId === 'spotify' || ownerName === 'spotify';
+    var officialTitle = /(top songs|wrapped|your top|on repeat|repeat rewind|best of|인기\s*곡|최애\s*곡|연말\s*결산|리캡|톱\s*송|トップソング|まとめ)/i.test(nm);
+    return (bySpotify && officialTitle) || isYearEndWrappedName(nm);
+  }
+
+  function fetchOfficialPlaylistsPaged() {
+    return api('GET', '/me/playlists?limit=50').then(function (r1) {
+      var list = ((r1 && r1.items) || []).slice();
+      if (r1 && r1.next && list.length >= 50) {
+        return api('GET', '/me/playlists?limit=50&offset=50').then(function (r2) {
+          return list.concat((r2 && r2.items) || []);
+        }).catch(function () { return list; });
+      }
+      return list;
+    }).catch(function () { return []; }).then(function (all) {
+      var seen = new Set();
+      var out = all.filter(isOfficialRecapPlaylist).map(normPlaylist).filter(function (pl) {
+        if (!pl || seen.has(pl.id)) return false;
+        seen.add(pl.id);
+        return true;
+      });
+      out.sort(function (a, b) {
+        var ya = isYearEndWrappedName(a.name || a.title) ? Math.max(1, extractYearNum(a.name || a.title)) : 0;
+        var yb = isYearEndWrappedName(b.name || b.title) ? Math.max(1, extractYearNum(b.name || b.title)) : 0;
+        return yb - ya;
+      });
+      return out;
+    });
   }
 
   function getTopForRecap(range) {
@@ -816,10 +854,10 @@
     return Promise.all([
       api('GET', '/me/top/tracks?time_range=' + tr + '&limit=20').catch(function () { return null; }),
       api('GET', '/me/top/artists?time_range=' + tr + '&limit=15').catch(function () { return null; }),
-      api('GET', '/me/playlists?limit=30').catch(function () { return null; })
+      fetchOfficialPlaylistsPaged()
     ]).then(function (r) {
       if (!r[0] && !r[1] && diskRecap) return diskRecap;
-      var offPlaylists = ((r[2] && r[2].items) || []).filter(isOfficialRecapPlaylist).map(normPlaylist).filter(Boolean);
+      var offPlaylists = r[2] || [];
       var out = {
         tracks: ((r[0] && r[0].items) || []).map(function (x) { return normTrack(x); }).filter(Boolean),
         artists: ((r[1] && r[1].items) || []).map(normArtist).filter(Boolean),
@@ -827,6 +865,30 @@
       };
       if (out.tracks.length || out.artists.length || out.playlists.length) writeDisk('recap_' + tr, out);
       return out;
+    });
+  }
+
+  function getYearEndRecap(preferredId) {
+    return Promise.all([
+      fetchOfficialPlaylistsPaged(),
+      api('GET', '/me/top/artists?time_range=long_term&limit=15').catch(function () { return null; })
+    ]).then(function (rs) {
+      var pls = rs[0] || [];
+      var topArtists = ((rs[1] && rs[1].items) || []).map(normArtist).filter(Boolean);
+      var picked = null;
+      if (preferredId) picked = pls.find(function (p) { return p.rawId === preferredId || p.id === preferredId; }) || null;
+      if (!picked) picked = pls.find(function (p) { return isYearEndWrappedName(p.name || p.title); }) || pls[0] || null;
+      if (!picked) return { playlists: [], selectedPlaylist: null, tracks: [], artists: topArtists };
+      return getPlaylist(picked.rawId || picked.id).then(function (full) {
+        return {
+          playlists: pls,
+          selectedPlaylist: picked,
+          tracks: (full && full.tracks) || [],
+          artists: topArtists
+        };
+      }).catch(function () {
+        return { playlists: pls, selectedPlaylist: picked, tracks: [], artists: topArtists };
+      });
     });
   }
 
@@ -974,6 +1036,8 @@
     uploadPlaylistCover: uploadPlaylistCover,
     addTrackToPlaylist: addTrackToPlaylist,
     getTopForRecap: getTopForRecap,
+    getYearEndRecap: getYearEndRecap,
+    isOfficialRecapPlaylist: isOfficialRecapPlaylist,
     getDevices: getDevices,
     transferPlayback: transferPlayback,
     playTracks: playTracks,

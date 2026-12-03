@@ -20,7 +20,7 @@ namespace PrismPC
     {
         public const string Id = "Prism";
         public const string Title = "프리즘";
-        public const string Version = "9.5 A1A9";
+        public const string Version = "9.5 A1B1";
         public const string Repo = "Bundelldebug/prism-music-android";
     }
 
@@ -310,9 +310,14 @@ namespace PrismPC
                 SaveBounds();
                 if (overrideBgOpen && e.CloseReason == CloseReason.UserClosing && !explicitExit && Program.TestScript == null)
                 {
+                    StopPlaybackAndClearSmtc();
                     e.Cancel = true;
                     EnsureTrayIcon();
                     Hide();
+                }
+                else
+                {
+                    StopPlaybackAndClearSmtc();
                 }
             };
             FormClosed += delegate
@@ -321,6 +326,7 @@ namespace PrismPC
                 OverrideService.Stop();
                 AudioDevice.StopMonitor();
                 Program.SetPlaybackKeepAlive(false);
+                Smtc.Clear();
                 if (spotifyWeb != null) { try { spotifyWeb.Dispose(); } catch { } }
                 if (ytmWeb != null) { try { ytmWeb.Dispose(); } catch { } }
                 if (uiWeb != null) { try { uiWeb.Dispose(); } catch { } }
@@ -491,6 +497,25 @@ namespace PrismPC
             catch { }
         }
 
+        void StopPlaybackAndClearSmtc()
+        {
+            Program.SetPlaybackKeepAlive(false);
+            Smtc.Clear();
+            try { EmitEvent("window.hidden", true); } catch { }
+            try
+            {
+                if (spotifyWeb != null && spotifyWeb.CoreWebView2 != null)
+                    spotifyWeb.CoreWebView2.ExecuteScriptAsync("if(window.__sp&&window.__sp.pause)window.__sp.pause();window.__setMeta&&window.__setMeta({hasTrack:false});");
+            }
+            catch { }
+            try
+            {
+                if (ytmWeb != null && ytmWeb.CoreWebView2 != null)
+                    ytmWeb.CoreWebView2.ExecuteScriptAsync("window.__pCmd&&window.__pCmd('pause');window.__setMeta&&window.__setMeta({hasTrack:false});");
+            }
+            catch { }
+        }
+
         public void BringToFrontWindow(bool wakeOverride = false)
         {
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
@@ -509,7 +534,7 @@ namespace PrismPC
             {
                 // HardwareMediaKeyHandling disabled so WebView2 never leaks prism.local/__spotify_sdk.html;
                 // IntensiveWakeUpThrottling/CalculateNativeWinOcclusion disabled so background/minimized playback never freezes.
-                string args = "--use-angle=d3d11 --ignore-gpu-blocklist --enable-zero-copy --enable-native-gpu-memory-buffers --autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling,IntensiveWakeUpThrottling,CalculateNativeWinOcclusion,OptGuideOnDeviceModel --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+                string args = "--use-angle=d3d11 --ignore-gpu-blocklist --enable-zero-copy --enable-native-gpu-memory-buffers --autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling,MediaSessionService,IntensiveWakeUpThrottling,CalculateNativeWinOcclusion,OptGuideOnDeviceModel --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
                 string dbgPort = Environment.GetEnvironmentVariable("PRISM_DEBUG_PORT");
                 if (!string.IsNullOrEmpty(dbgPort)) args += " --remote-debugging-port=" + dbgPort;
                 string wvData = Path.Combine(Program.DataDir, "webview2");
@@ -1187,6 +1212,13 @@ setInterval(function(){
                     {
                         double pos = Json.Num(a, "pos", 0), dur = Json.Num(a, "dur", 0);
                         if (!IsDisposed) BeginInvoke((Action)delegate { Smtc.SetTimeline(pos, dur); });
+                        return true;
+                    }
+
+                case "smtc.clear":
+                    {
+                        Program.SetPlaybackKeepAlive(false);
+                        if (!IsDisposed) BeginInvoke((Action)delegate { Smtc.Clear(); });
                         return true;
                     }
 

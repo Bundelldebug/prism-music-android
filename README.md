@@ -44,13 +44,27 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / Shader 
 
 </div>
 
-> The five top Android screens are real-device captures; Android `9.5 A1A4`–`9.5 A1A9` logic and views are verified via Robolectric (`PrismUiTest`, 24 tests), and the Windows PC captures (`pc-*.png`) are captured from `Prism.exe` (`9.5 A1A9`) via Chromium DevTools Protocol with sample/loopback fixtures. Two-device physical LAN/VPN/Tailscale Override playback, cold background auto-launch on a physical phone, live hardware audio output, live signed-in Spotify/YouTube Music streaming, and physical-device frame smoothness were verified structurally/via Robolectric and loopback rather than on physical Android hardware.
+> The five top Android screens are real-device captures; Android `9.5 A1A4`–`9.5 A1B1` logic and views are verified via Robolectric (`PrismUiTest`, 25 tests), and the Windows PC captures (`pc-*.png`) are captured from `Prism.exe` (`9.5 A1A9`–`9.5 A1B1`) via Chromium DevTools Protocol with sample/loopback fixtures. Two-device physical LAN/VPN/Tailscale Override playback, cold background auto-launch on a physical phone, live hardware audio output, live signed-in Spotify/YouTube Music streaming, and physical-device frame smoothness were verified structurally/via Robolectric and loopback rather than on physical Android hardware.
 
 ## Contents
 
-[What's New in 9.5 A1A9](#whats-new-in-95-a1a9) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
+[What's New in 9.5 A1B1](#whats-new-in-95-a1b1) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
 
-## What's New in 9.5 A1A9
+## What's New in 9.5 A1B1
+
+- **Foldable Right Safe-Area Back Button Placement (Android)**:
+  - Positioned `Header` Back button (`<`) directly beneath the top-right `[Playback Source | Profile]` vertical glass pill in the foldable/wide-cover right safe-area column (`Dock.railFor`), keeping left-side header titles unobstructed and routing back touches cleanly inside the right column.
+- **Liked Songs Library Section Restored (PC)**:
+  - Added a dedicated persistent **좋아요 표시한 곡 (`Liked Songs`)** view in the sidebar library section and pinned playlist grid card, aggregating Spotify, YouTube Music, and Local liked tracks in `Prism_PC`.
+- **Quarterly & Year-End Recap + Spotify Official Wrapped Integration (Android · PC)**:
+  - Added built-in **Quarterly (`분기별`)** (`YYYY-Q1`–`Q4`) and **Year-End (`연말 리캡`)** listening Recap periods with monthly breakdown and unique track/artist counts across Prism unified history, Spotify, YouTube Music, and Local sources.
+  - Added official **Spotify Year-End / Wrapped** playlist fetching & selector inside the Spotify Recap tab (matching *"Your Top Songs"*, *"Wrapped"*, *"내 최애 곡"*, *"연말 결산"* across paged `/me/playlists` with on-device fallback).
+- **Offline Override Peer Persistence & PC Native SMTC Cleanup (Android · PC)**:
+  - Paired same-account Override peers now remain persisted for up to 30 days and stay visible as offline (`앱 꺼짐 (대기)`) targets even when their Prism app is closed, with a 30-second auto-delivery wait window when launching the receiver and zero persistent background Android notifications. Offline peers never trigger the remote spinning CD pull pill.
+  - Added Watch / Wear OS icon mapping (`deviceWatch` / `Icons.DEVICE_WATCH`) across Android & PC Override device pickers.
+  - Closing or hiding the Windows PC window (`FormClosing` / tray hide / exit) now stops playback and clears both Windows native `SystemMediaTransportControls` (`ctrl.IsEnabled = false` + `ClearAll()`) and WebView2 Chromium `MediaSession` state cleanly.
+
+## Previously in 9.5 A1A9
 
 - **G-Style One UI 8.5/9.0 Floating Bar & Scroll-Driven Header Overhaul (Android · PC)**:
   - Refactored `Header` in G style so back & action icons sit cleanly borderless at scroll top and smoothly morph into luminous floating frosted pills (`22dp` blur + soft elevation shadow) when scrolling.

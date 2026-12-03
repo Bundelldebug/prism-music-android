@@ -2153,9 +2153,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1A9", MainActivity.VERSION);
-        assertEquals("9.5 A1B1", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1B1", MainActivity.VERSION));
+        assertEquals("9.5 A1B1", MainActivity.VERSION);
+        assertEquals("9.5 A1B2", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1B2", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2790,9 +2790,9 @@ public class PrismUiTest {
         MainActivity a = ctrl.get();
         idle(150);
 
-        // 1) Version bumped to 9.5 A1A9
-        assertEquals("9.5 A1A9", MainActivity.VERSION);
-        assertEquals("9.5 A1A9", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        // 1) Version bumped to 9.5 A1B1
+        assertEquals("9.5 A1B1", MainActivity.VERSION);
+        assertEquals("9.5 A1B1", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -2972,5 +2972,90 @@ public class PrismUiTest {
         idle(150);
         Player.track = null;
         Player.playing = false;
+    }
+
+    @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        assertEquals("9.5 A1B1", MainActivity.VERSION);
+        assertEquals("9.5 A1B2", Updater.nextVersion(MainActivity.VERSION));
+
+        // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
+        Player.Track rt1 = new Player.Track();
+        rt1.id = "sp:r1"; rt1.uri = "spotify:track:r1"; rt1.name = "Supernova"; rt1.artist = "aespa"; rt1.album = "Armageddon"; rt1.duration = 179_000L;
+        Player.Track rt2 = new Player.Track();
+        rt2.id = "sp:r2"; rt2.uri = "spotify:track:r2"; rt2.name = "Whiplash"; rt2.artist = "aespa"; rt2.album = "Whiplash"; rt2.duration = 183_000L;
+        Recap.seedEntryForTest(app, rt1, "2026-01", 4);
+        Recap.seedEntryForTest(app, rt1, "2026-04", 7);
+        Recap.seedEntryForTest(app, rt2, "2026-05", 3);
+        Recap.seedEntryForTest(app, rt2, "2025-11", 5);
+
+        Recap.Summary q2Sum = Recap.summaryForSource(app, "quarter:2026-Q2", "spotify");
+        assertTrue("Q2 Spotify tracks >= 2", q2Sum.topTracks.size() >= 2);
+        assertTrue("availableQuarters contains 2026-Q2", Recap.availableQuarters(app, "spotify").contains("2026-Q2"));
+        assertTrue("availableYears contains 2026", Recap.availableYears(app, "spotify").contains("2026"));
+        assertTrue("availableYears contains 2025", Recap.availableYears(app, "spotify").contains("2025"));
+        Recap.Summary y25Sum = Recap.summaryForSource(app, "year:2025", "spotify");
+        assertTrue("2025 summary has rt2", y25Sum.totalPlays >= 5);
+
+        assertTrue(Pages.RecapPage.isYearEndSpotifyTitle("Your Top Songs 2025"));
+        assertTrue(Pages.RecapPage.isYearEndSpotifyTitle("2024년 내 최애 곡"));
+        org.json.JSONObject spPls = new org.json.JSONObject(
+                "{\"items\":[{\"id\":\"p1\",\"name\":\"Your Top Songs 2025\",\"uri\":\"spotify:playlist:p1\",\"owner\":{\"id\":\"spotify\",\"display_name\":\"Spotify\"}},{\"id\":\"p2\",\"name\":\"My Chill Mix\",\"uri\":\"spotify:playlist:p2\",\"owner\":{\"id\":\"user1\",\"display_name\":\"Me\"}}]}");
+        java.util.List<Widgets.Item> officialRecaps = Pages.RecapPage.filterOfficialSpotifyRecapPlaylists(spPls);
+        assertEquals(1, officialRecaps.size());
+        assertEquals("p1", officialRecaps.get(0).id);
+
+        // 2) Foldable right-rail back button placement directly beneath pill
+        ActivityController<MainActivity> foldCtrl = launch("ko-w690dp-h841dp-xhdpi");
+        MainActivity aFold = foldCtrl.get();
+        idle(400);
+        aFold.openLibrarySection("all");
+        idle(600);
+        shot(aFold, "95b1_foldable_back");
+        assertTrue("Foldable right-rail puts pill on right", aFold.header.pill.right > aFold.header.getWidth() * 0.65f);
+        assertTrue("Foldable right-rail puts backRect directly beneath pill", aFold.header.backRect.top > aFold.header.pill.bottom);
+        assertTrue("Back button stays in right safe column", Math.abs(aFold.header.backRect.right - aFold.header.pill.right) < Ui.dpf(4));
+        android.view.MotionEvent leftDown = android.view.MotionEvent.obtain(0L, 0L, android.view.MotionEvent.ACTION_DOWN, Ui.dpf(28), Ui.statusInset + Ui.dpf(36), 0);
+        assertTrue("Left top area does not trigger back hit when backOnRight", !aFold.header.onTouchEvent(leftDown));
+        leftDown.recycle();
+        android.view.MotionEvent rightDown = android.view.MotionEvent.obtain(0L, 0L, android.view.MotionEvent.ACTION_DOWN, aFold.header.backRect.centerX(), aFold.header.backRect.centerY(), 0);
+        assertTrue("Right backRect receives touch down", aFold.header.onTouchEvent(rightDown));
+        rightDown.recycle();
+        android.view.MotionEvent rightUp = android.view.MotionEvent.obtain(10L, 10L, android.view.MotionEvent.ACTION_UP, aFold.header.backRect.centerX(), aFold.header.backRect.centerY(), 0);
+        aFold.header.onTouchEvent(rightUp);
+        rightUp.recycle();
+        idle(350);
+
+        // 3) Quarterly/Yearly Recap page screenshot on phone
+        ActivityController<MainActivity> pCtrl = launch("ko-w412dp-h915dp-xxhdpi");
+        MainActivity aPhone = pCtrl.get();
+        idle(300);
+        aPhone.push(new Pages.RecapPage(aPhone, 3));
+        idle(600);
+        shot(aPhone, "95b1_recap_quarter");
+        aPhone.pop();
+        idle(250);
+
+        // 4) Offline Override peer persistence + Wear OS watch icon
+        OverrideService.clearPeersForTest();
+        OverrideService.Peer offPeer = new OverrideService.Peer();
+        offPeer.id = "offline-pc-b1";
+        offPeer.name = "Galaxy Book6 Ultra";
+        offPeer.platform = "windows";
+        offPeer.formFactor = "pc";
+        offPeer.online = true;
+        offPeer.playing = true;
+        offPeer.streamable = true;
+        offPeer.source = "spotify";
+        offPeer.trackId = "sp:r1";
+        offPeer.lastSeenMs = System.currentTimeMillis() - 40_000L;
+        OverrideService.upsertPeerForTest(offPeer);
+        java.util.List<OverrideService.Peer> peers = OverrideService.getPeers();
+        assertEquals(1, peers.size());
+        assertTrue("Peer past 35s cutoff transitions to online=false and remains visible", !peers.get(0).online);
+        assertEquals("Offline peer is excluded from activePlayingPeer", null, OverrideService.activePlayingPeer());
+        OverrideService.clearPeersForTest();
+
+        assertEquals(Icons.DEVICE_WATCH, AudioInfo.connectDeviceIcon("Galaxy Watch7", "Watch", "wearos"));
     }
 }

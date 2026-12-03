@@ -35,6 +35,10 @@ final class Recap {
     static final class Summary {
         int totalPlays;
         long totalMs;
+        int uniqueTracks;
+        int uniqueArtists;
+        int peakMonth; // 1..12 or 0
+        final int[] monthlyPlays = new int[12];
         final List<Entry> topTracks = new ArrayList<>();
         final List<Entry> topArtists = new ArrayList<>();
         final List<Entry> topAlbums = new ArrayList<>();
@@ -53,8 +57,75 @@ final class Recap {
         return new SimpleDateFormat("yyyy-MM", Locale.US).format(new Date());
     }
 
-    private static String currentYear() {
+    static String currentYear() {
         return new SimpleDateFormat("yyyy", Locale.US).format(new Date());
+    }
+
+    static int monthOfYm(String ym) {
+        if (ym == null || ym.length() < 7 || ym.charAt(4) != '-') return 0;
+        try {
+            int m = Integer.parseInt(ym.substring(5, 7));
+            return (m >= 1 && m <= 12) ? m : 0;
+        } catch (Exception ignored) { return 0; }
+    }
+
+    static String yearOfYm(String ym) {
+        return (ym != null && ym.length() >= 4) ? ym.substring(0, 4) : "";
+    }
+
+    static int quarterOfYm(String ym) {
+        int m = monthOfYm(ym);
+        return m > 0 ? (((m - 1) / 3) + 1) : 0;
+    }
+
+    static String quarterKeyOfYm(String ym) {
+        String y = yearOfYm(ym);
+        int q = quarterOfYm(ym);
+        return (!y.isEmpty() && q > 0) ? (y + "-Q" + q) : "";
+    }
+
+    static String currentQuarterKey() {
+        return quarterKeyOfYm(currentYm());
+    }
+
+    private static boolean matchesSource(Entry e, String source) {
+        if (source == null || source.isEmpty() || "all".equals(source)) return true;
+        boolean isYtm = (e.uri != null && e.uri.startsWith("ytm:")) || (e.id != null && e.id.startsWith("ytm:"));
+        boolean isSp = (e.uri != null && e.uri.startsWith("spotify:")) || (e.id != null && e.id.startsWith("sp:"));
+        if ("ytm".equals(source)) return isYtm;
+        if ("spotify".equals(source)) return isSp;
+        if ("local".equals(source)) return !isYtm && !isSp;
+        return true;
+    }
+
+    static List<String> availableQuarters(Context c, String source) {
+        java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>();
+        set.add(currentQuarterKey());
+        synchronized (LOCK) {
+            for (Entry e : loadLocked(c)) {
+                if (!matchesSource(e, source)) continue;
+                String qk = quarterKeyOfYm(e.ym);
+                if (!qk.isEmpty()) set.add(qk);
+            }
+        }
+        List<String> out = new ArrayList<>(set);
+        Collections.sort(out, Collections.reverseOrder());
+        return out;
+    }
+
+    static List<String> availableYears(Context c, String source) {
+        java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>();
+        set.add(currentYear());
+        synchronized (LOCK) {
+            for (Entry e : loadLocked(c)) {
+                if (!matchesSource(e, source)) continue;
+                String y = yearOfYm(e.ym);
+                if (y.length() == 4) set.add(y);
+            }
+        }
+        List<String> out = new ArrayList<>(set);
+        Collections.sort(out, Collections.reverseOrder());
+        return out;
     }
 
     private static List<Entry> loadLocked(Context c) {
@@ -149,20 +220,41 @@ final class Recap {
         });
     }
 
-    /** Computes Local/Device Recap summary for period: "month", "year", or "all". */
+    /** Computes Recap summary for all sources combined ("all"). */
+    static Summary prismSummary(Context c, String period) {
+        return summaryForSource(c, period, "all");
+    }
+
+    /** Computes Local/Device Recap summary for period: "month", "quarter[:YYYY-Qn]", "year[:YYYY]", or "all". */
     static Summary localSummary(Context c, String period) {
         return summaryForSource(c, period, "local");
     }
 
-    /** Computes YouTube Music Recap summary for period: "month", "year", or "all". */
+    /** Computes YouTube Music Recap summary. */
     static Summary ytmSummary(Context c, String period) {
         return summaryForSource(c, period, "ytm");
     }
 
-    /** Computes Recap summary filtered by source ("local", "ytm", or "all") and period ("month", "year", "all"). */
+    /** Computes Spotify on-device Recap summary. */
+    static Summary spotifySummary(Context c, String period) {
+        return summaryForSource(c, period, "spotify");
+    }
+
+    private static boolean matchesPeriod(Entry e, String period, String curYm, String curQ, String curY) {
+        if (period == null || period.isEmpty() || "all".equals(period)) return true;
+        if ("month".equals(period)) return curYm.equals(e.ym);
+        if ("quarter".equals(period)) return curQ.equals(quarterKeyOfYm(e.ym));
+        if (period.startsWith("quarter:")) return period.substring(8).equals(quarterKeyOfYm(e.ym));
+        if ("year".equals(period)) return curY.equals(yearOfYm(e.ym));
+        if (period.startsWith("year:")) return period.substring(5).equals(yearOfYm(e.ym));
+        return true;
+    }
+
+    /** Computes Recap summary filtered by source ("local", "ytm", "spotify", or "all") and period. */
     static Summary summaryForSource(Context c, String period, String source) {
         Summary s = new Summary();
         String curYm = currentYm();
+        String curQ = currentQuarterKey();
         String curY = currentYear();
         Map<String, Entry> tracks = new LinkedHashMap<>();
         Map<String, Entry> artists = new LinkedHashMap<>();
@@ -170,18 +262,18 @@ final class Recap {
         synchronized (LOCK) {
             List<Entry> list = loadLocked(c);
             for (Entry e : list) {
-                boolean isYtm = (e.uri != null && e.uri.startsWith("ytm:")) || (e.id != null && e.id.startsWith("ytm:"));
-                if ("ytm".equals(source) && !isYtm) continue;
-                if ("local".equals(source) && isYtm) continue;
-                if ("month".equals(period) && !curYm.equals(e.ym)) continue;
-                if ("year".equals(period) && (e.ym == null || !e.ym.startsWith(curY))) continue;
+                if (!matchesSource(e, source)) continue;
+                if (!matchesPeriod(e, period, curYm, curQ, curY)) continue;
                 s.totalPlays += e.plays;
                 s.totalMs += e.listenedMs;
+                int mo = monthOfYm(e.ym);
+                if (mo >= 1 && mo <= 12) s.monthlyPlays[mo - 1] += e.plays;
 
-                Entry t = tracks.get(e.id);
+                String tid = e.id != null ? e.id : (e.name + "|" + e.artist);
+                Entry t = tracks.get(tid);
                 if (t == null) {
                     t = copy(e);
-                    tracks.put(e.id, t);
+                    tracks.put(tid, t);
                 } else {
                     t.plays += e.plays;
                     t.listenedMs += e.listenedMs;
@@ -210,6 +302,13 @@ final class Recap {
                 }
             }
         }
+        int bestMo = 0, bestMoPlays = 0;
+        for (int i = 0; i < 12; i++) {
+            if (s.monthlyPlays[i] > bestMoPlays) { bestMoPlays = s.monthlyPlays[i]; bestMo = i + 1; }
+        }
+        s.peakMonth = bestMo;
+        s.uniqueTracks = tracks.size();
+        s.uniqueArtists = artists.size();
         s.topTracks.addAll(tracks.values());
         s.topArtists.addAll(artists.values());
         s.topAlbums.addAll(albums.values());
@@ -232,6 +331,28 @@ final class Recap {
             }
         }
         return s;
+    }
+
+    /** Seeds a specific (track, yyyy-MM, plays) bucket synchronously for tests. */
+    static void seedEntryForTest(Context c, Player.Track t, String ym, int plays) {
+        if (t == null || t.id == null) return;
+        synchronized (LOCK) {
+            if (cache == null) loadLocked(c);
+            Entry e = new Entry();
+            e.id = t.id;
+            e.uri = t.uri;
+            e.name = t.name;
+            e.artist = t.artist == null ? "" : t.artist;
+            e.album = t.album == null ? "" : t.album;
+            e.art = t.artSmall != null ? t.artSmall : t.art;
+            e.durationMs = t.duration > 0 ? t.duration : 210_000L;
+            e.plays = Math.max(1, plays);
+            e.listenedMs = e.plays * e.durationMs;
+            e.lastPlayedAt = System.currentTimeMillis();
+            e.ym = (ym == null || ym.length() < 7) ? currentYm() : ym;
+            cache.add(e);
+            saveLocked(c);
+        }
     }
 
     /** Seeds test/demo stats synchronously for UI tests. */

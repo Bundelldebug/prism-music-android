@@ -323,6 +323,7 @@ final class AudioInfo {
     /** Picks a distinct bar phone, unfolded foldable, tablet, or desktop PC icon before audio accessories. */
     static int connectDeviceIcon(String name, String type, String formFactor) {
         String ff = formFactor == null ? "" : formFactor.trim().toLowerCase(Locale.US);
+        if ("watch".equals(ff) || "wear".equals(ff) || "wearos".equals(ff)) return Icons.DEVICE_WATCH;
         if ("foldable".equals(ff)) return Icons.DEVICE_FOLDABLE;
         if ("tablet".equals(ff)) return Icons.DEVICE_TABLET;
         if ("pc".equals(ff) || "computer".equals(ff) || "desktop".equals(ff)) return Icons.DEVICE_PC;
@@ -330,6 +331,10 @@ final class AudioInfo {
 
         String n = DeviceNames.resolve(null, name, "").toLowerCase(Locale.US);
         String t = type == null ? "" : type.toLowerCase(Locale.US);
+        if ("wearos".equals(t) || "watch".equals(t) || n.contains("galaxy watch") || n.contains("pixel watch")
+                || n.contains("갤럭시 워치") || n.contains("wear os") || n.contains("watch")) {
+            return Icons.DEVICE_WATCH;
+        }
         if (n.contains("z fold") || n.contains("z flip") || n.contains("fold") || n.contains("flip")
                 || n.contains("sm-f9") || n.contains("sm-f7") || n.contains("sm-w9")
                 || n.contains("find n") || n.contains("mate x") || n.contains("magic v")

@@ -42,7 +42,7 @@ final class Icons {
             EDIFIER_CLASSIC = 115, EDIFIER_ANGLED = 116, EDIFIER_MONITOR = 117, EDIFIER_G2000 = 118,
             FIIO_K11 = 119, FIIO_K7 = 120, IFI_ZEN_DAC = 121, TOPPING_DX3 = 122,
             OVERRIDE = 123,
-            DEVICE_PHONE = 124, DEVICE_FOLDABLE = 125, DEVICE_TABLET = 126, DEVICE_PC = 127;
+            DEVICE_PHONE = 124, DEVICE_FOLDABLE = 125, DEVICE_TABLET = 126, DEVICE_PC = 127, DEVICE_WATCH = 128;
 
     private static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final CornerPathEffect ROUND2 = new CornerPathEffect(2.2f);
@@ -2074,6 +2074,20 @@ final class Icons {
                 c.drawRoundRect(R, 2.1f, 2.1f, P);
                 c.drawLine(12.0f, 16.0f, 12.0f, 19.6f, P);
                 c.drawLine(7.6f, 20.0f, 16.4f, 20.0f, P);
+                break;
+            }
+            case DEVICE_WATCH: {
+                // Round smartwatch with top/bottom lugs & side crown
+                stroke(1.75f);
+                c.drawCircle(12.0f, 12.0f, 5.8f, P);
+                c.drawLine(9.0f, 6.6f, 9.5f, 3.0f, P);
+                c.drawLine(15.0f, 6.6f, 14.5f, 3.0f, P);
+                c.drawLine(9.0f, 17.4f, 9.5f, 21.0f, P);
+                c.drawLine(15.0f, 17.4f, 14.5f, 21.0f, P);
+                c.drawLine(17.9f, 10.6f, 19.3f, 10.6f, P);
+                stroke(1.5f);
+                c.drawLine(12.0f, 9.4f, 12.0f, 12.2f, P);
+                c.drawLine(12.0f, 12.2f, 14.0f, 13.4f, P);
                 break;
             }
             default:

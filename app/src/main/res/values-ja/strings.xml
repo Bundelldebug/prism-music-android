@@ -386,6 +386,14 @@
     <string name="recap_top_artists">よく聴いたアーティスト</string>
     <string name="recap_top_albums">よく聴いたアルバム</string>
     <string name="recap_month">今月</string>
+    <string name="recap_quarter">四半期</string>
+    <string name="recap_yearend">年末リキャップ</string>
+    <string name="recap_prism">Prism</string>
+    <string name="recap_quarter_fmt">%1$s年 Q%2$d</string>
+    <string name="recap_year_fmt">%1$s年 年末</string>
+    <string name="recap_spotify_wrapped">Spotify 公式年末まとめ</string>
+    <string name="recap_peak_month">最多再生月: %1$d月</string>
+    <string name="recap_unique_stats">%1$d曲 · %2$dアーティスト</string>
     <string name="recap_year">今年</string>
     <string name="recap_all">全期間</string>
     <string name="recap_empty">もう少し音楽を聴くとリキャップが作成されます。</string>
@@ -545,4 +553,6 @@
     <string name="override_bg_perm_needed">タップして他のアプリの上に表示 / バッテリー制限を解除</string>
     <string name="override_cd_pull_hint">%1$s で再生中 · タップしてこの端末へオーバーライド</string>
     <string name="override_pull_requested">%1$s から再生を引き継いでいます…</string>
+    <string name="override_offline_sub">アプリ終了中 (待機)</string>
+    <string name="override_offline_waiting">%1$sのアプリは終了しています。30秒以内に開くと自動で引き継がれます。</string>
 </resources>

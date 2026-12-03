@@ -5,6 +5,7 @@
     artists: '아티스트',
     albums: '앨범',
     songs: '노래',
+    liked: '좋아요 표시한 곡',
     playlists: '모든 플레이리스트',
     home: '홈',
     explore: '탐색',
@@ -18,6 +19,7 @@
     artists: '아티스트에서 찾기',
     albums: '앨범에서 찾기',
     songs: '노래에서 찾기',
+    liked: '좋아요 표시한 곡에서 찾기',
     playlists: '플레이리스트에서 찾기',
     home: '검색',
     explore: '검색',
@@ -172,6 +174,7 @@
       if ($('sb-lib-chev')) $('sb-lib-chev').classList.toggle('is-closed', libCollapsed);
       [
         { k: 'recent', ico: 'clock', l: '최근 추가된 항목' },
+        { k: 'liked', ico: 'heartFill', l: '좋아요 표시한 곡' },
         { k: 'artists', ico: 'artist', l: '아티스트' },
         { k: 'albums', ico: 'album', l: '앨범' },
         { k: 'songs', ico: 'music', l: '노래' },
@@ -257,7 +260,7 @@
   }
 
   function isLibraryFilterableTab(tab) {
-    return tab === 'recent' || tab === 'artists' || tab === 'albums' || tab === 'songs' || tab === 'playlists';
+    return tab === 'recent' || tab === 'liked' || tab === 'artists' || tab === 'albums' || tab === 'songs' || tab === 'playlists';
   }
 
   function cloneViewStack(vs) {
@@ -405,7 +408,7 @@
 
     var sortBtn = $('btn-sort-filter');
     if (sortBtn) {
-      var showSort = !cur && (topRoute === 'recent' || topRoute === 'artists' || topRoute === 'albums' || topRoute === 'songs' || topRoute === 'playlists');
+      var showSort = !cur && (topRoute === 'recent' || topRoute === 'liked' || topRoute === 'artists' || topRoute === 'albums' || topRoute === 'songs' || topRoute === 'playlists');
       sortBtn.classList.toggle('is-hidden', !showSort);
     }
 
@@ -443,6 +446,7 @@
       if (cur.view === 'settings_sub') return window.Pages.renderSettingsSub(host, cur.params.key);
     }
     if (currentTab === 'recent') return window.Pages.renderRecent(host, filterQuery);
+    if (currentTab === 'liked') return window.Pages.renderLikedView(host, filterQuery);
     if (currentTab === 'artists') return window.Pages.renderArtistsSplit(host, filterQuery);
     if (currentTab === 'albums') return window.Pages.renderAlbumsView(host, filterQuery);
     if (currentTab === 'songs') return window.Pages.renderSongsTable(host, filterQuery);
@@ -781,6 +785,9 @@
     window.Bridge.on('local.updated', function () {
       updateProfileBar();
       if (!currentView() && isLibraryFilterableTab(currentTab)) renderCurrent();
+    });
+    window.Bridge.on('library.likedChanged', function () {
+      if (!currentView() && currentTab === 'liked') renderCurrent();
     });
     window.Bridge.on('unified.updated', function () { renderSidebar(); if (currentTab === 'playlists') renderCurrent(); });
     var debouncedRenderTimer = 0;

@@ -282,6 +282,13 @@
     devicePc: '<rect x="2.8" y="3.6" width="18.4" height="12.4" rx="2.1" ' + S + ' stroke-width="1.75"/>'
       + '<line x1="12" y1="16" x2="12" y2="19.6" ' + S + ' stroke-width="1.75"/>'
       + '<line x1="7.6" y1="20" x2="16.4" y2="20" ' + S + ' stroke-width="1.75"/>',
+    deviceWatch: '<circle cx="12" cy="12" r="5.8" ' + S + ' stroke-width="1.75"/>'
+      + '<line x1="9" y1="6.6" x2="9.5" y2="3" ' + S + ' stroke-width="1.7"/>'
+      + '<line x1="15" y1="6.6" x2="14.5" y2="3" ' + S + ' stroke-width="1.7"/>'
+      + '<line x1="9" y1="17.4" x2="9.5" y2="21" ' + S + ' stroke-width="1.7"/>'
+      + '<line x1="15" y1="17.4" x2="14.5" y2="21" ' + S + ' stroke-width="1.7"/>'
+      + '<line x1="17.9" y1="10.6" x2="19.3" y2="10.6" ' + S + ' stroke-width="1.7"/>'
+      + '<path d="M12 9.4V12.2L14 13.4" ' + S + ' stroke-width="1.5"/>',
 
     // 58. VIDEO (Icons.java:663)
     video: '<rect x="2.8" y="4.8" width="18.4" height="14.4" rx="3.2" ' + S + ' stroke-width="1.8"/><path d="M10 8.8L15.6 12L10 15.2Z" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/>',
@@ -522,6 +529,7 @@
 
   function connectDeviceIcon(name, type, formFactor) {
     var ff = String(formFactor || '').trim().toLowerCase();
+    if (ff === 'watch' || ff === 'wear' || ff === 'wearos') return 'deviceWatch';
     if (ff === 'foldable') return 'deviceFoldable';
     if (ff === 'tablet') return 'deviceTablet';
     if (ff === 'pc' || ff === 'computer' || ff === 'desktop') return 'devicePc';
@@ -529,6 +537,9 @@
 
     var n = String(name || '').toLowerCase();
     var t = String(type || '').toLowerCase();
+    if (t === 'wearos' || t === 'watch' || /galaxy watch|pixel watch|갤럭시 워치|wear os|\bwatch\b/.test(n)) {
+      return 'deviceWatch';
+    }
     if (/z\s*fold|z\s*flip|\bfold\b|\bflip\b|sm-f9|sm-f7|sm-w9|find n|mate x|magic v|mix fold|razr|phantom v|폴드|플립/.test(n)) {
       return 'deviceFoldable';
     }

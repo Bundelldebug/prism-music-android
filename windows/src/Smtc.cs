@@ -278,10 +278,7 @@ namespace PrismPC
                 {
                     if (!hasTrack)
                     {
-                        ctrl.PlaybackStatus = MediaPlaybackStatus.Closed;
-                        ctrl.DisplayUpdater.ClearAll();
-                        ctrl.DisplayUpdater.Update();
-                        lastCoverKey = "";
+                        Clear();
                         return;
                     }
                     ctrl.IsEnabled = true;
@@ -306,6 +303,28 @@ namespace PrismPC
                     Log("ApplyUpdate OK title=" + u.MusicProperties.Title + " playing=" + playing + " hasArt=" + (ras != null));
                 }
                 catch (Exception ex) { Log("ApplyUpdateStream failed: " + ex); }
+            }
+        }
+
+        public static void Clear()
+        {
+            if (ctrl == null) return;
+            lock (SyncLock)
+            {
+                try
+                {
+                    ctrl.PlaybackStatus = MediaPlaybackStatus.Closed;
+                    ctrl.DisplayUpdater.ClearAll();
+                    ctrl.DisplayUpdater.Update();
+                    ctrl.IsPlayEnabled = false;
+                    ctrl.IsPauseEnabled = false;
+                    ctrl.IsNextEnabled = false;
+                    ctrl.IsPreviousEnabled = false;
+                    ctrl.IsEnabled = false;
+                    lastCoverKey = "";
+                    if (coverStream != null) { try { coverStream.Dispose(); } catch { } coverStream = null; }
+                }
+                catch (Exception ex) { Log("Clear failed: " + ex); }
             }
         }
 

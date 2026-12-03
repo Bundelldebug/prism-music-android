@@ -23,6 +23,8 @@ namespace PrismPC
         const string MulticastAddr = "239.255.77.83";
         const int MaxFrameBytes = 262144;
         const long MaxSkewMs = 30000;
+        const long PeerOfflineCutoffMs = 35000;
+        const long PeerExpireMs = 30L * 86400000L;
 
         static readonly object Sync = new object();
         static string deviceId = "";
@@ -66,6 +68,7 @@ namespace PrismPC
             public long PosMs;
             public long DurMs;
             public bool Streamable;
+            public bool Online = true;
             public long LastSeenMs;
         }
 
@@ -276,6 +279,17 @@ namespace PrismPC
                     clearPeers = Peers.Count > 0;
                     Peers.Clear();
                 }
+                else
+                {
+                    List<string> staleTags = new List<string>();
+                    foreach (KeyValuePair<string, PeerInfo> kv in Peers)
+                    {
+                        if (string.IsNullOrEmpty(kv.Value.MatchTag) || !KeysByTag.ContainsKey(kv.Value.MatchTag))
+                            staleTags.Add(kv.Key);
+                    }
+                    foreach (string k in staleTags) { Peers.Remove(k); clearPeers = true; }
+                    if (LoadKnownPeersLocked()) clearPeers = true;
+                }
             }
             if (shouldRun) StartListeners();
             else Stop();
@@ -360,45 +374,156 @@ namespace PrismPC
             };
         }
 
+        static bool LoadKnownPeersLocked()
+        {
+            bool added = false;
+            try
+            {
+                string raw = Vault.ReadStoreFile("override_known_peers", "{}");
+                Dictionary<string, object> root = Json.Parse(raw);
+                ArrayList arr = Json.Arr(root, "peers");
+                long expiry = NowMs() - PeerExpireMs;
+                foreach (object obj in arr)
+                {
+                    Dictionary<string, object> o = obj as Dictionary<string, object>;
+                    if (o == null) continue;
+                    string pid = Json.Str(o, "id");
+                    string tag = Json.Str(o, "acctTag");
+                    int pPort = Json.Int(o, "port", DefaultTcpPort);
+                    long seen = Json.Long(o, "lastSeenMs");
+                    if (string.IsNullOrEmpty(pid) || pid == deviceId || string.IsNullOrEmpty(tag) || !KeysByTag.ContainsKey(tag) || pPort <= 0 || seen < expiry)
+                        continue;
+                    if (Peers.ContainsKey(pid)) continue;
+                    PeerInfo p = new PeerInfo
+                    {
+                        Id = pid,
+                        Name = Json.Str(o, "name", "Prism"),
+                        Platform = Json.Str(o, "platform", "android"),
+                        FormFactor = Json.Str(o, "formFactor"),
+                        Host = Json.Str(o, "host"),
+                        Port = pPort,
+                        MatchTag = tag,
+                        Version = Json.Str(o, "version"),
+                        LastSeenMs = seen,
+                        Online = false,
+                        Playing = false,
+                        Streamable = false
+                    };
+                    ArrayList hs = Json.Arr(o, "hosts");
+                    foreach (object ho in hs)
+                    {
+                        string h = Convert.ToString(ho);
+                        if (!string.IsNullOrEmpty(h) && !h.StartsWith("127.", StringComparison.Ordinal) && !p.Hosts.Contains(h)) p.Hosts.Add(h);
+                    }
+                    if (!string.IsNullOrEmpty(p.Host) && !p.Hosts.Contains(p.Host)) p.Hosts.Insert(0, p.Host);
+                    Peers[pid] = p;
+                    added = true;
+                }
+            }
+            catch { }
+            return added;
+        }
+
+        static void SaveKnownPeersAsync()
+        {
+            string payload;
+            lock (Sync)
+            {
+                try
+                {
+                    List<PeerInfo> copy = new List<PeerInfo>(Peers.Values);
+                    copy.Sort(delegate(PeerInfo a, PeerInfo b) { return b.LastSeenMs.CompareTo(a.LastSeenMs); });
+                    long expiry = NowMs() - PeerExpireMs;
+                    ArrayList arr = new ArrayList();
+                    foreach (PeerInfo p in copy)
+                    {
+                        if (arr.Count >= 12) break;
+                        if (string.IsNullOrEmpty(p.Id) || p.LastSeenMs < expiry) continue;
+                        arr.Add(new Dictionary<string, object>
+                        {
+                            { "id", p.Id },
+                            { "name", p.Name ?? "Prism" },
+                            { "platform", p.Platform ?? "android" },
+                            { "formFactor", p.FormFactor ?? "" },
+                            { "host", p.Host ?? "" },
+                            { "hosts", new ArrayList(p.Hosts) },
+                            { "port", p.Port },
+                            { "acctTag", p.MatchTag ?? "" },
+                            { "version", p.Version ?? "" },
+                            { "lastSeenMs", p.LastSeenMs }
+                        });
+                    }
+                    payload = Json.Stringify(new Dictionary<string, object> { { "peers", arr } });
+                }
+                catch { return; }
+            }
+            ThreadPool.QueueUserWorkItem(delegate { try { Vault.WriteStoreFile("override_known_peers", payload); } catch { } });
+        }
+
         public static List<Dictionary<string, object>> GetPeers()
         {
-            long cutoff = NowMs() - 35000;
-            bool removed = false;
-            List<Dictionary<string, object>> outList = new List<Dictionary<string, object>>();
+            long now = NowMs();
+            long cutoff = now - PeerOfflineCutoffMs;
+            long expiry = now - PeerExpireMs;
+            bool changed = false;
+            List<PeerInfo> snap = new List<PeerInfo>();
             lock (Sync)
             {
                 List<string> dead = new List<string>();
                 foreach (KeyValuePair<string, PeerInfo> kv in Peers)
                 {
-                    if (kv.Value.LastSeenMs < cutoff) dead.Add(kv.Key);
-                }
-                foreach (string k in dead) { Peers.Remove(k); removed = true; }
-                foreach (PeerInfo p in Peers.Values)
-                {
-                    outList.Add(new Dictionary<string, object>
+                    PeerInfo p = kv.Value;
+                    if (p.LastSeenMs < expiry) dead.Add(kv.Key);
+                    else if (p.Online && p.LastSeenMs < cutoff)
                     {
-                        { "id", p.Id },
-                        { "name", p.Name },
-                        { "platform", p.Platform },
-                        { "formFactor", p.FormFactor ?? "" },
-                        { "host", p.Host },
-                        { "hosts", new List<string>(p.Hosts) },
-                        { "port", p.Port },
-                        { "acctTag", p.MatchTag },
-                        { "source", p.Source },
-                        { "playing", p.Playing },
-                        { "version", p.Version },
-                        { "streamable", p.Streamable },
-                        { "trackId", p.TrackId ?? "" },
-                        { "trackTitle", p.TrackTitle ?? "" },
-                        { "trackArtist", p.TrackArtist ?? "" },
-                        { "trackArt", p.TrackArt ?? "" },
-                        { "posMs", p.PosMs },
-                        { "durMs", p.DurMs }
-                    });
+                        p.Online = false;
+                        p.Playing = false;
+                        p.Streamable = false;
+                        p.TrackId = "";
+                        p.TrackTitle = "";
+                        p.TrackArtist = "";
+                        p.TrackArt = "";
+                        p.PosMs = 0L;
+                        p.DurMs = 0L;
+                        changed = true;
+                    }
                 }
+                foreach (string k in dead) { Peers.Remove(k); changed = true; }
+                snap.AddRange(Peers.Values);
             }
-            if (removed) NotifyPeersChanged();
+            snap.Sort(delegate(PeerInfo a, PeerInfo b)
+            {
+                if (a.Online != b.Online) return a.Online ? -1 : 1;
+                return b.LastSeenMs.CompareTo(a.LastSeenMs);
+            });
+            List<Dictionary<string, object>> outList = new List<Dictionary<string, object>>(snap.Count);
+            foreach (PeerInfo p in snap)
+            {
+                outList.Add(new Dictionary<string, object>
+                {
+                    { "id", p.Id },
+                    { "name", p.Name },
+                    { "platform", p.Platform },
+                    { "formFactor", p.FormFactor ?? "" },
+                    { "host", p.Host },
+                    { "hosts", new List<string>(p.Hosts) },
+                    { "port", p.Port },
+                    { "acctTag", p.MatchTag },
+                    { "source", p.Source },
+                    { "playing", p.Playing },
+                    { "online", p.Online },
+                    { "lastSeenMs", p.LastSeenMs },
+                    { "version", p.Version },
+                    { "streamable", p.Streamable },
+                    { "trackId", p.TrackId ?? "" },
+                    { "trackTitle", p.TrackTitle ?? "" },
+                    { "trackArtist", p.TrackArtist ?? "" },
+                    { "trackArt", p.TrackArt ?? "" },
+                    { "posMs", p.PosMs },
+                    { "durMs", p.DurMs }
+                });
+            }
+            if (changed) NotifyPeersChanged();
             return outList;
         }
 
@@ -632,6 +757,7 @@ namespace PrismPC
             bool streamable = meta != null && Json.Bool(meta, "st", src == "spotify" || src == "ytm");
 
             bool changed = false;
+            bool persist = false;
             lock (Sync)
             {
                 PeerInfo existing;
@@ -640,11 +766,15 @@ namespace PrismPC
                     existing = new PeerInfo { Id = pid };
                     Peers[pid] = existing;
                     changed = true;
+                    persist = true;
                 }
-                if (existing.Name != resolved || existing.Host != primaryHost || existing.Port != pPort || existing.Source != src || existing.Playing != pl
+                if (!existing.Online || existing.Name != resolved || existing.Host != primaryHost || existing.Port != pPort)
+                    persist = true;
+                if (!existing.Online || existing.Name != resolved || existing.Host != primaryHost || existing.Port != pPort || existing.Source != src || existing.Playing != pl
                     || existing.Streamable != streamable || existing.TrackId != tid || existing.TrackArt != tArt
                     || (!string.IsNullOrEmpty(ff) && existing.FormFactor != ff))
                     changed = true;
+                existing.Online = true;
                 existing.Name = resolved;
                 existing.Platform = plat;
                 if (!string.IsNullOrEmpty(ff)) existing.FormFactor = ff;
@@ -662,18 +792,22 @@ namespace PrismPC
                 existing.DurMs = durMs;
                 existing.Version = ver;
                 existing.LastSeenMs = NowMs();
-                if (!string.IsNullOrEmpty(primaryHost) && !existing.Hosts.Contains(primaryHost)) existing.Hosts.Insert(0, primaryHost);
+                if (!string.IsNullOrEmpty(primaryHost) && !existing.Hosts.Contains(primaryHost)) { existing.Hosts.Insert(0, primaryHost); persist = true; }
                 if (ipsArr != null)
                 {
                     foreach (object ipObj in ipsArr)
                     {
                         string ip = Convert.ToString(ipObj);
                         if (!string.IsNullOrEmpty(ip) && !ip.StartsWith("127.", StringComparison.Ordinal) && !existing.Hosts.Contains(ip))
+                        {
                             existing.Hosts.Add(ip);
+                            persist = true;
+                        }
                     }
                 }
             }
             RememberHost(primaryHost);
+            if (persist) SaveKnownPeersAsync();
             if (changed) NotifyPeersChanged();
         }
 
@@ -1146,9 +1280,9 @@ namespace PrismPC
             {
                 foreach (PeerInfo p in Peers.Values)
                 {
-                    if (p.MatchTag == acctTag && p.Port == port && p.Hosts.Contains(host))
+                    if (p.MatchTag == acctTag && (p.Host == host || p.Hosts.Contains(host)))
                     {
-                        foreach (string h in p.Hosts) if (!tryHosts.Contains(h)) tryHosts.Add(h);
+                        foreach (string h in p.Hosts) if (!string.IsNullOrEmpty(h) && !tryHosts.Contains(h)) tryHosts.Add(h);
                     }
                 }
             }

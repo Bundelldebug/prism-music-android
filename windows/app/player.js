@@ -30,6 +30,51 @@
   var adSkippable = false;
   var autoplayOn = true;
   var likedIds = new Set();
+  var likedTracksMap = Object.create(null);
+  var unlikedSessionIds = new Set();
+
+  function loadLikedTracks() {
+    window.Bridge.invoke('store.read', { name: 'liked_tracks', fallback: '[]' }).then(function (raw) {
+      try {
+        var arr = JSON.parse(raw || '[]');
+        if (Array.isArray(arr)) {
+          arr.forEach(function (t) {
+            if (t && t.id && !unlikedSessionIds.has(t.id)) {
+              likedIds.add(t.id);
+              likedTracksMap[t.id] = t;
+            }
+          });
+          updateLikeBtns();
+          window.Bridge.emit('library.likedChanged');
+        }
+      } catch (_) {}
+    }).catch(function () {});
+  }
+
+  function saveLikedTracks() {
+    var list = Object.keys(likedTracksMap).map(function (k) { return likedTracksMap[k]; }).filter(Boolean);
+    if (list.length > 500) list = list.slice(0, 500);
+    window.Bridge.invoke('store.write', { name: 'liked_tracks', data: JSON.stringify(list) }).catch(function () {});
+  }
+
+  function syncLikedIds(tracks) {
+    if (!Array.isArray(tracks)) return;
+    tracks.forEach(function (t) {
+      if (t && t.id && !unlikedSessionIds.has(t.id)) {
+        likedIds.add(t.id);
+        if (!likedTracksMap[t.id]) likedTracksMap[t.id] = t;
+      }
+    });
+    updateLikeBtns();
+  }
+
+  function getLikedTracks(sourceFilter) {
+    return Object.keys(likedTracksMap).map(function (k) { return likedTracksMap[k]; }).filter(function (t) {
+      if (!t || !t.id || unlikedSessionIds.has(t.id)) return false;
+      if (sourceFilter && sourceFilter !== 'all' && (t.source || 'local') !== sourceFilter) return false;
+      return true;
+    });
+  }
 
   var npOpen = false;
   var npPane = 'queue'; // 'queue' | 'lyrics'
@@ -73,6 +118,7 @@
     }
     bindIcons();
     bindControls();
+    loadLikedTracks();
     syncLoops();
 
     window.Bridge.invoke('audio.outputDevice').then(function (dev) {
@@ -143,10 +189,12 @@
     window.Bridge.on('override.peersChanged', function (peers) {
       if (Array.isArray(peers)) overridePeers = peers;
       updateRemoteCdPill();
+      checkPendingOfflineOverride(overridePeers);
     });
     window.Bridge.on('override.incoming', handleIncomingOverride);
     window.Bridge.on('override.remoteCmd', handleRemoteControl);
     window.Bridge.on('override.pullRequest', handlePullRequest);
+    window.Bridge.on('window.hidden', stopAndClearMediaSession);
 
     syncOverrideConfig();
     syncVolumeUI();
@@ -475,7 +523,7 @@
     if (!Array.isArray(overridePeers) || !overridePeers.length) return null;
     for (var i = 0; i < overridePeers.length; i++) {
       var pr = overridePeers[i];
-      if (!pr || !pr.playing) continue;
+      if (!pr || pr.online === false || !pr.playing) continue;
       var src = String(pr.src || '').toLowerCase();
       if (pr.streamable === true || src === 'spotify' || src === 'ytm') return pr;
     }
@@ -620,6 +668,60 @@
     }, 950);
   }
 
+  var pendingOvTargetId = '';
+  var pendingOvTrackId = '';
+  var pendingOvUntilMs = 0;
+  var pendingOvSuckOpts = null;
+
+  function clearPendingOfflineOverride() {
+    pendingOvTargetId = '';
+    pendingOvTrackId = '';
+    pendingOvUntilMs = 0;
+    pendingOvSuckOpts = null;
+  }
+
+  function checkPendingOfflineOverride(peers) {
+    if (!pendingOvTargetId || !Array.isArray(peers) || !currentTrack) return;
+    if (Date.now() > pendingOvUntilMs || pendingOvTrackId !== currentTrack.id) {
+      clearPendingOfflineOverride();
+      return;
+    }
+    var hit = peers.find(function (pr) { return pr && pr.online !== false && pr.id === pendingOvTargetId; });
+    if (hit) {
+      var opts = pendingOvSuckOpts;
+      clearPendingOfflineOverride();
+      sendOverrideToPeer(hit, opts);
+    }
+  }
+
+  function stopAndClearMediaSession() {
+    playing = false;
+    clearPendingOfflineOverride();
+    if (currentTrack) {
+      if (currentTrack.source === 'local') window.LocalMusic.stop();
+      else if (currentTrack.source === 'ytm') window.YouTubeMusic.stop();
+      else if (currentTrack.source === 'spotify') window.Spotify.pauseSdkOnly();
+    }
+    if ('mediaSession' in navigator) {
+      try { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; } catch (_) {}
+    }
+    lastSmtcKey = '';
+    window.Bridge.invoke('smtc.clear').catch(function () {});
+    syncTransportUI();
+    pushOverrideSnapshot();
+    updateRemoteCdPill();
+  }
+
+  function formatPeerSubLabel(pr) {
+    var ff = (pr && pr.formFactor) || '';
+    var plat = (pr && pr.platform) || '';
+    var platLabel = (ff === 'watch' || plat === 'wearos') ? 'Wear OS'
+      : (ff === 'foldable' ? 'Foldable'
+      : (ff === 'tablet' ? 'Tablet'
+      : (plat === 'windows' ? 'Windows PC' : 'Android Phone')));
+    return (pr && pr.online === false) ? (platLabel + ' · 앱 꺼짐 (대기)') : (platLabel + ' · 오버라이드');
+  }
+
   function sendOverrideToPeer(peer, suckOpts) {
     if (!peer || !currentTrack) return Promise.resolve(false);
     if (currentTrack.source !== 'spotify' && currentTrack.source !== 'ytm') {
@@ -637,6 +739,8 @@
       positionMs: curPos,
       playing: true
     };
+    var wasOffline = peer.online === false;
+    var tidSnapshot = currentTrack.id;
     return window.Bridge.invoke('override.send', {
       host: peer.host,
       port: peer.port,
@@ -644,6 +748,7 @@
       payload: payload
     }).then(function (resp) {
       if (!resp || !resp.ok) throw new Error((resp && resp.error) || '전송 실패');
+      clearPendingOfflineOverride();
       var targetName = resp.deviceName || peer.name || '다른 기기';
       var peerIco = window.Icons.connectDeviceIcon
         ? window.Icons.connectDeviceIcon(targetName, peer.platform, peer.formFactor)
@@ -654,7 +759,16 @@
       runOverrideSuckOut(targetName, peerIco, tRect, !!(suckOpts && suckOpts.fromGhost));
       return true;
     }).catch(function (e) {
-      window.Bridge.toast('오버라이드 실패: ' + ((e && e.message) || '연결 오류'));
+      if (wasOffline && peer.id) {
+        pendingOvTargetId = peer.id;
+        pendingOvTrackId = tidSnapshot;
+        pendingOvUntilMs = Date.now() + 30000;
+        pendingOvSuckOpts = suckOpts || null;
+        window.Bridge.invoke('override.probe').catch(function () {});
+        window.Bridge.toast((peer.name || '대상 기기') + '의 프리즘 앱이 꺼져 있어요. 30초 안에 앱을 열면 자동으로 이어집니다.');
+      } else {
+        window.Bridge.toast('오버라이드 실패: ' + ((e && e.message) || '연결 오류'));
+      }
       return false;
     });
   }
@@ -800,6 +914,7 @@
   function playAt(idx, forcedDir, startPosMs) {
     if (idx < 0 || idx >= queue.length) return;
     overrideHandedOff = false;
+    clearPendingOfflineOverride();
     var prevIdx = queueIdx;
     if (forcedDir) trackTransitionDir = forcedDir;
     else if (prevIdx >= 0 && idx !== prevIdx) {
@@ -832,8 +947,20 @@
       else window.Spotify.playTracks(queue.map(function (q) { return q.uri || ('spotify:track:' + q.rawId); }), idx, seekMs);
     }
 
-    window.Recap.recordPlay(track);
+    maybeRecordRecap(track);
     onTrackChanged();
+  }
+
+  var lastRecapTrackId = '';
+  var lastRecapAt = 0;
+  function maybeRecordRecap(t) {
+    if (!t || !t.title || !window.Recap || !window.Recap.recordPlay) return;
+    var now = Date.now();
+    var k = String(t.id || t.title);
+    if (k === lastRecapTrackId && now - lastRecapAt < 120000) return;
+    lastRecapTrackId = k;
+    lastRecapAt = now;
+    window.Recap.recordPlay(t);
   }
 
   function onTrackChanged() {
@@ -841,6 +968,7 @@
     renderQueuePanel();
     loadLyrics(false);
     pushOverrideSnapshot();
+    maybeRecordRecap(currentTrack);
     window.Bridge.emit('player.track', currentTrack);
   }
 
@@ -963,17 +1091,37 @@
     window.Bridge.toast(['반복 꺼짐', '전체 반복', '한 곡 반복'][window.Bridge.prefs.repeat]);
   }
 
-  function toggleLikeCurrent() {
-    if (!currentTrack) return;
-    var liked = likedIds.has(currentTrack.id);
-    if (liked) likedIds.delete(currentTrack.id); else likedIds.add(currentTrack.id);
-    if (currentTrack.source === 'spotify' && window.Spotify.isConnected()) {
-      window.Spotify.toggleSaveTrack(currentTrack.rawId, !liked).catch(function () {});
-    } else if (currentTrack.source === 'ytm' && window.YouTubeMusic.isSignedIn()) {
-      window.YouTubeMusic.likeTrack(currentTrack.rawId, !liked).catch(function () {});
+  function toggleLikeTrack(t) {
+    if (!t || !t.id) return;
+    var liked = likedIds.has(t.id);
+    if (liked) {
+      likedIds.delete(t.id);
+      delete likedTracksMap[t.id];
+      unlikedSessionIds.add(t.id);
+    } else {
+      likedIds.add(t.id);
+      unlikedSessionIds.delete(t.id);
+      likedTracksMap[t.id] = {
+        id: t.id, rawId: t.rawId || '', uri: t.uri || '', source: t.source || 'local',
+        title: t.title || '', artist: t.artist || '', album: t.album || '',
+        art: t.art || '', duration: Number(t.duration || 0),
+        albumId: t.albumId || '', artistId: t.artistId || ''
+      };
+    }
+    saveLikedTracks();
+    if (t.source === 'spotify' && window.Spotify.isConnected()) {
+      window.Spotify.toggleSaveTrack(t.rawId, !liked).catch(function () {});
+    } else if (t.source === 'ytm' && window.YouTubeMusic.isSignedIn()) {
+      window.YouTubeMusic.likeTrack(t.rawId, !liked).catch(function () {});
     }
     updateLikeBtns();
+    window.Bridge.emit('library.likedChanged');
     window.Bridge.toast(!liked ? '좋아요에 추가했어요' : '좋아요에서 제거했어요');
+  }
+
+  function toggleLikeCurrent() {
+    if (!currentTrack) return;
+    toggleLikeTrack(currentTrack);
   }
 
   function buildBlurredCoverCanvas(im) {
@@ -2005,10 +2153,10 @@
             var isAct = !!(overrideRemote && overrideRemote.peerId === pr.id);
             var r = document.createElement('button');
             r.className = 'ov-peer-row' + (isAct ? ' is-active' : '');
-            var ffLabel = pr.formFactor === 'foldable' ? 'Foldable' : (pr.formFactor === 'tablet' ? 'Tablet' : (pr.platform === 'windows' ? 'Windows PC' : 'Android Phone'));
+            if (pr.online === false) r.style.opacity = '0.72';
             var pIco = window.Icons.connectDeviceIcon ? window.Icons.connectDeviceIcon(pr.name, pr.platform, pr.formFactor) : 'devicePhone';
             r.innerHTML = '<div class="oneui-ico-bare">' + window.Icons.svg(pIco) + '</div>'
-              + '<div class="t-meta"><div class="t-title">' + window.Bridge.escapeHtml(pr.name || '프리즘') + '</div><div class="t-sub">' + window.Bridge.escapeHtml(ffLabel + ' · 오버라이드') + '</div></div>';
+              + '<div class="t-meta"><div class="t-title">' + window.Bridge.escapeHtml(pr.name || '프리즘') + '</div><div class="t-sub">' + window.Bridge.escapeHtml(formatPeerSubLabel(pr)) + '</div></div>';
             r.onclick = function () { close(); sendOverrideToPeer(pr); };
             ovContainer.appendChild(r);
           });
@@ -2144,7 +2292,7 @@
       '-',
       { icon: 'album', label: '앨범으로 이동', onClick: function () { closeNowPlaying(); window.App.openAlbumFromTrack(t); } },
       { icon: 'artist', label: '아티스트로 이동', onClick: function () { closeNowPlaying(); window.App.openArtistFromTrack(t); } },
-      { icon: liked ? 'heartFill' : 'heart', label: liked ? '좋아요 취소' : '좋아요', onClick: function () { if (currentTrack && currentTrack.id === t.id) toggleLikeCurrent(); else { if (liked) likedIds.delete(t.id); else likedIds.add(t.id); window.Bridge.toast(liked ? '좋아요를 취소했어요' : '좋아요에 추가했어요'); } } },
+      { icon: liked ? 'heartFill' : 'heart', label: liked ? '좋아요 취소' : '좋아요', onClick: function () { toggleLikeTrack(t); } },
       '-',
       { icon: 'info', label: '오디오 음질 정보', onClick: openAudioInfoSheet },
       { icon: 'lyrics', label: '가사 보기', onClick: function () { if (!currentTrack || currentTrack.id !== t.id) playQueue([t], 0, t.title); openNowPlaying('lyrics'); } },
@@ -2381,10 +2529,9 @@
     function populateTargets() {
       dragTargets = [];
       (overridePeers || []).forEach(function (pr) {
-        var ffLabel = pr.formFactor === 'foldable' ? 'Foldable' : (pr.formFactor === 'tablet' ? 'Tablet' : (pr.platform === 'windows' ? 'Windows PC' : 'Android Phone'));
         dragTargets.push({
           type: 'peer', peer: pr, name: pr.name || '프리즘',
-          sub: ffLabel + ' · 오버라이드',
+          sub: formatPeerSubLabel(pr),
           icon: window.Icons.connectDeviceIcon ? window.Icons.connectDeviceIcon(pr.name, pr.platform, pr.formFactor) : 'devicePhone'
         });
       });
@@ -2394,10 +2541,9 @@
         if (!active || !Array.isArray(ps)) return;
         overridePeers = ps;
         dragTargets = ps.map(function (pr) {
-          var ffLabel = pr.formFactor === 'foldable' ? 'Foldable' : (pr.formFactor === 'tablet' ? 'Tablet' : (pr.platform === 'windows' ? 'Windows PC' : 'Android Phone'));
           return {
             type: 'peer', peer: pr, name: pr.name || '프리즘',
-            sub: ffLabel + ' · 오버라이드',
+            sub: formatPeerSubLabel(pr),
             icon: window.Icons.connectDeviceIcon ? window.Icons.connectDeviceIcon(pr.name, pr.platform, pr.formFactor) : 'devicePhone'
           };
         });
@@ -2553,6 +2699,9 @@
     openTrackMenu: openTrackMenu, openAudioInfoSheet: openAudioInfoSheet, openSleepTimerSheet: openSleepTimerSheet,
     openLocalLyricsSheet: openLocalLyricsSheet, finishOverrideSenderIdle: finishOverrideSenderIdle, runOverrideSuckOut: runOverrideSuckOut,
     syncOverrideConfig: syncOverrideConfig, triggerOverrideAnim: triggerOverrideAnim,
+    stopAndClearMediaSession: stopAndClearMediaSession,
+    toggleLikeTrack: toggleLikeTrack, syncLikedIds: syncLikedIds, getLikedTracks: getLikedTracks,
+    isUnlikedInSession: function (id) { return unlikedSessionIds.has(id); },
     updateRemoteCdPill: updateRemoteCdPill, handleIncomingOverride: handleIncomingOverride,
     setOverridePeersForTest: function (ps) { overridePeers = Array.isArray(ps) ? ps : []; updateRemoteCdPill(); },
     get overrideRemote() { return overrideRemote; },

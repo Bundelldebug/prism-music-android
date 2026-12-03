@@ -2381,7 +2381,8 @@ final class NowPlaying extends FrameLayout {
                     final String dispName = DeviceNames.resolve(c, pr.name, "");
                     final String useName = dispName.isEmpty() ? pr.name : dispName;
                     final int pIcon = AudioInfo.connectDeviceIcon(useName, pr.platform, pr.formFactor);
-                    GlassMenu.Entry pe = new GlassMenu.Entry(useName + "  ·  " + c.getString(R.string.override_title),
+                    final String stateTag = !pr.online ? c.getString(R.string.override_offline_sub) : c.getString(R.string.override_title);
+                    GlassMenu.Entry pe = new GlassMenu.Entry(useName + "  ·  " + stateTag,
                             pIcon, active, () -> {
                                 RectF fromR = new RectF(art);
                                 Player.sendOverride(pr, main, () -> startOverrideSuckAnim(useName, pIcon, fromR, getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56)));
@@ -2456,7 +2457,8 @@ final class NowPlaying extends FrameLayout {
                     final String dispName = DeviceNames.resolve(c, pr.name, "");
                     final String useName = dispName.isEmpty() ? pr.name : dispName;
                     final int pIcon = AudioInfo.connectDeviceIcon(useName, pr.platform, pr.formFactor);
-                    GlassMenu.Entry pe = new GlassMenu.Entry(useName + "  ·  " + c.getString(R.string.override_title),
+                    final String stateTag = !pr.online ? c.getString(R.string.override_offline_sub) : c.getString(R.string.override_title);
+                    GlassMenu.Entry pe = new GlassMenu.Entry(useName + "  ·  " + stateTag,
                             pIcon, active, () -> {
                                 RectF fromR = new RectF(art);
                                 Player.sendOverride(pr, main, () -> startOverrideSuckAnim(useName, pIcon, fromR, getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56)));
@@ -2619,7 +2621,8 @@ final class NowPlaying extends FrameLayout {
             t.peer = pr;
             String disp = DeviceNames.resolve(c, pr.name, "");
             t.label = disp.isEmpty() ? (pr.name == null || pr.name.isEmpty() ? "Prism" : pr.name) : disp;
-            t.sub = ("windows".equals(pr.platform) ? "Windows PC" : "Android") + " · " + c.getString(R.string.override_title);
+            String platLbl = "windows".equals(pr.platform) ? "Windows PC" : ("wearos".equals(pr.platform) || "watch".equals(pr.formFactor) ? "Wear OS" : "Android");
+            t.sub = !pr.online ? (platLbl + " · " + c.getString(R.string.override_offline_sub)) : (platLbl + " · " + c.getString(R.string.override_title));
             t.icon = AudioInfo.connectDeviceIcon(t.label, pr.platform, pr.formFactor);
             ovTargets.add(t);
         }

@@ -139,12 +139,18 @@ final class Header extends View {
 
     private boolean pillHidden;
     boolean vertical;
+    private boolean backOnRight;
     private float touchX, touchY;
 
     /** While a menu grows out of the pill, the menu *is* the pill: hide the original. */
     void setPillHidden(boolean h) { pillHidden = h; invalidate(); }
 
     int barBottom() { return Ui.statusInset + Ui.dp(60); }
+
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (w > 0 && h > 0) layoutRects();
+    }
 
     /** Right-hand header pill bounds in root coordinates (ensuring layout is up to date). */
     RectF pillInRoot() {
@@ -162,6 +168,7 @@ final class Header extends View {
         boolean rail = Dock.railFor(rw, rh);
         boolean coverRail = Dock.coverRailFor(rw, rh);
         vertical = rail && icons.length > 1;
+        backOnRight = rail;
         // folded wide cover right-rail uses compact 54dp pills; unfolded foldable uses 60dp
         float h = Ui.dpf(coverRail ? 54 : (rail ? 60 : 46));
         float len = icons.length <= 1 ? h : Ui.dpf(coverRail ? 102 : (rail ? 112 : 100));
@@ -169,21 +176,28 @@ final class Header extends View {
         if (vertical) pill.set(right - h, top, right, top + len);
         else pill.set(right - len, top, right, top + h);
         if (icons.length == 0) pill.setEmpty();
-        // Align backRect vertically dead-centre with the 46dp header pill row
-        backRect.set(Ui.dpf(16), top + Ui.dpf(1), Ui.dpf(16) + Ui.dpf(44), top + Ui.dpf(45));
+        if (backOnRight) {
+            float backSize = h;
+            float backTop = pill.isEmpty() ? top : (pill.bottom + Ui.dpf(10));
+            backRect.set(right - backSize, backTop, right, backTop + backSize);
+        } else {
+            // Align backRect vertically dead-centre with the 46dp header pill row
+            backRect.set(Ui.dpf(16), top + Ui.dpf(1), Ui.dpf(16) + Ui.dpf(44), top + Ui.dpf(45));
+        }
     }
 
     @Override protected void onDraw(Canvas c) {
         layoutRects();
         if (pendingFrom != null) startPendingMorph();
         int w = getWidth(), h = getHeight();
+        int blurH = Math.min(h, barBottom() + Ui.dp(28));
         // progressive blur strip
         if (blurAlpha > 0.01f && c.isHardwareAccelerated() && backdrop.recorded && Ui.glass) {
-            int sc = c.saveLayer(0, 0, w, h, null);
-            blurNode.setPosition(0, 0, w, h);
+            int sc = c.saveLayer(0, 0, w, blurH, null);
+            blurNode.setPosition(0, 0, w, blurH);
             if (blurFx == null) blurFx = RenderEffect.createBlurEffect(Ui.dpf(22), Ui.dpf(22), Shader.TileMode.CLAMP);
             blurNode.setRenderEffect(blurFx);
-            RecordingCanvas rc = blurNode.beginRecording(w, h);
+            RecordingCanvas rc = blurNode.beginRecording(w, blurH);
             try {
                 float[] off = Glass.offsetIn(this, backdrop);
                 rc.translate(-off[0], -off[1]);
@@ -191,42 +205,45 @@ final class Header extends View {
             } finally { blurNode.endRecording(); }
             c.drawRenderNode(blurNode);
             int bg = onDarkContent ? 0xFF000000 : Ui.bg();
-            if (washGrad == null || washW != w || washH != h || washBg != bg) {
-                washW = w; washH = h; washBg = bg;
-                washGrad = new LinearGradient(0, 0, 0, h, new int[]{Ui.alpha(bg, 0.72f), Ui.alpha(bg, 0.35f), Ui.alpha(bg, 0f)},
+            if (washGrad == null || washW != w || washH != blurH || washBg != bg) {
+                washW = w; washH = blurH; washBg = bg;
+                washGrad = new LinearGradient(0, 0, 0, blurH, new int[]{Ui.alpha(bg, 0.72f), Ui.alpha(bg, 0.35f), Ui.alpha(bg, 0f)},
                         new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
             }
             wash.setShader(washGrad);
-            c.drawRect(0, 0, w, h, wash);
-            if (maskGrad == null || maskW != w || maskH != h || Math.abs(maskAlpha - blurAlpha) > 0.004f) {
-                maskW = w; maskH = h; maskAlpha = blurAlpha;
-                maskGrad = new LinearGradient(0, 0, 0, h, new int[]{Ui.alpha(0xFF000000, blurAlpha), Ui.alpha(0xFF000000, blurAlpha), 0},
+            c.drawRect(0, 0, w, blurH, wash);
+            if (maskGrad == null || maskW != w || maskH != blurH || Math.abs(maskAlpha - blurAlpha) > 0.004f) {
+                maskW = w; maskH = blurH; maskAlpha = blurAlpha;
+                maskGrad = new LinearGradient(0, 0, 0, blurH, new int[]{Ui.alpha(0xFF000000, blurAlpha), Ui.alpha(0xFF000000, blurAlpha), 0},
                         new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP);
             }
             mask.setShader(maskGrad);
-            c.drawRect(0, 0, w, h, mask);
+            c.drawRect(0, 0, w, blurH, mask);
             c.restoreToCount(sc);
         } else if (blurAlpha > 0.01f) {
-            wash.setShader(new LinearGradient(0, 0, 0, h, new int[]{Ui.alpha(Ui.bg(), 0.95f * blurAlpha), Ui.alpha(Ui.bg(), 0f)},
+            wash.setShader(new LinearGradient(0, 0, 0, blurH, new int[]{Ui.alpha(Ui.bg(), 0.95f * blurAlpha), Ui.alpha(Ui.bg(), 0f)},
                     null, Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, w, h, wash);
+            c.drawRect(0, 0, w, blurH, wash);
         }
         if (contentAlpha <= 0.01f) return;
         int fg = Ui.text();
         // G style (One UI 8.5/9.0): top icons are borderless at scroll 0 and float inside frosted pills once scrolled
         float gScrollSurface = (Ui.gStyle && !vertical) ? Ui.clamp(blurAlpha * 1.45f, 0f, 1f) : 1f;
-        // back button: in G style a clean chevron at top -> floating frosted circle on scroll; in A style a glass circle
+        float backSurface = backOnRight ? 1f : gScrollSurface;
+        // back button: on foldable right-rail sits inside the safe area directly below the top-right pill
         float bp = backP.value;
-        float titleX = Ui.lerp(Ui.dpf(Ui.gStyle ? 22 : 16), backRect.right + Ui.dpf(Ui.gStyle ? 6 : 12), Ui.clamp(bp, 0f, 1f));
+        float titleX = backOnRight
+                ? Ui.dpf(Ui.gStyle ? 22 : 16)
+                : Ui.lerp(Ui.dpf(Ui.gStyle ? 22 : 16), backRect.right + Ui.dpf(Ui.gStyle ? 6 : 12), Ui.clamp(bp, 0f, 1f));
         if (bp > 0.01f) {
             float s = Ui.lerp(0.35f, 1f, bp), ba = Ui.clamp(bp, 0f, 1f) * contentAlpha;
-            float gs = Ui.gStyle ? Ui.lerp(0.92f, 1f, gScrollSurface) : 1f;
+            float gs = Ui.gStyle ? Ui.lerp(0.92f, 1f, backSurface) : 1f;
             RectF br = tmpRect;
             br.set(backRect.centerX() - backRect.width() / 2f * s * gs, backRect.centerY() - backRect.height() / 2f * s * gs,
                     backRect.centerX() + backRect.width() / 2f * s * gs, backRect.centerY() + backRect.height() / 2f * s * gs);
-            if (!Ui.gStyle || gScrollSurface > 0.02f) {
+            if (!Ui.gStyle || backSurface > 0.02f) {
                 backGlass.shapes(br, br.height() / 2f, null, 0, null, 0);
-                backGlass.alpha = ba * gScrollSurface;
+                backGlass.alpha = ba * backSurface;
                 backGlass.tint = Ui.barTint();
                 backGlass.blurDp = Ui.gStyle ? 22f : Ui.barBlur();
                 backGlass.shadowAlpha = Ui.gStyle ? 0.14f : 0.07f;
@@ -244,14 +261,15 @@ final class Header extends View {
             int rw = getRootView().getWidth() > 0 ? getRootView().getWidth() : Ui.screenW;
             int rh = getRootView().getHeight() > 0 ? getRootView().getHeight() : Ui.screenH;
             boolean onTablet = Dock.tabletFor(rw, rh);
-            float rightBound = pill.isEmpty() ? w - Ui.dpf(16) : pill.left - Ui.dpf(12);
+            float rightBound = !pill.isEmpty() ? pill.left - Ui.dpf(12)
+                    : (backOnRight && bp > 0.01f ? backRect.left - Ui.dpf(12) : w - Ui.dpf(16));
             if (onTablet) {
                 // Keep header title cleanly to the left of the centred tablet top tab pill (zero overlap!)
                 float maxTabLeft = Math.max(titleX + Ui.dpf(80), (w - Math.min(rw * 0.42f, Ui.dpf(440)) - Ui.dpf(92)) / 2f - Ui.dpf(10));
                 rightBound = Math.min(rightBound, maxTabLeft);
             }
             float avail = Math.max(Ui.dpf(40), rightBound - titleX);
-            float rowCy = vertical ? pill.top + Ui.dpf(23) : (pill.isEmpty() ? backRect.centerY() : pill.centerY());
+            float rowCy = backOnRight ? (Ui.statusInset + Ui.dpf(37)) : (pill.isEmpty() ? backRect.centerY() : pill.centerY());
             // long names get smaller before anything is cut off
             float ts = Ui.gStyle ? (onTablet ? 18f : 20f) : 17f;
             titlePaint.setTextSize(Ui.sp(ts));
@@ -325,7 +343,8 @@ final class Header extends View {
     }
 
     private int hit(float x, float y) {
-        if (back && x <= backRect.right + Ui.dpf(8) && y <= backRect.bottom + Ui.dpf(8) && y >= backRect.top - Ui.dpf(8)) return 99;
+        if (back && x >= backRect.left - Ui.dpf(8) && x <= backRect.right + Ui.dpf(8)
+                && y >= backRect.top - Ui.dpf(8) && y <= backRect.bottom + Ui.dpf(8)) return 99;
         if (!pill.isEmpty() && x >= pill.left - Ui.dpf(6) && y >= pill.top - Ui.dpf(6) && y <= pill.bottom + Ui.dpf(6)) {
             int n = icons.length;
             int i = vertical ? (int) ((y - pill.top) / (pill.height() / n)) : (int) ((x - pill.left) / (pill.width() / n));

@@ -638,6 +638,7 @@
     if (src === 'spotify') {
       if (!window.Spotify.isConnected()) return Promise.resolve({ source: 'spotify', disconnected: true, tracks: [], albums: [], recentAlbums: [], artists: [], playlists: [] });
       return window.Spotify.getLibrary().then(function (lib) {
+        if (window.Player && window.Player.syncLikedIds && lib.liked) window.Player.syncLikedIds(lib.liked);
         return {
           source: 'spotify',
           tracks: lib.liked || [],
@@ -650,6 +651,7 @@
     }
     if (!window.YouTubeMusic.isSignedIn()) return Promise.resolve({ source: 'ytm', disconnected: true, tracks: [], albums: [], recentAlbums: [], artists: [], playlists: [] });
     return window.YouTubeMusic.getLibrary().then(function (lib) {
+      if (window.Player && window.Player.syncLikedIds && lib.liked) window.Player.syncLikedIds(lib.liked);
       return {
         source: 'ytm',
         tracks: lib.liked || [],
@@ -926,6 +928,81 @@
     });
   }
 
+  function renderLikedView(container, q) {
+    container.innerHTML = '<div style="padding:24px;color:var(--fg-2)">불러오는 중…</div>';
+    getActiveLibraryData().then(function (data) {
+      var loadFallback = Promise.resolve(data.tracks || []);
+      if (!data.disconnected && data.source === 'ytm' && !(data.tracks && data.tracks.length) && window.YouTubeMusic.getAlbumOrPlaylist) {
+        loadFallback = window.YouTubeMusic.getAlbumOrPlaylist('VLLM', { title: '좋아요 표시한 곡' }).then(function (pl) {
+          return (pl && pl.tracks) || [];
+        }).catch(function () { return []; });
+      }
+      return loadFallback.then(function (baseTracks) {
+        if (!document.body.contains(container)) return;
+        container.innerHTML = '';
+        var wrap = document.createElement('div'); wrap.className = 'page-enter';
+        if (data.disconnected) {
+          updateLibHeader('좋아요 표시한 곡', q, 0);
+          if (data.source === 'spotify') renderSpotifyHome(wrap);
+          else renderYtmHome(wrap);
+          container.appendChild(wrap);
+          return;
+        }
+        var pool = [];
+        var seen = new Set();
+        var isUnliked = function (id) { return window.Player && window.Player.isUnlikedInSession && window.Player.isUnlikedInSession(id); };
+        var pushTrack = function (t) {
+          if (!t || !t.id || seen.has(t.id) || isUnliked(t.id)) return;
+          seen.add(t.id);
+          pool.push(t);
+        };
+        if (data.source === 'local') {
+          var localById = Object.create(null);
+          (data.tracks || []).forEach(function (lt) { if (lt && lt.id) localById[lt.id] = lt; });
+          (window.Player && window.Player.getLikedTracks ? window.Player.getLikedTracks('local') : []).forEach(function (lt) {
+            pushTrack(localById[lt.id] || lt);
+          });
+        } else {
+          (window.Player && window.Player.getLikedTracks ? window.Player.getLikedTracks(data.source) : []).forEach(pushTrack);
+          baseTracks.forEach(pushTrack);
+          if (window.Player && window.Player.syncLikedIds) window.Player.syncLikedIds(baseTracks);
+        }
+
+        var list = sortLibArr(pool.filter(function (t) { return matchQuery(q, [t.title, t.artist, t.album]); }));
+        updateLibHeader('좋아요 표시한 곡', q, list.length);
+
+        var srcLabel = data.source === 'spotify' ? 'Spotify' : (data.source === 'ytm' ? 'YouTube Music' : '내 기기 음악');
+        var hero = document.createElement('div');
+        hero.className = 'detail-center-hero';
+        hero.innerHTML = '<div class="detail-center-art" style="display:grid;place-items:center;background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 45%,#000));color:#fff">'
+          + '<span style="width:74px;height:74px;display:inline-flex">' + window.Icons.svg('heartFill') + '</span></div>'
+          + '<h1 class="detail-center-title">좋아요 표시한 곡</h1>'
+          + '<div class="detail-center-sub">' + esc(srcLabel + ' · ' + list.length + '곡') + '</div>'
+          + (list.length ? '<div class="detail-pill-pair">'
+            + '<button id="lk-play" class="detail-big-pill is-primary">' + window.Icons.svg('play') + '재생</button>'
+            + '<button id="lk-shuf" class="detail-big-pill is-soft">' + window.Icons.svg('shuffle') + '셔플</button>'
+            + '</div>' : '');
+        wrap.appendChild(hero);
+        if (list.length) {
+          hero.querySelector('#lk-play').onclick = function () { window.Player.playQueue(list, 0, '좋아요 표시한 곡'); };
+          hero.querySelector('#lk-shuf').onclick = function () { window.Bridge.prefs.shuffle = true; window.Player.playQueue(list, Math.floor(Math.random() * list.length), '좋아요 표시한 곡'); };
+          var frag = document.createDocumentFragment();
+          list.forEach(function (t, i) { frag.appendChild(makeTrackRow(t, i, list, '좋아요 표시한 곡', { numbered: true, showSource: true })); });
+          wrap.appendChild(frag);
+        } else {
+          var emp = document.createElement('div');
+          emp.className = 'empty-card';
+          emp.style.marginTop = '12px';
+          emp.innerHTML = '<div class="empty-ico">' + window.Icons.svg('heart') + '</div>'
+            + '<div class="empty-title">' + (q ? '일치하는 곡이 없어요' : '좋아요 표시한 곡이 아직 없어요') + '</div>'
+            + '<div class="empty-sub">곡의 하트 버튼을 누르면 이곳에 모여 바로 재생할 수 있어요.</div>';
+          wrap.appendChild(emp);
+        }
+        container.appendChild(wrap);
+      });
+    });
+  }
+
   function renderPlaylistsGrid(container, q) {
     container.innerHTML = '<div style="padding:24px;color:var(--fg-2)">불러오는 중…</div>';
     getActiveLibraryData().then(function (data) {
@@ -939,9 +1016,10 @@
       wrap.appendChild(topAct);
       topAct.querySelector('#pl-mk-new').onclick = openCreateUnifiedSheet;
 
+      var showLikedCard = matchQuery(q, ['좋아요 표시한 곡', '좋아요', 'liked']);
       var unified = sortLibArr((window.Unified.list || []).filter(function (pl) { return matchQuery(q, [pl.name, pl.desc]); }));
       var remotePls = sortLibArr((data.playlists || []).filter(function (pl) { return matchQuery(q, [pl.name, pl.title, pl.owner]); }));
-      var total = unified.length + remotePls.length;
+      var total = (showLikedCard ? 1 : 0) + unified.length + remotePls.length;
       updateLibHeader('모든 플레이리스트', q, total);
 
       if (!total) {
@@ -951,6 +1029,14 @@
       }
 
       var grid = document.createElement('div'); grid.className = 'card-grid';
+      if (showLikedCard) {
+        var lkCard = document.createElement('div'); lkCard.className = 'm-card';
+        lkCard.innerHTML = '<div class="m-art-box"><div class="m-art-ph" style="background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 45%,#000));color:#fff">'
+          + window.Icons.svg('heartFill') + '</div></div>'
+          + '<div><div class="m-card-title">좋아요 표시한 곡</div><div class="m-card-sub">보관함 · 고정 목록</div></div>';
+        lkCard.onclick = function () { window.App.navigate('liked'); };
+        grid.appendChild(lkCard);
+      }
       unified.forEach(function (pl) {
         var card = document.createElement('div'); card.className = 'm-card';
         card.appendChild(makeMosaicArtNode(pl));
@@ -973,6 +1059,7 @@
   }
 
   function renderLibrary(container, initialFilter) {
+    if (initialFilter === 'liked') return renderLikedView(container, '');
     if (initialFilter === 'artists') return renderArtistsSplit(container, '');
     if (initialFilter === 'tracks') return renderSongsTable(container, '');
     if (initialFilter === 'playlists' || initialFilter === 'unified') return renderPlaylistsGrid(container, '');
@@ -1301,7 +1388,12 @@
     });
   }
 
-  var recapPeriod = 'all', spRecapRange = 'long_term', recapTab = '', recapReqSeq = 0;
+  var recapPeriod = 'all', recapQuarter = '', recapYear = '', spRecapRange = 'long_term', spWrappedId = '', recapTab = '', recapReqSeq = 0;
+
+  function formatQuarterLabel(qk) {
+    var m = String(qk || '').match(/^(\d{4})-Q(\d)$/);
+    return m ? (m[1] + '년 ' + m[2] + '분기') : String(qk || '');
+  }
 
   function buildRecapHeroCard(cfg) {
     var hero = document.createElement('div');
@@ -1341,7 +1433,6 @@
     return row;
   }
 
-  // Widescreen 2-column Dashboard layout (Left: Ranked Tracks, Right: Ranked Artists + Official Playlists/Albums)
   function mountRecapDashboard(body, cfg) {
     body.appendChild(buildRecapHeroCard(cfg.hero));
     var hasLeft = cfg.tracks && cfg.tracks.length;
@@ -1401,12 +1492,29 @@
     body.appendChild(grid);
   }
 
-  function renderLocalOrYtmHistoryRecap(body, isYtm, period) {
-    var d = window.Recap.aggregate(period, isYtm ? 'ytm' : 'local');
-    var pLbl = period === '7d' ? '최근 7일' : (period === '30d' ? '이번 달' : (period === 'year' ? '최근 1년' : '전체 기간'));
+  function renderLocalOrYtmHistoryRecap(body, sourceFilter, period) {
+    var srcKey = sourceFilter || 'local';
+    var isYtm = srcKey === 'ytm';
+    var isSp = srcKey === 'spotify';
+    var isAll = srcKey === 'all';
+    var aggPeriod = period || 'all';
+    var pLbl = '전체 기간';
+    if (aggPeriod === '7d') pLbl = '최근 7일';
+    else if (aggPeriod === '30d') pLbl = '이번 달';
+    else if (aggPeriod.indexOf('quarter') === 0) {
+      var qk = aggPeriod.length > 8 ? aggPeriod.slice(8) : (window.Recap.listQuarters(srcKey)[0] || '');
+      aggPeriod = qk ? ('quarter:' + qk) : 'quarter';
+      pLbl = formatQuarterLabel(qk) + ' 리캡';
+    } else if (aggPeriod.indexOf('year') === 0) {
+      var yk = aggPeriod.length > 5 ? aggPeriod.slice(5) : (window.Recap.listYears(srcKey)[0] || '');
+      aggPeriod = yk ? ('year:' + yk) : 'year';
+      pLbl = yk + '년 연말 리캡';
+    }
+
+    var d = window.Recap.aggregate(aggPeriod, srcKey);
     if (!d.playCount) {
       body.innerHTML = '<div class="empty-card"><div class="empty-ico">' + window.Icons.svg('recap') + '</div>'
-        + '<div class="empty-title">' + (isYtm && !window.YouTubeMusic.isSignedIn() ? 'YouTube Music에 로그인하면 공식 리캡과 감상 기록을 볼 수 있어요.' : '음악을 조금 더 감상하면 나만의 리캡이 만들어져요.') + '</div>'
+        + '<div class="empty-title">' + (isYtm && !window.YouTubeMusic.isSignedIn() ? 'YouTube Music에 로그인하면 공식 리캡과 감상 기록을 볼 수 있어요.' : '이 기간에 기록된 감상 이력이 아직 없어요.') + '</div>'
         + (isYtm && !window.YouTubeMusic.isSignedIn() ? '<button id="rcp-ytm-login" class="btn btn-primary" style="margin-top:8px">Google 계정으로 로그인</button>' : '')
         + '</div>';
       var lb = body.querySelector('#rcp-ytm-login');
@@ -1416,26 +1524,30 @@
     var hours = d.totalMs >= 3600000 ? ((d.totalMs / 3600000).toFixed(1) + '시간') : (Math.max(1, d.totalMinutes) + '분');
     var topAr = d.topArtists[0] || null;
     var trList = d.topTracks.map(function (x) { return x.track; });
+    var srcTitle = isYtm ? 'YouTube Music' : (isSp ? 'Spotify' : (isAll ? '프리즘 통합' : '내 기기 음악'));
+    var subTxt = '총 ' + d.playCount + '회 재생 · ' + hours + ' 청취 · ' + (d.uniqueTracks || trList.length) + '곡 · 아티스트 ' + (d.uniqueArtists || d.topArtists.length) + '명';
+    if (aggPeriod.indexOf('year') === 0 && d.peakMonth > 0) subTxt += ' · 가장 많이 들은 달: ' + d.peakMonth + '월';
+
     mountRecapDashboard(body, {
       hero: {
-        cls: isYtm ? 'is-ytm' : '',
-        icon: isYtm ? 'ytm' : 'recap',
-        badge: (isYtm ? 'YouTube Music' : '내 기기 음악') + ' · ' + pLbl,
+        cls: isYtm ? 'is-ytm' : (isSp ? 'is-spotify' : ''),
+        icon: isYtm ? 'ytm' : (isSp ? 'spotify' : 'recap'),
+        badge: srcTitle + ' · ' + pLbl,
         title: '가장 많이 들은 아티스트: ' + ((topAr && topAr.name) || '-'),
-        sub: '총 ' + d.playCount + '회 재생 · ' + hours + ' 청취',
+        sub: subTxt,
         heroArt: (topAr && topAr.art) || (trList[0] && trList[0].art) || '',
         heroArtRound: !!(topAr && topAr.art),
         tracks: trList,
-        ctxLabel: isYtm ? 'YouTube Music 리캡' : '로컬 리캡'
+        ctxLabel: srcTitle + ' 리캡'
       },
       tracks: trList,
       artists: d.topArtists,
       albums: d.topAlbums,
       showSource: true,
-      ctxLabel: isYtm ? 'YouTube Music 리캡' : '로컬 리캡',
+      ctxLabel: srcTitle + ' 리캡',
       renderArtistRow: function (ar, rank) {
         return makeRankedArtistRow(ar, rank, ar.count + '회 재생', function () {
-          if (!isYtm) window.App.pushView('artist', { source: 'local', name: ar.name });
+          if (!isYtm && !isSp && !isAll) window.App.pushView('artist', { source: 'local', name: ar.name });
           else window.App.runSearch(ar.name, false);
         });
       },
@@ -1443,7 +1555,7 @@
         return makeMediaCard(al, {
           kind: 'album', sub: (al.artist ? al.artist + ' · ' : '') + al.count + '회 재생',
           onOpen: function () {
-            if (!isYtm) window.App.pushView('album', { source: 'local', item: window.LocalMusic.albums.find(function (x) { return x.name === al.name; }) || al, name: al.name });
+            if (!isYtm && !isSp && !isAll) window.App.pushView('album', { source: 'local', item: window.LocalMusic.albums.find(function (x) { return x.name === al.name; }) || al, name: al.name });
             else window.App.runSearch(al.name, false);
           }
         });
@@ -1463,35 +1575,123 @@
     var toolbar = document.createElement('div'); toolbar.className = 'recap-toolbar';
 
     var tr = document.createElement('div'); tr.className = 'chip-row'; tr.style.marginBottom = '0';
-    [{ k: 'prism', l: '로컬 리캡' }, { k: 'spotify', l: 'Spotify 리캡' }, { k: 'ytm', l: 'YouTube Music 리캡' }].forEach(function (x) {
+    [{ k: 'prism_all', l: '프리즘 리캡' }, { k: 'prism', l: '로컬 리캡' }, { k: 'spotify', l: 'Spotify 리캡' }, { k: 'ytm', l: 'YouTube Music 리캡' }].forEach(function (x) {
       var b = document.createElement('button'); b.className = 'chip' + (recapTab === x.k ? ' is-active' : '');
       b.textContent = x.l; b.onclick = function () { recapTab = x.k; renderRecap(container); }; tr.appendChild(b);
     });
     toolbar.appendChild(tr);
 
     var pr = document.createElement('div'); pr.className = 'chip-row'; pr.style.marginBottom = '0';
+    var subSelectorHost = document.createElement('div');
     if (recapTab === 'spotify') {
-      [{ k: 'short_term', l: '최근 4주' }, { k: 'medium_term', l: '최근 6개월' }, { k: 'long_term', l: '전체 기간' }].forEach(function (p) {
+      [{ k: 'short_term', l: '최근 4주' }, { k: 'medium_term', l: '최근 6개월' }, { k: 'long_term', l: '전체 기간' }, { k: 'yearend', l: '연말 리캡' }].forEach(function (p) {
         var b = document.createElement('button'); b.className = 'chip' + (spRecapRange === p.k ? ' is-active' : '');
         b.textContent = p.l; b.onclick = function () { spRecapRange = p.k; renderRecap(container); }; pr.appendChild(b);
       });
       toolbar.appendChild(pr);
-    } else if (recapTab === 'prism') {
-      [{ k: 'all', l: '전체 기간' }, { k: 'year', l: '최근 1년' }, { k: '30d', l: '이번 달' }, { k: '7d', l: '최근 7일' }].forEach(function (p) {
+    } else {
+      [{ k: 'quarter', l: '분기별' }, { k: 'year', l: '연말 리캡' }, { k: '30d', l: '이번 달' }, { k: '7d', l: '최근 7일' }, { k: 'all', l: '전체 기간' }].forEach(function (p) {
         var b = document.createElement('button'); b.className = 'chip' + (recapPeriod === p.k ? ' is-active' : '');
         b.textContent = p.l; b.onclick = function () { recapPeriod = p.k; renderRecap(container); }; pr.appendChild(b);
       });
       toolbar.appendChild(pr);
+
+      var histSrc = recapTab === 'prism_all' ? 'all' : (recapTab === 'ytm' ? 'ytm' : 'local');
+      if (recapPeriod === 'quarter') {
+        var qs = window.Recap.listQuarters(histSrc);
+        if (!recapQuarter || qs.indexOf(recapQuarter) < 0) recapQuarter = qs[0] || '';
+        if (qs.length) {
+          var qRow = document.createElement('div'); qRow.className = 'chip-row'; qRow.style.marginTop = '8px';
+          qs.forEach(function (qk) {
+            var qb = document.createElement('button'); qb.className = 'chip' + (recapQuarter === qk ? ' is-active' : '');
+            qb.textContent = formatQuarterLabel(qk);
+            qb.onclick = function () { recapQuarter = qk; renderRecap(container); };
+            qRow.appendChild(qb);
+          });
+          subSelectorHost.appendChild(qRow);
+        }
+      } else if (recapPeriod === 'year') {
+        var ys = window.Recap.listYears(histSrc);
+        if (!recapYear || ys.indexOf(recapYear) < 0) recapYear = ys[0] || '';
+        if (ys.length) {
+          var yRow = document.createElement('div'); yRow.className = 'chip-row'; yRow.style.marginTop = '8px';
+          ys.forEach(function (yk) {
+            var yb = document.createElement('button'); yb.className = 'chip' + (recapYear === yk ? ' is-active' : '');
+            yb.textContent = yk + '년 연말';
+            yb.onclick = function () { recapYear = yk; renderRecap(container); };
+            yRow.appendChild(yb);
+          });
+          subSelectorHost.appendChild(yRow);
+        }
+      }
     }
     wrap.appendChild(toolbar);
+    if (subSelectorHost.childNodes.length) wrap.appendChild(subSelectorHost);
 
     var body = document.createElement('div'); wrap.appendChild(body); container.appendChild(wrap);
 
-    if (recapTab === 'prism') {
-      renderLocalOrYtmHistoryRecap(body, false, recapPeriod);
+    var activeHistPeriod = recapPeriod === 'quarter' && recapQuarter ? ('quarter:' + recapQuarter)
+      : (recapPeriod === 'year' && recapYear ? ('year:' + recapYear) : recapPeriod);
+
+    if (recapTab === 'prism_all' || recapTab === 'prism') {
+      renderLocalOrYtmHistoryRecap(body, recapTab === 'prism_all' ? 'all' : 'local', activeHistPeriod);
     } else if (recapTab === 'spotify') {
       if (!window.Spotify.isConnected()) { renderSpotifyHome(body); return; }
       body.innerHTML = '<div style="padding:24px;color:var(--fg-2)">Spotify 리캡 불러오는 중…</div>';
+      if (spRecapRange === 'yearend') {
+        window.Spotify.getYearEndRecap(spWrappedId).then(function (d) {
+          if (reqId !== recapReqSeq || !document.body.contains(body)) return;
+          body.innerHTML = '';
+          var pls = (d && d.playlists) || [];
+          var sel = (d && d.selectedPlaylist) || null;
+          var tracks = (d && d.tracks) || [];
+          var artists = (d && d.artists) || [];
+          if (sel) spWrappedId = sel.rawId || sel.id;
+          if (pls.length > 1) {
+            var wRow = document.createElement('div'); wRow.className = 'chip-row';
+            pls.forEach(function (pl) {
+              var pid = pl.rawId || pl.id;
+              var wb = document.createElement('button'); wb.className = 'chip' + (spWrappedId === pid ? ' is-active' : '');
+              wb.textContent = pl.name || pl.title;
+              wb.onclick = function () { spWrappedId = pid; renderRecap(container); };
+              wRow.appendChild(wb);
+            });
+            body.appendChild(wRow);
+          }
+          if (sel && tracks.length) {
+            var topAr = artists[0] || null;
+            mountRecapDashboard(body, {
+              hero: {
+                cls: 'is-spotify',
+                icon: 'spotify',
+                badge: 'Spotify · 공식 연말 리캡',
+                title: sel.name || sel.title || 'Spotify Wrapped',
+                sub: tracks.length + '곡 · ' + (topAr ? ('최애 아티스트: ' + topAr.name) : 'Spotify 공식 결산'),
+                heroArt: sel.art || (tracks[0] && tracks[0].art) || '',
+                heroArtRound: false,
+                tracks: tracks,
+                ctxLabel: sel.name || sel.title || 'Spotify 연말 리캡'
+              },
+              tracks: tracks,
+              artists: artists,
+              playlists: pls,
+              ctxLabel: sel.name || sel.title || 'Spotify 연말 리캡',
+              renderArtistRow: function (ar, rank) {
+                return makeRankedArtistRow(ar, rank, (ar.genres && ar.genres[0]) || '아티스트', function () {
+                  window.App.pushView('artist', { source: 'spotify', rawId: ar.rawId, name: ar.name });
+                });
+              }
+            });
+            return;
+          }
+          renderLocalOrYtmHistoryRecap(body, 'spotify', 'year');
+        }).catch(function () {
+          if (reqId !== recapReqSeq || !document.body.contains(body)) return;
+          renderLocalOrYtmHistoryRecap(body, 'spotify', 'year');
+        });
+        return;
+      }
+
       window.Spotify.getTopForRecap(spRecapRange).then(function (d) {
         if (reqId !== recapReqSeq || !document.body.contains(body)) return;
         body.innerHTML = '';
@@ -1534,6 +1734,10 @@
         paintLoadError(body, 'Spotify 리캡을 불러오지 못했어요', (err && err.message) || '', function () { renderRecap(container); });
       });
     } else {
+      if (recapPeriod === 'quarter' || recapPeriod === 'year') {
+        renderLocalOrYtmHistoryRecap(body, 'ytm', activeHistPeriod);
+        return;
+      }
       body.innerHTML = '<div style="padding:24px;color:var(--fg-2)">YouTube Music 리캡 불러오는 중…</div>';
       window.YouTubeMusic.getOfficialRecap().then(function (off) {
         if (reqId !== recapReqSeq || !document.body.contains(body)) return;
@@ -1567,15 +1771,14 @@
           });
           return;
         }
-        renderLocalOrYtmHistoryRecap(body, true, recapPeriod);
+        renderLocalOrYtmHistoryRecap(body, 'ytm', activeHistPeriod);
       }).catch(function () {
         if (reqId !== recapReqSeq || !document.body.contains(body)) return;
         body.innerHTML = '';
-        renderLocalOrYtmHistoryRecap(body, true, recapPeriod);
+        renderLocalOrYtmHistoryRecap(body, 'ytm', activeHistPeriod);
       });
     }
   }
-
   // =========================================================================
   // 3. EXACT 1:1 ANDROID SETTINGS ROOT & ALL 12 SUB-PAGES (Settings.java!)
   // =========================================================================
@@ -1619,7 +1822,7 @@
     wrap.appendChild(gApp);
 
     var gInfo = makeGroup('');
-    gInfo.appendChild(makeNavRow('info', '정보', (window.Bridge.info && window.Bridge.info.version) || '9.5 A1A9', function () { window.App.pushView('settings_sub', { key: 'about' }); }));
+    gInfo.appendChild(makeNavRow('info', '정보', (window.Bridge.info && window.Bridge.info.version) || '9.5 A1B1', function () { window.App.pushView('settings_sub', { key: 'about' }); }));
     wrap.appendChild(gInfo);
 
     container.appendChild(wrap);
@@ -2104,7 +2307,7 @@
 
     // ------------------------------------------------------------ 11. 정보 (AboutPage)
     } else {
-      var curVer = (window.Bridge.info && window.Bridge.info.version) || '9.5 A1A9';
+      var curVer = (window.Bridge.info && window.Bridge.info.version) || '9.5 A1B1';
       var gAb = makeGroup('');
       gAb.appendChild(makeSimpleRow('info', '버전', '', curVer));
       gAb.appendChild(makeSimpleRow('music', '음악 서비스', '', 'Spotify · YouTube Music · 내 기기 음악'));
@@ -2293,7 +2496,7 @@
 
   window.Pages = {
     renderHome: renderHome, renderExplore: renderExplore, renderLibrary: renderLibrary, renderSearch: renderSearch,
-    renderRecent: renderRecent, renderArtistsSplit: renderArtistsSplit, renderAlbumsView: renderAlbumsView,
+    renderRecent: renderRecent, renderLikedView: renderLikedView, renderArtistsSplit: renderArtistsSplit, renderAlbumsView: renderAlbumsView,
     renderSongsTable: renderSongsTable, renderPlaylistsGrid: renderPlaylistsGrid, openSortMenu: openSortMenu,
     renderAlbumDetail: renderAlbumDetail, renderPlaylistDetail: renderPlaylistDetail,
     renderUnifiedDetail: renderUnifiedDetail, renderArtistDetail: renderArtistDetail,
