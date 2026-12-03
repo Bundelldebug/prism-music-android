@@ -84,6 +84,7 @@ final class OverrideService {
 
     static final class Peer {
         String id, name, platform, formFactor, host, acctTag, source, version;
+        String bleAddress = "";
         String trackId, trackTitle, trackArtist, trackArt;
         long posMs, durMs;
         boolean streamable;
@@ -164,8 +165,32 @@ final class OverrideService {
         return out;
     }
 
+    static boolean isRunning() { return running; }
+
     static void setListener(Listener l) {
         synchronized (LOCK) { listener = l; }
+    }
+
+    /** Installs a lightweight background listener when no Activity is open so closed-app Overrides work with zero idle notifications. */
+    static void attachBackgroundListener(Context c) {
+        if (c == null) return;
+        final Context app = c.getApplicationContext();
+        appCtx = app;
+        synchronized (LOCK) {
+            if (listener != null) return;
+            listener = new Listener() {
+                @Override public void onPeersChanged(List<Peer> peers) {}
+                @Override public void onIncomingOverride(JSONObject msg) {
+                    Player.handleIncomingOverrideBackground(app, msg);
+                }
+                @Override public void onRemoteControl(JSONObject msg) {
+                    Player.handleRemoteControlBackground(app, msg);
+                }
+                @Override public void onPullRequest(JSONObject msg) {
+                    Player.handlePullRequest(app, msg);
+                }
+            };
+        }
     }
 
     static void resetReplayForTest() {
@@ -454,6 +479,7 @@ final class OverrideService {
                 p.platform = o.optString("platform", "windows");
                 p.formFactor = o.optString("formFactor", "");
                 p.host = o.optString("host", "");
+                p.bleAddress = o.optString("bleAddress", "");
                 p.port = pPort;
                 p.acctTag = tag;
                 p.version = o.optString("version", "");
@@ -497,6 +523,7 @@ final class OverrideService {
                             .put("platform", p.platform == null ? "windows" : p.platform)
                             .put("formFactor", p.formFactor == null ? "" : p.formFactor)
                             .put("host", p.host == null ? "" : p.host)
+                            .put("bleAddress", p.bleAddress == null ? "" : p.bleAddress)
                             .put("hosts", hs)
                             .put("port", p.port)
                             .put("acctTag", p.acctTag == null ? "" : p.acctTag)
@@ -627,10 +654,33 @@ final class OverrideService {
             probeDirectHostsAsync();
             getPeers();
         }, 400, 6000, TimeUnit.MILLISECONDS);
+        try {
+            String firstTag = KEYS_BY_TAG.isEmpty() ? "" : KEYS_BY_TAG.keySet().iterator().next();
+            BleOverride.registerPassiveWake(c);
+            BleOverride.startServerAndAdvertise(c, firstTag, deviceId, activePlaying, detectFormFactor(c));
+            scanBleForPeers(c);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void scanBleForPeers(Context c) {
+        Set<String> tags;
+        synchronized (LOCK) { tags = new HashSet<>(KEYS_BY_TAG.keySet()); }
+        if (c == null || tags.isEmpty()) return;
+        BleOverride.scanNearby(c, tags, (addr, info) -> {
+            if (addr == null || info == null) return;
+            synchronized (LOCK) {
+                for (Peer p : PEERS.values()) {
+                    if (info.tagHex.equals(p.acctTag) && p.bleAddress.isEmpty()) {
+                        p.bleAddress = addr;
+                    }
+                }
+            }
+        });
     }
 
     static void stop() {
         running = false;
+        BleOverride.stop();
         synchronized (LOCK) {
             scheduler = null;
             try { if (tcpServer != null) tcpServer.close(); } catch (Throwable ignored) {}
@@ -740,6 +790,12 @@ final class OverrideService {
                 broadcastUdp(msg);
                 sendBeacon();
                 probeDirectHostsNow();
+                if (appCtx != null && !KEYS_BY_TAG.isEmpty()) {
+                    String firstTag;
+                    synchronized (LOCK) { firstTag = KEYS_BY_TAG.keySet().iterator().next(); }
+                    BleOverride.emitWakeBurst(appCtx, firstTag, deviceId, detectFormFactor(appCtx));
+                    scanBleForPeers(appCtx);
+                }
             } catch (Throwable ignored) {}
         });
     }
@@ -1055,14 +1111,22 @@ final class OverrideService {
     private static void handleTcpClient(Socket client) {
         try (Socket s = client) {
             s.setSoTimeout(6000);
-            boolean isEn;
-            synchronized (LOCK) { isEn = enabled; }
-            if (!isEn) return;
             String raw = readFrame(s.getInputStream());
             if (raw == null) return;
+            String respEnv = handleExternalEnvelope(raw, s.getInetAddress().getHostAddress());
+            if (respEnv != null) writeFrame(s.getOutputStream(), respEnv);
+        } catch (Throwable ignored) {}
+    }
+
+    /** Decrypts and dispatches an incoming encrypted envelope from either TCP LAN/VPN or BLE GATT. */
+    static String handleExternalEnvelope(String raw, String remoteAddr) {
+        try {
+            boolean isEn;
+            synchronized (LOCK) { isEn = enabled; }
+            if (!isEn || raw == null) return null;
             DerivedKey[] used = new DerivedKey[1];
             JSONObject msg = decryptEnvelope(raw, used);
-            if (msg == null || used[0] == null) return;
+            if (msg == null || used[0] == null) return null;
 
             String cmd = msg.optString("cmd");
             JSONObject resp = new JSONObject()
@@ -1076,10 +1140,11 @@ final class OverrideService {
             Listener l;
             synchronized (LOCK) { l = listener; }
 
+            String safeHost = (remoteAddr == null || remoteAddr.contains(":")) ? "" : remoteAddr;
             if ("override".equals(cmd)) {
                 String src = msg.optString("source");
-                if (!"spotify".equals(src) && !"ytm".equals(src)) return;
-                msg.put("senderHost", s.getInetAddress().getHostAddress());
+                if (!"spotify".equals(src) && !"ytm".equals(src)) return null;
+                msg.put("senderHost", safeHost);
                 msg.put("acctTag", used[0].tag);
                 if (MainActivity.isForeground && l != null) {
                     Spotify.MAIN.post(() -> l.onIncomingOverride(msg));
@@ -1091,23 +1156,24 @@ final class OverrideService {
                     }
                 }
             } else if ("pull_override".equals(cmd)) {
-                String sh = s.getInetAddress().getHostAddress();
-                msg.put("senderHost", sh);
+                msg.put("senderHost", safeHost);
                 msg.put("acctTag", used[0].tag);
-                upsertPeer(
-                        msg.optString("senderId"),
-                        msg.optString("senderName", "Prism"),
-                        msg.optString("senderPlatform", "windows"),
-                        msg.optString("ff", ""),
-                        sh,
-                        msg.optInt("senderPort", DEFAULT_TCP_PORT),
-                        used[0].tag,
-                        msg.optString("src", ""),
-                        false,
-                        msg.optString("ver", ""),
-                        msg.optJSONArray("ips"),
-                        msg
-                );
+                if (!safeHost.isEmpty()) {
+                    upsertPeer(
+                            msg.optString("senderId"),
+                            msg.optString("senderName", "Prism"),
+                            msg.optString("senderPlatform", "windows"),
+                            msg.optString("ff", ""),
+                            safeHost,
+                            msg.optInt("senderPort", DEFAULT_TCP_PORT),
+                            used[0].tag,
+                            msg.optString("src", ""),
+                            false,
+                            msg.optString("ver", ""),
+                            msg.optJSONArray("ips"),
+                            msg
+                    );
+                }
                 if (l != null) Spotify.MAIN.post(() -> l.onPullRequest(msg));
                 else if (appCtx != null) Spotify.MAIN.post(() -> Player.handlePullRequest(appCtx, msg));
             } else if ("hello".equals(cmd)) {
@@ -1118,21 +1184,22 @@ final class OverrideService {
                         .put("src", activeSource).put("playing", activePlaying)
                         .put("ver", MainActivity.VERSION);
                 synchronized (LOCK) { appendTrackSummary(resp, lastSnapshot); }
-                String sh = s.getInetAddress().getHostAddress();
-                upsertPeer(
-                        msg.optString("senderId"),
-                        msg.optString("senderName", "Prism"),
-                        msg.optString("senderPlatform", "windows"),
-                        msg.optString("ff", ""),
-                        sh,
-                        msg.optInt("senderPort", DEFAULT_TCP_PORT),
-                        used[0].tag,
-                        msg.optString("src", ""),
-                        msg.optBoolean("playing", false),
-                        msg.optString("ver", ""),
-                        msg.optJSONArray("ips"),
-                        msg
-                );
+                if (!safeHost.isEmpty()) {
+                    upsertPeer(
+                            msg.optString("senderId"),
+                            msg.optString("senderName", "Prism"),
+                            msg.optString("senderPlatform", "windows"),
+                            msg.optString("ff", ""),
+                            safeHost,
+                            msg.optInt("senderPort", DEFAULT_TCP_PORT),
+                            used[0].tag,
+                            msg.optString("src", ""),
+                            msg.optBoolean("playing", false),
+                            msg.optString("ver", ""),
+                            msg.optJSONArray("ips"),
+                            msg
+                    );
+                }
             } else if ("control".equals(cmd)) {
                 String act = msg.optString("action");
                 if ("reclaim".equals(act)) {
@@ -1146,11 +1213,14 @@ final class OverrideService {
                 }
                 msg.put("acctTag", used[0].tag);
                 if (l != null) Spotify.MAIN.post(() -> l.onRemoteControl(msg));
+                else if (appCtx != null) Spotify.MAIN.post(() -> Player.handleRemoteControlBackground(appCtx, msg));
             } else {
                 resp.put("ok", false).put("error", "Unknown command");
             }
-            writeFrame(s.getOutputStream(), encryptEnvelope(used[0], resp));
-        } catch (Throwable ignored) {}
+            return encryptEnvelope(used[0], resp);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     interface SendCb {
@@ -1177,11 +1247,13 @@ final class OverrideService {
 
                 String env = encryptEnvelope(dk, body);
                 List<String> tryHosts = new ArrayList<>();
+                String peerBleAddr = "";
                 if (host != null && !host.isEmpty()) tryHosts.add(host);
                 synchronized (LOCK) {
                     for (Peer p : PEERS.values()) {
                         if (acctTag.equals(p.acctTag) && (host.equals(p.host) || p.hosts.contains(host))) {
                             for (String h : p.hosts) if (h != null && !h.isEmpty() && !tryHosts.contains(h)) tryHosts.add(h);
+                            if (p.bleAddress != null && !p.bleAddress.isEmpty()) peerBleAddr = p.bleAddress;
                         }
                     }
                 }
@@ -1205,6 +1277,20 @@ final class OverrideService {
                             return;
                         } catch (Throwable connErr) {
                             lastErr = connErr;
+                        }
+                    }
+                }
+                // Cross-network / killed-peer fallback: emit BLE wake burst and try direct BLE GATT send
+                if (appCtx != null) {
+                    BleOverride.emitWakeBurst(appCtx, acctTag, deviceId, detectFormFactor(appCtx));
+                    if (!peerBleAddr.isEmpty()) {
+                        String bleRespRaw = BleOverride.sendGattEnvelopeBlocking(appCtx, peerBleAddr, env);
+                        if (bleRespRaw != null) {
+                            JSONObject bleDec = decryptEnvelope(bleRespRaw, new DerivedKey[1]);
+                            if (bleDec != null && bleDec.optBoolean("ok", false)) {
+                                if (cb != null) Spotify.MAIN.post(() -> cb.done(true, bleDec, null));
+                                return;
+                            }
                         }
                     }
                 }

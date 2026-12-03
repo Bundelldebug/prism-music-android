@@ -20,7 +20,7 @@ namespace PrismPC
     {
         public const string Id = "Prism";
         public const string Title = "프리즘";
-        public const string Version = "9.5 A1B1";
+        public const string Version = "9.5 A1B2";
         public const string Repo = "Bundelldebug/prism-music-android";
     }
 

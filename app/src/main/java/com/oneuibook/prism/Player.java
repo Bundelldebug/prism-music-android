@@ -404,6 +404,7 @@ final class Player {
     static void handleIncomingOverride(MainActivity act, android.content.Context ctx, JSONObject msg, boolean popUpAnim) {
         if (msg == null) return;
         android.content.Context app = act != null ? act.getApplicationContext() : (ctx != null ? ctx.getApplicationContext() : LocalMusic.app);
+        if (app != null && Spotify.prefs == null) Spotify.init(MainActivity.prefs(app));
         String src = msg.optString("source");
         if (!"spotify".equals(src) && !"ytm".equals(src)) return;
         Track incoming = trackFromOverrideJson(msg.optJSONObject("track"), src);
@@ -472,7 +473,17 @@ final class Player {
                 uris.add(incoming.uri);
                 uriIdx = 0;
             }
-            if (!uris.isEmpty()) playUris(uris, uriIdx, incoming, seekMs);
+            if (!uris.isEmpty()) {
+                final List<String> finalUris = uris;
+                final int finalUriIdx = uriIdx;
+                SpotifyWeb.whenReady(() -> {
+                    playUris(finalUris, finalUriIdx, incoming, seekMs);
+                    if (app != null) LocalMusic.PlaybackService.claimControl(app);
+                }, () -> {
+                    playUris(finalUris, finalUriIdx, incoming, seekMs);
+                    if (app != null) LocalMusic.PlaybackService.claimControl(app);
+                });
+            }
             if (app != null) LocalMusic.PlaybackService.claimControl(app);
         }
         if (!msg.optBoolean("playing", true)) {
@@ -509,6 +520,11 @@ final class Player {
         }
         MainActivity act = MainActivity.activeInstance;
         sendOverride(req, act, () -> finishOverrideSenderIdle(act));
+    }
+
+    static void handleRemoteControlBackground(android.content.Context ctx, JSONObject msg) {
+        if (ctx != null && Spotify.prefs == null) Spotify.init(MainActivity.prefs(ctx));
+        handleRemoteControl(MainActivity.activeInstance, msg);
     }
 
     static void handleRemoteControl(MainActivity act, JSONObject msg) {

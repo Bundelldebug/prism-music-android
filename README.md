@@ -44,13 +44,20 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / Shader 
 
 </div>
 
-> The five top Android screens are real-device captures; Android `9.5 A1A4`–`9.5 A1B1` logic and views are verified via Robolectric (`PrismUiTest`, 25 tests), and the Windows PC captures (`pc-*.png`) are captured from `Prism.exe` (`9.5 A1A9`–`9.5 A1B1`) via Chromium DevTools Protocol with sample/loopback fixtures. Two-device physical LAN/VPN/Tailscale Override playback, cold background auto-launch on a physical phone, live hardware audio output, live signed-in Spotify/YouTube Music streaming, and physical-device frame smoothness were verified structurally/via Robolectric and loopback rather than on physical Android hardware.
+> The five top Android screens are real-device captures; Android `9.5 A1A4`–`9.5 A1B2` logic and views are verified via Robolectric (`PrismUiTest`, 25 tests), and the Windows PC captures (`pc-*.png`) are captured from `Prism.exe` (`9.5 A1A9`–`9.5 A1B2`) via Chromium DevTools Protocol with sample/loopback fixtures. Two-device physical LAN/VPN/Tailscale Override playback, cold background/BLE auto-wake on a physical phone, live hardware audio output, live signed-in Spotify/YouTube Music streaming, and physical-device frame smoothness were verified structurally/via Robolectric and loopback rather than on physical Android hardware.
 
 ## Contents
 
-[What's New in 9.5 A1B1](#whats-new-in-95-a1b1) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
+[What's New in 9.5 A1B2](#whats-new-in-95-a1b2) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
 
-## What's New in 9.5 A1B1
+## What's New in 9.5 A1B2
+
+- **Zero-Notification Cold/Background Android Override Wake & Playback (Android)**:
+  - Fixed `MainActivity.onDestroy()` tearing down `OverrideService` whenever `Override` remained enabled on app close, added headless `PrismApp` bootstrap and `PrismWakeReceiver`, and waited for `SpotifyWeb.whenReady()` before firing cold background Spotify playback — keeping closed/background Override ready without persistent idle notifications.
+- **Cross-Network BLE Wake + Encrypted GATT Override Fallback (Android · Windows PC)**:
+  - Added unified `0x7052` BLE Manufacturer Wake bursts (`SHA-256` account tag + device hash) + OS hardware passive scan wake (`PendingIntent`) and chunked BLE GATT direct delivery (`BleOverride.java` / `BleOverride.cs`) carrying the existing `AES-256-CBC + HMAC-SHA256` encrypted envelope when LAN/VPN TCP is unreachable (verified structurally & via Robolectric chunk/payload roundtrip tests).
+
+## Previously in 9.5 A1B1
 
 - **Foldable Right Safe-Area Back Button Placement (Android)**:
   - Positioned `Header` Back button (`<`) directly beneath the top-right `[Playback Source | Profile]` vertical glass pill in the foldable/wide-cover right safe-area column (`Dock.railFor`), keeping left-side header titles unobstructed and routing back touches cleanly inside the right column.

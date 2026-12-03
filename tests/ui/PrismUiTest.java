@@ -2153,9 +2153,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1B1", MainActivity.VERSION);
-        assertEquals("9.5 A1B2", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1B2", MainActivity.VERSION));
+        assertEquals("9.5 A1B2", MainActivity.VERSION);
+        assertEquals("9.5 A1B3", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1B3", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2790,9 +2790,9 @@ public class PrismUiTest {
         MainActivity a = ctrl.get();
         idle(150);
 
-        // 1) Version bumped to 9.5 A1B1
-        assertEquals("9.5 A1B1", MainActivity.VERSION);
-        assertEquals("9.5 A1B1", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        // 1) Version bumped to 9.5 A1B2
+        assertEquals("9.5 A1B2", MainActivity.VERSION);
+        assertEquals("9.5 A1B2", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -2976,8 +2976,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1B1", MainActivity.VERSION);
-        assertEquals("9.5 A1B2", Updater.nextVersion(MainActivity.VERSION));
+        assertEquals("9.5 A1B2", MainActivity.VERSION);
+        assertEquals("9.5 A1B3", Updater.nextVersion(MainActivity.VERSION));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -3057,5 +3057,57 @@ public class PrismUiTest {
         OverrideService.clearPeersForTest();
 
         assertEquals(Icons.DEVICE_WATCH, AudioInfo.connectDeviceIcon("Galaxy Watch7", "Watch", "wearos"));
+
+        // 5) BLE Wake Mfg payload + Encrypted GATT chunk split/reassembly roundtrip
+        OverrideService.resetReplayForTest();
+        OverrideService.DerivedKey bdk = OverrideService.deriveKey("sp:ble_test_user");
+        assertNotNull(bdk);
+        byte[] mfg = BleOverride.encodeMfgPayload(bdk.tag, "an-ble-01", true, true, true, "foldable");
+        BleOverride.MfgInfo minfo = BleOverride.decodeMfgPayload(mfg);
+        assertNotNull(minfo);
+        assertEquals(bdk.tag, minfo.tagHex);
+        assertTrue(minfo.playing);
+        assertTrue(minfo.wakeReq);
+        assertTrue(minfo.gattReady);
+        assertEquals("foldable", minfo.formFactor);
+
+        org.json.JSONObject bleInner = new org.json.JSONObject()
+                .put("cmd", "override")
+                .put("source", "spotify")
+                .put("ts", System.currentTimeMillis())
+                .put("nonce", "ble-nonce-123456")
+                .put("senderName", "갤럭시 북6 울트라")
+                .put("pad", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+        String bleEnv = OverrideService.encryptEnvelope(bdk, bleInner);
+        java.util.List<byte[]> chunks = BleOverride.splitChunks(bleEnv.getBytes(java.nio.charset.StandardCharsets.UTF_8), 48);
+        assertTrue("Multi-chunk BLE framing splits large envelopes", chunks.size() >= 3);
+        BleOverride.ChunkAssembler asm = new BleOverride.ChunkAssembler();
+        String reassembled = null;
+        for (byte[] ch : chunks) {
+            reassembled = asm.feed(ch);
+        }
+        assertEquals(bleEnv, reassembled);
+        java.util.Map<String, OverrideService.DerivedKey> bMap = new java.util.HashMap<>();
+        bMap.put(bdk.tag, bdk);
+        org.json.JSONObject decBle = OverrideService.decryptEnvelope(reassembled, bMap, new OverrideService.DerivedKey[1]);
+        assertNotNull(decBle);
+        assertEquals("override", decBle.optString("cmd"));
+
+        // 6) Headless background Override keeps running on Activity finish & SpotifyWeb.whenReady accepts timeout callback
+        OverrideService.attachBackgroundListener(app);
+        MainActivity.prefs(app).edit().putBoolean(OverrideService.PREF_ENABLED, true).putString("user_id", "ble_test_user").commit();
+        SecureVault.put(MainActivity.prefs(app), "refresh_token", "ref_test_tok");
+        Spotify.init(MainActivity.prefs(app));
+        OverrideService.syncConfig(app);
+        for (int w = 0; w < 20 && !OverrideService.isRunning(); w++) {
+            Thread.sleep(25);
+            idle(16);
+        }
+        assertTrue("OverrideService running while enabled", OverrideService.isRunning());
+        aPhone.finish();
+        pCtrl.destroy();
+        idle(150);
+        assertTrue("Finishing Activity does not stop OverrideService when enabled", OverrideService.isRunning());
+        OverrideService.stop();
     }
 }

@@ -55,6 +55,7 @@ namespace PrismPC
             public string Platform;
             public string FormFactor;
             public string Host;
+            public ulong BleAddr;
             public readonly List<string> Hosts = new List<string>();
             public int Port;
             public string MatchTag;
@@ -595,12 +596,23 @@ namespace PrismPC
                     ProbeDirectHostsIfDue();
                     GetPeers(); // prunes expired peers
                 }, null, 250, 3500);
+                BleOverride.StartWatcher(delegate(string tagHex, ulong bleAddr)
+                {
+                    lock (Sync)
+                    {
+                        foreach (PeerInfo p in Peers.Values)
+                        {
+                            if (p.MatchTag == tagHex && p.BleAddr == 0) p.BleAddr = bleAddr;
+                        }
+                    }
+                });
             }
         }
 
         public static void Stop()
         {
             running = false;
+            BleOverride.Stop();
             lock (Sync)
             {
                 try { if (beaconTimer != null) beaconTimer.Dispose(); } catch { }
@@ -1276,6 +1288,7 @@ namespace PrismPC
 
             string env = EncryptEnvelope(dk, body);
             List<string> tryHosts = new List<string> { host };
+            ulong peerBleAddr = 0;
             lock (Sync)
             {
                 foreach (PeerInfo p in Peers.Values)
@@ -1283,6 +1296,7 @@ namespace PrismPC
                     if (p.MatchTag == acctTag && (p.Host == host || p.Hosts.Contains(host)))
                     {
                         foreach (string h in p.Hosts) if (!string.IsNullOrEmpty(h) && !tryHosts.Contains(h)) tryHosts.Add(h);
+                        if (p.BleAddr != 0) peerBleAddr = p.BleAddr;
                     }
                 }
             }
@@ -1314,6 +1328,19 @@ namespace PrismPC
                     }
                     catch (ApiException) { throw; }
                     catch (Exception ex) { lastErr = ex; }
+                }
+            }
+            // Cross-Wi-Fi / Sleeping Android Peer Fallback: BLE Wake burst + BLE GATT encrypted transfer
+            BleOverride.EmitWakeBurst(acctTag, deviceId);
+            ulong resolvedBle = BleOverride.FindBleAddress(acctTag, peerBleAddr);
+            if (resolvedBle != 0)
+            {
+                string bleRespRaw = BleOverride.SendGattEnvelopeBlocking(resolvedBle, env);
+                if (!string.IsNullOrEmpty(bleRespRaw))
+                {
+                    DerivedKey rdk;
+                    Dictionary<string, object> bleDec = DecryptEnvelope(bleRespRaw, out rdk);
+                    if (bleDec != null) return bleDec;
                 }
             }
             throw new ApiException(lastErr != null ? lastErr.Message : "대상 기기에 연결하지 못했어요");

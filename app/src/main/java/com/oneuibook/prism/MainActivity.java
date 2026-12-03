@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1B1";
+    static final String VERSION = "9.5 A1B2";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -67,11 +67,18 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         Spotify.init(p);
         AudioInfo.init(this);
         if (android.os.Build.VERSION.SDK_INT >= 31
-                && checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED
-                && !p.getBoolean("asked_bt_perm", false)) {
-            p.edit().putBoolean("asked_bt_perm", true).apply();
-            requestPermissions(new String[]{android.Manifest.permission.BLUETOOTH_CONNECT}, 42);
+                && (checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(android.Manifest.permission.BLUETOOTH_ADVERTISE) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                && !p.getBoolean("asked_bt_perm_v2", false)) {
+            p.edit().putBoolean("asked_bt_perm_v2", true).putBoolean("asked_bt_perm", true).apply();
+            requestPermissions(new String[]{
+                    android.Manifest.permission.BLUETOOTH_CONNECT,
+                    android.Manifest.permission.BLUETOOTH_SCAN,
+                    android.Manifest.permission.BLUETOOTH_ADVERTISE
+            }, 42);
         }
+        BleOverride.registerPassiveWake(this);
         Img.init(this);
         Player.activity = this;
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
@@ -904,7 +911,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (Player.activity == this) Player.activity = null;
         if (activeInstance == this) activeInstance = null;
         isForeground = false;
-        if (isFinishing() && !OverrideService.bgOpenEnabled(this)) OverrideService.stop();
+        // Keep Override discovery & BLE wake active while Override is enabled (zero background notification)
+        if (isFinishing() && !OverrideService.enabled(this)) OverrideService.stop();
         if (isFinishing() && !Player.playing) NpuAudio.release();
         // closing the app (Recents swipe / back) while Spotify plays in-app: the player keeps running in this process
         // under the media service, like any music app. Paused, or a re-creation: just let go of this window.
