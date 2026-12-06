@@ -1822,7 +1822,7 @@
     wrap.appendChild(gApp);
 
     var gInfo = makeGroup('');
-    gInfo.appendChild(makeNavRow('info', '정보', (window.Bridge.info && window.Bridge.info.version) || '9.5 A1B2', function () { window.App.pushView('settings_sub', { key: 'about' }); }));
+    gInfo.appendChild(makeNavRow('info', '정보', (window.Bridge.info && window.Bridge.info.version) || '9.5 A1B7', function () { window.App.pushView('settings_sub', { key: 'about' }); }));
     wrap.appendChild(gInfo);
 
     container.appendChild(wrap);
@@ -1933,13 +1933,13 @@
       wrap.appendChild(gTh);
 
       var gSt = makeGroup('스타일');
-      [['a', 'A 스타일 (글래스)'], ['g', 'G 스타일']].forEach(function (o) {
+      [['a', 'A 스타일 (글래스)'], ['g', 'G 스타일'], ['e', '안드로이드 스타일']].forEach(function (o) {
         gSt.appendChild(makeOptionRow(o[1], (p.style || 'a') === o[0], function () {
           p.style = o[0]; window.Bridge.savePrefs(); window.Bridge.applyThemeAndAppearance(); rebuild();
         }));
       });
       wrap.appendChild(gSt);
-      wrap.appendChild(makeCaption('A: 뒤 화면을 굴절하는 글래스. G: 블러가 있는 반투명 알약, 미디어 플레이어형 재생 화면과 웨이브 재생 바. 애니메이션은 둘 다 같아요.'));
+      wrap.appendChild(makeCaption('A: 뒤 화면을 굴절하는 글래스. G: 블러가 있는 반투명 알약, 미디어 플레이어형 재생 화면과 웨이브 재생 바. 안드로이드: Material 3 Expressive 도형·움직임에 AI 그라데이션을 더한 톤 표면.'));
 
       // 4x2 Exact Accent Color Grid (per-source customization: local / spotify / ytm)
       if (!p.accentBySource || typeof p.accentBySource !== 'object') {
@@ -1952,6 +1952,8 @@
         editingAccentSrc = sv;
         rebuild();
       }));
+      // the Android style has its own colour system and solid surfaces: accent and glass options do not apply to it
+      var isAndroidStyle = p.style === 'e';
       var curSrcAccent = p.accentBySource[editingAccentSrc] || p.accent || 'red';
       var grid = document.createElement('div'); grid.className = 'accent-grid-4';
       [
@@ -1972,8 +1974,36 @@
         grid.appendChild(cell);
       });
       gAc.appendChild(grid);
-      wrap.appendChild(gAc);
-      wrap.appendChild(makeCaption('내 기기 음악, Spotify, YouTube Music 각각 다른 강조 색상을 고를 수 있어요.'));
+      if (isAndroidStyle) {
+        // the Android style has one main colour of its own, for every source
+        var gMain = makeGroup('메인 색상');
+        var mGrid = document.createElement('div'); mGrid.className = 'accent-grid-4 accent-grid-main';
+        [['google', 'Google'], ['blue', '블루'], ['indigo', '인디고'], ['pink', '핑크'], ['red', '레드'],
+         ['orange', '오렌지'], ['yellow', '옐로'], ['green', '그린'], ['teal', '민트'], ['dynamic', '시스템']].forEach(function (sw) {
+          var sel = (p.eColor || 'google') === sw[0];
+          var pair = window.Bridge.eColorPair(sw[0]);
+          var ring = pair ? pair[0] : '#3186ff';
+          var paint = pair ? 'linear-gradient(135deg,' + pair[0] + ' 0 52%,' + pair[1] + ')'
+            : (sw[0] === 'google' ? 'linear-gradient(135deg,#3186ff,#fc413d 38%,#ffc700 68%,#00af57)' : '#8a8a8e');
+          var cell = document.createElement('button');
+          cell.className = 'accent-cell' + (sel ? ' is-active' : '');
+          cell.setAttribute('data-ecolor', sw[0]);
+          cell.innerHTML = '<div class="accent-ring" style="border-color:' + (sel ? ring : 'transparent') + '">'
+            + '<div class="accent-dot" style="background:' + paint + '">' + (sel ? window.Icons.svg('check') : '') + '</div></div>'
+            + '<div class="accent-lbl">' + sw[1] + '</div>';
+          cell.onclick = function () {
+            p.eColor = sw[0]; window.Bridge.savePrefs(); window.Bridge.applyThemeAndAppearance(); rebuild();
+          };
+          mGrid.appendChild(cell);
+        });
+        gMain.appendChild(mGrid);
+        wrap.appendChild(gMain);
+        wrap.appendChild(makeCaption('안드로이드 스타일의 그라데이션, 버튼, 하단바, 빛 효과에 쓰는 색이에요. Google을 고르면 여러 제품 색을 함께 써요.'));
+      }
+      if (!isAndroidStyle) {
+        wrap.appendChild(gAc);
+        wrap.appendChild(makeCaption('내 기기 음악, Spotify, YouTube Music 각각 다른 강조 색상을 고를 수 있어요.'));
+      }
 
       // Interface Group (하단 컨트롤 높이 0~24dp)
       var gUi = makeGroup('인터페이스');
@@ -1990,15 +2020,15 @@
         if (Math.abs(t - 0.5) < 0.03) t = 0.5;
         p.glassT = t; window.Bridge.savePrefs(); window.Bridge.applyThemeAndAppearance();
       }));
-      wrap.appendChild(gLv);
+      if (!isAndroidStyle) wrap.appendChild(gLv);
 
       // Glass Master Effect Toggle
       var gFx = makeGroup('효과');
       gFx.appendChild(makeToggleRow('sparkle', '글래스 효과', '', p.glassEnabled !== false, function (v) {
         p.glassEnabled = v; window.Bridge.savePrefs(); window.Bridge.applyThemeAndAppearance();
       }));
-      wrap.appendChild(gFx);
-      wrap.appendChild(makeCaption('끄면 굴절·렌즈 효과 대신 단순한 반투명 효과를 사용해요.'));
+      if (!isAndroidStyle) wrap.appendChild(gFx);
+      if (!isAndroidStyle) wrap.appendChild(makeCaption('끄면 굴절·렌즈 효과 대신 단순한 반투명 효과를 사용해요.'));
 
     // ------------------------------------------------------------ 5. 콘텐츠 (ContentPage — ALL 4 GROUPS!)
     } else if (key === 'content') {
@@ -2072,10 +2102,54 @@
       wrap.appendChild(gSc);
 
       var gOv = makeGroup('기기 간 이어듣기');
-      gOv.appendChild(makeToggleRow('override', '오버라이드 (다른 기기 프리즘으로 전환)', '같은 계정의 프리즘 간 현재 스트리밍 음악과 대기열을 보냅니다', p.overrideEnabled !== false, function (v) {
+      gOv.appendChild(makeToggleRow('override', '오버라이드 (다른 기기 프리즘으로 전환)', '같은 계정 + 같은 보안 키를 쓰는 프리즘 간에 현재 스트리밍 음악과 대기열을 보냅니다', p.overrideEnabled === true, function (v) {
         p.overrideEnabled = v; window.Bridge.savePrefs();
         if (window.Player && window.Player.syncOverrideConfig) window.Player.syncOverrideConfig();
+        if (v) ensureOvPasskey();
       }));
+      var ovKeyWrap = document.createElement('div');
+      ovKeyWrap.className = 'set-input-row';
+      ovKeyWrap.innerHTML = '<div class="oneui-row no-icon"><div class="oneui-row-left"><div class="oneui-row-title">오버라이드 보안 키</div><div class="oneui-row-sub" id="ov-key-state">확인 중…</div></div></div>'
+        + '<div class="set-input-box"><input id="ov-passkey" class="glass-input ov-passkey" type="password" maxlength="128" autocomplete="off" spellcheck="false" placeholder="6자 이상 (모든 기기에 같은 키)">'
+        + '<button class="pill-btn" id="btn-ov-key-show">보기</button><button class="pill-btn" id="btn-ov-key-gen">자동 생성</button>'
+        + '<button class="pill-btn" id="btn-ov-key-copy">복사</button><button class="pill-btn is-accent" id="btn-ov-key-save">저장</button></div>';
+      var ovKeyInput = ovKeyWrap.querySelector('#ov-passkey');
+      var ovKeyState = ovKeyWrap.querySelector('#ov-key-state');
+      var showOvKeyState = function (has) { ovKeyState.textContent = has ? '설정됨' : '미설정 — 키를 입력해야 동작합니다'; };
+      var showOvKey = function (on) { ovKeyInput.type = on ? 'text' : 'password'; ovKeyWrap.querySelector('#btn-ov-key-show').textContent = on ? '숨기기' : '보기'; };
+      var makeOvKey = function () {
+        var abc = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ', r = new Uint8Array(12), out = '';
+        window.crypto.getRandomValues(r);
+        for (var i = 0; i < 12; i++) out += (i && i % 4 === 0 ? '-' : '') + abc.charAt(r[i] % 32);
+        return out;
+      };
+      var ensureOvPasskey = function () {
+        window.Bridge.invoke('hasOverridePasskey').then(function (has) {
+          if (has) return;
+          if (!ovKeyInput.value) ovKeyInput.value = makeOvKey();
+          showOvKey(true);
+          ovKeyInput.focus();
+          window.Bridge.toast('보안 키를 저장해야 오버라이드가 동작해요');
+        }).catch(function () {});
+      };
+      window.Bridge.invoke('get_override_passkey').then(function (v) { ovKeyInput.value = v || ''; showOvKeyState(!!v); }).catch(function () { showOvKeyState(false); });
+      ovKeyWrap.querySelector('#btn-ov-key-show').onclick = function () { showOvKey(ovKeyInput.type === 'password'); };
+      ovKeyWrap.querySelector('#btn-ov-key-gen').onclick = function () { ovKeyInput.value = makeOvKey(); showOvKey(true); };
+      ovKeyWrap.querySelector('#btn-ov-key-copy').onclick = function () {
+        if (!ovKeyInput.value.trim()) return;
+        navigator.clipboard.writeText(ovKeyInput.value.trim()).then(function () { window.Bridge.toast('보안 키를 복사했어요'); }).catch(function () { window.Bridge.toast('복사하지 못했어요'); });
+      };
+      ovKeyWrap.querySelector('#btn-ov-key-save').onclick = function () {
+        var v = ovKeyInput.value.trim();
+        if (v && v.length < 6) { window.Bridge.toast('키는 6자 이상이어야 해요'); return; }
+        window.Bridge.invoke('set_override_passkey', { val: v }).then(function () {
+          showOvKeyState(!!v);
+          if (window.Player && window.Player.syncOverrideConfig) window.Player.syncOverrideConfig();
+          window.Bridge.invoke('override.probe').catch(function () {});
+          window.Bridge.toast(v ? '보안 키를 저장했어요' : '보안 키를 지웠어요');
+        }).catch(function () { window.Bridge.toast('보안 키를 저장하지 못했어요'); });
+      };
+      gOv.appendChild(ovKeyWrap);
       gOv.appendChild(makeToggleRow('chevronUp', '백그라운드(트레이) 오버라이드 자동 열기', '창을 닫아도 트레이에서 대기하며 다른 기기에서 오버라이드를 보내면 자동으로 앱을 열고 재생합니다', !!p.overrideBgOpen, function (v) {
         p.overrideBgOpen = v; window.Bridge.savePrefs();
         window.Bridge.invoke('override.setBgPolicy', { enabled: v }).catch(function () {});
@@ -2307,51 +2381,24 @@
 
     // ------------------------------------------------------------ 11. 정보 (AboutPage)
     } else {
-      var curVer = (window.Bridge.info && window.Bridge.info.version) || '9.5 A1B2';
+      var curVer = (window.Bridge.info && window.Bridge.info.version) || '9.5 A1B7';
       var gAb = makeGroup('');
       gAb.appendChild(makeSimpleRow('info', '버전', '', curVer));
       gAb.appendChild(makeSimpleRow('music', '음악 서비스', '', 'Spotify · YouTube Music · 내 기기 음악'));
       gAb.appendChild(makeSimpleRow('lyrics', '가사', '', 'LRCLIB · NetEase · QQ · Kugou · SimpMusic · lyrics.ovh'));
       wrap.appendChild(gAb);
 
-      function isTrustedReleaseUrl(rawUrl) {
-        if (!rawUrl || String(rawUrl).indexOf('https://') !== 0) return false;
-        try {
-          var u = new URL(rawUrl);
-          var h = u.hostname.toLowerCase();
-          if (h === 'github.com') return u.pathname.toLowerCase().indexOf('/bundelldebug/prism-music-android/') === 0;
-          return h === 'objects.githubusercontent.com' || h === 'release-assets.githubusercontent.com';
-        } catch (_) { return false; }
-      }
-
       var gUpd = makeGroup('업데이트');
       var updRow = makeNavRow('refresh', '업데이트 확인', curVer, function () {
-        var rSpan = updRow.querySelector('.oneui-row-right span');
-        if (rSpan) rSpan.textContent = '불러오는 중…';
-        window.Bridge.invoke('net.get', { url: 'https://api.github.com/repos/Bundelldebug/prism-music-android/releases/latest', timeout: 7000 })
-          .then(function (r) {
-            if (r.status === 200) {
-              var j = JSON.parse(r.body || '{}');
-              var tag = String(j.tag_name || ('v' + curVer)).replace(/^v/i, '').replace(/-/g, ' ');
-              if (tag === curVer) {
-                if (rSpan) rSpan.textContent = '최신 버전이에요';
-              } else {
-                var pcAsset = Array.isArray(j.assets) ? j.assets.find(function (a) { return /prism_setup\.exe$/i.test(a.name || ''); }) : null;
-                var openUrl = (pcAsset && isTrustedReleaseUrl(pcAsset.browser_download_url))
-                  ? pcAsset.browser_download_url
-                  : (isTrustedReleaseUrl(j.html_url) ? j.html_url : '');
-                if (rSpan) rSpan.textContent = '새 버전 ' + tag;
-                if (openUrl) {
-                  window.Bridge.toast('새 버전 ' + tag + ' 릴리스 페이지를 엽니다');
-                  window.Bridge.invoke('sys.openExternal', { url: openUrl }).catch(function () {});
-                }
-              }
-            } else if (rSpan) rSpan.textContent = '업데이트를 확인하지 못했어요';
-          }).catch(function () { if (rSpan) rSpan.textContent = '업데이트를 확인하지 못했어요'; });
+        window.AppUpdate.run(function (text) {
+          var rSpan = updRow.querySelector('.oneui-row-right span');
+          if (rSpan) rSpan.textContent = text;
+        });
       });
       gUpd.appendChild(updRow);
       gUpd.appendChild(makeToggleRow('refresh', '자동으로 업데이트 확인', '', p.autoUpdate !== false, function (v) { p.autoUpdate = v; window.Bridge.savePrefs(); }));
       wrap.appendChild(gUpd);
+      wrap.appendChild(makeCaption('새 버전이 있으면 앱 안에서 받아 확인한 뒤 바로 설치하고 다시 시작해요. 설정과 저장한 데이터는 그대로예요.'));
 
       wrap.appendChild(makeCaption('PC 단축키: Space(재생/정지) · ←/→(이전/다음) · Shift+←/→(5초 탐색) · ↑/↓(음량) · M(음소거) · S(셔플) · R(반복) · P(플레이어) · L(가사) · Q(대기열) · Ctrl+F(검색) · Ctrl+B(사이드바)'));
       wrap.appendChild(makeCaption('프리즘은 독립 앱이며 Spotify와 제휴 관계가 없어요. Spotify는 Spotify AB의 상표예요.'));

@@ -88,6 +88,7 @@ final class Widgets {
         int side = Ui.dp(Ui.gStyle ? 22 : 18);
         lp.setMargins(side, Ui.dp(Ui.gStyle ? 28 : 24), side, Ui.dp(Ui.gStyle ? 14 : 11));
         t.setLayoutParams(lp);
+        Expressive.decorateTitle(t);
         return t;
     }
 
@@ -500,6 +501,7 @@ final class Widgets {
             setHorizontalScrollBarEnabled(false);
             setOverScrollMode(OVER_SCROLL_NEVER);
             row = new LinearLayout(c);
+            row.setBaselineAligned(false);   // mixed Korean / Latin labels must not shift chips off the row
             row.setPadding(Ui.dp(16), 0, Ui.dp(8), 0);
             addView(row);
             for (int i = 0; i < labels.length; i++) {
@@ -524,7 +526,12 @@ final class Widgets {
             for (int k = 0; k < views.size(); k++) {
                 TextView t = views.get(k);
                 boolean on = k == i;
-                if (animate && (k == i || k == prev)) {
+                if (Ui.eStyle) {
+                    Expressive.Fill bg = ((Expressive.Fill) Expressive.chip(on)).hue(k);
+                    t.setBackground(bg);
+                    t.setTextColor(on ? GFx.ink(k) : Ui.text());
+                    if (animate && on && k != prev) Ui.animate(0f, 1f, 260, Ui.STANDARD, a -> bg.setSelection((float) a.getAnimatedValue()));
+                } else if (animate && (k == i || k == prev)) {
                     final int from = k == prev ? Ui.ACCENT : Ui.chip(), to = on ? Ui.ACCENT : Ui.chip();
                     final int tf = k == prev ? 0xFFFFFFFF : Ui.text(), tt = on ? 0xFFFFFFFF : Ui.text();
                     Ui.animate(0f, 1f, 220, Ui.STANDARD, a -> {
@@ -544,26 +551,28 @@ final class Widgets {
     /** Grouped (inset) list section like the settings screen. */
     static final class Group extends LinearLayout {
         final LinearLayout card;
-        int rows;
+        int rows, badges;
 
         Group(Context c, String header) {
             super(c);
             setOrientation(VERTICAL);
             if (header != null) {
-                TextView h = Ui.text(c, header, Ui.gStyle ? 13.5f : 14f, Ui.gStyle ? Ui.semibold : Ui.regular, Ui.text2());
+                TextView h = Ui.text(c, header, Ui.gStyle ? 13.5f : 14f, Ui.gStyle ? Ui.semibold : Ui.regular, Ui.eStyle ? Ui.primary() : Ui.text2());
                 h.setPadding(Ui.dp(Ui.gStyle ? 28 : 33), Ui.dp(Ui.gStyle ? 26 : 24), Ui.dp(28), Ui.dp(Ui.gStyle ? 10 : 8));
                 addView(h, MW);
             } else {
                 View sp = new View(c);
                 addView(sp, new LayoutParams(1, Ui.dp(Ui.gStyle ? 20 : 14)));
             }
-            card = new LinearLayout(c);
+            card = Ui.eStyle ? new Expressive.Segments(c) : new LinearLayout(c);
             card.setOrientation(VERTICAL);
-            if (Ui.gStyle) card.setPadding(0, Ui.dp(4), 0, Ui.dp(4));
+            if (Ui.gStyle && !Ui.eStyle) card.setPadding(0, Ui.dp(4), 0, Ui.dp(4));
             GradientDrawable cardBg = Ui.round(Ui.card(), Ui.cardRadius());
             cardBg.setStroke(Math.max(1, Ui.dp(0.6f)), Ui.dark ? 0x18FFFFFF : 0x0E000000);
-            card.setBackground(cardBg);
-            card.setClipToOutline(true);
+            if (!Ui.eStyle) {
+                card.setBackground(cardBg);
+                card.setClipToOutline(true);
+            }
             LayoutParams lp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.leftMargin = lp.rightMargin = Ui.dp(Ui.gStyle ? 18 : 16);
             addView(card, lp);
@@ -571,7 +580,7 @@ final class Widgets {
 
         View row(int icon, int iconColor, String title, String value, boolean chevron, View.OnClickListener click) {
             Context c = getContext();
-            if (rows++ > 0) {
+            if (rows++ > 0 && !Ui.eStyle) {
                 View sep = new View(c);
                 sep.setBackgroundColor(Ui.separator());
                 LayoutParams sl = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(0.5f)));
@@ -586,10 +595,11 @@ final class Widgets {
             if (icon != 0) {
                 if (Ui.gStyle) {
                     FrameLayout badge = new FrameLayout(c);
-                    badge.setBackground(Ui.round(Ui.alpha(iconColor, Ui.dark ? 0.22f : 0.12f), 100));
-                    Icons.IconView iv = new Icons.IconView(c, icon, 18, iconColor);
+                    int tileHue = GFx.hue(badges);
+                    badge.setBackground(Ui.eStyle ? new Expressive.ShapeTile(badges++, true).hue(tileHue) : Ui.round(Ui.alpha(iconColor, Ui.dark ? 0.22f : 0.12f), 100));
+                    Icons.IconView iv = new Icons.IconView(c, icon, 18, Ui.eStyle ? GFx.ink(tileHue) : iconColor);
                     badge.addView(iv, new FrameLayout.LayoutParams(Ui.dp(20), Ui.dp(20), Gravity.CENTER));
-                    LayoutParams il = new LayoutParams(Ui.dp(34), Ui.dp(34));
+                    LayoutParams il = new LayoutParams(Ui.dp(Ui.eStyle ? 36 : 34), Ui.dp(Ui.eStyle ? 36 : 34));
                     il.rightMargin = Ui.dp(12);
                     r.addView(badge, il);
                 } else {
@@ -616,7 +626,7 @@ final class Widgets {
                 r.addView(ch, cl);
             }
             if (click != null) {
-                r.setBackground(ripple());
+                if (!Ui.eStyle) r.setBackground(ripple());
                 r.setOnClickListener(click);
                 if (Ui.gStyle) Ui.press(r, 0.99f);
             }
@@ -627,9 +637,10 @@ final class Widgets {
         /** Row with a trailing checkmark (radio-style option). */
         View option(String title, boolean checked, View.OnClickListener click) {
             View r = row(0, 0, title, null, false, click);
-            Icons.IconView ck = new Icons.IconView(getContext(), Icons.CHECK, 18, Ui.ACCENT);
+            Icons.IconView ck = new Icons.IconView(getContext(), Icons.CHECK, Ui.eStyle ? 15 : 18, Ui.eStyle ? 0xFFFFFFFF : Ui.ACCENT);
+            if (Ui.eStyle) ck.setBackground(new Expressive.ShapeTile(1, true));
             ck.setVisibility(checked ? VISIBLE : INVISIBLE);
-            ((LinearLayout) r).addView(ck, new LayoutParams(Ui.dp(22), Ui.dp(22)));
+            ((LinearLayout) r).addView(ck, new LayoutParams(Ui.dp(Ui.eStyle ? 28 : 22), Ui.dp(Ui.eStyle ? 28 : 22)));
             return r;
         }
     }
@@ -773,6 +784,10 @@ final class Widgets {
         }
 
         @Override protected void onDraw(Canvas c) {
+            if (Ui.eStyle) {
+                Expressive.drawSwitch(c, getWidth(), getHeight(), pos, press.value);
+                return;
+            }
             float pr = Ui.clamp(press.value, 0f, 1f);
             float pad = Ui.dpf(2);
             float baseW = Ui.dpf(40), baseH = Ui.dpf(24);
@@ -894,6 +909,10 @@ final class Widgets {
         @Override protected void onDraw(Canvas c) {
             float l = lens.value;
             float cx = pad() + (getWidth() - pad() * 2) * value, cy = getHeight() / 2f;
+            if (Ui.eStyle) {
+                Expressive.drawSlider(c, pad(), getWidth() - pad(), cy, value, l, Ui.dpf(16), Ui.dpf(36), Ui.primaryContainer(), Ui.dark ? GFx.tail(GFx.BLUE) : GFx.base(GFx.BLUE));
+                return;
+            }
             if (Ui.gStyle) {
                 // One UI 9.x SESL expand seekbar: track expands 5dp -> 13dp while dragging, thumb 9dp -> 12dp with 2dp accent stroke
                 float half = Ui.dpf(Ui.lerp(2.5f, 6.5f, l));
@@ -945,6 +964,11 @@ final class Widgets {
             p.setColor(Ui.ACCENT);
         }
         @Override protected void onDraw(Canvas c) {
+            if (Ui.eStyle) {
+                AiStyle.loader(c, getWidth() / 2f, getHeight() / 2f, Ui.dpf(17), (android.os.SystemClock.uptimeMillis() % 100000) / 1000f);
+                if (isShown()) postInvalidateOnAnimation();
+                return;
+            }
             p.setColor(Ui.ACCENT);
             float s = Ui.dpf(22);
             r.set(getWidth() / 2f - s / 2, getHeight() / 2f - s / 2, getWidth() / 2f + s / 2, getHeight() / 2f + s / 2);
@@ -970,11 +994,11 @@ final class Widgets {
         box.setPadding(Ui.dp(22), Ui.dp(26), Ui.dp(22), Ui.dp(24));
         GradientDrawable boxBg = Ui.round(Ui.card(), Ui.gStyle ? 26 : 22);
         boxBg.setStroke(Math.max(1, Ui.dp(0.75f)), Ui.dark ? 0x1AFFFFFF : 0x10000000);
-        box.setBackground(boxBg);
+        box.setBackground(Ui.eStyle ? new AiStyle.TonalDrawable(30) : boxBg);
         box.setElevation(Ui.dpf(1.5f));
         FrameLayout iconBadge = new FrameLayout(c);
-        iconBadge.setBackground(Ui.round(Ui.alpha(Ui.ACCENT, Ui.dark ? 0.18f : 0.10f), 100));
-        Icons.IconView iv = new Icons.IconView(c, icon, 26, Ui.ACCENT);
+        iconBadge.setBackground(Ui.eStyle ? new Expressive.ShapeTile(1, true) : Ui.round(Ui.alpha(Ui.ACCENT, Ui.dark ? 0.18f : 0.10f), 100));
+        Icons.IconView iv = new Icons.IconView(c, icon, 26, Ui.eStyle ? 0xFFFFFFFF : Ui.ACCENT);
         iconBadge.addView(iv, new FrameLayout.LayoutParams(Ui.dp(28), Ui.dp(28), Gravity.CENTER));
         box.addView(iconBadge, new LinearLayout.LayoutParams(Ui.dp(52), Ui.dp(52)));
         TextView t = Ui.text(c, message, 14.5f, Ui.medium, Ui.text());
@@ -988,7 +1012,7 @@ final class Widgets {
             TextView b = Ui.text(c, button, 15, Ui.semibold, 0xFFFFFFFF);
             b.setGravity(Gravity.CENTER);
             b.setPadding(Ui.dp(22), 0, Ui.dp(22), 0);
-            b.setBackground(Ui.round(Ui.ACCENT, 100));
+            b.setBackground(Expressive.filled(100));
             LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(42));
             bl.topMargin = Ui.dp(16);
             box.addView(b, bl);

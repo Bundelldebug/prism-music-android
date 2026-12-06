@@ -50,7 +50,7 @@ final class BleOverride {
     private BleOverride() {}
 
     static final int MANUFACTURER_ID = 0x7052; // "Pr"
-    static final byte PROTO_VER = 0x01;
+    static final byte PROTO_VER = 0x02;
     static final int MFG_LEN = 14;
     static final UUID SERVICE_UUID = UUID.fromString("70726973-6d00-4f76-8001-000000000001");
     static final UUID CHAR_WRITE_UUID = UUID.fromString("70726973-6d00-4f76-8001-000000000002");

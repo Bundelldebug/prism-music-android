@@ -483,9 +483,46 @@ final class YtmVpn {
     }
 
     /** Inspects an InnerTube JSON response for explicit YouTube Music geo/Premium block payloads. */
+    private static String findUnavailableMessage(Object node, int depth) {
+        if (depth > 14) return "";
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            JSONObject msg = o.optJSONObject("messageRenderer");
+            if (msg != null) {
+                JSONObject icon = msg.optJSONObject("icon");
+                if (icon != null && "MUSIC_UNAVAILABLE".equals(icon.optString("iconType"))) {
+                    StringBuilder text = new StringBuilder();
+                    JSONObject t = msg.optJSONObject("text");
+                    org.json.JSONArray runs = t == null ? null : t.optJSONArray("runs");
+                    for (int i = 0; runs != null && i < runs.length(); i++) {
+                        JSONObject run = runs.optJSONObject(i);
+                        if (run != null) text.append(run.optString("text"));
+                    }
+                    return text.length() == 0 ? "geo_blocked" : "geo_blocked: " + text;
+                }
+            }
+            java.util.Iterator<String> keys = o.keys();
+            while (keys.hasNext()) {
+                String found = findUnavailableMessage(o.opt(keys.next()), depth + 1);
+                if (!found.isEmpty()) return found;
+            }
+        } else if (node instanceof org.json.JSONArray) {
+            org.json.JSONArray a = (org.json.JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                String found = findUnavailableMessage(a.opt(i), depth + 1);
+                if (!found.isEmpty()) return found;
+            }
+        }
+        return "";
+    }
+
     static String extractGeoBlockReason(JSONObject res) {
         if (res == null) return "";
         try {
+            // music.youtube.com answers a blocked region with a "music unavailable" message instead of shelves;
+            // its text is localized, so the icon is what identifies it
+            String unavailable = findUnavailableMessage(res, 0);
+            if (!unavailable.isEmpty()) return unavailable;
             JSONObject ps = res.optJSONObject("playabilityStatus");
             if (ps != null) {
                 String st = ps.optString("status", "");

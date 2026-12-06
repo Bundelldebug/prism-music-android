@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1B2";
+    static final String VERSION = "9.5 A1B7";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -119,6 +119,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         root.addView(overrideFx, match());
 
         setContentView(root);
+        AiStyle.maybeIntro(this, root);
         OverrideKeepAliveService.clearLegacyNotifications(this);
 
         root.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -351,8 +352,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         });
     }
 
-    private void promptBgOverrideOnce() {
+    void promptBgOverrideOnce() {
         if ("robolectric".equals(android.os.Build.FINGERPRINT)) return;
+        if (!OverrideService.enabled(this)) return;
         SharedPreferences p = prefs(this);
         if (p.getBoolean(OverrideService.PREF_BG_PROMPTED, false)) return;
         p.edit().putBoolean(OverrideService.PREF_BG_PROMPTED, true).apply();
@@ -496,11 +498,23 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             addView(p, match());
             p.show();
             int W = getWidth() > 0 ? getWidth() : Ui.screenW;
-            p.setTranslationX(W);
             p.setElevation(Ui.dpf(1));
+            if (Ui.eStyle) {
+                // M3 Expressive shared axis: the new page springs in while the old one sinks back and fades
+                p.setTranslationX(W * 0.22f);
+                p.setAlpha(0f);
+                p.setScaleX(0.96f);
+                p.setScaleY(0.96f);
+                p.animate().translationX(0).alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(50).setDuration(520).setInterpolator(Ui.M3_SPATIAL_SLOW).start();
+                prev.animate().translationX(-W * 0.10f).alpha(0f).scaleX(0.94f).scaleY(0.94f).setStartDelay(0).setDuration(200).setInterpolator(Ui.M3_EFFECTS).start();
+                syncHeader();
+                return;
+            }
+            p.setTranslationX(W);
             android.animation.TimeInterpolator interp = Ui.gStyle ? Ui.ONEUI_SINE_90 : Ui.EMPHASIZED;
-            p.animate().translationX(0).setDuration(Ui.gStyle ? 400 : 460).setInterpolator(interp).start();
-            prev.animate().translationX(-W * 0.28f).alpha(0.9f).setDuration(Ui.gStyle ? 400 : 460).setInterpolator(interp).start();
+            int dur = Ui.gStyle ? 400 : 460;
+            p.animate().translationX(0).setStartDelay(0).setDuration(dur).setInterpolator(interp).start();
+            prev.animate().translationX(-W * 0.28f).alpha(0.9f).setStartDelay(0).setDuration(dur).setInterpolator(interp).start();
             syncHeader();
         }
 
@@ -509,9 +523,18 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             Page p = stack.remove(stack.size() - 1);
             Page prev = top();
             int W = getWidth();
+            if (Ui.eStyle) {
+                p.animate().translationX(W * 0.22f).alpha(0f).scaleX(0.92f).scaleY(0.92f).setStartDelay(0).setDuration(220)
+                        .setInterpolator(Ui.M3_EFFECTS).withEndAction(() -> removeView(p)).start();
+                prev.animate().translationX(0).alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(60).setDuration(480)
+                        .setInterpolator(Ui.M3_SPATIAL).start();
+                syncHeader();
+                return true;
+            }
             android.animation.TimeInterpolator interp = Ui.gStyle ? Ui.ONEUI_SINE_80 : Ui.EMPHASIZED;
-            p.animate().translationX(W).setDuration(Ui.gStyle ? 350 : 380).setInterpolator(interp).withEndAction(() -> removeView(p)).start();
-            prev.animate().translationX(0).alpha(1f).setDuration(Ui.gStyle ? 350 : 380).setInterpolator(interp).start();
+            int dur = Ui.gStyle ? 350 : 380;
+            p.animate().translationX(W).setStartDelay(0).setDuration(dur).setInterpolator(interp).withEndAction(() -> removeView(p)).start();
+            prev.animate().translationX(0).alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(dur).setInterpolator(interp).start();
             syncHeader();
             return true;
         }
@@ -544,8 +567,24 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             float dx = Math.max(0, e.getX() - edgeDownX);
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_MOVE:
+                    if (Ui.eStyle) {
+                        // predictive back: the page shrinks under the finger and the one behind surfaces
+                        float k = Ui.clamp(dx / W, 0f, 1f);
+                        p.setTranslationX(dx * 0.35f);
+                        p.setScaleX(1f - 0.12f * k);
+                        p.setScaleY(1f - 0.12f * k);
+                        p.setAlpha(1f - 0.7f * k);
+                        prev.setTranslationX(-W * 0.10f * (1f - k));
+                        prev.setScaleX(0.94f + 0.06f * k);
+                        prev.setScaleY(0.94f + 0.06f * k);
+                        prev.setAlpha(k);
+                        return true;
+                    }
                     p.setTranslationX(dx);
                     prev.setTranslationX(-W * 0.28f * (1f - dx / W));
+                    prev.setScaleX(1f);
+                    prev.setScaleY(1f);
+                    prev.setAlpha(0.9f);
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL: {
@@ -553,9 +592,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                     if (vt != null) { vt.computeCurrentVelocity(1000); v = vt.getXVelocity(); vt.recycle(); vt = null; }
                     edgeDrag = false;
                     if (dx > W / 3f || v > 1000) pop();
-                    else {
-                        p.animate().translationX(0).setDuration(300).setInterpolator(Ui.EMPHASIZED).start();
-                        prev.animate().translationX(-W * 0.28f).setDuration(300).setInterpolator(Ui.EMPHASIZED).start();
+                    else if (Ui.eStyle) {
+                        p.animate().translationX(0).alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(420).setInterpolator(Ui.M3_SPATIAL).start();
+                        prev.animate().translationX(-W * 0.10f).alpha(0f).scaleX(0.94f).scaleY(0.94f).setStartDelay(0).setDuration(200).setInterpolator(Ui.M3_EFFECTS).start();
+                    } else {
+                        p.animate().translationX(0).setStartDelay(0).setDuration(300).setInterpolator(Ui.EMPHASIZED).start();
+                        prev.animate().translationX(-W * 0.28f).setStartDelay(0).setDuration(300).setInterpolator(Ui.EMPHASIZED).start();
                     }
                     return true;
                 }
@@ -647,16 +689,19 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         final boolean wasStarted = to.top().isStarted();
         final boolean needsDeferredRebuild = wasStarted && to.top().dirty;
         if (!wasStarted) to.top().show();
-        from.animate().alpha(0f).setDuration(140).withLayer()
+        from.animate().alpha(0f).setStartDelay(0).setDuration(Ui.eStyle ? 90 : 140).withLayer()
                 .withEndAction(() -> {
                     from.setVisibility(from.top().isStarted() ? View.INVISIBLE : View.GONE);
                     from.setAlpha(1f);
                 }).start();
         to.setVisibility(View.VISIBLE);
         to.setAlpha(0f);
-        to.setScaleX(0.985f);
-        to.setScaleY(0.985f);
-        to.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(40).setDuration(280).setInterpolator(Ui.EMPHASIZED).withLayer().start();
+        // E style: M3 Expressive fade-through, the incoming tab pops up on a spring
+        to.setScaleX(Ui.eStyle ? 0.92f : 0.985f);
+        to.setScaleY(Ui.eStyle ? 0.92f : 0.985f);
+        to.setTranslationY(Ui.eStyle ? Ui.dpf(18) : 0f);
+        to.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setStartDelay(Ui.eStyle ? 70 : 40).setDuration(Ui.eStyle ? 480 : 280)
+                .setInterpolator(Ui.eStyle ? Ui.M3_SPATIAL : Ui.EMPHASIZED).withLayer().start();
         if (needsDeferredRebuild) {
             to.postDelayed(() -> {
                 if (!isFinishing() && !isDestroyed() && tab == i && to.top().dirty) to.top().show();
@@ -872,6 +917,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         }
     }
 
+    private boolean pulling;
+
     @Override public void onPullRemoteOverride(OverrideService.Peer peer) {
         if (peer == null) return;
         String name = DeviceNames.resolve(this, peer.name, "");
@@ -883,8 +930,20 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         } else if ("ytm".equals(peer.source)) {
             YouTubeMusic.wakeForBackground();
         }
+        if (pulling) return;
+        pulling = true;
+        final String from = name;
         OverrideService.requestPullOverride(peer, (ok, resp, err) -> {
-            if (!ok) Toast.makeText(this, R.string.override_failed, Toast.LENGTH_SHORT).show();
+            pulling = false;
+            if (!ok) { Toast.makeText(this, R.string.override_failed, Toast.LENGTH_SHORT).show(); return; }
+            // current peers answer with the song itself; older ones send it back as a normal handoff
+            if (resp != null && resp.optJSONObject("track") != null) {
+                try {
+                    resp.put("senderName", from).put("senderPlatform", peer.platform).put("ff", peer.formFactor)
+                            .put("playing", true).put("rxMs", System.currentTimeMillis());
+                } catch (Throwable ignored) {}
+                Player.handleIncomingOverride(this, resp);
+            }
         });
     }
 
@@ -911,6 +970,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (Player.activity == this) Player.activity = null;
         if (activeInstance == this) activeInstance = null;
         isForeground = false;
+        if (activeInstance == null) OverrideService.releaseListener(getApplicationContext());
         // Keep Override discovery & BLE wake active while Override is enabled (zero background notification)
         if (isFinishing() && !OverrideService.enabled(this)) OverrideService.stop();
         if (isFinishing() && !Player.playing) NpuAudio.release();
@@ -1177,6 +1237,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     /** Re-applies style (A / G) or accent color across all chrome, sidebar, player, and pages without losing position. */
     void refreshAppearance() {
+        AiStyle.maybeIntro(this, root);
         getWindow().getDecorView().setBackgroundColor(Ui.bg());
         backdrop.setBackgroundColor(Ui.bg());
         np.applyStyle();

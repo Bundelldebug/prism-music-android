@@ -119,13 +119,23 @@ final class GlassMenu extends FrameLayout {
                 r.addView(new Icons.IconView(m, e.icon, 19, fg), il);
             }
             r.setBackground(Widgets.ripple());
+            if (Ui.eStyle && e.checked) {
+                // the chosen row sits in its own tonal pill
+                android.graphics.drawable.GradientDrawable sel = Ui.round(Ui.primaryContainer(), 22);
+                r.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                        new android.graphics.drawable.InsetDrawable(sel, Ui.dp(6), Ui.dp(1), Ui.dp(6), Ui.dp(1)), Widgets.ripple()}));
+                r.setPadding(Ui.dp(anyCheck ? 12 : 18), 0, Ui.dp(18), 0);
+                t.setTextColor(Ui.onPrimaryContainer());
+                for (int k = 0; k < r.getChildCount(); k++)
+                    if (r.getChildAt(k) instanceof Icons.IconView) ((Icons.IconView) r.getChildAt(k)).setColor(Ui.onPrimaryContainer());
+            }
             r.setOnClickListener(v -> { dismiss(); if (e.run != null) postDelayed(e.run, 140); });
             list.addView(r, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(46)));
         }
         list.setAlpha(0f);
         addView(list, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        p.stiffness = Ui.gStyle ? 320f : 260f;
-        p.damping = Ui.gStyle ? 0.78f : 0.68f;
+        p.stiffness = Ui.eStyle ? 360f : (Ui.gStyle ? 320f : 260f);
+        p.damping = Ui.eStyle ? 0.66f : (Ui.gStyle ? 0.78f : 0.68f);
         p.onUpdate = this::onProgress;
         p.onEnd = () -> {
             if (closing) {
@@ -142,6 +152,37 @@ final class GlassMenu extends FrameLayout {
     }
 
     private boolean fromHeader;
+
+    /**
+     * E style, Material 3 Expressive container transform: the tapped button's own shape stretches into the menu
+     * on a bouncy spring (round corners relaxing to 24dp) while the rows slide into place one after another.
+     */
+    private void expressiveProgress(float v) {
+        float k = Ui.clamp(v, 0f, 1f);
+        // the width leads and the height follows, which gives the container its elastic feel
+        float kw = v, kh = v * v * (3f - 2f * k) * 0.55f + v * 0.45f;
+        float w = Math.max(1f, Ui.lerp(anchor.width(), target.width(), kw));
+        float h = Math.max(1f, Ui.lerp(anchor.height(), target.height(), kh));
+        float cx = Ui.lerp(anchor.centerX(), target.centerX(), v), cy = Ui.lerp(anchor.centerY(), target.centerY(), kh);
+        cur.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f);
+        blobRadius = Ui.lerp(Math.min(anchor.width(), anchor.height()) / 2f, Ui.dpf(24f), k);
+        applyMaterial(k);
+        glass.alpha = Ui.clamp(v * 5f, 0f, 1f);
+        glass.shadowAlpha = 0.22f * k;
+        glass.energy = 0f;
+        list.setAlpha(1f);
+        list.setScaleX(1f);
+        list.setScaleY(1f);
+        list.setTranslationX(cur.centerX() - target.centerX());
+        list.setTranslationY((cur.top - target.top) * 0.5f);
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View r = list.getChildAt(i);
+            float a = closing ? Ui.clamp((v - 0.45f) / 0.55f, 0f, 1f) : Ui.clamp((v - 0.30f - Math.min(i, 8) * 0.05f) / 0.34f, 0f, 1f);
+            r.setAlpha(a);
+            r.setTranslationY(Ui.dpf(14) * (1f - a));
+        }
+        invalidate();
+    }
 
     private static RectF headerPillInRoot(MainActivity m) {
         float[] o = Glass.abs(m.header);
@@ -190,6 +231,10 @@ final class GlassMenu extends FrameLayout {
      */
     private void onProgress() {
         float v = p.value;
+        if (Ui.eStyle) {
+            expressiveProgress(v);
+            return;
+        }
         if (Ui.gStyle) {
             // One UI 8.5/9.x popup card: clean corner-anchored scale 0.78 -> 1.0 + alpha fade, no liquid blob
             float sc = Ui.lerp(0.78f, 1f, Ui.clamp(v, 0f, 1.08f));
@@ -202,6 +247,7 @@ final class GlassMenu extends FrameLayout {
             blobRadius = Ui.dpf(26f) * sc;
             applyMaterial(Ui.clamp(v, 0f, 1f));
             glass.alpha = Ui.clamp(v * 1.4f, 0f, 1f);
+            glass.energy = 0f;
             float ca = Ui.clamp((v - 0.15f) / 0.65f, 0f, 1f);
             list.setAlpha(ca);
             list.setPivotX(px - target.left);

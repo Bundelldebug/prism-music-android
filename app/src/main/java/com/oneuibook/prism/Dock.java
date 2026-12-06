@@ -32,7 +32,7 @@ import android.widget.FrameLayout;
  * bubble (metaball-joined while the lens is lifted), and the glass mini player. Scrolling down minimises
  * everything into one row; search mode morphs the search bubble into a field.
  */
-final class Dock extends FrameLayout {
+final class Dock extends FrameLayout implements Energy.Quiet {
     interface Listener {
         void onTab(int index, boolean reselect);
         void onMini();
@@ -126,6 +126,73 @@ final class Dock extends FrameLayout {
     private int touch = T_NONE;
     private float downX, downY;
     private boolean dragging;
+    private final Energy.Pulse energyPulse = new Energy.Pulse(this::invalidate);
+
+    // ---- the folded player's transport buttons: press squash, burst, glyph morph and track slide ----
+    private static final int B_SHUF = 0, B_PREV = 1, B_PLAY = 2, B_NEXT = 3, B_REP = 4;
+    private final GFx.Tap[] taps = {new GFx.Tap(this::invalidate), new GFx.Tap(this::invalidate), new GFx.Tap(this::invalidate),
+            new GFx.Tap(this::invalidate), new GFx.Tap(this::invalidate)};
+    /** 0 = the play triangle, 1 = the pause bars. */
+    private float playK = Player.playing ? 1f : 0f;
+    private boolean playShown = Player.playing;
+    private ValueAnimator playAnim, trackAnim;
+    private String trackShown;
+    private float trackIn = 1f;
+    private int trackDir = 1;
+
+    private static int tapOf(int t) {
+        return t == T_MINI_PLAY ? B_PLAY : t == T_MINI_NEXT ? B_NEXT : t == T_MINI_PREV ? B_PREV
+                : t == T_MINI_SHUF ? B_SHUF : t == T_MINI_REP ? B_REP : -1;
+    }
+
+    /** Follows the player: the play glyph morphs and a new song slides into the pill. */
+    private void syncTransport() {
+        boolean live = isAttachedToWindow() && getWindowVisibility() == VISIBLE && ValueAnimator.areAnimatorsEnabled();
+        if (Player.playing != playShown) {
+            playShown = Player.playing;
+            if (playAnim != null) playAnim.cancel();
+            float to = playShown ? 1f : 0f;
+            if (live) playAnim = Ui.animate(playK, to, 520, Ui.EMPHASIZED, a -> { playK = (float) a.getAnimatedValue(); invalidate(); });
+            else playK = to;
+        }
+        String id = Player.track == null ? null : Player.track.uri;
+        if (id == null ? trackShown != null : !id.equals(trackShown)) {
+            boolean swap = trackShown != null && id != null;
+            trackShown = id;
+            if (trackAnim != null) trackAnim.cancel();
+            trackIn = 1f;
+            if (swap && live) {
+                trackIn = 0f;
+                trackAnim = Ui.animate(0f, 1f, 440, Ui.EMPHASIZED, a -> {
+                    trackIn = (float) a.getAnimatedValue();
+                    if (trackIn >= 1f) trackDir = 1;
+                    invalidate();
+                });
+            }
+        }
+    }
+
+    /** One transport button of the folded player. */
+    private void transport(Canvas c, int b, float cx, float cy, float size, int color, float show) {
+        GFx.Tap tap = taps[b];
+        boolean e = Ui.eStyle;
+        GFx.halo(c, cx, cy, Ui.dpf(21), tap.press.value, e ? GFx.base(GFx.BLUE) : Ui.text(), show);
+        GFx.burst(c, cx, cy, Ui.dpf(18), tap.burst, e, b == B_PLAY || b == B_NEXT || b == B_PREV ? Ui.text() : Ui.ACCENT, show);
+        float s = size * tap.scale();
+        if (b == B_PLAY) GFx.playPause(c, cx, cy, s, playK, color);
+        else if (b == B_NEXT || b == B_PREV) GFx.skip(c, cx, cy, s, tap.skip, b == B_PREV, color);
+        else {
+            int icon = b == B_SHUF ? Icons.SHUFFLE : "track".equals(Player.repeat) ? Icons.REPEAT_ONE : Icons.REPEAT;
+            Icons.draw(c, icon, cx, cy, s, color);
+        }
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (Ui.eStyle) Energy.Driver.I.add(this);
+    }
+
+
 
     Dock(Context c, Glass.Backdrop backdrop, String[] labels) {
         super(c);
@@ -246,14 +313,28 @@ final class Dock extends FrameLayout {
                 || (collapseAnim != null && collapseAnim.isRunning()) || (searchAnim != null && searchAnim.isRunning())
                 || (miniShowAnim != null && miniShowAnim.isRunning())
                 || (remoteCdAnim != null && remoteCdAnim.isRunning())
-                || artPop < 1f;
+                || artPop < 1f || (aiBar != null && aiBar.animating());
     }
 
-    private boolean unifiedG() { return Ui.gStyle && !rail && !tablet; }
+    private boolean unifiedG() { return Ui.gStyle && !Ui.eStyle && !rail && !tablet; }
+
+    // ---- E style: Material 3 Expressive chrome on this dock's geometry and gestures ----
+    private AiBar aiBar;
+    private AiBar ai() { if (aiBar == null) aiBar = new AiBar(this); return aiBar; }
+
+    /** Lays out the expressive toolbar: the selected (or dragged-over) destination is the wide one. */
+    private void layoutAi() {
+        if (!Ui.eStyle || pill.isEmpty()) return;
+        int under = -1;
+        if (touch == T_TAB) under = dragging ? evenSlotAt(axisOf(touchX, touchY)) : ai().slotAt(axisOf(downX, downY));
+        ai().sync(touch == T_TAB && dragging ? under : selected, under, getWidth() > 0 && isAttachedToWindow());
+        ai().layout(axisStart(), axisLen(), Ui.dpf(5), slotCount(), rail);
+    }
     private int slotCount() { return unifiedG() ? 5 : 4; }
 
     void setCollapsed(boolean c) {
-        float target = (c && (miniVisible || unifiedG()) && !rail && !tablet && !Settings.pref(getContext(), "keep_expanded", false)) ? 1f : 0f;
+        // the remote-device CD is not playback on this device: scrolling must not fold the bar for it
+        float target = (c && remoteCdPeer == null && (miniVisible || unifiedG()) && !rail && !tablet && !Settings.pref(getContext(), "keep_expanded", false)) ? 1f : 0f;
         // slow scrolls call this on every scroll event: never restart an animation already heading there
         if (target == collapseTarget && (collapseAnim != null && collapseAnim.isRunning() || Math.abs(collapse - target) < 0.001f)) return;
         collapseTarget = target;
@@ -334,6 +415,8 @@ final class Dock extends FrameLayout {
     }
 
     private void onPlayer() {
+        if (Ui.eStyle && isAttachedToWindow()) Energy.Driver.I.add(this);
+        syncTransport();
         refreshRemoteCdState();
         boolean vis = Player.track != null;
         if (vis != miniVisible) {
@@ -445,6 +528,7 @@ final class Dock extends FrameLayout {
             morphRect(circle, 6);
             morphRect(mini, 10);
         }
+        layoutAi();
     }
 
     private void layoutGeometry0() {
@@ -547,15 +631,25 @@ final class Dock extends FrameLayout {
     private float axisStart() { return rail ? pill.top : pill.left + lead(); }
     private float axisLen() { return rail ? pill.height() : pill.width() - lead(); }
     private float slotW() { return (axisLen() - slotPadPx() * 2f) / (float) slotCount(); }
-    private float slotCenter(int i) { return axisStart() + slotPadPx() + slotW() * (i + 0.5f); }
+    private float slotCenter(int i) {
+        if (Ui.eStyle && aiBar != null) return aiBar.center(i);
+        return axisStart() + slotPadPx() + slotW() * (i + 0.5f);
+    }
     private float axisOf(float x, float y) { return rail ? y : x; }
 
     private int slotAt(float a) {
+        // a tap lands on what is visible (uneven widths); a drag uses even slots so the target cannot flicker
+        if (Ui.eStyle && aiBar != null && !dragging) return aiBar.slotAt(a);
+        return evenSlotAt(a);
+    }
+
+    private int evenSlotAt(float a) {
         int i = (int) ((a - axisStart() - slotPadPx()) / slotW());
         return Math.max(0, Math.min(slotCount() - 1, i));
     }
 
     private void computeLens() {
+        if (Ui.eStyle) { ai().indicator(lens, pill, selected); return; }
         float k = rail ? search : Math.max(pillK(), search);
         float sw = slotW();
         float l = lift.value;
@@ -600,7 +694,7 @@ final class Dock extends FrameLayout {
     private static int tabletFieldSpan(int W) { return (int) (Math.min(W * 0.42f, Ui.dpf(440)) + Ui.dpf(8 + 46)); }
     private int fieldLeft(int W, int H) {
         if (tabletFor(W, H)) return (W - tabletFieldSpan(W)) / 2 + Ui.dp(46);
-        if (Ui.gStyle && !railFor(W, H)) {
+        if (Ui.gStyle && !Ui.eStyle && !railFor(W, H)) {
             int barW = Math.min(W - Ui.dp(32), Ui.dp(420));
             return (W - barW) / 2 + Ui.dp(46);
         }
@@ -608,7 +702,7 @@ final class Dock extends FrameLayout {
     }
     private int fieldWidth(int W, int H) {
         if (tabletFor(W, H)) return Math.max(1, tabletFieldSpan(W) - Ui.dp(46 + 18));
-        if (Ui.gStyle && !railFor(W, H)) {
+        if (Ui.gStyle && !Ui.eStyle && !railFor(W, H)) {
             int barW = Math.min(W - Ui.dp(32), Ui.dp(420));
             return Math.max(1, barW - Ui.dp(46 + 44));
         }
@@ -643,7 +737,15 @@ final class Dock extends FrameLayout {
             RectF host = unifiedG() ? pill : circle;
             field.setTranslationY(host.centerY() - (field.getTop() + field.getHeight() / 2f));
             if (tablet || unifiedG()) field.setTranslationX(host.left + Ui.dpf(46) - field.getLeft());
+            else field.setTranslationX(0f);
             field.setAlpha(Ui.clamp((search - 0.4f) / 0.6f, 0f, 1f));
+        }
+
+        if (Ui.eStyle) {
+            // energy stays out of the way: it rises while a query is being asked, and glimmers while music plays
+            float ambTop = Math.max(0f, Math.min(mini.isEmpty() ? pill.top : mini.top, pill.top) - Ui.dpf(86));
+            float ambAmt = Math.max(0.9f * search, 0.22f * playK) * energyPulse.value(Energy.clock());
+            Energy.drawAmbient(canvas, getWidth(), ambTop, getHeight(), ambAmt, Energy.clock(), Ui.ACCENT);
         }
 
         drawMini(canvas);
@@ -659,6 +761,7 @@ final class Dock extends FrameLayout {
     }
 
     private void drawBarAndLens(Canvas canvas, float k) {
+        if (Ui.eStyle) { drawAiBar(canvas, k); return; }
         boolean hw = canvas.isHardwareAccelerated();
         float l = lift.value * (1f - k);
         // G style has no lens: the selection capsule just grows and springs with the same lift (drawBar)
@@ -680,6 +783,24 @@ final class Dock extends FrameLayout {
         }
     }
 
+    private void drawAiBar(Canvas c, float k) {
+        AiBar a = ai();
+        a.drawToolbar(c, pill, 1f);
+        String[] names = labels;
+        float itemsA = tablet ? Ui.clamp(1f - search * 2.2f, 0f, 1f) : 1f;
+        if (morph < 1f) itemsA *= Ui.clamp(Math.abs(morph * 2f - 1f) * 1.3f - 0.15f, 0f, 1f);
+        c.save();
+        c.clipRect(pill);
+        a.drawItems(c, pill, TAB_ICONS, names, itemsA, rail ? 0f : k, tablet);
+        c.restore();
+        float ld = lead();
+        if (ld > Ui.dpf(4)) {
+            Icons.draw(c, Icons.SIDEBAR, pill.left + Ui.dpf(8) + ld / 2f, pill.centerY(), Ui.dpf(21),
+                    Ui.alpha(Ui.text(), Ui.clamp(1f - search * 2.2f, 0f, 1f)));
+        }
+        a.drawFab(c, circle, search, searchPress.value, rail ? 0f : pillK(), 1f);
+    }
+
     private void drawLens(Canvas canvas) {
         // the lens refracts the page beneath plus this dock's freshly recorded glass and glyphs
         lensGlass.extra = contentNode;
@@ -697,6 +818,7 @@ final class Dock extends FrameLayout {
         barGlass.tint = Ui.barTint();
         barGlass.blurDp = Ui.gStyle ? 22f : Ui.barBlur();
         barGlass.shadowAlpha = Ui.gStyle ? 0.18f : 0.16f;
+        barGlass.energy = Ui.eStyle ? (0.65f + 0.55f * Math.max(search, barPress.value)) * energyPulse.value(Energy.clock()) : 0f;
         // touch glow blooms under the finger inside the glass
         barGlass.pressX = touchX; barGlass.pressY = touchY;
         barGlass.pressR = Ui.dpf(44);
@@ -707,7 +829,8 @@ final class Dock extends FrameLayout {
         float restA = (Ui.gStyle ? (1f - k) : (1f - l) * (1f - k)) * gAlpha;
         if (restA > 0.01f) {
             // G style: One UI 8.5/9.0 soft neutral capsule with crisp contrast; A style: light-grey capsule
-            int capCol = Ui.gStyle ? (Ui.dark ? 0x26FFFFFF : 0x15000000) : (Ui.dark ? 0x2EFFFFFF : 0x17000000);
+            int capCol = Ui.eStyle ? Ui.alpha(GFx.base(GFx.BLUE), Ui.dark ? 0.24f : 0.14f)
+                    : (Ui.gStyle ? (Ui.dark ? 0x26FFFFFF : 0x15000000) : (Ui.dark ? 0x2EFFFFFF : 0x17000000));
             fill.setColor(Ui.alpha(capCol, restA));
             c.drawRoundRect(lens, lens.height() / 2f, lens.height() / 2f, fill);
         }
@@ -718,7 +841,8 @@ final class Dock extends FrameLayout {
         if (1f - k > 0.01f) {
             c.save();
             c.clipRect(lens);
-            drawTabs(c, k, Ui.alpha(Ui.gStyle ? Ui.text() : Ui.ACCENT, gAlpha), true);
+            int selCol = Ui.eStyle ? (GFx.oneColour() ? Ui.primary() : (Ui.dark ? Energy.BLUE_HI : Energy.BLUE)) : (Ui.gStyle ? Ui.text() : Ui.ACCENT);
+            drawTabs(c, k, Ui.alpha(selCol, gAlpha), true);
             c.restore();
         }
 
@@ -910,14 +1034,19 @@ final class Dock extends FrameLayout {
     private void drawMini(Canvas c) {
         float show = miniShow * (1f - remoteCdShow);
         if (show <= 0.01f || miniHidden) return;
-        miniGlass.shapes(mini, mini.height() / 2f, null, 0, null, 0);
-        miniGlass.alpha = show;
-        miniGlass.tint = Ui.barTint();
-        miniGlass.blurDp = Ui.barBlur();
-        miniGlass.pressX = touchX; miniGlass.pressY = touchY;
-        miniGlass.pressR = Ui.dpf(60);
-        miniGlass.pressAmt = miniPress.value * 0.85f;
-        miniGlass.draw(c, this, backdrop);
+        boolean e = Ui.eStyle;
+        if (e) {
+            ai().drawCard(c, mini, rail || tablet ? 0f : miniK(), miniPress.value, show, playK);
+        } else {
+            miniGlass.shapes(mini, mini.height() / 2f, null, 0, null, 0);
+            miniGlass.alpha = show;
+            miniGlass.tint = Ui.barTint();
+            miniGlass.blurDp = Ui.barBlur();
+            miniGlass.pressX = touchX; miniGlass.pressY = touchY;
+            miniGlass.pressR = Ui.dpf(60);
+            miniGlass.pressAmt = miniPress.value * 0.85f;
+            miniGlass.draw(c, this, backdrop);
+        }
         int save = c.save();
         c.clipRect(mini);
         float pad = Ui.dpf(13);
@@ -925,13 +1054,17 @@ final class Dock extends FrameLayout {
         float ax = mini.left + pad + Ui.dpf(2), ay = mini.centerY() - artS / 2f;
         if (wideBar()) {
             int fg = Ui.alpha(Ui.text(), show), dim = Ui.alpha(Ui.text(), show * 0.55f);
-            boolean pl = Player.playing;
-            Icons.draw(c, Icons.SHUFFLE, tabletBtn(0), mini.centerY(), Ui.dpf(20), Player.shuffle ? Ui.alpha(Ui.ACCENT, show) : dim);
-            Icons.draw(c, Icons.PREV, tabletBtn(1), mini.centerY(), Ui.dpf(22), fg);
-            Icons.draw(c, pl ? Icons.PAUSE : Icons.PLAY, tabletBtn(2), mini.centerY(), Ui.dpf(pl ? 22 : 21), fg);
-            Icons.draw(c, Icons.NEXT, tabletBtn(3), mini.centerY(), Ui.dpf(22), fg);
-            Icons.draw(c, "track".equals(Player.repeat) ? Icons.REPEAT_ONE : Icons.REPEAT, tabletBtn(4), mini.centerY(), Ui.dpf(20),
-                    "off".equals(Player.repeat) ? dim : Ui.alpha(Ui.ACCENT, show));
+            int on = Ui.alpha(e ? 0xFFFFFFFF : Ui.ACCENT, show);
+            if (e) {
+                if (Player.shuffle) ai().drawToggleChip(c, tabletBtn(0), mini.centerY(), Ui.dpf(34) * taps[B_SHUF].scale(), show);
+                if (!"off".equals(Player.repeat)) ai().drawToggleChip(c, tabletBtn(4), mini.centerY(), Ui.dpf(34) * taps[B_REP].scale(), show);
+                ai().drawPlayChip(c, tabletBtn(2), mini.centerY(), Ui.dpf(40) * taps[B_PLAY].scale(), playK, show);
+            }
+            transport(c, B_SHUF, tabletBtn(0), mini.centerY(), Ui.dpf(20), Player.shuffle ? on : dim, show);
+            transport(c, B_PREV, tabletBtn(1), mini.centerY(), Ui.dpf(22), fg, show);
+            transport(c, B_PLAY, tabletBtn(2), mini.centerY(), Ui.dpf(22), e ? Ui.alpha(0xFFFFFFFF, show) : fg, show);
+            transport(c, B_NEXT, tabletBtn(3), mini.centerY(), Ui.dpf(22), fg, show);
+            transport(c, B_REP, tabletBtn(4), mini.centerY(), Ui.dpf(20), "off".equals(Player.repeat) ? dim : on, show);
             if (rCount() > 2) Icons.draw(c, Icons.MORE, tabletRBtn(2), mini.centerY(), Ui.dpf(22), fg);
             if (rCount() > 1) Icons.draw(c, Icons.LYRICS, tabletRBtn(1), mini.centerY(), Ui.dpf(22), fg);
             Icons.draw(c, Icons.LIST, tabletRBtn(0), mini.centerY(), Ui.dpf(22), fg);
@@ -946,11 +1079,13 @@ final class Dock extends FrameLayout {
             art.getShader().setLocalMatrix(artM);
             art.setAlpha((int) (255 * show * Math.min(1f, 0.3f + artPop)));
             tmp.set(pax, pay, pax + ps, pay + ps);
-            c.drawRoundRect(tmp, Ui.dpf(7), Ui.dpf(7), art);
+            if (e) c.drawPath(ai().coverShape(tmp, playK), art);
+            else c.drawRoundRect(tmp, Ui.dpf(7), Ui.dpf(7), art);
         } else {
-            fill.setColor(Ui.alpha(Ui.placeholder(), show));
+            fill.setColor(Ui.alpha(e ? Ui.primaryContainer() : Ui.placeholder(), show));
             tmp.set(ax, ay, ax + artS, ay + artS);
-            c.drawRoundRect(tmp, Ui.dpf(7), Ui.dpf(7), fill);
+            if (e) c.drawPath(ai().coverShape(tmp, playK), fill);
+            else c.drawRoundRect(tmp, Ui.dpf(7), Ui.dpf(7), fill);
             Icons.draw(c, Icons.NOTE, tmp.centerX(), tmp.centerY(), artS * 0.5f, Ui.alpha(Ui.text3(), show));
         }
         float nextA = rail || tablet ? 1f : 1f - miniK();
@@ -960,7 +1095,10 @@ final class Dock extends FrameLayout {
             float tx = ax + artS + Ui.dpf(10), rightLimit = tabletRBtn(rCount() - 1) - Ui.dpf(26);
             float avail = rightLimit - tx;
             if (Player.track != null && avail >= Ui.dpf(24)) {
-                title.setColor(Ui.alpha(Ui.text(), show));
+                int slide = c.save();
+                c.clipRect(tx - Ui.dpf(2), mini.top, rightLimit, mini.bottom);
+                c.translate(trackDir * Ui.dpf(26) * (1f - trackIn), 0);
+                title.setColor(Ui.alpha(Ui.text(), show * Ui.clamp(trackIn, 0f, 1f)));
                 String adLbl = Player.adStatusText(getContext());
                 boolean showAd = !adLbl.isEmpty();
                 sub.setColor(Ui.alpha(showAd ? 0xFFE69A00 : Ui.text2(), show));
@@ -977,12 +1115,17 @@ final class Dock extends FrameLayout {
                 CharSequence s = TextUtils.ellipsize(showAd ? adLbl : Player.track.artist, sub, Math.max(Ui.dpf(16), textAvail - srcW), TextUtils.TruncateAt.END);
                 c.drawText(t, 0, t.length(), tx, mini.centerY() - Ui.dpf(2.5f), title);
                 c.drawText(s, 0, s.length(), tx + srcW, mini.centerY() + Ui.dpf(13.5f), sub);
+                c.restoreToCount(slide);
                 if (timeW > 0f) {
                     sub.setColor(Ui.alpha(Ui.text2(), show * 0.82f));
                     c.drawText(timeStr, rightLimit - sub.measureText(timeStr), mini.centerY() + Ui.dpf(4.5f), sub);
                 }
             }
-            if (Player.track != null && Player.track.duration > 0) {
+            if (e && Player.track != null && Player.track.duration > 0) {
+                AiBar.wavy(c, tx, mini.right - Ui.dpf(24), mini.bottom - Ui.dpf(5.5f),
+                        Player.position() / (float) Player.track.duration, playK, Ui.dpf(2.6f),
+                        GFx.colors(GFx.BLUE), Ui.alpha(Ui.text(), 0.16f), Energy.clock(), show);
+            } else if (Player.track != null && Player.track.duration > 0) {
                 // Desktop-style hairline playback progress bar nested cleanly along the bottom edge of the wide pill
                 float frac = Ui.clamp(Player.position() / (float) Player.track.duration, 0f, 1f);
                 float px0 = mini.left + mini.height() * 0.45f, px1 = mini.right - mini.height() * 0.45f;
@@ -1001,13 +1144,16 @@ final class Dock extends FrameLayout {
         }
         float playCx = mini.right - Ui.dpf(14) - btnW * (0.5f + nextA);
         float nextCx = mini.right - Ui.dpf(14) - btnW * 0.5f;
-        boolean playing = Player.playing;
-        Icons.draw(c, playing ? Icons.PAUSE : Icons.PLAY, playCx, mini.centerY(), Ui.dpf(playing ? 22 : 21), Ui.alpha(Ui.text(), show));
-        if (nextA > 0.01f) Icons.draw(c, Icons.NEXT, nextCx, mini.centerY(), Ui.dpf(25), Ui.alpha(Ui.text(), show * nextA));
+        if (e) ai().drawPlayChip(c, playCx, mini.centerY(), Ui.dpf(36) * taps[B_PLAY].scale(), playK, show);
+        transport(c, B_PLAY, playCx, mini.centerY(), Ui.dpf(e ? 20 : 22), Ui.alpha(e ? 0xFFFFFFFF : Ui.text(), show), show);
+        if (nextA > 0.01f) transport(c, B_NEXT, nextCx, mini.centerY(), Ui.dpf(25), Ui.alpha(Ui.text(), show * nextA), show * nextA);
         float tx = ax + artS + Ui.dpf(10);
         float avail = playCx - btnW / 2f - tx - Ui.dpf(4);
         if (avail > Ui.dpf(20) && Player.track != null) {
-            title.setColor(Ui.alpha(Ui.text(), show));
+            int slide = c.save();
+            c.clipRect(tx - Ui.dpf(2), mini.top, tx + avail, mini.bottom);
+            c.translate(trackDir * Ui.dpf(26) * (1f - trackIn), 0);
+            title.setColor(Ui.alpha(Ui.text(), show * Ui.clamp(trackIn, 0f, 1f)));
             String adLbl = Player.adStatusText(getContext());
             boolean showAd = !adLbl.isEmpty();
             sub.setColor(Ui.alpha(showAd ? 0xFFE69A00 : Ui.text2(), show));
@@ -1021,8 +1167,14 @@ final class Dock extends FrameLayout {
             CharSequence s = TextUtils.ellipsize(showAd ? adLbl : Player.track.artist, sub, Math.max(Ui.dpf(16), avail - srcW), TextUtils.TruncateAt.END);
             c.drawText(t, 0, t.length(), tx, mini.centerY() - Ui.dpf(2.5f), title);
             c.drawText(s, 0, s.length(), tx + srcW, mini.centerY() + Ui.dpf(13.5f), sub);
+            c.restoreToCount(slide);
         }
-        if (miniPress.value > 0.01f && !Glass.shadersOk) {
+        if (e && Player.track != null && Player.track.duration > 0 && avail > Ui.dpf(40)) {
+            AiBar.wavy(c, tx, playCx - btnW / 2f - Ui.dpf(4), mini.bottom - Ui.dpf(5),
+                    Player.position() / (float) Player.track.duration, playK, Ui.dpf(2.4f),
+                    GFx.colors(GFx.BLUE), Ui.alpha(Ui.text(), 0.16f), Energy.clock(), show * (1f - miniK()));
+        }
+        if (!e && miniPress.value > 0.01f && !Glass.shadersOk) {
             fill.setColor(Ui.alpha(Ui.pressed(), miniPress.value));
             c.drawRoundRect(mini, mini.height() / 2f, mini.height() / 2f, fill);
         }
@@ -1040,6 +1192,8 @@ final class Dock extends FrameLayout {
                 touchX = x; touchY = y;
                 dragging = false;
                 if (touch == T_TAB || touch == T_SEARCH || touch == T_HOME_CIRCLE) barPress.to(1f);
+                if (Ui.eStyle) energyPulse.gather();
+                if (tapOf(touch) >= 0) taps[tapOf(touch)].down();
                 if (vt != null) vt.recycle();
                 vt = VelocityTracker.obtain();
                 vt.addMovement(e);
@@ -1078,6 +1232,16 @@ final class Dock extends FrameLayout {
                 touch = T_NONE;
                 lensVel = 0;
                 barPress.to(0f);
+                if (Ui.eStyle) energyPulse.settle();
+                int button = tapOf(t);
+                if (button >= 0) {
+                    taps[button].release();
+                    if (up) {
+                        taps[button].fire();
+                        if (button == B_PREV || button == B_NEXT) trackDir = button == B_PREV ? -1 : 1;
+                        try { performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP); } catch (Throwable ignored) {}
+                    }
+                }
                 if (t == T_TAB) {
                     int target = up ? slotAt(dragging ? lensX.value : axisOf(x, y)) : selected;
                     if (unifiedG() && target == 4) {
@@ -1172,6 +1336,7 @@ final class Dock extends FrameLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
+        Energy.Driver.I.remove(this);
         super.onDetachedFromWindow();
         if (cdSpinAnim != null && cdSpinAnim.isRunning()) cdSpinAnim.cancel();
         Player.listeners.remove(playerListener);
@@ -1189,6 +1354,7 @@ final class Dock extends FrameLayout {
         if (miniHidden == hidden) return;
         miniHidden = hidden;
         if (!hidden) invalidateGlassCaches();
+        if (!hidden && Ui.eStyle && isAttachedToWindow()) Energy.Driver.I.add(this);
         syncCdDiscView();
         invalidate();
     }
@@ -1217,7 +1383,11 @@ final class Dock extends FrameLayout {
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         syncCdDiscView();
+        if (visibility == VISIBLE && Ui.eStyle && isAttachedToWindow()) Energy.Driver.I.add(this);
     }
+
+    /** Under the open player the folded pill is hidden and nothing on the bar moves. */
+    @Override public boolean quiet() { return miniHidden && touch == T_NONE; }
 
     boolean miniHidden;
 }

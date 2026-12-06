@@ -2336,3 +2336,42 @@ html[data-style="g"] .recap-card { transition: transform 0.35s cubic-bezier(0.22
   color: var(--fg); font-size: 13px; line-height: 1.55; font-family: inherit;
 }
 .lyr-ed-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+/* Override pairing passkey row: room for the field and four buttons */
+.set-input-box:has(.ov-passkey) { flex-wrap: wrap; }
+.set-input-box .glass-input.ov-passkey { flex: 1 1 240px; font-family: Consolas, "Cascadia Mono", monospace; letter-spacing: .06em; }
+
+/* ---------------------------------------------------------------- 재생 알약의 버튼 반응: 튕김 · 넘김 · 퍼지는 고리 */
+.mc-btn { position: relative; }
+.mc-btn.is-tap svg { animation: mcPop 0.44s cubic-bezier(0.34, 1.56, 0.64, 1); }
+#mini-next.is-tap svg { animation: mcNext 0.48s cubic-bezier(0.2, 0, 0, 1); }
+#mini-prev.is-tap svg { animation: mcPrev 0.48s cubic-bezier(0.2, 0, 0, 1); }
+.mc-btn.is-tap::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 100%; height: 100%; border-radius: 50%;
+  border: 2px solid var(--accent); pointer-events: none; transform: translate(-50%, -50%);
+  animation: mcRing 0.56s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+.mc-btn.is-tap::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%;
+  pointer-events: none; color: var(--accent); animation: mcDots 0.58s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+@keyframes mcPop { 0% { transform: scale(0.62) rotate(-16deg); } 55% { transform: scale(1.18); } 100% { transform: none; } }
+@keyframes mcNext {
+  0% { transform: none; opacity: 1; } 42% { transform: translateX(10px) scale(0.7); opacity: 0; }
+  43% { transform: translateX(-10px) scale(0.7); opacity: 0; } 100% { transform: none; opacity: 1; }
+}
+@keyframes mcPrev {
+  0% { transform: none; opacity: 1; } 42% { transform: translateX(-10px) scale(0.7); opacity: 0; }
+  43% { transform: translateX(10px) scale(0.7); opacity: 0; } 100% { transform: none; opacity: 1; }
+}
+@keyframes mcRing {
+  0% { opacity: 0.8; transform: translate(-50%, -50%) scale(0.6); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.35); }
+}
+@keyframes mcDots {
+  0% { opacity: 1; box-shadow: 0 -12px 0 0, 11px -6px 0 -0.5px, 11px 6px 0 0, 0 12px 0 -0.5px, -11px 6px 0 0, -11px -6px 0 -0.5px; }
+  100% { opacity: 0; box-shadow: 0 -27px 0 -1.4px, 23px -13px 0 -1.6px, 23px 13px 0 -1.4px, 0 27px 0 -1.6px, -23px 13px 0 -1.4px, -23px -13px 0 -1.6px; }
+}
+html[data-e="1"] .mc-btn.is-tap::after { border-color: var(--eb, #3186ff); }
+html[data-e="1"] .mc-btn.is-tap::before { display: none; }
+@media (prefers-reduced-motion: reduce) { .mc-btn.is-tap svg, .mc-btn.is-tap::after, .mc-btn.is-tap::before { animation: none !important; opacity: 1; border: none; box-shadow: none; } }

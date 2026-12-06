@@ -176,7 +176,7 @@ final class Player {
         r.name = nm.isEmpty() ? "Track" : nm;
         r.artist = o.optString("artist", "");
         r.album = o.optString("album", "");
-        r.art = o.optString("art", "");
+        r.art = OverrideService.sanitizeRemoteArtUrl(o.optString("art", ""));
         r.artSmall = r.art;
         r.duration = o.optLong("duration", 0L);
         return r;
@@ -224,8 +224,46 @@ final class Player {
         return relIdx;
     }
 
+    /** What this device is playing right now in wire form, or null when there is nothing to hand over. */
+    static JSONObject currentOverrideSnapshot() {
+        if (track == null || local() || overrideRemote != null) return null;
+        try {
+            JSONArray qArr = new JSONArray();
+            int curIdx = buildOverrideWindow(snapshotQueueList(), track, qArr);
+            return new JSONObject()
+                    .put("source", ytm() ? "ytm" : "spotify")
+                    .put("track", trackToOverrideJson(track))
+                    .put("queue", qArr)
+                    .put("queueIndex", curIdx)
+                    .put("positionMs", position())
+                    .put("playing", playingLocally());
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** Another device took the song over: stop here and show where it went. */
+    static void onPulledAway(String pullerName) {
+        if (track == null) return;
+        MainActivity act = MainActivity.activeInstance;
+        String art = track.art;
+        stopLocalForOverride();
+        if (act != null && MainActivity.isForeground && act.overrideFx != null) {
+            String n = DeviceNames.resolve(act, pullerName, "");
+            act.overrideFx.showSend(n.isEmpty() ? pullerName : n, art);
+        }
+        finishOverrideSenderIdle(act);
+    }
+
     private static void pushOverrideSnapshot() {
-        if (track == null || local()) return;
+        if (track == null || local()) {
+            // nothing streamable here any more: stop advertising the previous song to the other devices
+            if (!"-".equals(lastSnapshotKey)) {
+                lastSnapshotKey = "-";
+                try { OverrideService.updateSnapshot(new JSONObject()); } catch (Throwable ignored) {}
+            }
+            return;
+        }
         String src = ytm() ? "ytm" : "spotify";
         boolean localPl = playingLocally();
         String key = (track.id == null ? "" : track.id) + "|" + (localPl ? "1" : "0");
@@ -379,8 +417,8 @@ final class Player {
                 String fromName = tgt.peerName;
                 overrideRemote = null;
                 notifyAll0();
-                if (ok && resp != null && resp.has("track")) {
-                    try { resp.put("senderName", fromName); } catch (Throwable ignored) {}
+                if (ok && resp != null && resp.optJSONObject("track") != null) {
+                    try { resp.put("senderName", fromName).put("playing", true).put("rxMs", System.currentTimeMillis()); } catch (Throwable ignored) {}
                     handleIncomingOverride(act, resp);
                     toast(R.string.override_reclaimed);
                 } else {
@@ -401,8 +439,28 @@ final class Player {
         handleIncomingOverride(MainActivity.activeInstance, ctx, msg, MainActivity.activeInstance != null && MainActivity.isForeground);
     }
 
+    private static final java.util.LinkedHashMap<String, Boolean> HANDLED_OVERRIDES = new java.util.LinkedHashMap<>();
+    /** While this is in the future, a handoff that cannot reach the in-app player must not start music elsewhere. */
+    private static long overrideStartGuardUntil;
+
     static void handleIncomingOverride(MainActivity act, android.content.Context ctx, JSONObject msg, boolean popUpAnim) {
         if (msg == null) return;
+        // the same handoff reaches here from the socket, the launch intent and onResume: play it once
+        String nonce = msg.optString("nonce", "");
+        if (!nonce.isEmpty()) {
+            Boolean shown = HANDLED_OVERRIDES.get(nonce);
+            if (shown != null) {
+                if (!shown && popUpAnim && act != null && act.np != null && track != null) {
+                    HANDLED_OVERRIDES.put(nonce, true);
+                    String who = DeviceNames.resolve(act, msg.optString("senderName", "Prism"), "");
+                    if (who.isEmpty()) who = msg.optString("senderName", "Prism");
+                    act.np.openFromOverrideReceive(who, AudioInfo.connectDeviceIcon(who, msg.optString("senderPlatform", ""), msg.optString("ff", "")));
+                }
+                return;
+            }
+            HANDLED_OVERRIDES.put(nonce, popUpAnim && act != null && act.np != null);
+            if (HANDLED_OVERRIDES.size() > 32) HANDLED_OVERRIDES.remove(HANDLED_OVERRIDES.keySet().iterator().next());
+        }
         android.content.Context app = act != null ? act.getApplicationContext() : (ctx != null ? ctx.getApplicationContext() : LocalMusic.app);
         if (app != null && Spotify.prefs == null) Spotify.init(MainActivity.prefs(app));
         String src = msg.optString("source");
@@ -452,7 +510,7 @@ final class Player {
         if ("ytm".equals(src)) {
             YouTubeMusic.wakeForBackground();
             YouTubeMusic.play(qList, idx, "YouTube Music");
-            if (seekMs > 800L) Spotify.MAIN.postDelayed(() -> YouTubeMusic.seek(seekMs), 550L);
+            if (seekMs > 800L) Spotify.MAIN.postDelayed(() -> YouTubeMusic.seek(handoffPosition(msg, seekMs)), 550L);
             if (app != null) LocalMusic.PlaybackService.claimControl(app);
         } else {
             if (app != null && (SpotifyWeb.web == null || SpotifyWeb.failed)) {
@@ -476,13 +534,12 @@ final class Player {
             if (!uris.isEmpty()) {
                 final List<String> finalUris = uris;
                 final int finalUriIdx = uriIdx;
-                SpotifyWeb.whenReady(() -> {
-                    playUris(finalUris, finalUriIdx, incoming, seekMs);
+                overrideStartGuardUntil = SystemClock.elapsedRealtime() + 40_000L;
+                Runnable begin = () -> {
+                    playUris(finalUris, finalUriIdx, incoming, handoffPosition(msg, seekMs));
                     if (app != null) LocalMusic.PlaybackService.claimControl(app);
-                }, () -> {
-                    playUris(finalUris, finalUriIdx, incoming, seekMs);
-                    if (app != null) LocalMusic.PlaybackService.claimControl(app);
-                });
+                };
+                SpotifyWeb.whenReady(begin, begin);
             }
             if (app != null) LocalMusic.PlaybackService.claimControl(app);
         }
@@ -494,6 +551,13 @@ final class Player {
         } else if (act != null && act.overrideFx != null) {
             act.overrideFx.showReceive(senderName, incoming.art);
         }
+    }
+
+    /** The sender's position plus the time that has passed here since the handoff arrived. */
+    private static long handoffPosition(JSONObject msg, long sentMs) {
+        long rx = msg.optLong("rxMs", 0L);
+        if (rx <= 0L || !msg.optBoolean("playing", true)) return sentMs;
+        return sentMs + Math.max(0L, Math.min(20_000L, System.currentTimeMillis() - rx));
     }
 
     static void handlePullRequest(android.content.Context ctx, JSONObject msg) {
@@ -991,6 +1055,13 @@ final class Player {
             later();
         }, () -> {
             if (seq != playSeq) return;
+            if (SystemClock.elapsedRealtime() < overrideStartGuardUntil) {
+                // without a device id Spotify would resume on whichever device is active, i.e. the sender
+                playing = false;
+                optimistic();
+                toast(R.string.override_player_not_ready);
+                return;
+            }
             commandPlay(seq, "PUT", "/me/player/play", body.toString(), openUri, fallbackBody, false, true);
             later();
         });

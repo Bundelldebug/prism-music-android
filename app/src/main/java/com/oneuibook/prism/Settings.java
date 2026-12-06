@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -308,23 +309,34 @@ final class Settings {
                 m.recreate();
             });
             content.addView(g, Widgets.MW);
-            // app style: A (glass) or G (One UI 9.5 frosted translucent pills); motion is the same in both
+            // app style: A (glass), G (One UI 9.5 frosted pills), or E (Google AI Energy)
             Widgets.Group sg = new Widgets.Group(m, m.getString(R.string.player_style));
             String curSt = MainActivity.prefs(m).getString("player_style", "prism");
-            String[][] sts = {{"prism", m.getString(R.string.player_style_prism)}, {"oneui", m.getString(R.string.player_style_oneui)}};
+            String[][] sts = {{"prism", m.getString(R.string.player_style_prism)}, {"oneui", m.getString(R.string.player_style_oneui)}, {"google", m.getString(R.string.player_style_google)}};
             for (String[] o : sts) sg.option(o[1], o[0].equals(curSt), v -> {
                 if (o[0].equals(MainActivity.prefs(m).getString("player_style", "prism"))) return;
                 MainActivity.prefs(m).edit().putString("player_style", o[0]).apply();
-                Ui.gStyle = "oneui".equals(o[0]);
+                Ui.eStyle = "google".equals(o[0]);
+                AiStyle.introRequested = Ui.eStyle;
+                Ui.gStyle = "oneui".equals(o[0]) || Ui.eStyle;
+                Ui.syncAccent(m);
                 m.refreshAppearance();
             });
             content.addView(sg, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.style_note)));
-            // accent color palette (8 presets per source including system dynamic color)
-            Widgets.Group cg = new Widgets.Group(m, m.getString(R.string.set_accent));
-            cg.card.addView(buildAccentPicker(m), Widgets.MW);
-            content.addView(cg, Widgets.MW);
-            content.addView(Widgets.caption(m, m.getString(R.string.accent_per_source_note)));
+            if (Ui.eStyle) {
+                // the Android style has one main colour of its own, for every source
+                Widgets.Group mg = new Widgets.Group(m, m.getString(R.string.set_main_color));
+                mg.card.addView(buildMainColorPicker(m), Widgets.MW);
+                content.addView(mg, Widgets.MW);
+                content.addView(Widgets.caption(m, m.getString(R.string.main_color_note)));
+            } else {
+                // accent color palette (8 presets per source including system dynamic color)
+                Widgets.Group cg = new Widgets.Group(m, m.getString(R.string.set_accent));
+                cg.card.addView(buildAccentPicker(m), Widgets.MW);
+                content.addView(cg, Widgets.MW);
+                content.addView(Widgets.caption(m, m.getString(R.string.accent_per_source_note)));
+            }
             // app launcher icon switcher (new Rainbow Prism default vs Classic Prism)
             Widgets.Group ig = new Widgets.Group(m, m.getString(R.string.set_app_icon));
             ig.card.addView(buildIconPicker(m), Widgets.MW);
@@ -466,6 +478,69 @@ final class Settings {
                 }
                 Toast.makeText(c, R.string.app_icon_changed, Toast.LENGTH_SHORT).show();
             } catch (Throwable ignored) {}
+        }
+
+        private View buildMainColorPicker(MainActivity m) {
+            final String cur = MainActivity.prefs(m).getString("e_color", "google");
+            final int[] labels = {R.string.main_color_google, R.string.accent_blue, R.string.accent_indigo, R.string.accent_pink,
+                    R.string.main_color_red, R.string.accent_orange, R.string.accent_yellow, R.string.accent_green,
+                    R.string.accent_teal, R.string.accent_dynamic};
+            LinearLayout grid = new LinearLayout(m);
+            grid.setOrientation(LinearLayout.VERTICAL);
+            grid.setPadding(Ui.dp(10), Ui.dp(12), Ui.dp(10), Ui.dp(10));
+            LinearLayout row = null;
+            for (int i = 0; i < GFx.MAIN_KEYS.length; i++) {
+                if (i % 5 == 0) {
+                    row = new LinearLayout(m);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    if (i > 0) rlp.topMargin = Ui.dp(10);
+                    grid.addView(row, rlp);
+                }
+                final String key = GFx.MAIN_KEYS[i];
+                final boolean sel = key.equals(cur);
+                int[] pair = GFx.pairFor(m, key);
+                int[] swatch = pair != null ? new int[]{pair[0], pair[0], pair[1]}
+                        : "google".equals(key) ? new int[]{0xFF3186FF, 0xFFFC413D, 0xFFFFC700, 0xFF00AF57}
+                        : new int[]{0xFF8A8A8E, 0xFF8A8A8E};
+                LinearLayout cell = new LinearLayout(m);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+                cell.setPadding(Ui.dp(1), Ui.dp(4), Ui.dp(1), Ui.dp(4));
+                cell.setTag("ecolor:" + key);
+                FrameLayout ring = new FrameLayout(m);
+                if (sel) {
+                    android.graphics.drawable.GradientDrawable rg = Ui.round(0x00000000, 100);
+                    rg.setStroke(Ui.dp(2.2f), swatch[0]);
+                    ring.setBackground(rg);
+                }
+                FrameLayout dot = new FrameLayout(m);
+                android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR, swatch);
+                fill.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                dot.setBackground(fill);
+                if (sel) {
+                    Icons.IconView ck = new Icons.IconView(m, Icons.CHECK, 18,
+                            GFx.isLight(swatch[0]) ? 0xFF2A2200 : 0xFFFFFFFF);
+                    dot.addView(ck, new FrameLayout.LayoutParams(Ui.dp(20), Ui.dp(20), android.view.Gravity.CENTER));
+                }
+                ring.addView(dot, new FrameLayout.LayoutParams(Ui.dp(36), Ui.dp(36), android.view.Gravity.CENTER));
+                cell.addView(ring, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
+                TextView lbl = Ui.text(m, m.getString(labels[i]), 11.5f, sel ? Ui.semibold : Ui.regular, sel ? Ui.text() : Ui.text2());
+                lbl.setGravity(android.view.Gravity.CENTER);
+                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                llp.topMargin = Ui.dp(4);
+                cell.addView(lbl, llp);
+                cell.setOnClickListener(v -> {
+                    if (key.equals(MainActivity.prefs(m).getString("e_color", "google"))) return;
+                    MainActivity.prefs(m).edit().putString("e_color", key).apply();
+                    Ui.syncAccent(m);
+                    m.refreshAppearance();
+                });
+                Ui.press(cell, 0.92f);
+                row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            }
+            return grid;
         }
 
         private View buildAccentPicker(MainActivity m) {
@@ -666,9 +741,14 @@ final class Settings {
             content.addView(fx, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.media_notif_source_icon_note)));
             Widgets.Group ovG = new Widgets.Group(m, m.getString(R.string.override_group));
-            toggleRow(ovG, Icons.OVERRIDE, m.getString(R.string.override_title), OverrideService.PREF_ENABLED, true, () -> {
+            toggleRow(ovG, Icons.OVERRIDE, m.getString(R.string.override_title), OverrideService.PREF_ENABLED, false, () -> {
+                if (OverrideService.enabled(m) && !OverrideService.hasValidPasskey(m)) promptOverridePasskey(m, true);
                 m.syncOverride();
+                if (OverrideService.hasValidPasskey(m)) m.promptBgOverrideOnce();
             });
+            ovG.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.override_passkey_title),
+                    m.getString(OverrideService.hasValidPasskey(m) ? R.string.override_passkey_set : R.string.override_passkey_unset),
+                    true, v -> promptOverridePasskey(m, false));
             toggleRow(ovG, Icons.CHEVRON_UP, m.getString(R.string.override_bg_open), OverrideService.PREF_BG_OPEN, false, () -> {
                 if (OverrideService.bgOpenEnabled(m)) m.requestBgOverridePermissions();
                 OverrideKeepAliveService.clearLegacyNotifications(m);
@@ -704,6 +784,50 @@ final class Settings {
             Widgets.Group npu = new Widgets.Group(m, m.getString(R.string.npu_group));
             npu.row(Icons.HEADPHONES, Ui.ACCENT, m.getString(R.string.bpa_title), NpuAudio.summary(m), true, v -> m.push(new BitPerfectAssistPage(m)));
             content.addView(npu, Widgets.MW);
+        }
+
+        private void promptOverridePasskey(MainActivity m, boolean prefill) {
+            EditText e = new EditText(m);
+            e.setSingleLine(true);
+            e.setTypeface(android.graphics.Typeface.MONOSPACE);
+            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            e.setHint(R.string.override_passkey_hint);
+            String cur = OverrideService.passkey(m);
+            e.setText(cur.isEmpty() && prefill ? OverrideService.generateRandomPasskey() : cur);
+            LinearLayout col = new LinearLayout(m);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
+            col.addView(e);
+            LinearLayout row = new LinearLayout(m);
+            Button gen = new Button(m);
+            gen.setText(R.string.override_passkey_generate);
+            gen.setOnClickListener(v -> e.setText(OverrideService.generateRandomPasskey()));
+            Button copy = new Button(m);
+            copy.setText(R.string.override_passkey_copy);
+            copy.setOnClickListener(v -> {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) m.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("prism-passkey", e.getText().toString().trim()));
+            });
+            row.addView(gen);
+            row.addView(copy);
+            col.addView(row);
+            new AlertDialog.Builder(m)
+                    .setTitle(R.string.override_passkey_title)
+                    .setView(col)
+                    .setPositiveButton(R.string.save, (d, w) -> {
+                        String v = e.getText().toString().trim();
+                        if (v.length() < OverrideService.MIN_PASSKEY_LEN) {
+                            android.widget.Toast.makeText(m, R.string.override_passkey_short, android.widget.Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        OverrideService.setPasskey(m, v);
+                        m.syncOverride();
+                        OverrideService.probe();
+                        rebuild();
+                        m.promptBgOverrideOnce();
+                    })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
         }
 
         private void promptOverrideHosts(MainActivity m) {
@@ -877,7 +1001,7 @@ final class Settings {
                 TextView pill = Ui.text(c, c.getString(labelRes[i]), 13f, sel ? Ui.bold : Ui.medium, sel ? 0xFFFFFFFF : Ui.text());
                 pill.setGravity(android.view.Gravity.CENTER);
                 pill.setPadding(Ui.dp(13), Ui.dp(8), Ui.dp(13), Ui.dp(8));
-                pill.setBackground(Widgets.chipBg(sel ? Ui.ACCENT : Ui.chip()));
+                pill.setBackground(Expressive.chip(sel));
                 LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 if (i > 0) plp.leftMargin = Ui.dp(8);
                 if (enabled) {
@@ -905,7 +1029,7 @@ final class Settings {
                 TextView pill = Ui.text(m, BitPerfect.formatRateLabel(m, rate), 13f, sel ? Ui.bold : Ui.medium, sel ? 0xFFFFFFFF : Ui.text());
                 pill.setGravity(android.view.Gravity.CENTER);
                 pill.setPadding(Ui.dp(13), Ui.dp(8), Ui.dp(13), Ui.dp(8));
-                pill.setBackground(Widgets.chipBg(sel ? Ui.ACCENT : Ui.chip()));
+                pill.setBackground(Expressive.chip(sel));
                 LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 if (i > 0) plp.leftMargin = Ui.dp(8);
                 pill.setOnClickListener(v -> {
@@ -1130,7 +1254,7 @@ final class Settings {
                 boolean here = false;
                 for (NpuAudio.ChipSpec x : fam) if (current != null && current.id.equals(x.id)) { cs = x; here = true; }
                 if (!here) for (NpuAudio.ChipSpec x : fam) if (x.drawableRes != 0) { cs = x; break; }
-                if (!first) {
+                if (!first && !Ui.eStyle) {
                     View div = new View(m);
                     div.setBackgroundColor(Ui.separator());
                     LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(0.6f)));

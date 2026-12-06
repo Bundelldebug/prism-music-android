@@ -195,6 +195,11 @@ final class Glass {
         private int lastRecW, lastRecH;
         int strokeColor = Ui.glassStroke();
         float shadowAlpha = 0.16f;
+        /** E-style energy intensity (0..1.4) and optional accent override (0 = Ui.ACCENT). */
+        float energy = 0f;
+        /** Sits on the always-dark player with white content: frosted fills must stay smoked in the light theme too. */
+        boolean onStage;
+        int energyAccent = 0;
 
         void invalidateCache() {
             lastRecVer = -1L;
@@ -227,16 +232,24 @@ final class Glass {
         void draw(Canvas canvas, View host, Backdrop backdrop) {
             if (alpha <= 0.001f || a.isEmpty()) return;
             outline();
+            if (Ui.eStyle && energy > 0.01f) {
+                tmp.set(a);
+                if (!b.isEmpty()) tmp.union(b);
+                if (!c.isEmpty()) tmp.union(c);
+                Energy.drawAura(canvas, tmp, energy * alpha, Energy.clock(), energyAccent != 0 ? energyAccent : Ui.ACCENT);
+            }
             // soft drop shadow underneath (hidden inside because glass output is opaque there)
-            if (shadowAlpha > 0) {
+            float shA = Ui.eStyle ? shadowAlpha * 0.32f : shadowAlpha;
+            if (shA > 0) {
                 fill.setColor(0x01FFFFFF);
-                fill.setShadowLayer(Ui.dpf(14), 0, Ui.dpf(4), Ui.alpha(0xFF000000, shadowAlpha * alpha * (Ui.dark ? 2.2f : 1f)));
+                fill.setShadowLayer(Ui.dpf(14), 0, Ui.dpf(4), Ui.alpha(0xFF000000, shA * alpha * (Ui.dark ? 2.2f : 1f)));
                 canvas.drawPath(path, fill);
                 fill.clearShadowLayer();
             }
             boolean backdropReady = backdrop != null && backdrop.recorded && backdrop.node.hasDisplayList();
             // a surface may refract the page (backdrop) and/or its own host content (extra), e.g. a slider thumb over its track
-            boolean hw = canvas.isHardwareAccelerated() && Ui.glass && (backdropReady || extra != null);
+            // the E style is built from solid Material tonal surfaces, not glass
+            boolean hw = canvas.isHardwareAccelerated() && Ui.glass && !Ui.eStyle && (backdropReady || extra != null);
             if (hw) {
                 float pad = Ui.dpf(blurDp) * 2f + Ui.dpf(refractDp);
                 tmp.set(a);
@@ -309,7 +322,7 @@ final class Glass {
                     node.setAlpha(alpha);
                     canvas.drawRenderNode(node);
                     canvas.restore();
-                    fill.setColor(Ui.alpha(g ? Ui.gTint(tint) : tint, alpha));
+                    fill.setColor(Ui.alpha(g ? (onStage ? Ui.stageTint(tint) : Ui.gTint(tint)) : tint, alpha));
                     canvas.drawPath(path, fill);
                 } else {
                     node.setAlpha(1f);
@@ -317,12 +330,13 @@ final class Glass {
                     canvas.restore();
                 }
             } else {
-                if (backdrop != null && canvas.isHardwareAccelerated() && Ui.glass && !backdropReady) {
+                if (backdrop != null && canvas.isHardwareAccelerated() && Ui.glass && !Ui.eStyle && !backdropReady) {
                     backdrop.postInvalidateOnAnimation();
                     host.postInvalidateOnAnimation();
                 }
-                int base = Ui.mix(Ui.bg(), tint | 0xFF000000, 0.55f);
-                fill.setColor(Ui.alpha(base, 0.96f * alpha));
+                int base = onStage ? (Ui.stageTint(tint) | 0xFF000000)
+                        : Ui.eStyle ? Ui.surfaceHigh() : Ui.mix(Ui.bg(), tint | 0xFF000000, 0.55f);
+                fill.setColor(Ui.alpha(base, (Ui.eStyle && !onStage ? 1f : 0.96f) * alpha));
                 canvas.drawPath(path, fill);
             }
             if (strokeColor != 0) {
@@ -349,6 +363,12 @@ final class Glass {
                     stroke.setColor(Ui.alpha(strokeColor, alpha));
                     canvas.drawPath(path, stroke);
                 }
+            }
+            if (Ui.eStyle && energy > 0.01f) {
+                int ea = energyAccent != 0 ? energyAccent : Ui.ACCENT;
+                float eg = energy * alpha * (Ui.dark ? 1.0f : 0.45f);
+                Energy.drawEdgeGlow(canvas, a, Math.min(ra, a.height() / 2f), eg, Energy.clock(), ea);
+                if (!b.isEmpty()) Energy.drawEdgeGlow(canvas, b, Math.min(rb, b.height() / 2f), eg, Energy.clock(), ea);
             }
         }
 

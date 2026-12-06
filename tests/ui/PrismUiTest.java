@@ -2153,9 +2153,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1B2", MainActivity.VERSION);
-        assertEquals("9.5 A1B3", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1B3", MainActivity.VERSION));
+        assertEquals("9.5 A1B7", MainActivity.VERSION);
+        assertEquals("9.5 A1B8", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1B8", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2651,7 +2651,7 @@ public class PrismUiTest {
 
         // 3) OverrideService AES-256-CBC + HMAC-SHA256 + replay + tamper + enabled toggle
         OverrideService.resetReplayForTest();
-        OverrideService.DerivedKey dk = OverrideService.deriveKey("sp:test_user_95a1a4");
+        OverrideService.DerivedKey dk = OverrideService.deriveKey("sp:test_user_95a1a4", "ABCD-EFGH-JKLM");
         assertNotNull(dk);
         java.util.Map<String, OverrideService.DerivedKey> keyMap = new java.util.HashMap<>();
         keyMap.put(dk.tag, dk);
@@ -2691,6 +2691,123 @@ public class PrismUiTest {
         MainActivity.prefs(a).edit().putBoolean(OverrideService.PREF_ENABLED, false).commit();
         assertTrue("OverrideService disabled when pref is false", !OverrideService.enabled(a));
         MainActivity.prefs(a).edit().remove(OverrideService.PREF_ENABLED).commit();
+    }
+
+    @Test public void securityRemediationOverrideAndArtwork() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        // 1) passkey enforcement + opt-in default
+        assertEquals(null, OverrideService.deriveKey("sp:user", ""));
+        assertEquals(null, OverrideService.deriveKey("sp:user", "12345"));
+        assertEquals(null, OverrideService.deriveKey("sp:user", null));
+        MainActivity.prefs(app).edit().clear().commit();
+        assertTrue("Override is opt-in", !OverrideService.enabled(app));
+        MainActivity.prefs(app).edit().putBoolean(OverrideService.PREF_ENABLED, true).commit();
+        assertTrue(!OverrideService.hasValidPasskey(app));
+        OverrideService.syncConfig(app);
+        Thread.sleep(150);
+        idle(32);
+        assertTrue("Override must not start without a passkey", !OverrideService.isRunning());
+        OverrideService.setPasskey(app, "ABCD-EFGH-JKLM");
+        assertTrue(OverrideService.hasValidPasskey(app));
+        assertTrue("Passkey is stored encrypted", !"ABCD-EFGH-JKLM".equals(MainActivity.prefs(app).getString(OverrideService.PREF_PASSKEY, "")));
+        assertTrue(OverrideService.generateRandomPasskey().matches("[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}"));
+
+        // 2) deterministic cross-platform test vector + key isolation
+        OverrideService.DerivedKey a = OverrideService.deriveKey("sp:test_user", "ABCD-EFGH-JKLM");
+        assertNotNull(a);
+        assertEquals("9be6cffd2be68e9a", a.tag);
+        OverrideService.DerivedKey b = OverrideService.deriveKey("sp:test_user", "WXYZ-2345-6789");
+        assertTrue(!a.tag.equals(b.tag));
+        assertTrue(!java.util.Arrays.equals(a.encKey, b.encKey));
+        java.util.Map<String, OverrideService.DerivedKey> mapA = new java.util.HashMap<>();
+        mapA.put(a.tag, a);
+        java.util.Map<String, OverrideService.DerivedKey> mapB = new java.util.HashMap<>();
+        mapB.put(b.tag, b);
+        OverrideService.resetReplayForTest();
+        String env = OverrideService.encryptEnvelope(a, new org.json.JSONObject().put("cmd", "x").put("ts", System.currentTimeMillis()).put("nonce", "aabbccddeeff0011"));
+        assertEquals(null, OverrideService.decryptEnvelope(env, mapB, null));
+
+        // 3) encrypted beacon round trip
+        org.json.JSONObject inner = new org.json.JSONObject().put("id", "pc-1").put("name", "Secret Laptop").put("title", "Secret Song")
+                .put("artist", "Secret Artist").put("port", 48393);
+        String beacon = OverrideService.encryptBeacon(a, inner);
+        // written out so the wire format can be checked by an independent implementation
+        java.io.File wireDir = new java.io.File(System.getProperty("prism.output"));
+        wireDir.mkdirs();
+        java.nio.file.Files.write(new java.io.File(wireDir, "override_wire.json").toPath(),
+                ("{\"beacon\":" + beacon + ",\"probe\":" + OverrideService.buildProbe(a) + ",\"envelope\":" + env + "}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(!beacon.contains("Secret"));
+        assertTrue(!beacon.contains("pc-1"));
+        OverrideService.DerivedKey[] used = new OverrideService.DerivedKey[1];
+        org.json.JSONObject got = OverrideService.decryptBeacon(beacon, mapA, used);
+        assertNotNull(got);
+        assertEquals("Secret Laptop", got.optString("name"));
+        assertEquals(a.tag, used[0].tag);
+        assertEquals(null, OverrideService.decryptBeacon(beacon, mapA, used));            // replay
+        assertEquals(null, OverrideService.decryptBeacon(OverrideService.encryptBeacon(a, new org.json.JSONObject()), mapB, used)); // wrong key
+        // stale timestamp
+        org.json.JSONObject staleInner = new org.json.JSONObject();
+        String staleBeacon;
+        long realNow = System.currentTimeMillis();
+        org.json.JSONObject env2 = new org.json.JSONObject(OverrideService.encryptBeacon(a, staleInner));
+        env2.put("mac", "AAAA" + env2.optString("mac").substring(4));
+        assertEquals(null, OverrideService.decryptBeacon(env2.toString(), mapA, used)); // tampered MAC
+        // probes need a valid MAC
+        org.json.JSONObject probe = new org.json.JSONObject(OverrideService.buildProbe(a));
+        assertTrue(OverrideService.verifyProbe(probe, mapA));
+        assertTrue(!OverrideService.verifyProbe(probe, mapB));
+        probe.put("mac", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+        assertTrue(!OverrideService.verifyProbe(probe, mapA));
+
+        // 4) artwork allowlist
+        assertEquals("", OverrideService.sanitizeRemoteArtUrl("file:///data/data/com.oneuibook.prism/shared_prefs/x.xml"));
+        assertEquals("", OverrideService.sanitizeRemoteArtUrl("content://media/external/audio/albumart/1"));
+        assertEquals("", OverrideService.sanitizeRemoteArtUrl("http://192.168.1.1/a.png"));
+        assertEquals("", OverrideService.sanitizeRemoteArtUrl("https://192.168.1.1/a.png"));
+        assertEquals("", OverrideService.sanitizeRemoteArtUrl("https://evil.example.com/track.png"));
+        assertEquals("", OverrideService.sanitizeRemoteArtUrl("https://i.scdn.co.evil.com/x.png"));
+        assertEquals("https://i.scdn.co/image/ab67616d0000b273", OverrideService.sanitizeRemoteArtUrl("https://i.scdn.co/image/ab67616d0000b273"));
+        assertEquals("https://i.ytimg.com/vi/abc/hq.jpg", OverrideService.sanitizeRemoteArtUrl("https://i.ytimg.com/vi/abc/hq.jpg"));
+        assertEquals(BleOverride.PROTO_VER, (byte) 0x02);
+        MainActivity.prefs(app).edit().clear().commit();
+        OverrideService.stop();
+    }
+
+    @Test public void securityRemediationWidgetAndUpdater() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        android.content.pm.PackageInfo pi = app.getPackageManager().getPackageInfo(app.getPackageName(),
+                android.content.pm.PackageManager.GET_RECEIVERS | android.content.pm.PackageManager.GET_PROVIDERS);
+        boolean sawProvider = false, sawAction = false;
+        for (android.content.pm.ActivityInfo ri : pi.receivers) {
+            if (ri.name.endsWith("PrismWidget$ActionReceiver")) { sawAction = true; assertTrue(!ri.exported); }
+        }
+        if (pi.providers != null) for (android.content.pm.ProviderInfo p : pi.providers) {
+            if (p.name.endsWith("UpdateProvider")) { sawProvider = true; assertTrue(!p.exported); assertTrue(p.grantUriPermissions); }
+        }
+        assertTrue("widget actions run in a non-exported receiver", sawAction);
+        assertTrue("update APK provider is not exported", sawProvider);
+        // the exported widget provider no longer answers transport actions
+        android.content.Intent probe = new android.content.Intent(PrismWidget.ACTION_TOGGLE).setClass(app, PrismWidget.class);
+        java.util.List<android.content.pm.ResolveInfo> ri = app.getPackageManager().queryBroadcastReceivers(
+                new android.content.Intent(PrismWidget.ACTION_TOGGLE), 0);
+        assertTrue("no public receiver for widget transport actions", ri == null || ri.isEmpty());
+        // transport buttons still reach Player through the internal receiver
+        Player.track = null;
+        new PrismWidget.ActionReceiver().onReceive(app, new android.content.Intent(PrismWidget.ACTION_NEXT));
+        // update files only from cache/updates, read-only
+        java.io.File dir = new java.io.File(app.getCacheDir(), "updates");
+        dir.mkdirs();
+        java.io.File apk = new java.io.File(dir, "Prism-update.apk");
+        java.nio.file.Files.write(apk.toPath(), new byte[]{1, 2, 3});
+        UpdateProvider prov = new UpdateProvider();
+        android.content.pm.ProviderInfo info = new android.content.pm.ProviderInfo();
+        info.authority = UpdateProvider.AUTHORITY;
+        prov.attachInfo(app, info);
+        try (android.os.ParcelFileDescriptor pfd = prov.openFile(UpdateProvider.uriFor("Prism-update.apk"), "r")) { assertNotNull(pfd); }
+        try { prov.openFile(UpdateProvider.uriFor("Prism-update.apk"), "rw"); org.junit.Assert.fail(); } catch (SecurityException expected) {}
+        try { prov.openFile(android.net.Uri.parse("content://" + UpdateProvider.AUTHORITY + "/updates/..%2Fshared_prefs%2Fx.apk"), "r"); org.junit.Assert.fail(); } catch (java.io.FileNotFoundException expected) {}
+        assertTrue(!Updater.isTrustedReleaseUrl("https://github.com.evil.com/Bundelldebug/prism-music-android/x.apk"));
+        apk.delete();
     }
 
     @Test
@@ -2790,9 +2907,9 @@ public class PrismUiTest {
         MainActivity a = ctrl.get();
         idle(150);
 
-        // 1) Version bumped to 9.5 A1B2
-        assertEquals("9.5 A1B2", MainActivity.VERSION);
-        assertEquals("9.5 A1B2", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        // 1) Version bumped to 9.5 A1B7
+        assertEquals("9.5 A1B7", MainActivity.VERSION);
+        assertEquals("9.5 A1B7", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -2887,7 +3004,9 @@ public class PrismUiTest {
         OverrideService.setBgOpenEnabled(a, false);
         assertTrue("OverrideService bgOpenEnabled persisted false", !OverrideService.bgOpenEnabled(a));
 
-        // 4) Remote active-peer rotating CD cover pill toggle in Dock
+        // 4) Remote active-peer rotating CD cover pill toggle in Dock (Override is opt-in since A1B3)
+        MainActivity.prefs(a).edit().putBoolean(OverrideService.PREF_ENABLED, true).commit();
+        OverrideService.setPasskey(a, "ABCD-EFGH-JKLM");
         OverrideService.clearPeersForTest();
         Player.playing = false;
         OverrideService.Peer remotePeer = new OverrideService.Peer();
@@ -2976,8 +3095,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1B2", MainActivity.VERSION);
-        assertEquals("9.5 A1B3", Updater.nextVersion(MainActivity.VERSION));
+        assertEquals("9.5 A1B7", MainActivity.VERSION);
+        assertEquals("9.5 A1B8", Updater.nextVersion(MainActivity.VERSION));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -3060,7 +3179,7 @@ public class PrismUiTest {
 
         // 5) BLE Wake Mfg payload + Encrypted GATT chunk split/reassembly roundtrip
         OverrideService.resetReplayForTest();
-        OverrideService.DerivedKey bdk = OverrideService.deriveKey("sp:ble_test_user");
+        OverrideService.DerivedKey bdk = OverrideService.deriveKey("sp:ble_test_user", "ABCD-EFGH-JKLM");
         assertNotNull(bdk);
         byte[] mfg = BleOverride.encodeMfgPayload(bdk.tag, "an-ble-01", true, true, true, "foldable");
         BleOverride.MfgInfo minfo = BleOverride.decodeMfgPayload(mfg);
@@ -3096,6 +3215,7 @@ public class PrismUiTest {
         // 6) Headless background Override keeps running on Activity finish & SpotifyWeb.whenReady accepts timeout callback
         OverrideService.attachBackgroundListener(app);
         MainActivity.prefs(app).edit().putBoolean(OverrideService.PREF_ENABLED, true).putString("user_id", "ble_test_user").commit();
+        OverrideService.setPasskey(app, "ABCD-EFGH-JKLM");
         SecureVault.put(MainActivity.prefs(app), "refresh_token", "ref_test_tok");
         Spotify.init(MainActivity.prefs(app));
         OverrideService.syncConfig(app);
@@ -3109,5 +3229,357 @@ public class PrismUiTest {
         idle(150);
         assertTrue("Finishing Activity does not stop OverrideService when enabled", OverrideService.isRunning());
         OverrideService.stop();
+    }
+
+    @Test public void eStyleGoogleAi() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.READ_MEDIA_AUDIO);
+        MainActivity.prefs(app).edit().putString("source", "local").putString("player_style", "google").commit();
+        for (String mode : new String[]{"notnight", "night"}) {
+            String tag = mode.equals("night") ? "dark" : "light";
+            ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-" + mode + "-xxhdpi");
+            MainActivity a = c.get();
+            assertTrue("E style active", Ui.eStyle && Ui.gStyle);
+            for (int i = 0; i < 150 && !LocalMusic.loaded; i++) { Thread.sleep(20); idle(20); }
+            LocalMusic.app = app;
+            LocalMusic.songs.clear();
+            String[] names = {"Supernova", "Hype Boy", "Shape of You", "Armageddon"};
+            for (int i = 0; i < names.length; i++) {
+                Player.Track t = new Player.Track();
+                t.id = "local:e" + i; t.uri = "content://media/external/audio/media/7" + i; t.name = names[i]; t.artist = "Prism Band";
+                t.album = "Glass " + i; t.albumId = 30 + i; t.albumUri = "lalbum:" + (30 + i); t.artistUri = "lartist:Prism Band";
+                t.trackNo = 1; t.added = 100 + i; t.duration = 200000;
+                LocalMusic.setArt(t);
+                LocalMusic.songs.add(t);
+            }
+            LocalMusic.loaded = true;
+            a.reloadAll(); idle(900);
+            shot(a, "e1_home_" + tag);
+            fakeTrack(); idle(700);
+            shot(a, "e2_home_playing_" + tag);
+            a.np.applyStyle(); a.np.open(); idle(1500);
+            shot(a, "e3_player_" + tag);
+            // the device-search drop over the light/dark player must stay readable
+            java.lang.reflect.Field dock = NowPlaying.class.getDeclaredField("ovDockP");
+            dock.setAccessible(true);
+            dock.setFloat(a.np, 1f);
+            a.np.invalidate(); idle(100);
+            shot(a, "e3b_override_" + tag);
+            dock.setFloat(a.np, 0f);
+            a.np.invalidate(); idle(100);
+            a.np.close(); idle(900);
+            // expressive toolbar in motion, and folded into the minimised row
+            a.dock.select(2, true); idle(80);
+            shot(a, "e8_tab_mid_" + tag);
+            a.dock.select(0, true); idle(700);
+            a.dock.setCollapsed(true); idle(900);
+            shot(a, "e9_collapsed_" + tag);
+            a.dock.setCollapsed(false); idle(900);
+            a.onTab(3, false); idle(700);
+            shot(a, "e4_settings_" + tag);
+            // M3 Expressive motion: shared-axis push / pop and the menu container transform
+            a.push(new Settings.AppearancePage(a));
+            captureAnim(a, "e_page_push_" + tag, 24, 24);
+            idle(700);
+            shot(a, "e10_page_" + tag);
+            a.pop(); idle(800);
+            shot(a, "e11_popped_" + tag);
+            a.onTab(0, false);
+            captureAnim(a, "e_tab_switch_" + tag, 20, 24);
+            idle(700);
+            a.onHeaderButton(Icons.QUEUE, a.header.pillInRoot());
+            captureAnim(a, "e_menu_open_" + tag, 24, 24);
+            idle(900);
+            shot(a, "e12_menu_" + tag);
+            GlassMenu.dismissAny(a.root); idle(900);
+            shot(a, "e13_menu_closed_" + tag);
+            a.onTab(3, false); idle(700);
+            a.onSearch(); idle(900);
+            shot(a, "e5_search_" + tag);
+            Widgets.Spinner sp = new Widgets.Spinner(a);
+            android.widget.FrameLayout over = new android.widget.FrameLayout(a);
+            over.setBackgroundColor(Ui.bg());
+            android.widget.LinearLayout col = new android.widget.LinearLayout(a);
+            col.setOrientation(android.widget.LinearLayout.VERTICAL);
+            col.addView(Pages.greetingHeader(a, a.getString(R.string.greet_evening)));
+            col.addView(sp, new android.widget.LinearLayout.LayoutParams(-1, Ui.dp(80)));
+            over.addView(col, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            a.root.addView(over, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            idle(500);
+            shot(a, "e6_parts_" + tag);
+            a.root.removeView(over);
+            if (mode.equals("night")) {
+                float[] times = {0.35f, 0.80f, 1.15f, 1.60f, 2.00f};
+                for (int i = 0; i < times.length; i++) {
+                    AiStyle.Intro in = new AiStyle.Intro(a);
+                    in.testTime = times[i];
+                    a.root.addView(in, new android.widget.FrameLayout.LayoutParams(-1, -1));
+                    idle(64);
+                    shot(a, "e7_intro_" + i);
+                    a.root.removeView(in);
+                }
+            }
+            c.pause().stop().destroy();
+        }
+        MainActivity.prefs(app).edit().remove("player_style").remove("source").commit();
+        Ui.eStyle = false; Ui.gStyle = false;
+    }
+
+    @Test public void eStyleWideFoldableAndBlockedRegion() throws Exception {
+        // the exact shape music.youtube.com answers with in a region that is Premium-only
+        org.json.JSONObject blocked = new org.json.JSONObject("{\"responseContext\":{\"serviceTrackingParams\":[{\"service\":\"GFEEDBACK\",\"params\":[{\"key\":\"logged_in\",\"value\":\"0\"}]}]},"
+                + "\"contents\":{\"singleColumnBrowseResultsRenderer\":{\"tabs\":[{\"tabRenderer\":{\"content\":{\"sectionListRenderer\":{\"contents\":[{\"itemSectionRenderer\":{\"contents\":[{\"messageRenderer\":"
+                + "{\"text\":{\"runs\":[{\"text\":\"현재 위치한 지역에서는 YouTube Music이 Premium 회원에게만 제공됩니다.\"}]},\"icon\":{\"iconType\":\"MUSIC_UNAVAILABLE\"}}}]}}]}}}}]}}}");
+        String why = YtmVpn.extractGeoBlockReason(blocked);
+        assertTrue("region block recognised: " + why, why.contains("Premium") && YtmVpn.isKoreaIpBlockedMessage(why));
+        assertTrue("signed-out answer recognised", YouTubeMusic.answeredSignedOut(blocked));
+        assertEquals("", YtmVpn.extractGeoBlockReason(new org.json.JSONObject("{\"contents\":{}}")));
+
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.READ_MEDIA_AUDIO);
+        MainActivity.prefs(app).edit().putString("source", "local").putString("player_style", "google").commit();
+        for (String q : new String[]{"ko-w884dp-h670dp-notnight-xhdpi", "ko-w1280dp-h800dp-night-mdpi"}) {
+            String tag = q.contains("884") ? "fold" : "tablet";
+            ActivityController<MainActivity> c = launch(q);
+            MainActivity a = c.get();
+            for (int i = 0; i < 150 && !LocalMusic.loaded; i++) { Thread.sleep(20); idle(20); }
+            fakeTrack(); idle(900);
+            shot(a, "f1_home_" + tag);
+            a.currentPage().scroll.scrollTo(0, Ui.dp(120)); idle(300);
+            shot(a, "f2_scrolled_" + tag);
+            a.onTab(3, false); idle(900);
+            shot(a, "f3_settings_" + tag);
+            a.onTab(0, false); idle(500);
+            a.np.applyStyle(); a.np.open(); idle(1500);
+            shot(a, "f4_player_" + tag);
+            a.np.close(); idle(900);
+            a.onSearch(); idle(900);
+            shot(a, "f5_search_" + tag);
+            c.pause().stop().destroy();
+        }
+        MainActivity.prefs(app).edit().remove("player_style").remove("source").commit();
+        Ui.eStyle = false; Ui.gStyle = false;
+    }
+    @Test public void googleGradientsPillMotionAndPower() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        // hidden app: beacons spread out but stay inside the 35s offline cutoff
+        assertEquals(0L, OverrideService.beaconSpacing(true, true));
+        assertEquals(OverrideService.BEACON_BACKGROUND_MS, OverrideService.beaconSpacing(false, true));
+        assertTrue(OverrideService.beaconSpacing(false, false) * 2 > OverrideService.beaconSpacing(false, true));
+        assertTrue(OverrideService.beaconSpacing(false, false) < 35_000L / 2 + 1_000L);
+        for (String style : new String[]{"google", "a"}) {
+            MainActivity.prefs(app).edit().clear().putString("source", "local").putString("player_style", style).commit();
+            ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-night-xxhdpi");
+            MainActivity a = c.get();
+            fakeTrack(); idle(900);
+            String tag = style.equals("google") ? "e" : "a";
+            shot(a, "h1_pill_" + tag);
+            android.graphics.RectF m = a.dock.miniRect();
+            for (int button = 0; button < 2; button++) {
+                float x = m.right - Ui.dpf(14) - Ui.dpf(40) * (button == 0 ? 0.5f : 1.5f), y = m.centerY();
+                boolean was = Player.playing;
+                android.view.MotionEvent d = android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_DOWN, x, y, 0);
+                assertTrue(a.dock.onTouchEvent(d)); d.recycle();
+                idle(120);
+                shot(a, "h2_press" + button + "_" + tag);
+                android.view.MotionEvent u = android.view.MotionEvent.obtain(0, 130, android.view.MotionEvent.ACTION_UP, x, y, 0);
+                a.dock.onTouchEvent(u); u.recycle();
+                idle(150);
+                java.lang.reflect.Field tf = Dock.class.getDeclaredField("taps");
+                tf.setAccessible(true);
+                GFx.Tap tap = ((GFx.Tap[]) tf.get(a.dock))[button == 0 ? 3 : 2];
+                assertTrue("tap was fired: " + tap.burst, tap.burst > 0f);
+                // freeze the burst and the advancing glyph mid way for the picture
+                idle(900);
+                tap.burst = 0.34f; tap.skip = 0.45f; a.dock.invalidate(); idle(16);
+                shot(a, "h3_burst" + button + "_" + tag);
+                tap.burst = 1f; tap.skip = 0f;
+                idle(900);
+                assertEquals(1f, tap.burst, 0.001f);
+                if (button == 1) assertTrue("play button toggled", was != Player.playing);
+            }
+            shot(a, "h4_after_" + tag);
+            if (style.equals("google")) {
+                a.onTab(2, false); idle(900);
+                shot(a, "h5_tab_library");
+            }
+            c.pause().stop().destroy();
+            Player.track = null; Player.playing = false;
+        }
+        MainActivity.prefs(app).edit().clear().commit();
+        Ui.eStyle = false; Ui.gStyle = false;
+    }
+
+    @Test public void androidMainColourAndFoldedBarMorph() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        // the cover melts from a square into the cookie: halfway sits between the two
+        AiBar bar = new AiBar(new android.view.View(app));
+        android.graphics.RectF art = new android.graphics.RectF(0, 0, 300, 300);
+        Energy.testClock = 0f;
+        // reach along the diagonal: the square goes far into the corner, the cookie does not, halfway is in between
+        float[] reach = new float[3];
+        for (int i = 0; i < 3; i++) {
+            android.graphics.Path p = bar.coverShape(art, i / 2f);
+            android.graphics.Region reg = new android.graphics.Region();
+            reg.setPath(p, new android.graphics.Region(-20, -20, 320, 320));
+            float d = 100f;
+            while (d < 230f && reg.contains(Math.round(150 + d * 0.7071f), Math.round(150 + d * 0.7071f))) d += 1f;
+            reach[i] = d;
+        }
+        assertTrue("morph runs between the shapes: " + reach[0] + " " + reach[1] + " " + reach[2],
+                reach[0] > reach[1] + 8f && reach[1] > reach[2] + 8f);
+        Energy.testClock = -1f;
+        for (String key : new String[]{"google", "pink", "green"}) {
+            MainActivity.prefs(app).edit().clear().putString("source", "local").putString("player_style", "google")
+                    .putString("e_color", key).commit();
+            ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-night-xxhdpi");
+            MainActivity a = c.get();
+            assertEquals(!"google".equals(key), GFx.oneColour());
+            if (key.equals("pink")) assertEquals(0xFFF2478F, GFx.base(GFx.GREEN));
+            else if (key.equals("google")) assertEquals(0xFF00AF57, GFx.base(GFx.GREEN));
+            fakeTrack(); idle(900);
+            shot(a, "m1_pill_" + key);
+            java.lang.reflect.Field pk = Dock.class.getDeclaredField("playK");
+            pk.setAccessible(true);
+            Player.playing = false;
+            java.lang.reflect.Method st = Dock.class.getDeclaredMethod("syncTransport");
+            st.setAccessible(true);
+            st.invoke(a.dock); idle(900);
+            assertEquals(0f, pk.getFloat(a.dock), 0.001f);
+            shot(a, "m2_paused_" + key);
+            // frozen half way for the picture
+            pk.setFloat(a.dock, 0.5f); a.dock.invalidate(); idle(16);
+            shot(a, "m3_half_" + key);
+            pk.setFloat(a.dock, 0f);
+            a.onTab(1, false); idle(900);
+            shot(a, "m4_explore_" + key);
+            a.push(new Settings.AppearancePage(a)); idle(900);
+            shot(a, "m5_settings_" + key);
+            android.view.View cell = a.root.findViewWithTag("ecolor:teal");
+            assertNotNull(cell);
+            cell.performClick(); idle(900);
+            assertEquals("teal", MainActivity.prefs(a).getString("e_color", null));
+            assertEquals(0xFF00A39B, GFx.base(GFx.BLUE));
+            shot(a, "m6_after_teal_" + key);
+            c.pause().stop().destroy();
+            Player.track = null; Player.playing = false;
+        }
+        MainActivity.prefs(app).edit().clear().commit();
+        Ui.eStyle = false; Ui.gStyle = false;
+        GFx.apply(app);
+        assertEquals(0xFF3186FF, AiStyle.BLUE);
+    }
+
+    @Test public void androidStyleControlsAndOverrideFixes() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        MainActivity.prefs(app).edit().clear().putString("source", "local").putString("player_style", "google").commit();
+        assertEquals("안드로이드 스타일", app.createConfigurationContext(koConfig(app)).getString(R.string.player_style_google));
+        for (String mode : new String[]{"notnight", "night"}) {
+            String tag = mode.equals("night") ? "dark" : "light";
+            ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-" + mode + "-xxhdpi");
+            MainActivity a = c.get();
+            android.widget.FrameLayout over = new android.widget.FrameLayout(a);
+            over.setBackgroundColor(Ui.bg());
+            android.widget.LinearLayout col = new android.widget.LinearLayout(a);
+            col.setOrientation(android.widget.LinearLayout.VERTICAL);
+            col.setPadding(0, Ui.dp(40), 0, 0);
+            Widgets.Group g = new Widgets.Group(a, "재생");
+            android.widget.LinearLayout on = (android.widget.LinearLayout) g.row(Icons.RECAP, Ui.ACCENT, "리캡", null, true, v -> {});
+            android.widget.LinearLayout sw = (android.widget.LinearLayout) g.row(Icons.NOTE, Ui.ACCENT, "켜짐 스위치", null, false, v -> {});
+            sw.addView(new Widgets.Toggle(a, true));
+            android.widget.LinearLayout sw2 = (android.widget.LinearLayout) g.row(Icons.QUEUE, Ui.ACCENT, "꺼짐 스위치", null, false, v -> {});
+            sw2.addView(new Widgets.Toggle(a, false));
+            g.option("선택된 항목", true, v -> {});
+            col.addView(g, Widgets.MW);
+            col.addView(Widgets.section(a, "추천"));
+            col.addView(new Widgets.Chips(a, new String[]{"전체", "K-Pop", "J-Pop", "힙합"}, i -> {}), Widgets.MW);
+            android.widget.LinearLayout.LayoutParams sl = new android.widget.LinearLayout.LayoutParams(-1, -2);
+            sl.topMargin = Ui.dp(14);
+            col.addView(new Widgets.GlassSlider(a, 0.62f, 0), sl);
+            android.widget.LinearLayout pills = new android.widget.LinearLayout(a);
+            pills.setPadding(Ui.dp(18), Ui.dp(8), Ui.dp(18), 0);
+            pills.addView(Pages.DetailPage.pillButton(a, Icons.PLAY_SMALL, "재생", true, v -> {}), new android.widget.LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
+            android.widget.LinearLayout.LayoutParams p2 = new android.widget.LinearLayout.LayoutParams(0, Ui.dp(48), 1f);
+            p2.leftMargin = Ui.dp(10);
+            pills.addView(Pages.DetailPage.pillButton(a, Icons.QUEUE, "담기", false, v -> {}), p2);
+            col.addView(pills, Widgets.MW);
+            col.addView(Widgets.messageCard(a, Icons.PROFILE, "계정을 연결하세요", "연결", v -> {}));
+            over.addView(col, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            a.root.addView(over, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            idle(700);
+            shot(a, "g1_controls_" + tag);
+            on.setPressed(true); idle(300);
+            shot(a, "g2_pressed_" + tag);
+            on.setPressed(false);
+            a.root.removeView(over);
+            a.onTab(2, false); idle(900);
+            shot(a, "g3_library_" + tag);
+            a.onTab(0, false); idle(500);
+
+            if (mode.equals("night")) {
+                // another device's CD pill is not playback here: scrolling must not fold the bar for it
+                MainActivity.prefs(a).edit().putBoolean(OverrideService.PREF_ENABLED, true).commit();
+                OverrideService.setPasskey(a, "ABCD-EFGH-JKLM");
+                OverrideService.clearPeersForTest();
+                Player.playing = false;
+                OverrideService.Peer peer = new OverrideService.Peer();
+                peer.id = "remote-b5"; peer.name = "PC"; peer.platform = "windows"; peer.formFactor = "pc";
+                peer.playing = true; peer.streamable = true; peer.source = "spotify";
+                peer.trackId = "sp:x"; peer.trackTitle = "Supernova"; peer.trackArtist = "aespa";
+                peer.lastSeenMs = System.currentTimeMillis();
+                OverrideService.upsertPeerForTest(peer);
+                idle(500);
+                assertNotNull(a.dock.remoteCdPeer);
+                a.dock.setCollapsed(true); idle(900);
+                assertEquals("bar stays expanded while only a remote CD is shown", 0f, a.dock.collapse, 0.001f);
+                shot(a, "g4_cd_scrolled");
+                OverrideService.clearPeersForTest();
+                idle(500);
+
+                // an inline pull is answered with the song itself, so nothing has to connect back
+                OverrideService.DerivedKey dk = OverrideService.deriveKey("sp:test_user", "ABCD-EFGH-JKLM");
+                java.lang.reflect.Field keys = OverrideService.class.getDeclaredField("KEYS_BY_TAG");
+                keys.setAccessible(true);
+                @SuppressWarnings("unchecked")
+                java.util.Map<String, OverrideService.DerivedKey> map = (java.util.Map<String, OverrideService.DerivedKey>) keys.get(null);
+                map.put(dk.tag, dk);
+                java.lang.reflect.Field en = OverrideService.class.getDeclaredField("enabled");
+                en.setAccessible(true);
+                en.setBoolean(null, true);
+                fakeTrack(); idle(400);
+                OverrideService.resetReplayForTest();
+                String pull = OverrideService.encryptEnvelope(dk, new org.json.JSONObject().put("cmd", "pull_override")
+                        .put("inline", true).put("senderName", "PC").put("ts", System.currentTimeMillis()).put("nonce", "0011223344556677aa"));
+                String reply = OverrideService.handleExternalEnvelope(pull, "");
+                org.json.JSONObject got = OverrideService.decryptEnvelope(reply, map, null);
+                assertTrue("reply is ok", got.optBoolean("ok"));
+                assertEquals("Supernova Love", got.getJSONObject("track").optString("name"));
+                assertTrue(got.optLong("positionMs") >= 61000);
+                idle(600);
+                assertTrue("the pulled device stops", !Player.playingLocally());
+
+                // the same handoff arriving twice (socket, then launch intent) plays once
+                org.json.JSONObject handoff = new org.json.JSONObject().put("source", "spotify").put("nonce", "feedfacefeedface")
+                        .put("senderName", "PC").put("track", got.getJSONObject("track")).put("positionMs", 1000).put("playing", false)
+                        .put("rxMs", System.currentTimeMillis());
+                Player.handleIncomingOverride(a, handoff); idle(300);
+                assertNotNull(Player.track);
+                Player.track = null;
+                Player.handleIncomingOverride(a, handoff); idle(300);
+                assertEquals("a repeated handoff is ignored", null, Player.track);
+                map.clear();
+                en.setBoolean(null, false);
+            }
+            c.pause().stop().destroy();
+        }
+        MainActivity.prefs(app).edit().clear().commit();
+        OverrideService.stop();
+        Ui.eStyle = false; Ui.gStyle = false;
+    }
+
+    private static android.content.res.Configuration koConfig(android.content.Context c) {
+        android.content.res.Configuration cf = new android.content.res.Configuration(c.getResources().getConfiguration());
+        cf.setLocale(java.util.Locale.KOREAN);
+        return cf;
     }
 }

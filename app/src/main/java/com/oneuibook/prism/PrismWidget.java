@@ -40,10 +40,18 @@ public final class PrismWidget extends AppWidgetProvider {
         }
     }
 
-    @Override public void onReceive(Context context, Intent intent) {
-        super.onReceive(context, intent);
-        if (intent == null || intent.getAction() == null) return;
-        String act = intent.getAction();
+    /**
+     * Transport actions live in a NON-exported receiver: the widget provider itself must stay exported for the launcher, so
+     * an explicit intent from any other app would otherwise reach these handlers. PendingIntents below come from Prism's own UID.
+     */
+    public static final class ActionReceiver extends android.content.BroadcastReceiver {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null || intent.getAction() == null) return;
+            handleAction(context, intent.getAction());
+        }
+    }
+
+    static void handleAction(Context context, String act) {
         if (ACTION_TOGGLE.equals(act)) {
             if (Player.track != null || Player.hasDevice) Player.toggle();
             else openMain(context);
@@ -230,7 +238,7 @@ public final class PrismWidget extends AppWidgetProvider {
     }
 
     private static PendingIntent actionIntent(Context c, int req, String action) {
-        Intent i = new Intent(c, PrismWidget.class).setAction(action);
+        Intent i = new Intent(c, ActionReceiver.class).setAction(action);
         return PendingIntent.getBroadcast(c, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 

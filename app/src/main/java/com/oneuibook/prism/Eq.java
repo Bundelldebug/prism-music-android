@@ -138,6 +138,7 @@ final class Eq {
             float zero = yOf(0);
             c.drawLine(Ui.dpf(12), zero, getWidth() - Ui.dpf(12), zero, mid);
             for (int i = 0; i < FREQ.length; i++) {
+                if (Ui.eStyle) fill.setShader(GFx.shader(i, 0, top(), Ui.dpf(5), bottom()));
                 float x = colX(i), g = gain(getContext(), i), y = yOf(g);
                 float tw = Ui.dpf(5);
                 r.set(x - tw / 2, top(), x + tw / 2, bottom());

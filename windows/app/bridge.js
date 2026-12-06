@@ -64,6 +64,7 @@
     // Appearance
     theme: 'system',        // system | light | dark
     style: 'a',             // a (glass) | g (One UI 9.5)
+    eColor: 'google',       // 안드로이드 스타일 main colour
     accent: 'red',          // fallback accent
     accentBySource: { local: 'red', spotify: 'green', ytm: 'red' },
     keepExpanded: false,
@@ -86,7 +87,7 @@
     ytmAdBlock: false,
     shrinkPaused: true,
     showTotal: false,
-    overrideEnabled: true,
+    overrideEnabled: false,
     overrideCustomHosts: '',
     overrideBgOpen: false,
     overrideBgPrompted: false,
@@ -217,13 +218,78 @@
     return bySrc[prefs.source || 'local'] || prefs.accent || 'red';
   }
 
+  // 안드로이드 스타일 main colour: the same keys and pairs as GFx.java
+  var E_COLORS = {
+    blue: ['#3186ff', '#a9a8ff'], indigo: ['#7573ff', '#b9a6ff'], pink: ['#f2478f', '#ffa8d2'], red: ['#fc413d', '#ff63a1'],
+    orange: ['#ff7a14', '#ffbe5c'], yellow: ['#ffc700', '#ffb6e8'], green: ['#00af57', '#78c9ff'], teal: ['#00a39b', '#86e3c4']
+  };
+  var E_GOOGLE_STOPS = ['#3186ff', '#8e7cff', '#fe61a0'];
+  var eStops = E_GOOGLE_STOPS;
+
+  function rgbOf(hex) {
+    var n = parseInt(String(hex).replace('#', ''), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function mixHex(a, b, t) {
+    var x = rgbOf(a), y = rgbOf(b);
+    return '#' + x.map(function (v, i) { return ('0' + Math.round(v + (y[i] - v) * t).toString(16)).slice(-2); }).join('');
+  }
+  function lumaOf(hex) { var c = rgbOf(hex); return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]; }
+  function deepOf(hex) {
+    var c = hex;
+    for (var i = 0; i < 6 && lumaOf(c) > 96; i++) c = mixHex(c, '#000000', 0.16);
+    return c;
+  }
+  function eColorPair(key) {
+    if (key === 'dynamic') {
+      var sys = /^#[0-9a-f]{6}$/i.test(appInfo.accent || '') ? appInfo.accent : null;
+      return sys ? [sys, mixHex(sys, '#ffffff', 0.45)] : null;
+    }
+    return E_COLORS[key] || null;
+  }
+
+  var eProps = [];
+  function applyEColor(root, isE, isDark) {
+    eProps.forEach(function (n) { root.style.removeProperty(n); });
+    eProps = [];
+    eStops = E_GOOGLE_STOPS;
+    var pair = isE ? eColorPair(prefs.eColor) : null;
+    if (!pair) return;
+    var b = pair[0], t = pair[1], mid = mixHex(b, t, 0.5), deep = deepOf(b);
+    var ink = lumaOf(b) > 168 ? mixHex(b, '#000000', 0.78) : '#ffffff';
+    var accent = isDark ? mixHex(b, '#ffffff', 0.14) : deep;
+    var set = {
+      '--eb': b, '--eb-t': t, '--eb-rgb': hexToRgbStr(b), '--eb-soft': hexToRgbStr(mid),
+      '--ea2-rgb': hexToRgbStr(mid), '--ea3-rgb': hexToRgbStr(t), '--eb-deep': deep, '--e-ink': ink, '--h-yellow-ink': ink,
+      '--eg1': isDark ? b : deep, '--eg2': isDark ? mid : mixHex(deep, b, 0.6), '--eg3': isDark ? t : mixHex(t, '#000000', 0.28),
+      '--primary': isDark ? mixHex(b, '#ffffff', 0.52) : deep,
+      '--primary-c': isDark ? mixHex(b, '#000000', 0.54) : mixHex(b, '#ffffff', 0.76),
+      '--on-primary-c': isDark ? mixHex(b, '#ffffff', 0.76) : mixHex(b, '#000000', 0.74),
+      '--accent': accent, '--accent-rgb': hexToRgbStr(accent)
+    };
+    ['red', 'yellow', 'green', 'indigo'].forEach(function (h) { set['--h-' + h] = b; set['--h-' + h + '-t'] = t; });
+    if (!isDark) {
+      set['--card'] = mixHex('#f4f4f6', b, 0.06);
+      set['--chip'] = mixHex('#f1f1f3', b, 0.10);
+      set['--surface-high'] = mixHex('#f1f1f3', b, 0.07);
+    }
+    Object.keys(set).forEach(function (n) {
+      root.style.setProperty(n, set[n], n.indexOf('--accent') === 0 ? 'important' : '');
+      eProps.push(n);
+    });
+    eStops = [b, mid, t];
+  }
+
   function applyThemeAndAppearance() {
     var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
     var isDark = prefs.theme === 'dark' || (prefs.theme === 'system' && sysDark);
     var accKey = activeAccentKey();
     var root = document.documentElement;
     root.setAttribute('data-theme', isDark ? 'dark' : 'light');
-    root.setAttribute('data-style', prefs.style || 'a');
+    // 안드로이드 스타일 ('e') keeps the G-style layout and repaints it (android.css)
+    var isE = prefs.style === 'e';
+    root.setAttribute('data-style', isE ? 'g' : (prefs.style || 'a'));
+    root.setAttribute('data-e', isE ? '1' : '0');
     root.setAttribute('data-accent', accKey);
     root.setAttribute('data-glass-on', prefs.glassEnabled === false ? '0' : '1');
 
@@ -240,11 +306,61 @@
       root.style.removeProperty('--accent-rgb');
     }
 
+    applyEColor(root, isE, isDark);
+
     if (window.Glass && typeof window.Glass.tune === 'function') {
-      var effStyle = prefs.glassEnabled === false ? 'g' : (prefs.style || 'a');
+      var effStyle = (prefs.glassEnabled === false || isE) ? 'g' : (prefs.style || 'a');
       window.Glass.tune(prefs.glassT, effStyle, isDark);
     }
     invoke('win.theme', { dark: isDark }).catch(function () {});
+  }
+
+  // ---- in-app update: check, download, verify and install happen in the host (Updater.cs) ----
+  var updating = false;
+  var updateStatus = function () {};
+
+  function runUpdate(status) {
+    updateStatus = status || function () {};
+    if (updating) return Promise.resolve(false);
+    updating = true;
+    updateStatus('확인하는 중…');
+    return invoke('update.check').then(function (u) {
+      if (!u.newer) { updateStatus('최신 버전이에요'); return false; }
+      if (!u.installable) {
+        updateStatus('새 버전 ' + u.latest);
+        toast('새 버전 ' + u.latest + '이 있어요. 설치 파일로 설치한 프리즘에서만 자동 업데이트돼요');
+        return false;
+      }
+      updateStatus('받는 중… 0%');
+      toast('새 버전 ' + u.latest + '을 받아 설치해요');
+      return invoke('update.install').then(function () {
+        updateStatus('설치하고 다시 시작해요');
+        return true;
+      });
+    }).then(function (done) {
+      if (!done) updating = false;
+      return done;
+    }).catch(function (e) {
+      updating = false;
+      var why = (e && e.message) || String(e || '');
+      updateStatus(/[가-힣]/.test(why) ? why : '업데이트하지 못했어요');
+      return false;
+    });
+  }
+
+  // at start-up: install a newer release right away, unless music is playing or the same one already failed to stick
+  function autoUpdate(isPlaying) {
+    if (prefs.autoUpdate === false) return;
+    invoke('update.check').then(function (u) {
+      if (!u.newer || !u.installable) return;
+      if (isPlaying() || prefs.autoUpdateTried === u.latest) {
+        toast('새 버전 ' + u.latest + '이 있어요. 설정 > 정보에서 업데이트할 수 있어요');
+        return;
+      }
+      prefs.autoUpdateTried = u.latest;
+      savePrefs();
+      runUpdate();
+    }).catch(function () {});
   }
 
   function startResize(edge) {
@@ -258,12 +374,18 @@
     }).catch(function () { return appInfo; });
   }
 
+  on('update.progress', function (pct) { updateStatus('받는 중… ' + pct + '%'); });
+  window.AppUpdate = { run: runUpdate };
+
   window.Bridge = {
     invoke: invoke, on: on, emit: emit,
     get info() { return appInfo; },
     get prefs() { return prefs; },
     initInfo: initInfo, loadPrefs: loadPrefs, savePrefs: savePrefs,
     activeAccentKey: activeAccentKey,
+    eColorPair: eColorPair,
+    autoUpdate: autoUpdate,
+    get eStops() { return eStops; },
     applyThemeAndAppearance: applyThemeAndAppearance,
     startResize: startResize,
     toast: toast, fmtTime: fmtTime, escapeHtml: escapeHtml,

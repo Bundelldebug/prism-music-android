@@ -14,6 +14,7 @@
   var remoteConnectType = '';
   var overrideRemote = null;
   var overrideHandedOff = false;
+  var pullingOverride = false;
   var overridePeers = [];
   var activeRemoteCdPeer = null;
   var overrideSnapTimer = 0;
@@ -274,12 +275,22 @@
       $('remote-cd-pill').addEventListener('click', function () {
         var pr = activeRemoteCdPeer;
         if (!pr) return;
+        if (pullingOverride) return;
+        pullingOverride = true;
         window.Bridge.toast((pr.name || '다른 기기') + '에서 재생을 가져오는 중…');
         window.Bridge.invoke('override.pull', {
           host: pr.host,
           port: pr.port,
           acctTag: pr.acctTag
+        }).then(function (resp) {
+          pullingOverride = false;
+          if (resp && resp.ok === false) throw new Error(resp.error || '가져올 곡이 없어요');
+          // current peers answer with the song itself; older ones send it back as a normal handoff
+          if (resp && resp.track) {
+            handleIncomingOverride(Object.assign({}, resp, { senderName: pr.name || resp.deviceName, playing: true }));
+          }
         }).catch(function (e) {
+          pullingOverride = false;
           window.Bridge.toast('이어받기 실패: ' + ((e && e.message) || '연결 오류'));
         });
       });
@@ -465,7 +476,7 @@
   }
 
   function pushOverrideSnapshot() {
-    var en = !window.Bridge.prefs || window.Bridge.prefs.overrideEnabled !== false;
+    var en = !!(window.Bridge.prefs && window.Bridge.prefs.overrideEnabled === true);
     if (!en) return;
     if (!currentTrack) {
       window.Bridge.invoke('override.snapshot', {
@@ -490,7 +501,7 @@
   }
 
   function syncOverrideConfig() {
-    var en = !window.Bridge.prefs || window.Bridge.prefs.overrideEnabled !== false;
+    var en = !!(window.Bridge.prefs && window.Bridge.prefs.overrideEnabled === true);
     var acc = en ? collectOverrideAccounts() : [];
     var devName = (window.Bridge.info && window.Bridge.info.machine) || 'Prism PC';
     var ch = (window.Bridge.prefs && window.Bridge.prefs.overrideCustomHosts) || '';
@@ -519,7 +530,7 @@
   }
 
   function getActiveRemotePeer() {
-    if (window.Bridge.prefs && window.Bridge.prefs.overrideEnabled === false) return null;
+    if (window.Bridge.prefs && window.Bridge.prefs.overrideEnabled !== true) return null;
     if (!Array.isArray(overridePeers) || !overridePeers.length) return null;
     for (var i = 0; i < overridePeers.length; i++) {
       var pr = overridePeers[i];
@@ -817,13 +828,26 @@
       title: o.title || o.name || 'Track',
       artist: o.artist || '',
       album: o.album || '',
-      art: o.art || '',
+      art: sanitizeRemoteArtUrl(o.art),
       duration: Number(o.duration || 0)
     };
   }
 
+  // Artwork received from another device: short https URL on a known music/artwork CDN only.
+  function sanitizeRemoteArtUrl(url) {
+    if (typeof url !== 'string' || !url || url.length > 512) return '';
+    try {
+      var u = new URL(url);
+      if (u.protocol !== 'https:' || u.username || u.password) return '';
+      var h = u.hostname.toLowerCase();
+      var ok = ['.scdn.co', '.spotifycdn.com', '.ytimg.com', '.ggpht.com', '.googleusercontent.com', '.mzstatic.com'];
+      for (var i = 0; i < ok.length; i++) if (h.endsWith(ok[i]) || h === ok[i].slice(1)) return url;
+    } catch (_) {}
+    return '';
+  }
+
   function handleIncomingOverride(msg) {
-    if (!msg || (window.Bridge.prefs && window.Bridge.prefs.overrideEnabled === false)) return;
+    if (!msg || (window.Bridge.prefs && window.Bridge.prefs.overrideEnabled !== true)) return;
     var tr = normOverrideTrack(msg.track, msg.source);
     if (!tr || (msg.source !== 'spotify' && msg.source !== 'ytm')) return;
     overrideHandedOff = false;
@@ -849,8 +873,16 @@
   }
 
   function handlePullRequest(msg) {
-    if (!msg || (window.Bridge.prefs && window.Bridge.prefs.overrideEnabled === false)) return;
+    if (!msg || (window.Bridge.prefs && window.Bridge.prefs.overrideEnabled !== true)) return;
     if (!currentTrack || (currentTrack.source !== 'spotify' && currentTrack.source !== 'ytm')) return;
+    if (msg.inline) {
+      // the other device already has the song from our reply: just stop here and show where it went
+      var who = msg.senderName || '다른 기기';
+      var icon = window.Icons.connectDeviceIcon ? window.Icons.connectDeviceIcon(who, msg.senderPlatform, msg.ff) : 'devicePhone';
+      stopLocalForOverride();
+      runOverrideSuckOut(who, icon, { cx: window.innerWidth / 2, cy: 64 }, false);
+      return;
+    }
     var pid = msg.senderId || msg.peerId || '';
     var host = msg.senderHost || msg.host || '';
     var port = Number(msg.senderPort || msg.port || 48393);
@@ -878,7 +910,7 @@
   }
 
   function handleRemoteControl(msg) {
-    if (!msg || (window.Bridge.prefs && window.Bridge.prefs.overrideEnabled === false)) return;
+    if (!msg || (window.Bridge.prefs && window.Bridge.prefs.overrideEnabled !== true)) return;
     var act = msg.action || '';
     if (act === 'pause') pause();
     else if (act === 'play') resume();
@@ -1425,6 +1457,7 @@
   function syncTransportUI() {
     if (lastUiPlaying !== !!playing) {
       lastUiPlaying = !!playing;
+      document.documentElement.setAttribute('data-playing', playing ? '1' : '0');
       var playIco = window.Icons.svg(playing ? 'pause' : 'play');
       $('mini-play').innerHTML = playIco;
       $('np-play').innerHTML = playIco;
@@ -1702,6 +1735,39 @@
 
     var isG = document.documentElement.getAttribute('data-style') === 'g';
     var f = Math.max(0, Math.min(1, frac));
+
+    if (document.documentElement.getAttribute('data-e') === '1') {
+      // 안드로이드 스타일: M3 Expressive wavy progress with a bar handle (AiBar.wavy)
+      var eDt = waveLastTs ? Math.min(0.05, (now - waveLastTs) / 1000) : 0.016;
+      waveLastTs = now;
+      waveK += (((playing && !waveDragging) ? 1 : 0) - waveK) * Math.min(1, eDt * 6.2);
+      var eL = 8, eR = w - 8, eY = h * 0.5, head = eL + (eR - eL) * f, th = 5, gap = 9;
+      var eGrad = g.createLinearGradient(eL, 0, Math.max(eL + 1, head), 0);
+      var eStops = window.Bridge.eStops;
+      eGrad.addColorStop(0, eStops[0]); eGrad.addColorStop(0.6, eStops[1]); eGrad.addColorStop(1, eStops[2]);
+      g.lineCap = 'round'; g.lineWidth = th;
+      if (head + gap < eR) {
+        g.beginPath(); g.moveTo(head + gap, eY); g.lineTo(eR, eY);
+        g.strokeStyle = 'rgba(255, 255, 255, 0.28)'; g.stroke();
+        g.beginPath(); g.arc(eR, eY, 2.4, 0, Math.PI * 2); g.fillStyle = eStops[2]; g.fill();
+      }
+      var stop = head - gap * 0.6;
+      if (stop > eL + 2) {
+        var len = 26, amp = th * 0.72 * waveK, ph = ((now - t0) / 1000) * 5.2;
+        g.beginPath();
+        for (var x = eL; ; x = Math.min(stop, x + 1.5)) {
+          var y = eY + amp * Math.min(1, (x - eL) / len) * Math.sin((x - eL) / len * Math.PI * 2 - ph);
+          if (x === eL) g.moveTo(x, y); else g.lineTo(x, y);
+          if (x >= stop) break;
+        }
+        g.strokeStyle = eGrad; g.stroke();
+      }
+      var hw = waveDragging ? 2.5 : 4.5;
+      g.beginPath(); g.roundRect(head - hw / 2, eY - 11, hw, 22, hw / 2);
+      g.fillStyle = '#ffffff'; g.fill();
+      g.restore();
+      return;
+    }
 
     if (!isG) {
       // EXACT A-Style Seekbar (NowPlaying.java:2321-2332): sleek rounded bar, thickens on hover/scrub!
@@ -2107,7 +2173,7 @@
   }
 
   function openDeviceSheet() {
-    var ovEnabled = !window.Bridge.prefs || window.Bridge.prefs.overrideEnabled !== false;
+    var ovEnabled = !!(window.Bridge.prefs && window.Bridge.prefs.overrideEnabled === true);
     if (ovEnabled) window.Bridge.invoke('override.probe').catch(function () {});
     window.Glass.sheet('출력 기기', function (body, close) {
       var list = document.createElement('div');
@@ -2625,7 +2691,7 @@
 
     wrap.addEventListener('pointerdown', function (e) {
       if (e.button !== 0 || !npOpen || !currentTrack) return;
-      var ovOn = !window.Bridge.prefs || window.Bridge.prefs.overrideEnabled !== false;
+      var ovOn = !!(window.Bridge.prefs && window.Bridge.prefs.overrideEnabled === true);
       if (!ovOn || (currentTrack.source !== 'spotify' && currentTrack.source !== 'ytm')) return;
       downX = e.clientX; downY = e.clientY;
       clearTimeout(holdTimer);
@@ -2713,4 +2779,19 @@
     get posMs() { return posMs; },
     get durMs() { return durMs; }
   };
+})();
+
+/* 재생 알약의 버튼을 누르면(마우스·키보드 클릭 모두) 한 번 튕기고 고리가 퍼진다. */
+(function () {
+  'use strict';
+  var timers = new WeakMap();
+  document.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest ? e.target.closest('#mini-player .mc-btn') : null;
+    if (!b) return;
+    clearTimeout(timers.get(b));
+    b.classList.remove('is-tap');
+    void b.offsetWidth;   // restart the animation on a quick second tap
+    b.classList.add('is-tap');
+    timers.set(b, setTimeout(function () { b.classList.remove('is-tap'); }, 620));
+  }, true);
 })();

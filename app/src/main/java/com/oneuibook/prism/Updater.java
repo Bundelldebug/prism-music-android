@@ -420,39 +420,71 @@ final class Updater {
             } catch (Exception ignored) {}
             return;
         }
-        DownloadManager dm = a.getSystemService(DownloadManager.class);
-        if (dm == null) { Toast.makeText(a, R.string.upd_failed, Toast.LENGTH_LONG).show(); return; }
-        String safeVer = r.version == null ? "latest" : r.version.replace(' ', '-').replaceAll("[^A-Za-z0-9._-]", "");
-        String name = "Prism-" + safeVer + ".apk";
-        final java.io.File destFile = new java.io.File(a.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS), name);
-        if (destFile.exists()) destFile.delete();
-        DownloadManager.Request q = new DownloadManager.Request(Uri.parse(r.apkUrl))
-                .setTitle(a.getString(R.string.app_name) + " " + (r.version == null ? safeVer : r.version))
-                .setMimeType("application/vnd.android.package-archive")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-                .setDestinationInExternalFilesDir(a, android.os.Environment.DIRECTORY_DOWNLOADS, name);
-        pending = dm.enqueue(q);
+        final Context app = a.getApplicationContext();
         Toast.makeText(a, R.string.upd_downloading, Toast.LENGTH_SHORT).show();
-        Context app = a.getApplicationContext();
-        BroadcastReceiver done = new BroadcastReceiver() {
-            @Override public void onReceive(Context c, Intent i) {
-                long id = i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
-                if (id != pending) return;
-                try { app.unregisterReceiver(this); } catch (Exception ignored) {}
-                Uri apk = dm.getUriForDownloadedFile(id);
-                if (apk == null) { Toast.makeText(app, R.string.upd_failed, Toast.LENGTH_LONG).show(); return; }
-                if (!verifyDownloadedApk(app, apk, destFile)) {
-                    try { destFile.delete(); } catch (Exception ignored) {}
-                    Toast.makeText(app, "업데이트 APK 서명 검증에 실패해 설치를 중단했습니다.", Toast.LENGTH_LONG).show();
+        new Thread(() -> {
+            java.io.File dir = new java.io.File(app.getCacheDir(), "updates");
+            java.io.File dest = new java.io.File(dir, "Prism-update.apk");
+            boolean ok = false;
+            try {
+                dir.mkdirs();
+                java.io.File[] old = dir.listFiles();
+                if (old != null) for (java.io.File o : old) o.delete();
+                // verified inside app-private storage: the file the installer reads is the file that was checked
+                ok = downloadTrusted(r.apkUrl, dest) && verifyDownloadedApk(app, null, dest);
+            } catch (Throwable ignored) {}
+            final boolean good = ok;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                if (!good) {
+                    try { dest.delete(); } catch (Exception ignored) {}
+                    Toast.makeText(app, "업데이트 APK 다운로드 또는 서명 검증에 실패해 설치를 중단했습니다.", Toast.LENGTH_LONG).show();
                     return;
                 }
                 Intent in = new Intent(Intent.ACTION_VIEW)
-                        .setDataAndType(apk, "application/vnd.android.package-archive")
+                        .setDataAndType(UpdateProvider.uriFor(dest.getName()), "application/vnd.android.package-archive")
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
                 try { app.startActivity(in); } catch (Exception e) { Toast.makeText(app, R.string.upd_failed, Toast.LENGTH_LONG).show(); }
+            });
+        }, "prism-update-dl").start();
+    }
+
+    private static final long MAX_APK_BYTES = 200L * 1024 * 1024;
+
+    /** HTTPS download that re-validates every redirect hop against the trusted GitHub hosts (max 5 hops). */
+    static boolean downloadTrusted(String url, java.io.File dest) throws Exception {
+        String cur = url;
+        for (int hop = 0; hop <= 5; hop++) {
+            if (!isTrustedReleaseUrl(cur)) return false;
+            HttpURLConnection c = (HttpURLConnection) new URL(cur).openConnection();
+            try {
+                c.setInstanceFollowRedirects(false);
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(30000);
+                int code = c.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String loc = c.getHeaderField("Location");
+                    if (loc == null || loc.isEmpty()) return false;
+                    cur = new URL(new URL(cur), loc).toString();
+                    continue;
+                }
+                if (code != 200) return false;
+                long len = c.getContentLengthLong();
+                if (len > MAX_APK_BYTES) return false;
+                long total = 0;
+                try (InputStream in = c.getInputStream(); java.io.FileOutputStream out = new java.io.FileOutputStream(dest)) {
+                    byte[] buf = new byte[32768];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        total += n;
+                        if (total > MAX_APK_BYTES) { out.close(); dest.delete(); return false; }
+                        out.write(buf, 0, n);
+                    }
+                }
+                return total > 0;
+            } finally {
+                c.disconnect();
             }
-        };
-        // the download manager is a system app, so its broadcast needs an exported receiver
-        app.registerReceiver(done, new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), Context.RECEIVER_EXPORTED);
+        }
+        return false;
     }
 }

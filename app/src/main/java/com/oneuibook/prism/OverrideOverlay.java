@@ -53,7 +53,7 @@ final class OverrideOverlay extends FrameLayout {
         card.addView(cover, new LinearLayout.LayoutParams(Ui.dp(92), Ui.dp(92)));
 
         FrameLayout badgeWrap = new FrameLayout(c);
-        badgeWrap.setBackground(Ui.round(Ui.ACCENT, 100));
+        badgeWrap.setBackground(Expressive.filled(100));
         badge = new Icons.IconView(c, Icons.OVERRIDE, 18, 0xFFFFFFFF);
         badgeWrap.addView(badge, new LayoutParams(Ui.dp(34), Ui.dp(34)));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(34), Ui.dp(34));
@@ -82,7 +82,7 @@ final class OverrideOverlay extends FrameLayout {
         this.receiving = isReceive;
         label.setText(text);
         badge.setColor(0xFFFFFFFF);
-        if (badge.getParent() instanceof View) ((View) badge.getParent()).setBackground(Ui.round(Ui.ACCENT, 100));
+        if (badge.getParent() instanceof View) ((View) badge.getParent()).setBackground(Expressive.filled(100));
         cover.setUrl(artUrl);
         setVisibility(VISIBLE);
         if (anim != null) anim.cancel();

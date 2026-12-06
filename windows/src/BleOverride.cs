@@ -18,7 +18,7 @@ namespace PrismPC
     public static class BleOverride
     {
         public const ushort ManufacturerId = 0x7052; // "Pr"
-        public const byte ProtoVer = 0x01;
+        public const byte ProtoVer = 0x02;
         public static readonly Guid ServiceUuid = new Guid("70726973-6d00-4f76-8001-000000000001");
         public static readonly Guid CharWriteUuid = new Guid("70726973-6d00-4f76-8001-000000000002");
         public static readonly Guid CharNotifyUuid = new Guid("70726973-6d00-4f76-8001-000000000003");

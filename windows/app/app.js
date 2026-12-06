@@ -742,12 +742,14 @@
     };
 
     if ($('btn-hdr-account')) $('btn-hdr-account').onclick = function (e) {
-      var isG = window.Bridge.prefs.style === 'g';
+      var cur = window.Bridge.prefs.style || 'a';
+      var nextStyle = cur === 'a' ? 'g' : (cur === 'g' ? 'e' : 'a');
+      var nextName = nextStyle === 'a' ? 'A 스타일 (리퀴드 글래스)' : (nextStyle === 'g' ? 'G 스타일 (One UI 9.5)' : '안드로이드 스타일');
       var isDark = window.Bridge.prefs.theme === 'dark';
       window.Glass.menu(e.currentTarget, [
-        { icon: 'appearance', label: isG ? 'A 스타일 (리퀴드 글래스)' : 'G 스타일 (One UI 9.5)', onClick: function () {
-          window.Bridge.prefs.style = isG ? 'a' : 'g'; window.Bridge.savePrefs(); window.Bridge.applyThemeAndAppearance();
-          window.Bridge.toast((isG ? 'A' : 'G') + ' 스타일 적용됨');
+        { icon: 'appearance', label: nextName, onClick: function () {
+          window.Bridge.prefs.style = nextStyle; window.Bridge.savePrefs(); window.Bridge.applyThemeAndAppearance();
+          window.Bridge.toast(nextName + ' 적용됨');
         } },
         { icon: 'aod', label: isDark ? '라이트 모드' : '다크 모드 (OLED)', onClick: function () {
           window.Bridge.prefs.theme = isDark ? 'light' : 'dark'; window.Bridge.savePrefs(); window.Bridge.applyThemeAndAppearance();
@@ -841,7 +843,7 @@
 
   function maybePromptOverrideBgPolicy() {
     var p = window.Bridge && window.Bridge.prefs;
-    if (!p || p.overrideEnabled === false || p.overrideBgPrompted) return;
+    if (!p || p.overrideEnabled !== true || p.overrideBgPrompted) return;
     if (navigator.webdriver || window.__PRISM_TEST__) return;
     p.overrideBgPrompted = true;
     window.Bridge.savePrefs();
@@ -915,6 +917,7 @@
       syncChromeUI();
       renderCurrent();
       maybePromptOverrideBgPolicy();
+      setTimeout(function () { window.Bridge.autoUpdate(function () { return window.Player.isPlaying; }); }, 6000);
     });
   }
 

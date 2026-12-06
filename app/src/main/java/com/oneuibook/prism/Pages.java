@@ -79,6 +79,11 @@ final class Pages {
         return l;
     }
 
+    /** The home screen's greeting: the E style opens with its own AI hero. */
+    static View greetingHeader(MainActivity m, String greeting) {
+        return Ui.eStyle ? AiStyle.hero(m, greeting) : Widgets.section(m, greeting);
+    }
+
     /** Returns true (and fills {@code into}) when local mode can't show music yet. */
     static boolean localBlocked(Page p, LinearLayout into) {
         MainActivity m = p.main;
@@ -97,7 +102,7 @@ final class Pages {
         LinearLayout c = p.content;
         if (localBlocked(p, c)) return;
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        c.addView(Widgets.section(m, m.getString(h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening))));
+        c.addView(greetingHeader(m, m.getString(h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening))));
         if (Settings.pref(m, "home_recap", true)) c.addView(recapBanner(m, 2), Widgets.MW);
         List<Widgets.Item> albums = localGroups(true);
         LinearLayout row = Widgets.rail(c, 8);
@@ -239,7 +244,7 @@ final class Pages {
             TextView t = Ui.text(main, label, 14, on ? Ui.semibold : Ui.medium, on ? 0xFFFFFFFF : Ui.text());
             t.setGravity(Gravity.CENTER);
             t.setPadding(Ui.dp(14), 0, Ui.dp(14), 0);
-            t.setBackground(Ui.round(on ? Ui.ACCENT : Ui.chip(), 100));
+            t.setBackground(Ui.eStyle ? Expressive.chip(on) : Ui.round(on ? Ui.ACCENT : Ui.chip(), 100));
             t.setOnClickListener(click);
             Ui.press(t, 0.95f);
             return t;
@@ -328,7 +333,7 @@ final class Pages {
             }
             @Override protected void onDraw(android.graphics.Canvas c) {
                 float w = getWidth(), h = getHeight();
-                if (w <= 0 || h <= 0) return;
+                if (w <= 0 || h <= 0 || Ui.eStyle) return;   // Android style: a tonal card, no glass sheen or rim
                 r.set(0, 0, w, h);
                 float rad = Ui.dpf(radDp);
                 // Base translucent glass surface (safe inside backdrop — zero RenderNode recursion!)
@@ -370,12 +375,13 @@ final class Pages {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(Ui.dp(15), Ui.dp(13), Ui.dp(15), Ui.dp(13));
         card.setElevation(Ui.dpf(Ui.dark ? 0f : 1.5f));
+        if (Ui.eStyle) card.setBackground(new AiStyle.TonalDrawable(28));
 
         FrameLayout badge = new FrameLayout(m);
         android.graphics.drawable.GradientDrawable bBg = Ui.round(Ui.alpha(Ui.ACCENT, Ui.dark ? 0.24f : 0.14f), 13);
         bBg.setStroke(Math.max(1, Ui.dp(0.75f)), Ui.alpha(Ui.ACCENT, Ui.dark ? 0.42f : 0.24f));
-        badge.setBackground(bBg);
-        badge.addView(new Icons.IconView(m, Icons.RECAP, 21, Ui.ACCENT),
+        badge.setBackground(Ui.eStyle ? new Expressive.ShapeTile(1, true) : bBg);
+        badge.addView(new Icons.IconView(m, Icons.RECAP, 21, Ui.eStyle ? 0xFFFFFFFF : Ui.ACCENT),
                 new FrameLayout.LayoutParams(Ui.dp(24), Ui.dp(24), Gravity.CENTER));
         card.addView(badge, new LinearLayout.LayoutParams(Ui.dp(42), Ui.dp(42)));
 
@@ -403,7 +409,7 @@ final class Pages {
         MainActivity m = p.main;
         LinearLayout c = p.content;
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        c.addView(Widgets.section(m, m.getString(h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening))));
+        c.addView(greetingHeader(m, m.getString(h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening))));
         if (Settings.pref(m, "home_recap", true)) c.addView(recapBanner(m, 1), Widgets.MW);
         // Show user's cross-platform Shared Playlists right on Home if created
         List<UnifiedPlaylist.Playlist> upls = UnifiedPlaylist.list(m);
@@ -440,13 +446,7 @@ final class Pages {
         YouTubeMusic.fetchHome(sections -> {
             c.removeView(sp);
             if (sections == null || sections.isEmpty()) {
-                if (YtmVpn.isKoreaIpRestriction(m, YouTubeMusic.lastHomeGeoReason)) {
-                    YtmVpn.RegionInfo ri = YtmVpn.cachedRegionInfo();
-                    ipBannerSlot.removeAllViews();
-                    ipBannerSlot.addView(koreaIpNoticeCard(m, ri != null ? ri.country : "KR", ri != null ? ri.ip : "", p::rebuild), Widgets.MW);
-                } else {
-                    c.addView(Widgets.caption(m, m.getString(R.string.load_failed)));
-                }
+                ytmHomeFailed(p, ipBannerSlot);
                 return;
             }
             int idx = 0;
@@ -505,6 +505,24 @@ final class Pages {
         });
     }
 
+    /** The home feed came back empty: say why (expired sign-in, blocked region, network) and offer the way out. */
+    static void ytmHomeFailed(Page p, LinearLayout slot) {
+        MainActivity m = p.main;
+        slot.removeAllViews();
+        boolean expired = YouTubeMusic.lastHomeLoginExpired;
+        if (expired) {
+            slot.addView(Widgets.messageCard(m, Icons.PROFILE, m.getString(R.string.ytm_login_expired),
+                    m.getString(R.string.ytm_sign_in), v -> YouTubeMusic.showSignInDialog(m, p::rebuild)));
+        }
+        if (YtmVpn.isKoreaIpRestriction(m, YouTubeMusic.lastHomeGeoReason)) {
+            YtmVpn.RegionInfo ri = YtmVpn.cachedRegionInfo();
+            slot.addView(koreaIpNoticeCard(m, ri != null ? ri.country : "", ri != null ? ri.ip : "", p::rebuild), Widgets.MW);
+        } else if (!expired) {
+            slot.addView(Widgets.messageCard(m, Icons.INFO, m.getString(R.string.load_failed),
+                    m.getString(R.string.retry), v -> p.rebuild()));
+        }
+    }
+
     /** Actionable One UI card shown when South Korea IP restriction blocks free YouTube Music access. */
     static View koreaIpNoticeCard(MainActivity m, String country, String ip, Runnable onReload) {
         LinearLayout wrap = new LinearLayout(m);
@@ -546,7 +564,7 @@ final class Pages {
         TextView usBtn = Ui.text(m, m.getString(R.string.ytm_vpn_connect_us), 13f, Ui.semibold, 0xFFFFFFFF);
         usBtn.setGravity(Gravity.CENTER);
         usBtn.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), Ui.dp(10));
-        usBtn.setBackground(Ui.round(Ui.ACCENT, 100));
+        usBtn.setBackground(Expressive.filled(100));
         usBtn.setOnClickListener(v -> {
             android.widget.Toast.makeText(m, m.getString(R.string.ytm_vpn_connecting, m.getString(R.string.ytm_vpn_us)), android.widget.Toast.LENGTH_SHORT).show();
             YtmVpn.setRegion(m, YtmVpn.REGION_US, ok -> {
@@ -583,6 +601,9 @@ final class Pages {
     }
 
     static final class HomePage extends Page {
+        /** E style: the greeting is the headline, so the page title stays small at the top. */
+        @Override boolean compactRoot() { return (Ui.eStyle && !back) || super.compactRoot(); }
+
         HomePage(MainActivity m) {
             super(m, m.getString(R.string.tab_home), true);
             onPullRefresh = () -> {
@@ -606,7 +627,7 @@ final class Pages {
             for (String k : homeOrder(m)) slots.put(k, slot());
             LinearLayout s1 = slots.get("recent"), s2 = slots.get("playlists"), s3 = slots.get("foryou"),
                     s4 = slots.get("artists"), s5 = slots.get("charts");
-            s1.addView(Widgets.section(m, m.getString(greet)));
+            s1.addView(greetingHeader(m, m.getString(greet)));
             if (Settings.pref(m, "home_recap", true)) s1.addView(recapBanner(m, false), Widgets.MW);
             View sp = Widgets.spinner(m, 192);
             s1.addView(sp);
@@ -1913,7 +1934,7 @@ final class Pages {
             nl.setMargins(Ui.dp(20), 0, 0, Ui.dp(22));
             hero.addView(titleView, nl);
             FrameLayout play = new FrameLayout(m);
-            play.setBackground(Ui.round(Ui.ACCENT, 100));
+            play.setBackground(Ui.eStyle ? new Expressive.Fill(1f, 20f, 28f) : Ui.round(Ui.ACCENT, 100));
             play.setElevation(Ui.dpf(6));
             play.addView(new Icons.IconView(m, Icons.PLAY_SMALL, 24, 0xFFFFFFFF), new FrameLayout.LayoutParams(Ui.dp(56), Ui.dp(56)));
             FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(Ui.dp(56), Ui.dp(56), Gravity.BOTTOM | Gravity.END);
@@ -2109,7 +2130,7 @@ final class Pages {
         static View pillButton(Context c, int icon, String label, boolean accent, View.OnClickListener click) {
             LinearLayout b = new LinearLayout(c);
             b.setGravity(Gravity.CENTER);
-            b.setBackground(Ui.round(accent ? Ui.ACCENT : Ui.chip(), 100));
+            b.setBackground(Ui.eStyle ? new Expressive.Fill(accent ? 1f : 0f, 100f, 12f) : Ui.round(accent ? Ui.ACCENT : Ui.chip(), 100));
             int fg = accent ? 0xFFFFFFFF : Ui.ACCENT;
             b.addView(new Icons.IconView(c, icon, 17, fg), new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20)));
             TextView t = Ui.text(c, label, 16, Ui.semibold, fg);
@@ -2441,7 +2462,7 @@ final class Pages {
         private void syncFollowUi() {
             if (followBtn == null) return;
             int fg = following ? 0xFFFFFFFF : Ui.ACCENT;
-            followBtn.setBackground(Ui.round(following ? Ui.ACCENT : Ui.chip(), 100));
+            followBtn.setBackground(Ui.eStyle ? new Expressive.Fill(following ? 1f : 0f, 100f, 12f) : Ui.round(following ? Ui.ACCENT : Ui.chip(), 100));
             followIcon.icon = following ? Icons.HEART_FILL : Icons.HEART;
             followIcon.color = fg;
             followIcon.invalidate();
@@ -2632,7 +2653,7 @@ final class Pages {
             nl.setMargins(Ui.dp(20), 0, 0, Ui.dp(22));
             hero.addView(name, nl);
             FrameLayout play = new FrameLayout(m);
-            play.setBackground(Ui.round(Ui.ACCENT, 100));
+            play.setBackground(Ui.eStyle ? new Expressive.Fill(1f, 20f, 28f) : Ui.round(Ui.ACCENT, 100));
             play.setElevation(Ui.dpf(6));
             play.addView(new Icons.IconView(m, Icons.PLAY_SMALL, 24, 0xFFFFFFFF), new FrameLayout.LayoutParams(Ui.dp(56), Ui.dp(56)));
             FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(Ui.dp(56), Ui.dp(56), Gravity.BOTTOM | Gravity.END);
@@ -3242,7 +3263,7 @@ final class Pages {
         private static TextView segPill(Context c, String label, boolean sel, View.OnClickListener click) {
             TextView tv = Ui.text(c, label, 12.5f, sel ? Ui.bold : Ui.medium, sel ? 0xFFFFFFFF : Ui.text());
             tv.setGravity(Gravity.CENTER);
-            tv.setBackground(Widgets.chipBg(sel ? Ui.ACCENT : Ui.chip()));
+            tv.setBackground(Expressive.chip(sel));
             tv.setOnClickListener(click);
             Ui.press(tv, 0.95f);
             return tv;
@@ -3782,7 +3803,7 @@ final class Pages {
                 for (String term : hist) {
                     TextView chip = Ui.text(m, term, 13.5f, Ui.medium, Ui.text());
                     chip.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(14), Ui.dp(8));
-                    chip.setBackground(Widgets.chipBg(Ui.chip()));
+                    chip.setBackground(Expressive.chip(false));
                     chip.setOnClickListener(v -> pickSuggestion(term));
                     Ui.press(chip, 0.95f);
                     LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);

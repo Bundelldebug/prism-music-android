@@ -20,7 +20,7 @@ namespace PrismPC
     {
         public const string Id = "Prism";
         public const string Title = "프리즘";
-        public const string Version = "9.5 A1B2";
+        public const string Version = "9.5 A1B7";
         public const string Repo = "Bundelldebug/prism-music-android";
     }
 
@@ -116,6 +116,7 @@ namespace PrismPC
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             MediaServer.Start();
+            PcUpdater.CleanUp();
             try
             {
                 using (EventWaitHandle signal = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\OneUIBookPrism_Act_" + key))
@@ -1299,6 +1300,19 @@ setInterval(function(){
                     bool dark = Json.Bool(a, "dark");
                     Invoke((Action)delegate { ApplyDwmCornerAndTheme(dark); });
                     return true;
+                // Updates: the host alone decides what is downloaded and run
+                case "update.check":
+                    return PcUpdater.Check();
+                case "update.install":
+                    PcUpdater.Install(delegate(int pct) { EmitEvent("update.progress", pct); });
+                    // the setup program waits for this process, so leave once the reply has gone out
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        Thread.Sleep(900);
+                        try { BeginInvoke((Action)delegate { explicitExit = true; Close(); }); } catch { }
+                    });
+                    return true;
+
                 case "sys.openExternal":
                     {
                         string extUrl = Json.Str(a, "url");
@@ -1548,10 +1562,17 @@ setInterval(function(){
 
                 // Cross-Device Encrypted Override
                 case "override.config":
-                    OverrideService.Configure(Json.Bool(a, "enabled", true), Json.Arr(a, "accounts"),
+                    OverrideService.Configure(Json.Bool(a, "enabled", false), Json.Arr(a, "accounts"),
                         Json.Str(a, "deviceName", DeviceNames.GetLocalOfficialName()), Json.Str(a, "src"), Json.Bool(a, "playing"),
                         a != null && a.ContainsKey("customHosts") ? Json.Str(a, "customHosts") : null);
                     return OverrideService.SelfInfo();
+                case "hasOverridePasskey":
+                    return OverrideService.HasValidPasskey();
+                case "get_override_passkey":
+                    return OverrideService.Passkey();
+                case "set_override_passkey":
+                    if (!OverrideService.SetPasskey(Json.Str(a, "val"))) throw new ApiException("Passkey must be 6-128 characters");
+                    return true;
                 case "override.setBgPolicy":
                     overrideBgOpen = Json.Bool(a, "enabled", false);
                     if (!IsDisposed) BeginInvoke((Action)delegate

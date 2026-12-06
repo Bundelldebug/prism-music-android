@@ -108,6 +108,20 @@ final class NowPlaying extends FrameLayout {
     private String lastBadgeLabel = null;
     private int lastBadgeTier = -1;
     private boolean tickerRunning;
+    private int volTick;
+
+    /** With the app in the background (or the screen off while music plays) nobody sees the counters: stop them. */
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (ticker == null) return;
+        if (visibility == VISIBLE) {
+            volTick = 0;
+            ensureTicker();
+        } else {
+            removeCallbacks(ticker);
+            tickerRunning = false;
+        }
+    }
 
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
@@ -1030,6 +1044,14 @@ final class NowPlaying extends FrameLayout {
         return true;
     }
     private void drawBackground(Canvas c, float alpha) {
+        if (Ui.eStyle) {
+            int es = alpha >= 0.999f ? c.save() : c.saveLayerAlpha(rect.left, rect.top, rect.right, rect.bottom, (int) (255 * alpha));
+            c.clipRect(rect);
+            AiStyle.playerStage(c, rect, Ui.mix(palFrom[1], pal[1], palMix) | 0xFF000000, Player.playing, bgClockMs() / 1000f);
+            c.restoreToCount(es);
+            if (palMix < 1f) palMix = Math.min(1f, palMix + 0.03f);
+            return;
+        }
         if (drawArtBackground(c, alpha)) return;
         long t = bgClockMs();
         int[] p = new int[4];
@@ -1289,8 +1311,16 @@ final class NowPlaying extends FrameLayout {
         refreshSourceBadge();
         if (Settings.pref(getContext(), "lyrics", true)) Lyrics.prefetch(t);
         if (Player.track != null && !ovSucking) ovDestShown = 0f;
-        crossfade(title, t.name);
-        crossfade(artist, t.artist);
+        if (Ui.eStyle && getVisibility() == VISIBLE && !t.name.contentEquals(title.getText())) {
+            // the new title sharpens out of a blur, the way text arrives in the film
+            title.setText(t.name);
+            artist.setText(t.artist);
+            AiStyle.blurIn(title, 0);
+            AiStyle.blurIn(artist, 70);
+        } else {
+            crossfade(title, t.name);
+            crossfade(artist, t.artist);
+        }
         final String u = t.art;
         String prevUrl = artUrl;
         artUrl = u;
@@ -1367,8 +1397,10 @@ final class NowPlaying extends FrameLayout {
 
     /** Foreground colour on the liquid-glass device chip, keeping contrast across light/dark and glassT. */
     private int chipFg() {
-        if (Ui.dark) return 0xF2FFFFFF;
-        return (Ui.gStyle || Ui.glassT < 0.72f) ? 0xFF1C1C1E : 0xF2FFFFFF;
+        // the E player is a black stage in both themes
+        if (Ui.dark || Ui.eStyle) return 0xF2FFFFFF;
+        if (Ui.gStyle) return 0xF2FFFFFF;            // frosted styles use a smoked chip on the player
+        return Ui.glassT < 0.72f ? 0xFF1C1C1E : 0xF2FFFFFF;
     }
 
     /** Switches between the Prism (A) and One UI 9.5 (G) player looks. */
@@ -1407,6 +1439,35 @@ final class NowPlaying extends FrameLayout {
             Player.Track t = Player.track;
             if (t != null) { title.setText(t.name); artist.setText(t.artist); }
             content.requestLayout();
+        }
+        // E style: the play button sits on a morphing blob; the other styles get their own look back
+        if (Ui.eStyle) {
+            if (!(play.getBackground() instanceof AiStyle.BlobDrawable)) {
+                AiStyle.BlobDrawable blob = new AiStyle.BlobDrawable();
+                blob.setPlaying(Player.playing);
+                play.setBackground(blob);
+                play.sizeDp = 32;
+                play.invalidate();
+            }
+            // prev / next: expressive tonal containers that widen and square off when pressed
+            for (Icons.IconView v : new Icons.IconView[]{prev, next}) {
+                if (!(v.getBackground() instanceof AiBar.MorphDrawable)) {
+                    v.setBackground(new AiBar.MorphDrawable(0x2EA8C7FA, 1.18f));
+                    v.sizeDp = 28;
+                    v.invalidate();
+                }
+            }
+            seek.invalidate();
+        } else if (play.getBackground() instanceof AiStyle.BlobDrawable) {
+            play.setBackground(o ? Ui.round(0x3BFFFFFF, 100) : null);
+            play.sizeDp = o ? 32 : 46;
+            play.invalidate();
+            for (Icons.IconView v : new Icons.IconView[]{prev, next}) {
+                v.setBackground(o ? Ui.round(0x21FFFFFF, 100) : null);
+                v.sizeDp = o ? 26 : 40;
+                v.invalidate();
+            }
+            seek.invalidate();
         }
         int cfg = chipFg();
         chipIcon.setColor(cfg);
@@ -1475,6 +1536,7 @@ final class NowPlaying extends FrameLayout {
     private void onPlayer() {
         applyStyle();
         play.set(Player.playing ? Icons.PAUSE : Icons.PLAY, getVisibility() == VISIBLE);
+        if (play.getBackground() instanceof AiStyle.BlobDrawable) ((AiStyle.BlobDrawable) play.getBackground()).setPlaying(Player.playing);
         star.set(Player.liked ? Icons.HEART_FILL : Icons.HEART, getVisibility() == VISIBLE);
         repeatBtn.set("track".equals(Player.repeat) ? Icons.REPEAT_ONE : Icons.REPEAT, getVisibility() == VISIBLE);
         star.setVisibility(Player.local() ? INVISIBLE : VISIBLE);
@@ -1506,7 +1568,8 @@ final class NowPlaying extends FrameLayout {
         Player.Track t = Player.track;
         if (t == null) return;
         // hardware volume keys change the level too: follow it while the player is open
-        if (vol != null) vol.sync();
+        // volume changes arrive by broadcast; this is only a safety net, so it need not ask the system 10 times a second
+        if (vol != null && (volTick++ % 8) == 0) vol.sync();
         long pos = Player.position();
         if (!seek.scrubbing) {
             seek.frac = t.duration > 0 ? pos / (float) t.duration : 0f;
@@ -1732,7 +1795,7 @@ final class NowPlaying extends FrameLayout {
         tv.setPadding(Ui.dp(12), Ui.dp(6), Ui.dp(12), Ui.dp(6));
         android.graphics.drawable.GradientDrawable bg = Ui.round(accent ? Ui.alpha(Ui.ACCENT, 0.34f) : 0x26FFFFFF, 100);
         bg.setStroke(Math.max(1, Ui.dp(0.8f)), accent ? Ui.alpha(Ui.ACCENT, 0.72f) : 0x33FFFFFF);
-        tv.setBackground(bg);
+        tv.setBackground(Ui.eStyle && accent ? Expressive.filled(100) : bg);
         tv.setOnClickListener(click);
         Ui.press(tv, 0.92f);
         return tv;
@@ -1824,7 +1887,7 @@ final class NowPlaying extends FrameLayout {
                 boolean active = provs[i][0].equals(selProv[0]);
                 TextView p = provPills.get(i);
                 p.setTextColor(active ? 0xFFFFFFFF : Ui.text());
-                p.setBackground(Widgets.chipBg(active ? Ui.ACCENT : Ui.chip()));
+                p.setBackground(Expressive.chip(active));
             }
         };
         for (String[] pv : provs) {
@@ -1855,14 +1918,14 @@ final class NowPlaying extends FrameLayout {
         btnRow.setPadding(0, Ui.dp(6), 0, Ui.dp(6));
         TextView fetchBtn = Ui.text(c, c.getString(R.string.lyrics_template_fetch), 12.5f, Ui.bold, 0xFFFFFFFF);
         fetchBtn.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(14), Ui.dp(8));
-        fetchBtn.setBackground(Widgets.chipBg(Ui.ACCENT));
+        fetchBtn.setBackground(Expressive.chip(true));
         LinearLayout.LayoutParams fblp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         fetchBtn.setGravity(Gravity.CENTER);
         btnRow.addView(fetchBtn, fblp);
 
         TextView fileBtn = Ui.text(c, c.getString(R.string.lyrics_import_file), 12.5f, Ui.semibold, Ui.text());
         fileBtn.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(14), Ui.dp(8));
-        fileBtn.setBackground(Widgets.chipBg(Ui.chip()));
+        fileBtn.setBackground(Expressive.chip(false));
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         flp.leftMargin = Ui.dp(8);
         fileBtn.setGravity(Gravity.CENTER);
@@ -2017,6 +2080,16 @@ final class NowPlaying extends FrameLayout {
             super.onDetachedFromWindow();
         }
 
+        /** Hidden panel or app in the background: no timer. */
+        @Override public void onVisibilityAggregated(boolean visible) {
+            super.onVisibilityAggregated(visible);
+            if (visible) syncPlaying();
+            else {
+                running = false;
+                removeCallbacks(frame);
+            }
+        }
+
         @Override protected void onDraw(Canvas c) {
             int w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
@@ -2033,6 +2106,9 @@ final class NowPlaying extends FrameLayout {
             float[] phases = {0.0f, 1.4f, 2.7f, 0.8f};
             float[] idle = {0.32f, 0.55f, 0.42f, 0.28f};
             p.setColor(Player.playing ? 0xFFFFFFFF : 0xB8FFFFFF);
+            // Android style: the voice-input waveform of the film, blue turning lavender
+            p.setShader(Ui.eStyle ? new android.graphics.LinearGradient(0, cy - maxH / 2f, 0, cy + maxH / 2f,
+                    GFx.colors(GFx.BLUE), GFx.stops(0.45f), android.graphics.Shader.TileMode.CLAMP) : null);
             for (int i = 0; i < bars; i++) {
                 float k = Player.playing
                         ? (0.5f + 0.5f * (float) Math.sin(t * freqs[i] + phases[i]) * (0.78f + 0.22f * (float) Math.cos(t * 2.3 + i)))
@@ -2830,6 +2906,7 @@ final class NowPlaying extends FrameLayout {
             ovDockGlass.shapes(ovOuterPill, pillRad, null, 0, null, 0);
             ovDockGlass.extra = bgRecorded ? bgNode : null;
             ovDockGlass.alpha = k;
+            ovDockGlass.onStage = ovRecvGlass.onStage = true;
             ovDockGlass.tint = Ui.mix(Ui.alpha(0xFFFFFFFF, 0.14f), Ui.alpha(Ui.ACCENT, 0.34f), glowMix);
             ovDockGlass.strokeColor = Ui.mix(Ui.alpha(0xFFFFFFFF, 0.46f), Ui.alpha(Ui.ACCENT, 0.92f), glowMix);
             ovDockGlass.draw(c, this, bgRecorded ? null : main.backdrop);
@@ -3280,6 +3357,7 @@ final class NowPlaying extends FrameLayout {
                 pill.rim = 0.28f + 0.20f * p;
                 pill.shadowAlpha = 0.14f + 0.03f * p;
             }
+            pill.onStage = lens.onStage = true;
             pill.pressX = pulseX;
             pill.pressY = pulseY;
             pill.pressR = Ui.dpf(48);
@@ -3379,6 +3457,19 @@ final class NowPlaying extends FrameLayout {
         boolean oneui;
 
         @Override protected void onDraw(Canvas c) {
+            if (Ui.eStyle) {
+                float pad0 = Ui.dpf(8), f = Ui.clamp(frac, 0f, 1f), cy = getHeight() / 2f;
+                float right = getWidth() - pad0;
+                AiBar.wavy(c, pad0, right, cy, f, Player.playing && !scrubbing ? 1f : 0f, Ui.dpf(5.5f + 2.5f * thick.value),
+                        GFx.colors(GFx.BLUE), 0x52FFFFFF, (SystemClock.uptimeMillis() % 100000) / 1000f, 1f);
+                // Material 3 Expressive slider handle: an upright bar that stretches while held
+                float hx = pad0 + (right - pad0) * f, hh = Ui.dpf(11 + 4 * thick.value), hw = Ui.dpf(2.4f);
+                p.setShader(null);
+                p.setColor(0xFFFFFFFF);
+                c.drawRoundRect(hx - hw, cy - hh, hx + hw, cy + hh, hw, hw, p);
+                if (Player.playing && !scrubbing && isShown() && android.animation.ValueAnimator.areAnimatorsEnabled()) postInvalidateDelayed(33);
+                return;
+            }
             if (oneui) { drawOneUi(c); return; }
             float k = thick.value;
             float pad = Ui.dpf(8) - Ui.dpf(6) * k;
@@ -3501,8 +3592,10 @@ final class NowPlaying extends FrameLayout {
             p.setColor(acc);
             c.drawCircle(x, y, Ui.dpf(4.4f) * grow, p);
             // keep rolling while playing (or while the waves settle), only when on screen
-            if ((waveK > 0.001f || target > 0) && isShown()) postInvalidateOnAnimation();
-            else waveLast = 0;
+            if ((waveK > 0.001f || target > 0) && isShown()) {
+                // settling in or out runs at the panel's rate, the steady roll at 60fps
+                if (waveK == target) postInvalidateDelayed(13); else postInvalidateOnAnimation();
+            } else waveLast = 0;
         }
 
         private void updateTimes() {
@@ -3543,6 +3636,11 @@ final class NowPlaying extends FrameLayout {
             int dim = known ? 0xB3FFFFFF : 0x4DFFFFFF;
             Icons.draw(c, Icons.VOLUME_LOW, Ui.dpf(12), cy, Ui.dpf(18), dim);
             Icons.draw(c, Icons.VOLUME, getWidth() - Ui.dpf(12), cy, Ui.dpf(20), dim);
+            if (Ui.eStyle && known) {
+                Expressive.drawSlider(c, left(), right(), cy, value, dragging ? 1f : 0f, Ui.dpf(12),
+                        Math.min(getHeight() - Ui.dpf(2), Ui.dpf(28)), 0x3DFFFFFF, 0xFFFFFFFF);
+                return;
+            }
             float h = Ui.dpf(dragging ? 7 : 5);
             r.set(left(), cy - h / 2, right(), cy + h / 2);
             p.setColor(0x3DFFFFFF);
@@ -3690,9 +3788,10 @@ final class NowPlaying extends FrameLayout {
                 if (filledW >= acc + rw) {
                     c.save();
                     c.clipRect(rLeft - Ui.dpf(4), rTop, rLeft + rw + Ui.dpf(4), rBot);
-                    tp.setShader(null);
                     tp.setColor(0xFFFFFFFF);
+                    tp.setShader(Ui.eStyle ? new LinearGradient(rLeft, 0, rLeft + rw + 1, 0, new int[]{0xFF9CC2FF, 0xFFFFFFFF, 0xFFFFC2DC}, null, Shader.TileMode.CLAMP) : null);
                     l.draw(c);
+                    tp.setShader(null);
                     c.restore();
                 } else if (filledW > acc) {
                     float edge = rLeft + (filledW - acc);
@@ -3700,7 +3799,7 @@ final class NowPlaying extends FrameLayout {
                     c.clipRect(rLeft - Ui.dpf(4), rTop, rLeft + rw + Ui.dpf(4), rBot);
                     tp.setColor(0xFFFFFFFF);
                     tp.setShader(new LinearGradient(edge - feather, 0, edge + feather * 0.45f, 0,
-                            new int[]{0xFFFFFFFF, 0xFFFFFFFF, 0x00FFFFFF},
+                            new int[]{0xFFFFFFFF, Ui.eStyle ? 0xFF8FD8FF : 0xFFFFFFFF, 0x00FFFFFF},
                             new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
                     l.draw(c);
                     tp.setShader(null);
@@ -3829,7 +3928,8 @@ final class NowPlaying extends FrameLayout {
                     new float[]{0f, 0.08f, 0.85f, 1f}, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, getWidth(), getHeight(), fade);
             c.restoreToCount(sc);
-            if (res.synced && Player.playing && isShown()) postInvalidateOnAnimation();
+            // 60fps is all the sweep needs; 120Hz panels would otherwise redraw the lyrics twice as often
+            if (res.synced && Player.playing && isShown()) postInvalidateDelayed(13);
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {

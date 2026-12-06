@@ -55,6 +55,10 @@ final class OverrideService {
     private OverrideService() {}
 
     static final String PREF_ENABLED = "override_enabled";
+    static final String PREF_PASSKEY = "override_passkey";
+    static final int MIN_PASSKEY_LEN = 6;
+    private static final int PBKDF2_ITERATIONS = 10_000;
+    private static final String PASSKEY_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
     static final String PREF_BG_OPEN = "override_bg_open";
     static final String PREF_BG_PROMPTED = "override_bg_prompted";
     static final String PREF_CUSTOM_HOSTS = "override_custom_hosts";
@@ -73,12 +77,16 @@ final class OverrideService {
         final String tag;
         final byte[] encKey;
         final byte[] macKey;
+        final byte[] beaconEncKey;
+        final byte[] beaconMacKey;
 
-        DerivedKey(String rawKey, String tag, byte[] encKey, byte[] macKey) {
+        DerivedKey(String rawKey, String tag, byte[] encKey, byte[] macKey, byte[] beaconEncKey, byte[] beaconMacKey) {
             this.rawKey = rawKey;
             this.tag = tag;
             this.encKey = encKey;
             this.macKey = macKey;
+            this.beaconEncKey = beaconEncKey;
+            this.beaconMacKey = beaconMacKey;
         }
     }
 
@@ -107,6 +115,10 @@ final class OverrideService {
     private static final Map<String, Peer> PEERS = new HashMap<>();
     private static final Deque<String> NONCE_QUEUE = new ArrayDeque<>();
     private static final Set<String> NONCE_SET = new HashSet<>();
+    private static final Deque<String> BEACON_NONCE_QUEUE = new ArrayDeque<>();
+    private static final Set<String> BEACON_NONCE_SET = new HashSet<>();
+    private static final Map<String, DerivedKey> KEY_CACHE = new HashMap<>();
+    private static long lastProbeReplyMs;
     private static final SecureRandom RNG = new SecureRandom();
 
     private static final ScheduledExecutorService SCHED = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -120,6 +132,27 @@ final class OverrideService {
         th.setDaemon(true);
         return th;
     });
+
+    /*
+     * Separate pools for the time-critical paths. Probing dead hosts blocks for seconds, so it must never share
+     * threads with incoming handoffs or outgoing commands (that starvation made Override arrive very late).
+     */
+    private static java.util.concurrent.ExecutorService pool(String name) {
+        return Executors.newCachedThreadPool(r -> {
+            Thread th = new Thread(r, name);
+            th.setDaemon(true);
+            return th;
+        });
+    }
+    private static final java.util.concurrent.ExecutorService INBOUND_IO = pool("prism-override-in");
+    private static final java.util.concurrent.ExecutorService SEND_IO = pool("prism-override-send");
+    private static final java.util.concurrent.ExecutorService CONNECT_IO = pool("prism-override-connect");
+    private static final java.util.concurrent.ExecutorService PROBE_IO = Executors.newFixedThreadPool(8, r -> {
+        Thread th = new Thread(r, "prism-override-probe");
+        th.setDaemon(true);
+        return th;
+    });
+    private static final java.util.concurrent.atomic.AtomicBoolean PROBING = new java.util.concurrent.atomic.AtomicBoolean();
 
     private static Context appCtx;
     private static Listener listener;
@@ -143,9 +176,37 @@ final class OverrideService {
     private static volatile List<String> cachedIpv4s = Collections.emptyList();
     private static volatile long cachedIpv4Ms;
 
+    /** Override is opt-in: off until the user turns it on AND has set a pairing passkey. */
     static boolean enabled(Context c) {
         if (c == null) return false;
-        return MainActivity.prefs(c).getBoolean(PREF_ENABLED, true);
+        return MainActivity.prefs(c).getBoolean(PREF_ENABLED, false);
+    }
+
+    static String passkey(Context c) {
+        if (c == null) return "";
+        String v = SecureVault.get(MainActivity.prefs(c), PREF_PASSKEY);
+        return v == null ? "" : v.trim();
+    }
+
+    static boolean hasValidPasskey(Context c) {
+        return passkey(c).length() >= MIN_PASSKEY_LEN;
+    }
+
+    static void setPasskey(Context c, String passkey) {
+        if (c == null) return;
+        String v = passkey == null ? "" : passkey.trim();
+        if (v.isEmpty()) SecureVault.remove(MainActivity.prefs(c), PREF_PASSKEY);
+        else SecureVault.put(MainActivity.prefs(c), PREF_PASSKEY, v);
+    }
+
+    /** Human-typable high-entropy passkey: XXXX-XXXX-XXXX from an unambiguous alphabet (~60 bits). */
+    static String generateRandomPasskey() {
+        StringBuilder sb = new StringBuilder(14);
+        for (int i = 0; i < 12; i++) {
+            if (i > 0 && i % 4 == 0) sb.append('-');
+            sb.append(PASSKEY_ALPHABET.charAt(RNG.nextInt(PASSKEY_ALPHABET.length())));
+        }
+        return sb.toString();
     }
 
     static boolean bgOpenEnabled(Context c) {
@@ -162,6 +223,8 @@ final class OverrideService {
     static synchronized JSONObject consumePendingOverride() {
         JSONObject out = pendingIncomingOverride;
         pendingIncomingOverride = null;
+        // a handoff left over from long ago must not restart old music the next time the app is opened
+        if (out != null && System.currentTimeMillis() - out.optLong("rxMs", System.currentTimeMillis()) > 120_000L) return null;
         return out;
     }
 
@@ -169,6 +232,12 @@ final class OverrideService {
 
     static void setListener(Listener l) {
         synchronized (LOCK) { listener = l; }
+    }
+
+    /** The window is gone: hand incoming commands back to the headless listener instead of a dead Activity. */
+    static void releaseListener(Context c) {
+        setListener(null);
+        attachBackgroundListener(c);
     }
 
     /** Installs a lightweight background listener when no Activity is open so closed-app Overrides work with zero idle notifications. */
@@ -200,19 +269,152 @@ final class OverrideService {
         }
     }
 
-    static DerivedKey deriveKey(String rawKey) {
-        String k = rawKey == null ? "" : rawKey.trim();
-        if (k.isEmpty()) return null;
+    private static byte[] hmac(byte[] key, byte[] data) throws Exception {
+        Mac m = Mac.getInstance("HmacSHA256");
+        m.init(new SecretKeySpec(key, "HmacSHA256"));
+        return m.doFinal(data);
+    }
+
+    /** Single-block PBKDF2-HMAC-SHA256 (dkLen 32); identical on Windows so both sides agree byte for byte. */
+    static byte[] pbkdf2Sha256(byte[] password, byte[] salt, int iterations) throws Exception {
+        Mac m = Mac.getInstance("HmacSHA256");
+        m.init(new SecretKeySpec(password, "HmacSHA256"));
+        byte[] s1 = Arrays.copyOf(salt, salt.length + 4);
+        s1[salt.length + 3] = 1;
+        byte[] u = m.doFinal(s1);
+        byte[] t = u.clone();
+        for (int i = 1; i < iterations; i++) {
+            u = m.doFinal(u);
+            for (int j = 0; j < t.length; j++) t[j] ^= u[j];
+        }
+        return t;
+    }
+
+    /**
+     * Derives the Override key set from the account (public id) AND a user-shared pairing passkey.
+     * Returns null without a passkey of at least {@link #MIN_PASSKEY_LEN} characters.
+     */
+    static DerivedKey deriveKey(String rawKey, String passkey) {
+        String k = rawKey == null ? "" : rawKey.trim().toLowerCase(Locale.US);
+        String pk = passkey == null ? "" : passkey.trim();
+        if (k.isEmpty() || pk.length() < MIN_PASSKEY_LEN) return null;
+        String cacheKey = k + "|" + pk;
+        synchronized (KEY_CACHE) {
+            DerivedKey hit = KEY_CACHE.get(cacheKey);
+            if (hit != null) return hit;
+        }
         try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] tHash = md.digest(("prism-override-tag-v1|" + k).getBytes(StandardCharsets.UTF_8));
+            byte[] master = pbkdf2Sha256(pk.getBytes(StandardCharsets.UTF_8),
+                    ("prism-override-v2|" + k).getBytes(StandardCharsets.UTF_8), PBKDF2_ITERATIONS);
+            byte[] tagBytes = hmac(master, "tag".getBytes(StandardCharsets.UTF_8));
             StringBuilder tag = new StringBuilder(16);
-            for (int i = 0; i < 8; i++) tag.append(String.format(Locale.US, "%02x", tHash[i] & 0xff));
-            byte[] enc = md.digest(("prism-override-enc-v1|" + k).getBytes(StandardCharsets.UTF_8));
-            byte[] mac = md.digest(("prism-override-mac-v1|" + k).getBytes(StandardCharsets.UTF_8));
-            return new DerivedKey(k, tag.toString(), enc, mac);
+            for (int i = 0; i < 8; i++) tag.append(String.format(Locale.US, "%02x", tagBytes[i] & 0xff));
+            DerivedKey dk = new DerivedKey(k, tag.toString(),
+                    hmac(master, "enc".getBytes(StandardCharsets.UTF_8)),
+                    hmac(master, "mac".getBytes(StandardCharsets.UTF_8)),
+                    hmac(master, "beacon-enc".getBytes(StandardCharsets.UTF_8)),
+                    hmac(master, "beacon-mac".getBytes(StandardCharsets.UTF_8)));
+            synchronized (KEY_CACHE) {
+                if (KEY_CACHE.size() > 16) KEY_CACHE.clear();
+                KEY_CACHE.put(cacheKey, dk);
+            }
+            return dk;
         } catch (Throwable ignored) {
             return null;
+        }
+    }
+
+    // ---- encrypted discovery beacons (v2) ----
+
+    private static boolean acceptBeaconReplay(long ts, String nonce) {
+        if (nonce == null || nonce.length() < 8) return false;
+        if (Math.abs(System.currentTimeMillis() - ts) > MAX_SKEW_MS) return false;
+        synchronized (LOCK) {
+            if (BEACON_NONCE_SET.contains(nonce)) return false;
+            BEACON_NONCE_SET.add(nonce);
+            BEACON_NONCE_QUEUE.addLast(nonce);
+            while (BEACON_NONCE_QUEUE.size() > 256) BEACON_NONCE_SET.remove(BEACON_NONCE_QUEUE.removeFirst());
+            return true;
+        }
+    }
+
+    /** Wraps the sensitive beacon fields (name, IPs, track) in AES-256-CBC + HMAC; only the tag stays in clear. */
+    static String encryptBeacon(DerivedKey dk, JSONObject inner) throws Exception {
+        inner.put("ts", System.currentTimeMillis()).put("nonce", hexNonce(8));
+        byte[] iv = new byte[16];
+        RNG.nextBytes(iv);
+        Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
+        c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(dk.beaconEncKey, "AES"), new IvParameterSpec(iv));
+        byte[] ct = c.doFinal(inner.toString().getBytes(StandardCharsets.UTF_8));
+        String ivB64 = android.util.Base64.encodeToString(iv, android.util.Base64.NO_WRAP);
+        String ctB64 = android.util.Base64.encodeToString(ct, android.util.Base64.NO_WRAP);
+        byte[] mac = hmac(dk.beaconMacKey, ("b2|" + dk.tag + "|" + ivB64 + "|" + ctB64).getBytes(StandardCharsets.UTF_8));
+        return new JSONObject().put("t", "b").put("v", 2).put("tag", dk.tag).put("iv", ivB64).put("ct", ctB64)
+                .put("mac", android.util.Base64.encodeToString(mac, android.util.Base64.NO_WRAP)).toString();
+    }
+
+    static JSONObject decryptBeacon(String raw, Map<String, DerivedKey> keyMap, DerivedKey[] outKey) {
+        try {
+            if (raw == null || keyMap == null) return null;
+            JSONObject env = new JSONObject(raw);
+            if (env.optInt("v", 0) != 2) return null;
+            String tag = env.optString("tag"), ivB64 = env.optString("iv"), ctB64 = env.optString("ct"), macB64 = env.optString("mac");
+            DerivedKey dk = keyMap.get(tag);
+            if (dk == null || ivB64.isEmpty() || ctB64.isEmpty() || macB64.isEmpty()) return null;
+            byte[] expected = hmac(dk.beaconMacKey, ("b2|" + tag + "|" + ivB64 + "|" + ctB64).getBytes(StandardCharsets.UTF_8));
+            if (!MessageDigest.isEqual(expected, android.util.Base64.decode(macB64, android.util.Base64.DEFAULT))) return null;
+            Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
+            c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(dk.beaconEncKey, "AES"),
+                    new IvParameterSpec(android.util.Base64.decode(ivB64, android.util.Base64.DEFAULT)));
+            JSONObject inner = new JSONObject(new String(c.doFinal(android.util.Base64.decode(ctB64, android.util.Base64.DEFAULT)), StandardCharsets.UTF_8));
+            if (!acceptBeaconReplay(inner.optLong("ts", 0L), inner.optString("nonce"))) return null;
+            if (outKey != null && outKey.length > 0) outKey[0] = dk;
+            return inner;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    static String buildProbe(DerivedKey dk) throws Exception {
+        long ts = System.currentTimeMillis();
+        byte[] mac = hmac(dk.beaconMacKey, ("p|" + dk.tag + "|" + ts).getBytes(StandardCharsets.UTF_8));
+        return new JSONObject().put("t", "p").put("v", 2).put("tag", dk.tag).put("ts", ts)
+                .put("mac", android.util.Base64.encodeToString(mac, android.util.Base64.NO_WRAP)).toString();
+    }
+
+    static boolean verifyProbe(JSONObject msg, Map<String, DerivedKey> keyMap) {
+        try {
+            if (msg.optInt("v", 0) != 2) return false;
+            String tag = msg.optString("tag");
+            long ts = msg.optLong("ts", 0L);
+            DerivedKey dk = keyMap.get(tag);
+            if (dk == null || Math.abs(System.currentTimeMillis() - ts) > MAX_SKEW_MS) return false;
+            byte[] expected = hmac(dk.beaconMacKey, ("p|" + tag + "|" + ts).getBytes(StandardCharsets.UTF_8));
+            return MessageDigest.isEqual(expected, android.util.Base64.decode(msg.optString("mac"), android.util.Base64.DEFAULT));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static final String[] ART_HOST_SUFFIXES = {".scdn.co", ".spotifycdn.com", ".ytimg.com", ".ggpht.com",
+            ".googleusercontent.com", ".mzstatic.com"};
+
+    /** Remote artwork must be a short https URL on a known music/artwork CDN; everything else becomes "". */
+    static String sanitizeRemoteArtUrl(String url) {
+        if (url == null || url.isEmpty() || url.length() > 512) return "";
+        try {
+            java.net.URI u = new java.net.URI(url);
+            if (!"https".equals(u.getScheme()) || u.getUserInfo() != null) return "";
+            String host = u.getHost();
+            if (host == null || host.isEmpty()) return "";
+            host = host.toLowerCase(Locale.US);
+            if (host.equals("localhost") || host.endsWith(".local") || host.matches("[0-9.]+") || host.contains(":")) return "";
+            for (String suf : ART_HOST_SUFFIXES) {
+                if (host.endsWith(suf) || host.equals(suf.substring(1))) return url;
+            }
+            return "";
+        } catch (Throwable t) {
+            return "";
         }
     }
 
@@ -336,7 +538,8 @@ final class OverrideService {
         ensureDeviceId(app);
         OverrideKeepAliveService.clearLegacyNotifications(app);
         boolean en = enabled(app);
-        List<String> keys = en ? collectAccountKeys(app) : Collections.emptyList();
+        final String pk = passkey(app);
+        List<String> keys = (en && pk.length() >= MIN_PASSKEY_LEN) ? collectAccountKeys(app) : Collections.emptyList();
         boolean shouldRun;
         boolean cleared = false;
         boolean sigChanged;
@@ -345,7 +548,7 @@ final class OverrideService {
             KEYS_BY_TAG.clear();
             List<String> tags = new ArrayList<>();
             for (String k : keys) {
-                DerivedKey dk = deriveKey(k);
+                DerivedKey dk = deriveKey(k, pk);
                 if (dk != null) {
                     KEYS_BY_TAG.put(dk.tag, dk);
                     tags.add(dk.tag);
@@ -595,6 +798,7 @@ final class OverrideService {
 
     private static void startListeners(Context c) {
         if (running) {
+            holdMulticast(true);
             OVERRIDE_IO.execute(OverrideService::sendBeacon);
             return;
         }
@@ -650,8 +854,7 @@ final class OverrideService {
         scheduler = SCHED;
         SCHED.scheduleWithFixedDelay(() -> {
             if (!running) return;
-            sendBeacon();
-            probeDirectHostsAsync();
+            powerAwareTick();
             getPeers();
         }, 400, 6000, TimeUnit.MILLISECONDS);
         try {
@@ -659,6 +862,46 @@ final class OverrideService {
             BleOverride.registerPassiveWake(c);
             BleOverride.startServerAndAdvertise(c, firstTag, deviceId, activePlaying, detectFormFactor(c));
             scanBleForPeers(c);
+        } catch (Throwable ignored) {}
+    }
+
+    private static volatile long lastBeaconTickMs;
+    /** Beacon spacing while nobody looks at the app; both stay well inside the 35s after which peers call us offline. */
+    static final long BEACON_BACKGROUND_MS = 12_000L, BEACON_SCREEN_OFF_MS = 18_000L, PROBE_HIDDEN_MS = 60_000L;
+
+    /** How long to wait between beacons: 0 = every scheduler tick (the app is on screen). */
+    static long beaconSpacing(boolean foreground, boolean screenOn) {
+        return foreground ? 0L : screenOn ? BEACON_BACKGROUND_MS : BEACON_SCREEN_OFF_MS;
+    }
+
+    /**
+     * Discovery follows what the user can see. On screen nothing changes. Hidden, beacons and the TCP sweep of known
+     * hosts are spaced out; with the screen off the Wi-Fi multicast filter is let go as well. The TCP server and BLE
+     * wake stay up, so an Override sent to this phone arrives just as fast.
+     */
+    private static void powerAwareTick() {
+        Context c = appCtx;
+        boolean foreground = MainActivity.isForeground, screenOn = true;
+        try {
+            android.os.PowerManager pm = c == null ? null : (android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) screenOn = pm.isInteractive();
+        } catch (Throwable ignored) {}
+        holdMulticast(screenOn);
+        long now = android.os.SystemClock.elapsedRealtime();
+        long spacing = beaconSpacing(foreground && screenOn, screenOn);
+        if (spacing > 0 && now - lastBeaconTickMs < spacing - 500L) return;
+        lastBeaconTickMs = now;
+        sendBeacon();
+        if (foreground && screenOn || System.currentTimeMillis() - lastDirectProbeMs >= PROBE_HIDDEN_MS) probeDirectHostsAsync();
+    }
+
+    private static void holdMulticast(boolean on) {
+        try {
+            synchronized (LOCK) {
+                if (multicastLock == null || !running) return;
+                if (on && !multicastLock.isHeld()) multicastLock.acquire();
+                else if (!on && multicastLock.isHeld()) multicastLock.release();
+            }
         } catch (Throwable ignored) {}
     }
 
@@ -786,8 +1029,13 @@ final class OverrideService {
         if (!running) return;
         OVERRIDE_IO.execute(() -> {
             try {
-                byte[] msg = new JSONObject().put("t", "p").put("id", deviceId).toString().getBytes(StandardCharsets.UTF_8);
-                broadcastUdp(msg);
+                byte[] msg;
+                List<DerivedKey> dks;
+                synchronized (LOCK) { dks = new ArrayList<>(KEYS_BY_TAG.values()); }
+                for (DerivedKey dk : dks) {
+                    msg = buildProbe(dk).getBytes(StandardCharsets.UTF_8);
+                    broadcastUdp(msg);
+                }
                 sendBeacon();
                 probeDirectHostsNow();
                 if (appCtx != null && !KEYS_BY_TAG.isEmpty()) {
@@ -810,13 +1058,13 @@ final class OverrideService {
         if (!running) return;
         lastDirectProbeMs = System.currentTimeMillis();
         List<String> targets = collectDirectProbeHosts();
-        if (targets.isEmpty()) return;
+        if (targets.isEmpty() || !PROBING.compareAndSet(false, true)) return;
         List<DerivedKey> dks;
         String nm, src;
         boolean pl;
         int port;
         synchronized (LOCK) {
-            if (!enabled || KEYS_BY_TAG.isEmpty()) return;
+            if (!enabled || KEYS_BY_TAG.isEmpty()) { PROBING.set(false); return; }
             dks = new ArrayList<>(KEYS_BY_TAG.values());
             nm = deviceName; src = activeSource; pl = activePlaying; port = tcpPort;
         }
@@ -827,7 +1075,7 @@ final class OverrideService {
         final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(targets.size());
         for (String rawTarget : targets) {
             final String targetStr = rawTarget;
-            OVERRIDE_IO.execute(() -> {
+            PROBE_IO.execute(() -> {
                 try {
                     String host = targetStr;
                     int tPort = DEFAULT_TCP_PORT;
@@ -888,18 +1136,19 @@ final class OverrideService {
             });
         }
         try { latch.await(2200, TimeUnit.MILLISECONDS); } catch (Throwable ignored) {}
+        PROBING.set(false);
     }
 
     private static void sendBeacon() {
         if (!running || tcpPort <= 0) return;
         try {
-            JSONArray tags = new JSONArray();
+            List<DerivedKey> dks;
             String nm, src;
             boolean pl;
             JSONObject snapCopy;
             synchronized (LOCK) {
                 if (!enabled || KEYS_BY_TAG.isEmpty()) return;
-                for (String t : KEYS_BY_TAG.keySet()) tags.put(t);
+                dks = new ArrayList<>(KEYS_BY_TAG.values());
                 nm = deviceName;
                 src = activeSource;
                 pl = activePlaying;
@@ -907,25 +1156,22 @@ final class OverrideService {
             }
             JSONArray ips = new JSONArray();
             for (String ip : localIpv4List()) ips.put(ip);
-            JSONObject pktObj = new JSONObject()
-                    .put("t", "b")
-                    .put("id", deviceId)
-                    .put("name", nm)
-                    .put("plat", "android")
-                    .put("ff", detectFormFactor(appCtx))
-                    .put("port", tcpPort)
-                    .put("tags", tags)
-                    .put("ips", ips)
-                    .put("src", src)
-                    .put("playing", pl)
-                    .put("ver", MainActivity.VERSION);
-            appendTrackSummary(pktObj, snapCopy);
-            byte[] bytes = pktObj.toString().getBytes(StandardCharsets.UTF_8);
-            if (bytes.length > 1400) {
-                pktObj.remove("art");
-                bytes = pktObj.toString().getBytes(StandardCharsets.UTF_8);
+            for (DerivedKey dk : dks) {
+                JSONObject inner = new JSONObject()
+                        .put("id", deviceId)
+                        .put("name", nm)
+                        .put("plat", "android")
+                        .put("ff", detectFormFactor(appCtx))
+                        .put("port", tcpPort)
+                        .put("ips", ips)
+                        .put("src", src)
+                        .put("playing", pl)
+                        .put("ver", MainActivity.VERSION);
+                appendTrackSummary(inner, snapCopy);
+                if (inner.toString().length() > 900) inner.remove("art");
+                byte[] bytes = encryptBeacon(dk, inner).getBytes(StandardCharsets.UTF_8);
+                if (bytes.length <= 1400) broadcastUdp(bytes);
             }
-            if (bytes.length <= 1400) broadcastUdp(bytes);
         } catch (Throwable ignored) {}
     }
 
@@ -972,7 +1218,7 @@ final class OverrideService {
         String tid = meta == null ? "" : meta.optString("tid", "");
         String tTitle = meta == null ? "" : meta.optString("title", "");
         String tArtist = meta == null ? "" : meta.optString("artist", "");
-        String tArt = meta == null ? "" : meta.optString("art", "");
+        String tArt = OverrideService.sanitizeRemoteArtUrl(meta == null ? "" : meta.optString("art", ""));
         long posMs = meta == null ? 0L : Math.max(0L, meta.optLong("posMs", 0L));
         long durMs = meta == null ? 0L : Math.max(0L, meta.optLong("durMs", 0L));
         boolean streamable = meta != null && meta.optBoolean("st", "spotify".equals(src) || "ytm".equals(src));
@@ -1039,40 +1285,40 @@ final class OverrideService {
                 String s = new String(pkt.getData(), 0, pkt.getLength(), StandardCharsets.UTF_8);
                 JSONObject msg = new JSONObject(s);
                 String t = msg.optString("t");
-                String pid = msg.optString("id");
-                if (pid.isEmpty() || pid.equals(deviceId)) continue;
                 if ("p".equals(t)) {
-                    OVERRIDE_IO.execute(OverrideService::sendBeacon);
+                    Map<String, DerivedKey> km;
+                    synchronized (LOCK) { if (!enabled) continue; km = new HashMap<>(KEYS_BY_TAG); }
+                    long nowMs = System.currentTimeMillis();
+                    if (verifyProbe(msg, km) && nowMs - lastProbeReplyMs > 1500L) {
+                        lastProbeReplyMs = nowMs;
+                        OVERRIDE_IO.execute(OverrideService::sendBeacon);
+                    }
                     continue;
                 }
                 if (!"b".equals(t)) continue;
-                int pPort = msg.optInt("port", 0);
+                Map<String, DerivedKey> km2;
+                synchronized (LOCK) { if (!enabled) continue; km2 = new HashMap<>(KEYS_BY_TAG); }
+                DerivedKey[] used = new DerivedKey[1];
+                JSONObject inner = decryptBeacon(s, km2, used);
+                if (inner == null || used[0] == null) continue;
+                String pid = inner.optString("id");
+                if (pid.isEmpty() || pid.equals(deviceId)) continue;
+                int pPort = inner.optInt("port", 0);
                 if (pPort <= 0 || pPort > 65535) continue;
-                JSONArray pTags = msg.optJSONArray("tags");
-                String matchTag = null;
-                synchronized (LOCK) {
-                    if (!enabled) continue;
-                    if (pTags != null) {
-                        for (int i = 0; i < pTags.length(); i++) {
-                            String tk = pTags.optString(i);
-                            if (KEYS_BY_TAG.containsKey(tk)) { matchTag = tk; break; }
-                        }
-                    }
-                }
-                if (matchTag == null) continue;
+                String matchTag = used[0].tag;
                 upsertPeer(
                         pid,
-                        msg.optString("name", "Prism"),
-                        msg.optString("plat", "windows"),
-                        msg.optString("ff", ""),
+                        inner.optString("name", "Prism"),
+                        inner.optString("plat", "windows"),
+                        inner.optString("ff", ""),
                         pkt.getAddress().getHostAddress(),
                         pPort,
                         matchTag,
-                        msg.optString("src", ""),
-                        msg.optBoolean("playing", false),
-                        msg.optString("ver", ""),
-                        msg.optJSONArray("ips"),
-                        msg
+                        inner.optString("src", ""),
+                        inner.optBoolean("playing", false),
+                        inner.optString("ver", ""),
+                        inner.optJSONArray("ips"),
+                        inner
                 );
             } catch (Throwable ignored) {
                 if (!running) break;
@@ -1084,7 +1330,7 @@ final class OverrideService {
         while (running && tcpServer != null) {
             try {
                 Socket s = tcpServer.accept();
-                OVERRIDE_IO.execute(() -> handleTcpClient(s));
+                INBOUND_IO.execute(() -> handleTcpClient(s));
             } catch (Throwable ignored) {
                 if (!running) break;
             }
@@ -1141,6 +1387,7 @@ final class OverrideService {
             synchronized (LOCK) { l = listener; }
 
             String safeHost = (remoteAddr == null || remoteAddr.contains(":")) ? "" : remoteAddr;
+            msg.put("rxMs", System.currentTimeMillis());
             if ("override".equals(cmd)) {
                 String src = msg.optString("source");
                 if (!"spotify".equals(src) && !"ytm".equals(src)) return null;
@@ -1158,6 +1405,18 @@ final class OverrideService {
             } else if ("pull_override".equals(cmd)) {
                 msg.put("senderHost", safeHost);
                 msg.put("acctTag", used[0].tag);
+                // "inline": the puller takes the song from this very reply, so nothing has to connect back to it
+                boolean inline = msg.optBoolean("inline", false);
+                if (inline) {
+                    JSONObject snap = liveSnapshot();
+                    if (snap != null) {
+                        copyInto(resp, snap);
+                        final String puller = msg.optString("senderName", "Prism");
+                        Spotify.MAIN.post(() -> Player.onPulledAway(puller));
+                    } else {
+                        resp.put("ok", false).put("error", "Nothing playing");
+                    }
+                }
                 if (!safeHost.isEmpty()) {
                     upsertPeer(
                             msg.optString("senderId"),
@@ -1174,8 +1433,10 @@ final class OverrideService {
                             msg
                     );
                 }
-                if (l != null) Spotify.MAIN.post(() -> l.onPullRequest(msg));
-                else if (appCtx != null) Spotify.MAIN.post(() -> Player.handlePullRequest(appCtx, msg));
+                if (!inline) {
+                    if (l != null) Spotify.MAIN.post(() -> l.onPullRequest(msg));
+                    else if (appCtx != null) Spotify.MAIN.post(() -> Player.handlePullRequest(appCtx, msg));
+                }
             } else if ("hello".equals(cmd)) {
                 JSONArray myIps = new JSONArray();
                 for (String ip : localIpv4List()) myIps.put(ip);
@@ -1203,13 +1464,8 @@ final class OverrideService {
             } else if ("control".equals(cmd)) {
                 String act = msg.optString("action");
                 if ("reclaim".equals(act)) {
-                    JSONObject snap;
-                    synchronized (LOCK) { snap = new JSONObject(lastSnapshot.toString()); }
-                    Iterator<String> keys = snap.keys();
-                    while (keys.hasNext()) {
-                        String k = keys.next();
-                        resp.put(k, snap.opt(k));
-                    }
+                    JSONObject snap = liveSnapshot();
+                    if (snap != null) copyInto(resp, snap);
                 }
                 msg.put("acctTag", used[0].tag);
                 if (l != null) Spotify.MAIN.post(() -> l.onRemoteControl(msg));
@@ -1223,12 +1479,81 @@ final class OverrideService {
         }
     }
 
+    private static void copyInto(JSONObject dst, JSONObject src) throws Exception {
+        Iterator<String> keys = src.keys();
+        while (keys.hasNext()) {
+            String k = keys.next();
+            dst.put(k, src.opt(k));
+        }
+    }
+
+    /** The song as it is right now (position included), read on the main thread; the cached snapshot as a fallback. */
+    private static JSONObject liveSnapshot() {
+        final JSONObject[] out = new JSONObject[1];
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            out[0] = Player.currentOverrideSnapshot();
+        } else {
+            final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            Spotify.MAIN.post(() -> {
+                try { out[0] = Player.currentOverrideSnapshot(); } finally { done.countDown(); }
+            });
+            try { done.await(900, TimeUnit.MILLISECONDS); } catch (Throwable ignored) {}
+        }
+        if (out[0] != null) return out[0];
+        synchronized (LOCK) {
+            if (lastSnapshot == null || lastSnapshot.optJSONObject("track") == null) return null;
+            try { return new JSONObject(lastSnapshot.toString()); } catch (Throwable t) { return null; }
+        }
+    }
+
+    private static final class Link {
+        final Socket socket;
+        final String host;
+        Link(Socket socket, String host) { this.socket = socket; this.host = host; }
+    }
+
+    /**
+     * Connects to every candidate address at once (the first one gets a short head start) and returns the first
+     * that answers, so stale or unreachable addresses no longer add seconds each.
+     */
+    private static Link race(List<InetSocketAddress> candidates) {
+        final java.util.concurrent.LinkedBlockingQueue<Object> results = new java.util.concurrent.LinkedBlockingQueue<>();
+        final java.util.concurrent.atomic.AtomicBoolean decided = new java.util.concurrent.atomic.AtomicBoolean();
+        for (int i = 0; i < candidates.size(); i++) {
+            final InetSocketAddress at = candidates.get(i);
+            final long delay = i == 0 ? 0L : 220L;
+            CONNECT_IO.execute(() -> {
+                Socket s = new Socket();
+                try {
+                    if (delay > 0) Thread.sleep(delay);
+                    if (decided.get()) throw new IllegalStateException();
+                    s.connect(new InetSocketAddress(at.getHostString(), at.getPort()), 2600);
+                    if (decided.compareAndSet(false, true)) {
+                        results.add(new Link(s, at.getHostString()));
+                        return;
+                    }
+                } catch (Throwable ignored) {}
+                try { s.close(); } catch (Throwable ignored) {}
+                results.add(Boolean.FALSE);
+            });
+        }
+        try {
+            for (int i = 0; i < candidates.size(); i++) {
+                Object r = results.poll(3200, TimeUnit.MILLISECONDS);
+                if (r == null) break;
+                if (r instanceof Link) return (Link) r;
+            }
+        } catch (InterruptedException ignored) {}
+        decided.set(true);
+        return null;
+    }
+
     interface SendCb {
         void done(boolean ok, JSONObject resp, String err);
     }
 
     static void sendPayload(String host, int port, String acctTag, JSONObject payload, SendCb cb) {
-        OVERRIDE_IO.execute(() -> {
+        SEND_IO.execute(() -> {
             try {
                 DerivedKey dk;
                 synchronized (LOCK) {
@@ -1259,26 +1584,40 @@ final class OverrideService {
                 }
                 Throwable lastErr = null;
                 int[] portsToTry = (port == DEFAULT_TCP_PORT) ? new int[]{port} : new int[]{port, DEFAULT_TCP_PORT};
+                List<InetSocketAddress> candidates = new ArrayList<>();
                 for (int tp : portsToTry) {
                     for (String h : tryHosts) {
-                        try (Socket s = new Socket()) {
-                            s.connect(new InetSocketAddress(h, tp), 2600);
-                            s.setSoTimeout(5000);
-                            writeFrame(s.getOutputStream(), env);
-                            String rawResp = readFrame(s.getInputStream());
-                            JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
-                            if (dec == null || !dec.optBoolean("ok", false)) {
-                                String err = dec == null ? "Verify failed" : dec.optString("error", "Failed");
-                                if (cb != null) Spotify.MAIN.post(() -> cb.done(false, dec, err));
-                                return;
-                            }
-                            rememberHost(h);
-                            if (cb != null) Spotify.MAIN.post(() -> cb.done(true, dec, null));
-                            return;
-                        } catch (Throwable connErr) {
-                            lastErr = connErr;
-                        }
+                        if (tp > 0 && tp <= 65535) candidates.add(InetSocketAddress.createUnresolved(h, tp));
                     }
+                }
+                while (!candidates.isEmpty()) {
+                    Link link = race(candidates);
+                    if (link == null) break;
+                    boolean delivered = false;
+                    try (Socket s = link.socket) {
+                        s.setSoTimeout(8000);
+                        writeFrame(s.getOutputStream(), env);
+                        delivered = true;
+                        String rawResp = readFrame(s.getInputStream());
+                        JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
+                        if (dec != null) {
+                            boolean ok = dec.optBoolean("ok", false);
+                            String err = ok ? null : dec.optString("error", "Failed");
+                            if (ok) rememberHost(link.host);
+                            if (cb != null) Spotify.MAIN.post(() -> cb.done(ok, dec, err));
+                            return;
+                        }
+                        lastErr = new IllegalStateException("Verify failed");
+                        delivered = false; // something else listens there: try the remaining addresses
+                    } catch (java.net.SocketTimeoutException slow) {
+                        // the command may well have arrived: sending it again would only be rejected as a replay
+                        if (delivered) throw slow;
+                        lastErr = slow;
+                    } catch (Throwable connErr) {
+                        lastErr = connErr;
+                    }
+                    final String bad = link.host;
+                    candidates.removeIf(a -> a.getHostString().equals(bad));
                 }
                 // Cross-network / killed-peer fallback: emit BLE wake burst and try direct BLE GATT send
                 if (appCtx != null) {
@@ -1312,6 +1651,7 @@ final class OverrideService {
             for (String ip : localIpv4List()) myIps.put(ip);
             JSONObject payload = new JSONObject()
                     .put("cmd", "pull_override")
+                    .put("inline", true)
                     .put("ff", detectFormFactor(appCtx))
                     .put("ips", myIps)
                     .put("ver", MainActivity.VERSION);

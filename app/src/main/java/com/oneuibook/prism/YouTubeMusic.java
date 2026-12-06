@@ -111,6 +111,23 @@ final class YouTubeMusic {
     }
 
     static volatile String lastHomeGeoReason = "";
+    /** True when we sent a saved sign-in but YouTube Music answered as if nobody were signed in. */
+    static volatile boolean lastHomeLoginExpired;
+
+    /** Reads the "logged_in" flag the service reports with every response; false when it says "0". */
+    static boolean answeredSignedOut(JSONObject res) {
+        JSONObject rc = res == null ? null : res.optJSONObject("responseContext");
+        JSONArray services = rc == null ? null : rc.optJSONArray("serviceTrackingParams");
+        for (int i = 0; services != null && i < services.length(); i++) {
+            JSONObject s = services.optJSONObject(i);
+            JSONArray params = s == null ? null : s.optJSONArray("params");
+            for (int j = 0; params != null && j < params.length(); j++) {
+                JSONObject p = params.optJSONObject(j);
+                if (p != null && "logged_in".equals(p.optString("key"))) return "0".equals(p.optString("value"));
+            }
+        }
+        return false;
+    }
 
     static boolean isYtm(Player.Track t) {
         return t != null && t.uri != null && t.uri.startsWith("ytm:");
@@ -449,6 +466,7 @@ final class YouTubeMusic {
         IO.execute(() -> {
             Map<String, List<Widgets.Item>> sections = new LinkedHashMap<>();
             lastHomeGeoReason = "";
+            lastHomeLoginExpired = false;
             try {
                 JSONObject req = new JSONObject()
                         .put("context", webRemixContext())
@@ -457,6 +475,7 @@ final class YouTubeMusic {
                 if (res != null) {
                     String geo = YtmVpn.extractGeoBlockReason(res);
                     if (!geo.isEmpty()) lastHomeGeoReason = geo;
+                    lastHomeLoginExpired = app != null && signedIn(app) && answeredSignedOut(res);
                     extractShelves(res, sections);
                     // Follow up to 2 Home continuation tokens so YTM Home is rich like Spotify Home
                     String cont = findContinuationToken(res);
@@ -1895,6 +1914,9 @@ final class YouTubeMusic {
             + "  });"
             + "}"
             + "function tick(){"
+            // paused with nothing asked of the page: look every 2s instead of every 500ms
+            + "  if(!window.__prismWantPlay){var iv=document.querySelector('video');"
+            + "    if((!iv||iv.paused)&&((window.__prismIdle=(window.__prismIdle|0)+1)%4)!==0)return;}"
             + "  suppressMS();"
             + "  var p=getP(),v=getV();"
             + "  hookVideo(v);"

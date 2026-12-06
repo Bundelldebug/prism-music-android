@@ -291,6 +291,8 @@ final class Header extends View {
             pillGlass.tint = Ui.barTint();
             pillGlass.blurDp = Ui.gStyle ? 22f : Ui.barBlur();
             pillGlass.shadowAlpha = Ui.gStyle ? 0.14f : 0.07f;
+            // E style: the header only lights up under the finger
+            pillGlass.energy = Ui.eStyle ? 0.55f * (pressed >= 0 && pressed != 99 ? press.value : 0f) : 0f;
             // pressing the pill makes it glow white under the finger before the menu drops out of it
             pillGlass.pressX = touchX; pillGlass.pressY = touchY;
             pillGlass.pressR = Ui.dpf(40);

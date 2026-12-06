@@ -44,6 +44,10 @@ final class Ui {
     static final TimeInterpolator ONEUI_SINE_80 = new PathInterpolator(0.33f, 0f, 0.20f, 1f);
     static final TimeInterpolator ONEUI_SINE_90 = new PathInterpolator(0.33f, 0f, 0.10f, 1f);
     static final TimeInterpolator ONEUI_POPUP_ENTER = new PathInterpolator(0.365f, 0.483f, 0f, 1.215f);
+    // E-style (Google AI / Material 3 Expressive) motion curves
+    static final TimeInterpolator M3_SPATIAL = new PathInterpolator(0.42f, 1.67f, 0.21f, 0.90f);
+    static final TimeInterpolator M3_SPATIAL_SLOW = new PathInterpolator(0.39f, 1.29f, 0.35f, 0.98f);
+    static final TimeInterpolator M3_EFFECTS = new PathInterpolator(0.31f, 0.94f, 0.34f, 1.00f);
 
     static Typeface regular, medium, semibold, bold, heavy;
 
@@ -76,10 +80,16 @@ final class Ui {
 
     static void syncAccent(Context c) {
         if (c == null) return;
+        GFx.apply(c);
         ACCENT = resolveAccent(c, accentKey(MainActivity.prefs(c), MainActivity.source(c)));
     }
 
     static int resolveAccent(Context c, String key) {
+        // the E style has its own colour system; the user's accent returns with the other styles
+        if (eStyle) {
+            if (GFx.oneColour()) return dark ? mix(GFx.base(GFx.BLUE), 0xFFFFFFFF, 0.14f) : GFx.deep();
+            return dark ? 0xFF4C8DF6 : 0xFF0B57D0;
+        }
         if ("dynamic".equals(key)) {
             try {
                 int col = c.getColor(dark ? android.R.color.system_accent1_300 : android.R.color.system_accent1_600);
@@ -106,9 +116,17 @@ final class Ui {
         glassT = readGlassT(p);
         unfoldTablet = "tablet".equals(p.getString("unfold_ui", "fold"));
         coverRightRail = p.getBoolean("cover_right_rail", false);
-        gStyle = "oneui".equals(p.getString("player_style", "prism"));
+        String style = p.getString("player_style", "prism");
+        eStyle = "google".equals(style);
+        gStyle = "oneui".equals(style) || eStyle;
+        GFx.apply(c);
         ACCENT = resolveAccent(c, accentKey(p));
         Typeface base = Typeface.SANS_SERIF;
+        if (eStyle) {
+            Typeface gs = Typeface.create("google-sans-flex", Typeface.NORMAL);
+            if (gs == null || gs.equals(Typeface.DEFAULT)) gs = Typeface.create("google-sans", Typeface.NORMAL);
+            if (gs != null && !gs.equals(Typeface.DEFAULT)) base = gs;
+        }
         regular = Typeface.create(base, 400, false);
         medium = Typeface.create(base, 500, false);
         semibold = Typeface.create(base, 600, false);
@@ -137,21 +155,21 @@ final class Ui {
     static float dpf(float v) { return v * density; }
     static float sp(float v) { return v * density * fontScale; }
 
-    // ---- palette (Style A & Flat G) ----
-    static int bg() { return dark ? (gStyle ? 0xFF010102 : 0xFF000000) : (gStyle ? 0xFFF2F2F5 : 0xFFFFFFFF); }
-    static int groupedBg() { return dark ? (gStyle ? 0xFF010102 : 0xFF000000) : (gStyle ? 0xFFF2F2F5 : 0xFFF2F2F7); }
-    static int card() { return dark ? (gStyle ? 0xFF17171A : 0xFF1C1C1E) : (gStyle ? 0xFFFFFFFF : 0xFFFFFFFF); }
-    static int text() { return dark ? (gStyle ? 0xFFFCFCFF : 0xFFFFFFFF) : (gStyle ? 0xFF010102 : 0xFF000000); }
-    static int text2() { return dark ? (gStyle ? 0xFF99999E : 0x99EBEBF5) : (gStyle ? 0xFF77777A : 0x993C3C43); }
+    // ---- palette (Style A, Flat G & Google AI E) ----
+    static int bg() { return eStyle ? (dark ? 0xFF000000 : 0xFFFDFDFE) : (dark ? (gStyle ? 0xFF010102 : 0xFF000000) : (gStyle ? 0xFFF2F2F5 : 0xFFFFFFFF)); }
+    static int groupedBg() { return eStyle ? (dark ? 0xFF000000 : 0xFFFDFDFE) : (dark ? (gStyle ? 0xFF010102 : 0xFF000000) : (gStyle ? 0xFFF2F2F5 : 0xFFF2F2F7)); }
+    static int card() { return eStyle ? (dark ? 0xFF111317 : 0xFFF1F4FB) : (dark ? (gStyle ? 0xFF17171A : 0xFF1C1C1E) : 0xFFFFFFFF); }
+    static int text() { return eStyle ? (dark ? 0xFFE3E3E3 : 0xFF1F1F1F) : (dark ? (gStyle ? 0xFFFCFCFF : 0xFFFFFFFF) : (gStyle ? 0xFF010102 : 0xFF000000)); }
+    static int text2() { return eStyle ? (dark ? 0xFFA8ABB0 : 0xFF5E6166) : (dark ? (gStyle ? 0xFF99999E : 0x99EBEBF5) : (gStyle ? 0xFF77777A : 0x993C3C43)); }
     static int text3() { return dark ? 0x66EBEBF5 : 0x4D3C3C43; }
-    static int chip() { return dark ? (gStyle ? 0xFF252528 : 0xFF1C1C1E) : (gStyle ? 0xFFE8E8ED : 0xFFF2F1F6); }
-    static int separator() { return dark ? (gStyle ? 0x1EFFFFFF : 0x33FFFFFF) : (gStyle ? 0x10000000 : 0x1F000000); }
+    static int chip() { return eStyle ? (dark ? 0xFF1A1D24 : eTone(0xFFE6ECF8, 0.1f)) : (dark ? (gStyle ? 0xFF252528 : 0xFF1C1C1E) : (gStyle ? 0xFFE8E8ED : 0xFFF2F1F6)); }
+    static int separator() { return eStyle ? (dark ? 0x1FFFFFFF : 0x14000000) : (dark ? (gStyle ? 0x1EFFFFFF : 0x33FFFFFF) : (gStyle ? 0x10000000 : 0x1F000000)); }
     static int placeholder() { return dark ? 0xFF2C2C2E : 0xFFE9E9EE; }
     static int glassTint() { return dark ? 0x5C1C1C1E : 0x5CFAFAFC; }
     static int glassStroke() { return dark ? 0x33FFFFFF : 0x24000000; }
-    static int gStroke() { return dark ? 0x1FFFFFFF : 0x12000000; }
-    static int gOutlineTop() { return dark ? 0x24FFFFFF : 0xB2FFFFFF; }
-    static float cardRadius() { return gStyle ? 26f : 16f; }
+    static int gStroke() { return eStyle ? (dark ? 0x26FFFFFF : 0x14000000) : (dark ? 0x1FFFFFFF : 0x12000000); }
+    static int gOutlineTop() { return eStyle ? (dark ? 0x30FFFFFF : 0xD8FFFFFF) : (dark ? 0x24FFFFFF : 0xB2FFFFFF); }
+    static float cardRadius() { return eStyle ? 28f : (gStyle ? 26f : 16f); }
     /**
      * Glass level, one setting for every floating surface so the tab bar and the music bar always match.
      * "high" = high transparency (Prism's original look), "medium" = denser frost.
@@ -171,9 +189,41 @@ final class Ui {
      * no refraction / lens / rim. Stored as player_style ("prism" = A, "oneui" = G).
      */
     static boolean gStyle;
+    /** E style (Google AI Energy): grayscale frosted pills with hue-shifted luminous auras & M3 Expressive motion. */
+    static boolean eStyle;
 
-    /** G style fill: frosted blur surface (#CCFCFCFF light / #CC3A3A3D dark), responsive to glassT. */
+    // ---- E style colour roles (Material 3 tonal system around the energy blue) ----
+    static int surfaceHigh() { return dark ? 0xFF1E1F23 : eTone(0xFFEDF1F9, 0.07f); }
+    static int primary() {
+        if (GFx.oneColour()) return dark ? mix(GFx.base(GFx.BLUE), 0xFFFFFFFF, 0.52f) : GFx.deep();
+        return dark ? 0xFFA8C7FA : 0xFF0B57D0;
+    }
+    static int onPrimary() {
+        if (GFx.oneColour()) return dark ? mix(GFx.base(GFx.BLUE), 0xFF000000, 0.72f) : 0xFFFFFFFF;
+        return dark ? 0xFF062E6F : 0xFFFFFFFF;
+    }
+    static int primaryContainer() {
+        if (GFx.oneColour()) return dark ? mix(GFx.base(GFx.BLUE), 0xFF000000, 0.54f) : mix(GFx.base(GFx.BLUE), 0xFFFFFFFF, 0.76f);
+        return dark ? 0xFF0842A0 : 0xFFD3E3FD;
+    }
+    static int onPrimaryContainer() {
+        if (GFx.oneColour()) return dark ? mix(GFx.base(GFx.BLUE), 0xFFFFFFFF, 0.76f) : mix(GFx.base(GFx.BLUE), 0xFF000000, 0.74f);
+        return dark ? 0xFFD3E3FD : 0xFF041E49;
+    }
+    /** A light neutral surface of the Android style, leaning towards the chosen main colour. */
+    private static int eTone(int google, float amount) {
+        return GFx.oneColour() ? mix(0xFFF1F1F3, GFx.base(GFx.BLUE), amount) : google;
+    }
+
+    /** Smoked fill for surfaces on the dark player: a light or accent tint only colours it a little. */
+    static int stageTint(int t) {
+        float a = (t >>> 24) / 255f;
+        return (mix(0xFF1E2128, t | 0xFF000000, Math.min(0.14f, a * 0.35f)) & 0x00FFFFFF) | 0xCC000000;
+    }
+
+    /** G/E style fill: frosted blur surface, responsive to glassT. */
     static int gTint(int t) {
+        if (eStyle) return dark ? 0xDC0E1014 : 0xE8FFFFFF;
         int a = t >>> 24;
         if (a >= 242) return t;
         int rgb = (dark ? 0xFF3A3A3D : 0xFFFCFCFF) & 0xFFFFFF;
@@ -185,6 +235,7 @@ final class Ui {
         return glassT >= 0.5f ? mix(medium, high, (glassT - 0.5f) * 2f) : mix(opaque, medium, glassT * 2f);
     }
     static int barTint() {
+        if (eStyle) return dark ? 0xDC0E1014 : 0xE8FFFFFF;
         if (gStyle) {
             return dark ? glassBlend(0xFF20222A, 0xD820222A, 0xA820222A) : glassBlend(0xFFFFFFFF, 0xECFFFFFF, 0xC8FFFFFF);
         }
@@ -242,7 +293,7 @@ final class Ui {
         v.setOnTouchListener((view, e) -> {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    view.animate().scaleX(scale).scaleY(scale)
+                    view.animate().scaleX(eStyle ? Math.min(scale, 0.95f) : scale).scaleY(eStyle ? Math.min(scale, 0.95f) : scale)
                             .setDuration(gStyle ? 100 : 140)
                             .setInterpolator(gStyle ? ONEUI_RECOIL_PRESS : STANDARD).start();
                     break;
@@ -250,7 +301,7 @@ final class Ui {
                 case MotionEvent.ACTION_CANCEL:
                     view.animate().scaleX(1f).scaleY(1f)
                             .setDuration(gStyle ? 350 : 420)
-                            .setInterpolator(gStyle ? ONEUI_RECOIL_RELEASE : new Overshoot(1.6f)).start();
+                            .setInterpolator(eStyle ? M3_SPATIAL : (gStyle ? ONEUI_RECOIL_RELEASE : new Overshoot(1.6f))).start();
                     break;
             }
             return false;

@@ -35,6 +35,7 @@ abstract class Page extends FrameLayout {
 
         @Override protected void onScrollChanged(int l, int t, int ol, int ot) {
             super.onScrollChanged(l, t, ol, ot);
+            if (Ui.eStyle) Page.this.invalidate();
             main.onPageScroll(Page.this, t, t - ot);
             Page.this.onScrolled(t);
         }
@@ -144,6 +145,28 @@ abstract class Page extends FrameLayout {
     }
 
     boolean largeTop() { return true; }
+
+    private final android.graphics.Paint scrim = new android.graphics.Paint();
+    private int scrimKey;
+
+    /** E style: content fades into the stage before it reaches the status bar and the small header title. */
+    @Override protected void dispatchDraw(android.graphics.Canvas c) {
+        super.dispatchDraw(c);
+        if (!Ui.eStyle) return;
+        float a = blurProgress();
+        if (a <= 0.01f) return;
+        float h = Ui.statusInset + Ui.dpf(84);
+        int bg = grouped ? Ui.groupedBg() : Ui.bg();
+        int key = 31 * (int) h + bg;
+        if (key != scrimKey) {
+            scrimKey = key;
+            scrim.setShader(new android.graphics.LinearGradient(0, 0, 0, h,
+                    new int[]{bg, Ui.alpha(bg, 0.98f), bg & 0x00FFFFFF}, new float[]{0f, 0.70f, 1f},
+                    android.graphics.Shader.TileMode.CLAMP));
+        }
+        scrim.setAlpha(Math.round(255 * Math.min(1f, a)));
+        c.drawRect(0, 0, getWidth(), h, scrim);
+    }
 
     /** Root pages on a wide foldable's unfolded screen: small title at the top instead of the large one. */
     boolean compactRoot() { return !back && Dock.wideRailFor(Ui.screenW, Ui.screenH); }
