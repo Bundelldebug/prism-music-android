@@ -2154,9 +2154,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1C4", MainActivity.VERSION);
-        assertEquals("9.5 A1C5", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1C5", MainActivity.VERSION));
+        assertEquals("9.5 A1C5", MainActivity.VERSION);
+        assertEquals("9.5 A1C6", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1C6", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2908,9 +2908,9 @@ public class PrismUiTest {
         MainActivity a = ctrl.get();
         idle(150);
 
-        // 1) Version bumped to 9.5 A1C4
-        assertEquals("9.5 A1C4", MainActivity.VERSION);
-        assertEquals("9.5 A1C4", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        // 1) Version bumped to 9.5 A1C5
+        assertEquals("9.5 A1C5", MainActivity.VERSION);
+        assertEquals("9.5 A1C5", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3096,8 +3096,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1C4", MainActivity.VERSION);
-        assertEquals("9.5 A1C5", Updater.nextVersion(MainActivity.VERSION));
+        assertEquals("9.5 A1C5", MainActivity.VERSION);
+        assertEquals("9.5 A1C6", Updater.nextVersion(MainActivity.VERSION));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -3690,6 +3690,37 @@ public class PrismUiTest {
         assertTrue(YouTubeMusic.isAdUrl("https://googleads.g.doubleclick.net/pagead/id"));
         assertTrue(!YouTubeMusic.isAdUrl("https://rr1---sn-example.googlevideo.com/videoplayback?id=1"));
         assertTrue(!YouTubeMusic.isAdUrl("https://music.youtube.com/youtubei/v1/player"));
+    }
+
+    @Test public void a1c5_ytmLongAdsOverrideAndSecurityHardening() throws Exception {
+        // 1) YTM first-play long-ad fix & music.youtube.com NEED_NAV
+        String bjs = YouTubeMusic.bridgeJsForTest();
+        assertTrue("Long skippable ads (>3 min) are no longer capped at 180s", !bjs.contains("v.duration<180"));
+        assertTrue("music.youtube.com uses reliable full watch navigation instead of broken SPA loadVideoById",
+                bjs.contains("location.hostname==='music.youtube.com')return 'NEED_NAV'"));
+
+        // 2) YtmVpn LocalSplitProxy target allowlist (port 443 + trusted domains only)
+        assertTrue(YtmVpn.isAllowedProxyTarget("music.youtube.com", 443));
+        assertTrue(YtmVpn.isAllowedProxyTarget("accounts.google.com", 443));
+        assertTrue(YtmVpn.isAllowedProxyTarget("sdk.scdn.co", 443));
+        assertTrue(!YtmVpn.isAllowedProxyTarget("127.0.0.1", 443));
+        assertTrue(!YtmVpn.isAllowedProxyTarget("192.168.1.1", 443));
+        assertTrue(!YtmVpn.isAllowedProxyTarget("localhost", 443));
+        assertTrue(!YtmVpn.isAllowedProxyTarget("music.youtube.com", 80));
+        assertTrue(!YtmVpn.isAllowedProxyTarget("evil.example", 443));
+        assertTrue(!YtmVpn.isAllowedProxyTarget("music.youtube.com\r\nX-Inject: 1", 443));
+
+        // 3) Override Peer advertised IP filter (RFC1918 / Tailscale / link-local only)
+        assertTrue(OverrideService.isAllowedPeerAdvertisedIp("192.168.1.42"));
+        assertTrue(OverrideService.isAllowedPeerAdvertisedIp("10.0.0.5"));
+        assertTrue(OverrideService.isAllowedPeerAdvertisedIp("172.20.1.9"));
+        assertTrue(OverrideService.isAllowedPeerAdvertisedIp("100.80.12.34"));
+        assertTrue(!OverrideService.isAllowedPeerAdvertisedIp("8.8.8.8"));
+        assertTrue(!OverrideService.isAllowedPeerAdvertisedIp("127.0.0.1"));
+
+        // 4) Override launch Intent token guard rejects missing/invalid tokens
+        assertEquals(null, OverrideService.consumePendingOverrideForToken(null));
+        assertEquals(null, OverrideService.consumePendingOverrideForToken("forged-external-token"));
     }
 
     private static android.content.res.Configuration koConfig(android.content.Context c) {

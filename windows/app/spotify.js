@@ -149,7 +149,7 @@
 
     pkceVerifier = randomStr(64);
     pkceState = randomStr(24);
-    return window.Bridge.invoke('auth.reset').then(function () {
+    return window.Bridge.invoke('auth.reset', { state: pkceState }).then(function () {
       return sha256Base64Url(pkceVerifier);
     }).then(function (challenge) {
       var url = 'https://accounts.spotify.com/authorize?response_type=code'
@@ -932,8 +932,11 @@
   }
 
   function playTracks(uris, offsetIndex, positionMs) {
-    var readyPromise = (!sdkReady && (!activeDeviceId || activeDeviceId === sdkDeviceId) && isConnected()) ? waitForSdkReady(3500) : Promise.resolve(activeDeviceId || sdkDeviceId);
+    var readyPromise = (!sdkReady && (!activeDeviceId || activeDeviceId === sdkDeviceId) && isConnected()) ? waitForSdkReady(7500) : Promise.resolve(activeDeviceId || sdkDeviceId);
     return readyPromise.then(function () {
+      if (!(activeDeviceId || sdkDeviceId) && isConnected()) return restartSdkAndWait(6500);
+      return activeDeviceId || sdkDeviceId;
+    }).then(function () {
       var dev = activeDeviceId || sdkDeviceId;
       var q = dev ? ('?device_id=' + encodeURIComponent(dev)) : '';
       var body = { uris: uris };
@@ -971,6 +974,13 @@
     }).then(function () {
       var rep = Number(window.Bridge.prefs.repeat || 0);
       if (rep > 0) setTimeout(function () { setRepeat(rep); }, 650);
+      if (sdkReady && (!activeDeviceId || activeDeviceId === sdkDeviceId)) {
+        setTimeout(function () {
+          if (sdkReady && lastSdkPaused && (!activeDeviceId || activeDeviceId === sdkDeviceId)) {
+            window.Bridge.invoke('spotify.sdkCmd', { cmd: 'resume' }).catch(function () {});
+          }
+        }, 1100);
+      }
     }).catch(function (e) {
       window.Bridge.toast('Spotify 재생 실패 (Premium 계정 또는 활성 기기 확인): ' + e.message);
     });

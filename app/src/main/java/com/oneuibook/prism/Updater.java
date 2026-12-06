@@ -55,6 +55,7 @@ final class Updater {
             String err = null;
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
+                c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(8000);
                 c.setReadTimeout(8000);
                 c.setRequestProperty("Accept", "application/vnd.github+json");

@@ -211,19 +211,27 @@ final class SpotifyWeb {
     }
 
     private static void refreshSdkCache(File f) {
-        Spotify.IO.execute(() -> {
+                    Spotify.IO.execute(() -> {
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(SDK_URL).openConnection();
+                c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(10000);
                 c.setReadTimeout(15000);
                 if (c.getResponseCode() == 200) {
+                    long len = c.getContentLengthLong();
+                    if (len > 2L * 1024 * 1024) return;
                     File tmp = new File(f.getParentFile(), "spotify_sdk.js.tmp");
+                    long total = 0L;
                     try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
                         byte[] buf = new byte[16384];
                         int n;
-                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        while ((n = in.read(buf)) > 0) {
+                            total += n;
+                            if (total > 2L * 1024 * 1024) { total = -1L; break; }
+                            out.write(buf, 0, n);
+                        }
                     }
-                    if (tmp.length() > 1024) tmp.renameTo(f);
+                    if (total > 1024) tmp.renameTo(f);
                     else tmp.delete();
                 }
             } catch (Exception ignored) {}
@@ -379,12 +387,16 @@ final class SpotifyWeb {
 
     /** Runs {@code r} once the in-app device is registered (or immediately if it already is). */
     static void whenReady(Runnable r, Runnable fallback) {
+        whenReady(8000L, r, fallback);
+    }
+
+    static void whenReady(long timeoutMs, Runnable r, Runnable fallback) {
         if (ready()) { r.run(); return; }
         if (web == null || failed) { fallback.run(); return; }
         waiting.add(r);
         Spotify.MAIN.postDelayed(() -> {
             if (waiting.remove(r)) fallback.run();
-        }, 8000);
+        }, Math.max(1500L, timeoutMs));
     }
 
     /** Required by browsers' autoplay rules on first playback. */
@@ -395,6 +407,26 @@ final class SpotifyWeb {
         if (activated || web == null) return;
         activated = true;
         web.evaluateJavascript("window.prismPlayer && window.prismPlayer.activateElement()", null);
+    }
+
+    static void forceActivate() {
+        if (web == null) return;
+        try {
+            web.onResume();
+            web.resumeTimers();
+        } catch (Throwable ignored) {}
+        activated = true;
+        web.evaluateJavascript("window.prismPlayer && window.prismPlayer.activateElement()", null);
+    }
+
+    static void resume() {
+        if (web != null) {
+            try {
+                web.onResume();
+                web.resumeTimers();
+            } catch (Throwable ignored) {}
+            web.evaluateJavascript("if(window.prismPlayer){try{window.prismPlayer.activateElement&&window.prismPlayer.activateElement();}catch(e){}window.prismPlayer.resume&&window.prismPlayer.resume();}", null);
+        }
     }
 
     // ---- click-free song switches ----

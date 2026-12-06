@@ -34,10 +34,9 @@ final class SecureVault {
             return;
         }
         String enc = encrypt(plaintext);
+        if (enc == null) enc = encrypt(plaintext);
         if (enc != null) {
             prefs.edit().putString(key, enc).apply();
-        } else {
-            prefs.edit().putString(key, plaintext).apply();
         }
     }
 

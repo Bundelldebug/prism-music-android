@@ -111,13 +111,13 @@ final class OverrideService {
     }
 
     private static final Object LOCK = new Object();
+    private static final int MAX_REPLAY_CACHE = 4096;
     private static final Map<String, DerivedKey> KEYS_BY_TAG = new HashMap<>();
     private static final Map<String, Peer> PEERS = new HashMap<>();
-    private static final Deque<String> NONCE_QUEUE = new ArrayDeque<>();
-    private static final Set<String> NONCE_SET = new HashSet<>();
-    private static final Deque<String> BEACON_NONCE_QUEUE = new ArrayDeque<>();
-    private static final Set<String> BEACON_NONCE_SET = new HashSet<>();
+    private static final Map<String, Long> NONCE_TIMESTAMPS = new java.util.LinkedHashMap<>();
+    private static final Map<String, Long> BEACON_NONCE_TIMESTAMPS = new java.util.LinkedHashMap<>();
     private static final Map<String, DerivedKey> KEY_CACHE = new HashMap<>();
+    private static String pendingLaunchToken;
     private static long lastProbeReplyMs;
     private static final SecureRandom RNG = new SecureRandom();
 
@@ -221,11 +221,20 @@ final class OverrideService {
     }
 
     static synchronized JSONObject consumePendingOverride() {
+        pendingLaunchToken = null;
         JSONObject out = pendingIncomingOverride;
         pendingIncomingOverride = null;
         // a handoff left over from long ago must not restart old music the next time the app is opened
         if (out != null && System.currentTimeMillis() - out.optLong("rxMs", System.currentTimeMillis()) > 120_000L) return null;
         return out;
+    }
+
+    static synchronized JSONObject consumePendingOverrideForToken(String token) {
+        if (token == null || token.isEmpty() || pendingLaunchToken == null) return null;
+        if (!MessageDigest.isEqual(
+                token.getBytes(StandardCharsets.UTF_8),
+                pendingLaunchToken.getBytes(StandardCharsets.UTF_8))) return null;
+        return consumePendingOverride();
     }
 
     static boolean isRunning() { return running; }
@@ -264,8 +273,8 @@ final class OverrideService {
 
     static void resetReplayForTest() {
         synchronized (LOCK) {
-            NONCE_QUEUE.clear();
-            NONCE_SET.clear();
+            NONCE_TIMESTAMPS.clear();
+            BEACON_NONCE_TIMESTAMPS.clear();
         }
     }
 
@@ -326,16 +335,31 @@ final class OverrideService {
 
     // ---- encrypted discovery beacons (v2) ----
 
-    private static boolean acceptBeaconReplay(long ts, String nonce) {
+    private static boolean recordNonce(Map<String, Long> map, long ts, String nonce) {
+        long now = System.currentTimeMillis();
         if (nonce == null || nonce.length() < 8) return false;
-        if (Math.abs(System.currentTimeMillis() - ts) > MAX_SKEW_MS) return false;
+        if (Math.abs(now - ts) > MAX_SKEW_MS) return false;
         synchronized (LOCK) {
-            if (BEACON_NONCE_SET.contains(nonce)) return false;
-            BEACON_NONCE_SET.add(nonce);
-            BEACON_NONCE_QUEUE.addLast(nonce);
-            while (BEACON_NONCE_QUEUE.size() > 256) BEACON_NONCE_SET.remove(BEACON_NONCE_QUEUE.removeFirst());
+            Iterator<Map.Entry<String, Long>> it = map.entrySet().iterator();
+            while (it.hasNext()) {
+                Map.Entry<String, Long> e = it.next();
+                if (now - e.getValue() > MAX_SKEW_MS) it.remove();
+                else break;
+            }
+            if (map.containsKey(nonce)) return false;
+            map.put(nonce, now);
+            while (map.size() > MAX_REPLAY_CACHE) {
+                Iterator<String> ki = map.keySet().iterator();
+                if (!ki.hasNext()) break;
+                ki.next();
+                ki.remove();
+            }
             return true;
         }
+    }
+
+    private static boolean acceptBeaconReplay(long ts, String nonce) {
+        return recordNonce(BEACON_NONCE_TIMESTAMPS, ts, nonce);
     }
 
     /** Wraps the sensitive beacon fields (name, IPs, track) in AES-256-CBC + HMAC; only the tag stays in clear. */
@@ -442,18 +466,7 @@ final class OverrideService {
     }
 
     private static boolean acceptReplay(long ts, String nonce) {
-        if (nonce == null || nonce.length() < 8) return false;
-        if (Math.abs(System.currentTimeMillis() - ts) > MAX_SKEW_MS) return false;
-        synchronized (LOCK) {
-            if (NONCE_SET.contains(nonce)) return false;
-            NONCE_SET.add(nonce);
-            NONCE_QUEUE.addLast(nonce);
-            while (NONCE_QUEUE.size() > 128) {
-                String old = NONCE_QUEUE.removeFirst();
-                NONCE_SET.remove(old);
-            }
-            return true;
-        }
+        return recordNonce(NONCE_TIMESTAMPS, ts, nonce);
     }
 
     static String encryptEnvelope(DerivedKey dk, JSONObject payload) throws Exception {
@@ -545,6 +558,23 @@ final class OverrideService {
             }
         } catch (Throwable ignored) {}
         return null;
+    }
+
+    /** Allows only private RFC1918 LAN, Tailscale CGNAT (100.64.0.0/10), or link-local (169.254/16) IPs advertised by peers. */
+    static boolean isAllowedPeerAdvertisedIp(String ip) {
+        if (ip == null || ip.isEmpty() || isPrivateLanIpv4(ip)) return ip != null && isPrivateLanIpv4(ip);
+        String[] parts = ip.split("\\.");
+        if (parts.length != 4) return false;
+        try {
+            int a = Integer.parseInt(parts[0]);
+            int b = Integer.parseInt(parts[1]);
+            int c = Integer.parseInt(parts[2]);
+            int d = Integer.parseInt(parts[3]);
+            if (a < 0 || a > 255 || b < 0 || b > 255 || c < 0 || c > 255 || d < 0 || d > 255) return false;
+            if (a == 100 && b >= 64 && b <= 127) return true;
+            if (a == 169 && b == 254) return true;
+        } catch (Throwable ignored) {}
+        return false;
     }
 
     private static boolean isPrivateLanIpv4(String ip) {
@@ -741,8 +771,8 @@ final class OverrideService {
                 JSONArray hs = o.optJSONArray("hosts");
                 if (hs != null) {
                     for (int j = 0; j < hs.length(); j++) {
-                        String h = hs.optString(j);
-                        if (!h.isEmpty() && !h.startsWith("127.") && !p.hosts.contains(h)) p.hosts.add(h);
+                        String h = cleanIpv4(hs.optString(j));
+                        if (isAllowedPeerAdvertisedIp(h) && !p.hosts.contains(h)) p.hosts.add(h);
                     }
                 }
                 if (!p.host.isEmpty() && !p.hosts.contains(p.host)) p.hosts.add(0, p.host);
@@ -1356,7 +1386,7 @@ final class OverrideService {
             if (ipsArr != null) {
                 for (int i = 0; i < ipsArr.length(); i++) {
                     String ip = cleanIpv4(ipsArr.optString(i));
-                    if (!ip.isEmpty() && !ip.startsWith("127.") && !existing.hosts.contains(ip)) {
+                    if (isAllowedPeerAdvertisedIp(ip) && !existing.hosts.contains(ip)) {
                         existing.hosts.add(ip);
                         persist = true;
                     }
@@ -1770,12 +1800,17 @@ final class OverrideService {
     }
 
     private static void launchAppForIncomingOverride(Context c, JSONObject msg) {
-        if (c == null || "robolectric".equals(Build.FINGERPRINT)) return;
+        if (c == null || msg == null || "robolectric".equals(Build.FINGERPRINT)) return;
         try {
+            String tok = hexNonce(16);
+            synchronized (OverrideService.class) {
+                pendingIncomingOverride = msg;
+                pendingLaunchToken = tok;
+            }
             Intent launch = new Intent(c, MainActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                     .putExtra("override_incoming_anim", true)
-                    .putExtra("override_payload", msg.toString());
+                    .putExtra("override_launch_token", tok);
             c.startActivity(launch);
         } catch (Throwable ignored) {}
     }

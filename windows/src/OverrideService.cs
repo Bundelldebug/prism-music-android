@@ -56,9 +56,10 @@ namespace PrismPC
         public const int MinPasskeyLen = 6;
         const int Pbkdf2Iterations = 10000;
         const string PasskeySecret = "override_passkey";
+        const int MaxNonceCache = 4096;
         static readonly Dictionary<string, DerivedKey> KeyCache = new Dictionary<string, DerivedKey>(StringComparer.Ordinal);
-        static readonly LinkedList<string> BeaconNonceQueue = new LinkedList<string>();
-        static readonly HashSet<string> BeaconNonceSet = new HashSet<string>(StringComparer.Ordinal);
+        static readonly Dictionary<string, long> BeaconNonceTs = new Dictionary<string, long>(StringComparer.Ordinal);
+        static readonly LinkedList<string> BeaconNonceOrder = new LinkedList<string>();
         static long lastProbeReplyMs = 0;
 
         public static string Passkey()
@@ -107,8 +108,8 @@ namespace PrismPC
 
         static readonly Dictionary<string, DerivedKey> KeysByTag = new Dictionary<string, DerivedKey>(StringComparer.Ordinal);
         static readonly Dictionary<string, PeerInfo> Peers = new Dictionary<string, PeerInfo>(StringComparer.Ordinal);
-        static readonly LinkedList<string> NonceQueue = new LinkedList<string>();
-        static readonly HashSet<string> NonceSet = new HashSet<string>(StringComparer.Ordinal);
+        static readonly Dictionary<string, long> NonceTs = new Dictionary<string, long>(StringComparer.Ordinal);
+        static readonly LinkedList<string> NonceOrder = new LinkedList<string>();
         static Dictionary<string, object> lastSnapshot = new Dictionary<string, object>();
 
         static TcpListener tcpListener;
@@ -198,22 +199,40 @@ namespace PrismPC
 
         // ---- encrypted discovery beacons (v2) ----
 
-        static bool AcceptBeaconReplay(long ts, string nonce)
+        static bool RecordNonce(Dictionary<string, long> map, LinkedList<string> order, long ts, string nonce)
         {
+            long now = NowMs();
             if (string.IsNullOrEmpty(nonce) || nonce.Length < 8) return false;
-            if (Math.Abs(NowMs() - ts) > MaxSkewMs) return false;
+            if (Math.Abs(now - ts) > MaxSkewMs) return false;
             lock (Sync)
             {
-                if (BeaconNonceSet.Contains(nonce)) return false;
-                BeaconNonceSet.Add(nonce);
-                BeaconNonceQueue.AddLast(nonce);
-                while (BeaconNonceQueue.Count > 256)
+                while (order.Count > 0)
                 {
-                    BeaconNonceSet.Remove(BeaconNonceQueue.First.Value);
-                    BeaconNonceQueue.RemoveFirst();
+                    string oldest = order.First.Value;
+                    long seenAt;
+                    if (!map.TryGetValue(oldest, out seenAt) || now - seenAt > MaxSkewMs)
+                    {
+                        order.RemoveFirst();
+                        map.Remove(oldest);
+                    }
+                    else break;
+                }
+                if (map.ContainsKey(nonce)) return false;
+                map[nonce] = now;
+                order.AddLast(nonce);
+                while (order.Count > MaxNonceCache)
+                {
+                    string drop = order.First.Value;
+                    order.RemoveFirst();
+                    map.Remove(drop);
                 }
                 return true;
             }
+        }
+
+        static bool AcceptBeaconReplay(long ts, string nonce)
+        {
+            return RecordNonce(BeaconNonceTs, BeaconNonceOrder, ts, nonce);
         }
 
         static byte[] AesCbc(byte[] key, byte[] iv, byte[] data, bool encrypt)
@@ -322,21 +341,7 @@ namespace PrismPC
 
         static bool AcceptReplay(long ts, string nonce)
         {
-            if (string.IsNullOrEmpty(nonce) || nonce.Length < 8) return false;
-            if (Math.Abs(NowMs() - ts) > MaxSkewMs) return false;
-            lock (Sync)
-            {
-                if (NonceSet.Contains(nonce)) return false;
-                NonceSet.Add(nonce);
-                NonceQueue.AddLast(nonce);
-                while (NonceQueue.Count > 128)
-                {
-                    string old = NonceQueue.First.Value;
-                    NonceQueue.RemoveFirst();
-                    NonceSet.Remove(old);
-                }
-                return true;
-            }
+            return RecordNonce(NonceTs, NonceOrder, ts, nonce);
         }
 
         static string EncryptEnvelope(DerivedKey dk, Dictionary<string, object> payload)
@@ -620,8 +625,8 @@ namespace PrismPC
                     ArrayList hs = Json.Arr(o, "hosts");
                     foreach (object ho in hs)
                     {
-                        string h = Convert.ToString(ho);
-                        if (!string.IsNullOrEmpty(h) && !h.StartsWith("127.", StringComparison.Ordinal) && !p.Hosts.Contains(h)) p.Hosts.Add(h);
+                        string h = CleanIpv4(Convert.ToString(ho));
+                        if (IsAllowedPeerAdvertisedIp(h) && !p.Hosts.Contains(h)) p.Hosts.Add(h);
                     }
                     if (!string.IsNullOrEmpty(p.Host) && !p.Hosts.Contains(p.Host)) p.Hosts.Insert(0, p.Host);
                     Peers[pid] = p;
@@ -1006,12 +1011,13 @@ namespace PrismPC
             }
             List<string> found = new List<string>();
             string[] tsBins = {
-                "tailscale",
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscale.exe")
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscale.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Tailscale", "tailscale.exe")
             };
             foreach (string bin in tsBins)
             {
                 if (found.Count > 0) break;
+                if (string.IsNullOrEmpty(bin) || !File.Exists(bin)) continue;
                 try
                 {
                     ProcessStartInfo psi = new ProcessStartInfo(bin, "status --json")
@@ -1098,6 +1104,23 @@ namespace PrismPC
             return s.IndexOf(':') >= 0 ? "" : s;
         }
 
+        static bool IsAllowedPeerAdvertisedIp(string ip)
+        {
+            if (string.IsNullOrEmpty(ip)) return false;
+            string[] parts = ip.Split('.');
+            if (parts.Length != 4) return false;
+            int a, b, c, d;
+            if (!int.TryParse(parts[0], out a) || !int.TryParse(parts[1], out b)
+                || !int.TryParse(parts[2], out c) || !int.TryParse(parts[3], out d)) return false;
+            if (a < 0 || a > 255 || b < 0 || b > 255 || c < 0 || c > 255 || d < 0 || d > 255) return false;
+            if (a == 10) return true;
+            if (a == 192 && b == 168) return true;
+            if (a == 172 && b >= 16 && b <= 31) return true;
+            if (a == 100 && b >= 64 && b <= 127) return true;
+            if (a == 169 && b == 254) return true;
+            return false;
+        }
+
         static void UpsertPeer(string pid, string nm, string plat, string ff, string primaryHost, int pPort,
             string matchTag, string src, bool pl, string ver, ArrayList ipsArr, Dictionary<string, object> meta)
         {
@@ -1166,7 +1189,7 @@ namespace PrismPC
                     foreach (object ipObj in ipsArr)
                     {
                         string ip = CleanIpv4(Convert.ToString(ipObj));
-                        if (!string.IsNullOrEmpty(ip) && !ip.StartsWith("127.", StringComparison.Ordinal) && !existing.Hosts.Contains(ip))
+                        if (IsAllowedPeerAdvertisedIp(ip) && !existing.Hosts.Contains(ip))
                         {
                             existing.Hosts.Add(ip);
                             persist = true;

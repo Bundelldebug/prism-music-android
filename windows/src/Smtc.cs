@@ -133,7 +133,23 @@ namespace PrismPC
             finally { Marshal.FreeCoTaskMem(pv.ptr); }
         }
 
-        static void Log(string m) { try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "prism_smtc.log"), DateTime.Now.ToString("HH:mm:ss.fff") + " " + m + "\r\n"); } catch { } }
+        static void Log(string m)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(Program.DataDir)) return;
+                string p = Path.Combine(Program.DataDir, "smtc.log");
+                Directory.CreateDirectory(Program.DataDir);
+                if (File.Exists(p))
+                {
+                    FileInfo fi = new FileInfo(p);
+                    if ((fi.Attributes & FileAttributes.ReparsePoint) != 0) return;
+                    if (fi.Length > 262144) File.WriteAllText(p, "", System.Text.Encoding.UTF8);
+                }
+                File.AppendAllText(p, DateTime.Now.ToString("HH:mm:ss.fff") + " " + m + "\r\n");
+            }
+            catch { }
+        }
 
         static T WaitOp<T>(Windows.Foundation.IAsyncOperation<T> op)
         {
@@ -194,6 +210,67 @@ namespace PrismPC
             }
         }
 
+        static bool IsAllowedArtHost(string host)
+        {
+            if (string.IsNullOrEmpty(host)) return false;
+            string h = host.ToLowerInvariant();
+            return h == "scdn.co" || h.EndsWith(".scdn.co")
+                || h == "spotifycdn.com" || h.EndsWith(".spotifycdn.com")
+                || h.EndsWith(".ytimg.com")
+                || h.EndsWith(".googleusercontent.com")
+                || h.EndsWith(".ggpht.com");
+        }
+
+        static byte[] DownloadBoundedArt(string url)
+        {
+            const int MaxArtBytes = 8 * 1024 * 1024;
+            Uri cur;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out cur) || cur.Scheme != Uri.UriSchemeHttps || !IsAllowedArtHost(cur.Host))
+                return null;
+            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+            for (int hop = 0; hop <= 2; hop++)
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(cur);
+                req.Method = "GET";
+                req.AllowAutoRedirect = false;
+                req.Timeout = 8000;
+                req.ReadWriteTimeout = 8000;
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                {
+                    int code = (int)resp.StatusCode;
+                    if ((code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && hop < 2)
+                    {
+                        string loc = resp.Headers["Location"];
+                        Uri next;
+                        if (!string.IsNullOrEmpty(loc) && Uri.TryCreate(cur, loc, out next)
+                            && next.Scheme == Uri.UriSchemeHttps && IsAllowedArtHost(next.Host))
+                        {
+                            cur = next;
+                            continue;
+                        }
+                        return null;
+                    }
+                    if (code != 200) return null;
+                    if (resp.ContentLength > MaxArtBytes) return null;
+                    using (Stream s = resp.GetResponseStream())
+                    using (MemoryStream ms = new MemoryStream())
+                    {
+                        if (s == null) return null;
+                        byte[] buf = new byte[16384];
+                        int n, total = 0;
+                        while ((n = s.Read(buf, 0, buf.Length)) > 0)
+                        {
+                            total += n;
+                            if (total > MaxArtBytes) return null;
+                            ms.Write(buf, 0, n);
+                        }
+                        return ms.ToArray();
+                    }
+                }
+            }
+            return null;
+        }
+
         static byte[] ResolveArtBytes(string artUrl, out string key)
         {
             key = "default";
@@ -216,12 +293,7 @@ namespace PrismPC
                         }
                         return null;
                     }
-                    if (uri.Scheme == Uri.UriSchemeHttps &&
-                        (host == "scdn.co" || host.EndsWith(".scdn.co")
-                         || host == "spotifycdn.com" || host.EndsWith(".spotifycdn.com")
-                         || host.EndsWith(".ytimg.com")
-                         || host.EndsWith(".googleusercontent.com")
-                         || host.EndsWith(".ggpht.com")))
+                    if (uri.Scheme == Uri.UriSchemeHttps && IsAllowedArtHost(host))
                     {
                         string hdUrl = artUrl;
                         if (host.EndsWith(".googleusercontent.com") || host.EndsWith(".ggpht.com"))
@@ -231,10 +303,9 @@ namespace PrismPC
                         }
                         key = "url:" + hdUrl;
                         if (hdUrl == remoteUrl && remoteBytes != null) return remoteBytes;
-                        ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-                        using (WebClient wc = new WebClient())
+                        byte[] b = DownloadBoundedArt(hdUrl);
+                        if (b != null)
                         {
-                            byte[] b = wc.DownloadData(new Uri(hdUrl));
                             remoteUrl = hdUrl;
                             remoteBytes = b;
                             return b;

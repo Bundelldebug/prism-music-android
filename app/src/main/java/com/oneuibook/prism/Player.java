@@ -452,6 +452,9 @@ final class Player {
             if (shown != null) {
                 if (!shown && popUpAnim && act != null && act.np != null && track != null) {
                     HANDLED_OVERRIDES.put(nonce, true);
+                    if (ytm() && YouTubeMusic.web != null) {
+                        YouTubeMusic.attachWeb(act, act.root);
+                    }
                     String who = DeviceNames.resolve(act, msg.optString("senderName", "Prism"), "");
                     if (who.isEmpty()) who = msg.optString("senderName", "Prism");
                     act.np.openFromOverrideReceive(who, AudioInfo.connectDeviceIcon(who, msg.optString("senderPlatform", ""), msg.optString("ff", "")));
@@ -462,7 +465,11 @@ final class Player {
             if (HANDLED_OVERRIDES.size() > 32) HANDLED_OVERRIDES.remove(HANDLED_OVERRIDES.keySet().iterator().next());
         }
         android.content.Context app = act != null ? act.getApplicationContext() : (ctx != null ? ctx.getApplicationContext() : LocalMusic.app);
-        if (app != null && Spotify.prefs == null) Spotify.init(MainActivity.prefs(app));
+        if (app != null) {
+            LocalMusic.app = app;
+            YouTubeMusic.app = app;
+            if (Spotify.prefs == null) Spotify.init(MainActivity.prefs(app));
+        }
         String src = msg.optString("source");
         if (!"spotify".equals(src) && !"ytm".equals(src)) return;
         Track incoming = trackFromOverrideJson(msg.optJSONObject("track"), src);
@@ -515,6 +522,7 @@ final class Player {
                 SpotifyWeb.start(act != null ? act : app, act != null ? act.root : null);
             }
             SpotifyWeb.wakeForBackground();
+            SpotifyWeb.forceActivate();
             setActiveQueue(qList);
             List<String> uris = new ArrayList<>();
             int uriIdx = 0;
@@ -537,7 +545,7 @@ final class Player {
                     playUris(finalUris, finalUriIdx, incoming, handoffPosition(msg, seekMs));
                     if (app != null) LocalMusic.PlaybackService.claimControl(app);
                 };
-                SpotifyWeb.whenReady(begin, begin);
+                SpotifyWeb.whenReady(14_000L, begin, begin);
             }
             if (app != null) LocalMusic.PlaybackService.claimControl(app);
         }
@@ -1138,6 +1146,14 @@ final class Player {
                     Spotify.MAIN.postDelayed(() -> {
                         if (seq == playSeq && !local() && !ytm()) applyWantedRepeat();
                     }, 250);
+                }
+                if (seq == playSeq && SystemClock.elapsedRealtime() < overrideStartGuardUntil && SpotifyWeb.ready()) {
+                    Spotify.MAIN.postDelayed(() -> {
+                        if (seq == playSeq && !local() && !ytm() && SpotifyWeb.ready()) {
+                            SpotifyWeb.forceActivate();
+                            if (!SpotifyWeb.active() || !playing) SpotifyWeb.resume();
+                        }
+                    }, 900);
                 }
             }
             @Override public void err(int code, String message) {

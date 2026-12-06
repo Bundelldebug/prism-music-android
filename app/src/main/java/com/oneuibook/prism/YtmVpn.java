@@ -363,7 +363,7 @@ final class YtmVpn {
     static HttpURLConnection openConnection(String rawUrl) throws IOException {
         URL u = new URL(rawUrl);
         RelayNode rn = activeRelay;
-        if (rn != null && shouldTunnelHost(u.getHost())) {
+        if (rn != null && "https".equalsIgnoreCase(u.getProtocol()) && shouldTunnelHost(u.getHost())) {
             HttpURLConnection conn = (HttpURLConnection) u.openConnection(rn.toJavaProxy());
             String auth = rn.basicAuthHeader();
             if (auth != null && rn.type == java.net.Proxy.Type.HTTP) {
@@ -721,8 +721,36 @@ final class YtmVpn {
         String host = s.substring(0, colon).trim();
         int port;
         try { port = Integer.parseInt(s.substring(colon + 1).trim()); } catch (Exception e) { return null; }
-        if (host.isEmpty() || port <= 0 || port > 65535) return null;
+        if (host.isEmpty() || port <= 0 || port > 65535
+                || hasControlOrCrLf(host) || hasControlOrCrLf(user) || hasControlOrCrLf(pass)) return null;
         return new RelayNode(host, port, type, user, pass, wantCountry, 0L, "");
+    }
+
+    private static boolean hasControlOrCrLf(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch <= 0x1F || ch == 0x7F || Character.isWhitespace(ch)) return true;
+        }
+        return false;
+    }
+
+    /** Restricts loopback split-tunnel CONNECT proxy to HTTPS (port 443) and Prism's trusted domains (blocks SSRF / header injection). */
+    static boolean isAllowedProxyTarget(String host, int port) {
+        if (port != 443 || host == null || host.isEmpty() || hasControlOrCrLf(host)) return false;
+        String h = host.toLowerCase(Locale.US);
+        if ("localhost".equals(h) || h.endsWith(".local") || h.endsWith(".internal")
+                || h.matches("^[0-9.]+$") || h.contains(":")) return false;
+        if (shouldTunnelHost(h)) return true;
+        String[] webDomains = {
+                "youtube.com", "google.com", "gstatic.com", "googleapis.com",
+                "ggpht.com", "googleusercontent.com", "ytimg.com", "googlevideo.com",
+                "spotify.com", "scdn.co", "spotifycdn.com"
+        };
+        for (String d : webDomains) {
+            if (h.equals(d) || h.endsWith("." + d)) return true;
+        }
+        return false;
     }
 
     private static RelayNode findWorkingRelay(Context app, String targetRegion) {
@@ -983,9 +1011,16 @@ final class YtmVpn {
                 String hp = parts[1];
                 int col = hp.lastIndexOf(':');
                 String targetHost = col > 0 ? hp.substring(0, col) : hp;
-                int targetPort = 443;
-                if (col > 0) {
+                int targetPort = -1;
+                if (col > 0 && col < hp.length() - 1) {
                     try { targetPort = Integer.parseInt(hp.substring(col + 1)); } catch (Exception ignored) {}
+                } else if (col < 0) {
+                    targetPort = 443;
+                }
+                if (!isAllowedProxyTarget(targetHost, targetPort)) {
+                    out.write("HTTP/1.1 403 Forbidden\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                    out.flush();
+                    return;
                 }
                 Socket upstream = openUpstream(targetHost, targetPort);
                 if (upstream == null) {

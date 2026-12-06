@@ -21,6 +21,8 @@ namespace PrismPC
         static volatile bool running;
         static readonly object AuthLock = new object();
         static string authCode, authState, authError;
+        static bool authArmed;
+        static string expectedAuthState = "";
         public static Action OnAuthCallback;
 
         static readonly HashSet<string> AllowedGetHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -107,9 +109,14 @@ namespace PrismPC
             listener = null;
         }
 
-        public static void ResetAuth()
+        public static void ResetAuth(string expectedState = null)
         {
-            lock (AuthLock) { authCode = authState = authError = null; }
+            lock (AuthLock)
+            {
+                authCode = authState = authError = null;
+                authArmed = true;
+                expectedAuthState = expectedState ?? "";
+            }
         }
 
         public static Dictionary<string, object> PollAuth()
@@ -247,9 +254,24 @@ namespace PrismPC
             Dictionary<string, string> q = ParseQuery(query);
             lock (AuthLock)
             {
+                if (!authArmed)
+                {
+                    WriteText(ns, 403, "Forbidden", "oauth not armed");
+                    return;
+                }
+                string incomingState, incomingErr;
+                q.TryGetValue("state", out incomingState);
+                q.TryGetValue("error", out incomingErr);
+                if (string.IsNullOrEmpty(incomingErr) && !string.IsNullOrEmpty(expectedAuthState) && !ConstantTimeEquals(incomingState, expectedAuthState))
+                {
+                    WriteText(ns, 403, "Forbidden", "invalid state");
+                    return;
+                }
                 q.TryGetValue("code", out authCode);
-                q.TryGetValue("state", out authState);
-                q.TryGetValue("error", out authError);
+                authState = incomingState;
+                authError = incomingErr;
+                authArmed = false;
+                expectedAuthState = "";
             }
             string html = "<!doctype html><html><head><meta charset='utf-8'><title>프리즘</title>"
                 + "<style>body{font-family:'Segoe UI',sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#0b0b0e;color:#fff;text-align:center}"

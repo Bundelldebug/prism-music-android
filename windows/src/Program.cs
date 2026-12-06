@@ -20,16 +20,22 @@ namespace PrismPC
     {
         public const string Id = "Prism";
         public const string Title = "프리즘";
-        public const string Version = "9.5 A1C4";
+        public const string Version = "9.5 A1C5";
         public const string Repo = "Bundelldebug/prism-music-android";
     }
 
     static class Program
     {
         public static string DataDir;
+#if PRISM_DEV_TOOLS
         public static string TestScript, Screenshot;
         public static int TestWidth, TestHeight;
         public static bool TestExit;
+#else
+        public static readonly string TestScript = null, Screenshot = null;
+        public static readonly int TestWidth = 0, TestHeight = 0;
+        public static readonly bool TestExit = false;
+#endif
         public static string PendingCliAction = "";
         public static string PendingCliPeerId = "";
         static Mutex mutex;
@@ -143,6 +149,7 @@ namespace PrismPC
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--data-dir" && i + 1 < args.Length) DataDir = Path.GetFullPath(args[++i]);
+#if PRISM_DEV_TOOLS
                 else if (args[i] == "--test-script" && i + 1 < args.Length)
                 {
                     string sp = Path.GetFullPath(args[++i]);
@@ -152,6 +159,7 @@ namespace PrismPC
                 else if (args[i] == "--test-exit") TestExit = true;
                 else if (args[i] == "--test-width" && i + 1 < args.Length) int.TryParse(args[++i], out TestWidth);
                 else if (args[i] == "--test-height" && i + 1 < args.Length) int.TryParse(args[++i], out TestHeight);
+#endif
                 else if (args[i] == "--override-pull" && i + 1 < args.Length)
                 {
                     string pid = (args[++i] ?? "").Trim();
@@ -233,6 +241,8 @@ namespace PrismPC
         bool overrideBgOpen = false;
         bool explicitExit = false;
         string queuedCliPullPeerId = "";
+        Dictionary<string, object> pendingIncomingOverride;
+        readonly HashSet<string> userPickedImages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         static string NewNonce()
         {
@@ -414,6 +424,11 @@ namespace PrismPC
                 if (overrideBgOpen && !IsDisposed)
                 {
                     BeginInvoke((Action)delegate { BringToFrontWindow(true); });
+                }
+                if (!uiReady)
+                {
+                    pendingIncomingOverride = msg;
+                    return;
                 }
                 EmitEvent("override.incoming", msg);
             };
@@ -619,10 +634,13 @@ namespace PrismPC
                 // HardwareMediaKeyHandling disabled so WebView2 never leaks prism.local/__spotify_sdk.html;
                 // IntensiveWakeUpThrottling/CalculateNativeWinOcclusion disabled so background/minimized playback never freezes.
                 string args = "--use-angle=d3d11 --ignore-gpu-blocklist --enable-zero-copy --enable-native-gpu-memory-buffers --autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling,MediaSessionService,IntensiveWakeUpThrottling,CalculateNativeWinOcclusion,OptGuideOnDeviceModel --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+                bool validDbgPort = false;
+#if PRISM_DEV_TOOLS
                 string dbgPort = Environment.GetEnvironmentVariable("PRISM_DEBUG_PORT");
                 int parsedDbgPort = 0;
-                bool validDbgPort = !string.IsNullOrEmpty(dbgPort) && int.TryParse(dbgPort, out parsedDbgPort) && parsedDbgPort >= 1024 && parsedDbgPort <= 65535;
+                validDbgPort = !string.IsNullOrEmpty(dbgPort) && int.TryParse(dbgPort, out parsedDbgPort) && parsedDbgPort >= 1024 && parsedDbgPort <= 65535;
                 if (validDbgPort) args += " --remote-debugging-port=" + parsedDbgPort;
+#endif
                 string wvData = Path.Combine(Program.DataDir, "webview2");
                 Directory.CreateDirectory(wvData);
                 env = await CoreWebView2Environment.CreateAsync(null, wvData, new CoreWebView2EnvironmentOptions(args));
@@ -679,6 +697,13 @@ namespace PrismPC
                     {
                         EmitEvent("override.pullById", cliPid);
                     }
+                    if (pendingIncomingOverride != null)
+                    {
+                        Dictionary<string, object> ov = pendingIncomingOverride;
+                        pendingIncomingOverride = null;
+                        EmitEvent("override.incoming", ov);
+                    }
+#if PRISM_DEV_TOOLS
                     if (!string.IsNullOrEmpty(Program.TestScript) && File.Exists(Program.TestScript))
                     {
                         try
@@ -699,6 +724,7 @@ namespace PrismPC
                         }
                         catch (Exception ex) { Console.WriteLine("TEST_ERR: " + ex.Message); if (Program.TestExit) Close(); }
                     }
+#endif
                 };
                 core.Navigate("https://prism.local/index.html");
             }
@@ -889,25 +915,37 @@ function isAd(){
   }
   return false;
 }
+function tryClickSkip(){
+  try {
+    var sels = '.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button-slot button,button[id^=""skip-button""],.ytp-skip-ad-button__text';
+    var list = document.querySelectorAll(sels);
+    for(var i = 0; i < list.length; i++){
+      var sb = list[i]; if(!sb || sb.disabled) continue;
+      var cs = window.getComputedStyle ? getComputedStyle(sb) : null;
+      if(cs && (cs.display === 'none' || cs.visibility === 'hidden')) continue;
+      var btn = sb.closest('button') || sb;
+      if(btn && !btn.disabled) btn.click();
+    }
+    var cb = document.querySelector('.ytp-ad-overlay-close-button');
+    if(cb && cb.offsetParent !== null) cb.click();
+  } catch(e){}
+}
 function enforceAdMute(p, v){
   if(!window.__pAdBlock || !isAd()) return false;
   window.__pWasAd = true;
   try { if(v) v.muted = true; if(p && p.mute) p.mute(); } catch(e){}
-  try {
-    var sb = document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button-slot button,button[id^=""skip-button""]');
-    if(sb && sb.offsetParent !== null && !sb.disabled) sb.click();
-    var cb = document.querySelector('.ytp-ad-overlay-close-button');
-    if(cb && cb.offsetParent !== null) cb.click();
-  } catch(e){}
+  tryClickSkip();
   try {
     var now = Date.now();
-    var mpAd = !!(p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting')));
-    var curVid = ''; try { if(p && p.getVideoData) curVid = (p.getVideoData() && p.getVideoData().video_id) || ''; } catch(e){}
-    var safeAd = mpAd && (!curVid || curVid !== window.__pTarget);
-    if(safeAd && v && v.readyState >= 2 && isFinite(v.duration) && v.duration > 1.0 && v.duration < 180 && isFinite(v.currentTime) && v.currentTime < v.duration - 0.35 && now - (window.__pLastAdSeek || 0) > 1200){
-      window.__pLastAdSeek = now;
-      v.playbackRate = 16;
-      v.currentTime = Math.max(v.currentTime, v.duration - 0.2);
+    var mp = document.querySelector('.html5-video-player');
+    var mpAd = !!((p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'))) || (mp && (mp.classList.contains('ad-showing') || mp.classList.contains('ad-interrupting'))));
+    if(mpAd && v){
+      try { if(v.playbackRate !== 16) v.playbackRate = 16; } catch(e){}
+      if(v.readyState >= 1 && isFinite(v.duration) && v.duration > 0.5 && v.duration < 86400 && isFinite(v.currentTime) && v.currentTime < v.duration - 0.25 && now - (window.__pLastAdSeek || 0) > 450){
+        window.__pLastAdSeek = now;
+        v.currentTime = Math.max(v.currentTime, v.duration - 0.15);
+        tryClickSkip();
+      }
     }
   } catch(e){}
   return true;
@@ -984,6 +1022,7 @@ window.__pSync = function(vid, seekSec, gen, want, adBlock){
 };
 window.__pLoad = function(vid, seekSec, gen, adBlock){
   window.__pSync(vid, seekSec, gen, true, adBlock);
+  if(location.hostname === 'music.youtube.com') return 'NEED_NAV';
   var p = getP(), v = getV();
   if(p && typeof p.loadVideoById === 'function'){
     try {
@@ -1058,6 +1097,7 @@ function __applyYtmMeta(){
   }catch(e){}
 }
 window.__setMeta = function(m){ window.__pLastMetaKey = ''; window.__pMeta = m; __applyYtmMeta(); };
+enforceAdMute(getP(), getV());
 setInterval(function(){
   ensureObs();
   suppressMS();
@@ -1453,6 +1493,21 @@ setInterval(function(){
         }
 
         // ------------------------------------------------------------------ UI JSON-RPC Bridge
+        bool IsAuthorizedImagePath(string rawPath)
+        {
+            if (string.IsNullOrEmpty(rawPath)) return false;
+            try
+            {
+                string full = Path.GetFullPath(rawPath);
+                lock (userPickedImages) { if (userPickedImages.Contains(full)) return true; }
+                string artRoot = Path.GetFullPath(Library.ArtDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                string covRoot = Path.GetFullPath(Library.CustomCoverDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                return full.StartsWith(artRoot, StringComparison.OrdinalIgnoreCase)
+                    || full.StartsWith(covRoot, StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+
         void OnUiMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
             if (e.Source == null || !e.Source.StartsWith("https://prism.local/", StringComparison.OrdinalIgnoreCase)) return;
@@ -1628,6 +1683,10 @@ setInterval(function(){
                         Uri eu;
                         if (string.IsNullOrEmpty(extUrl) || !Uri.TryCreate(extUrl, UriKind.Absolute, out eu) || eu.Scheme != "https")
                             throw new ApiException("Disallowed external URL");
+                        string eh = (eu.Host ?? "").ToLowerInvariant();
+                        bool okHost = IsHostMatch(eh, "spotify.com") || IsHostMatch(eh, "youtube.com")
+                            || IsHostMatch(eh, "github.com") || eh == "namu.wiki" || IsHostMatch(eh, "bandsintown.com");
+                        if (!okHost) throw new ApiException("Disallowed external host");
                         Process.Start(new ProcessStartInfo(eu.AbsoluteUri) { UseShellExecute = true });
                         return true;
                     }
@@ -1660,14 +1719,24 @@ setInterval(function(){
                 case "lib.scan": return Library.Scan(Json.Arr(a, "folders"), Json.Bool(a, "rescan"));
                 case "lib.defaultFolder": return Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
                 case "lib.format": return Library.FormatById(Json.Str(a, "id"));
-                case "lib.setCover": return Library.SetCustomCover(Json.Str(a, "key"), Json.Str(a, "path"));
+                case "lib.setCover":
+                    {
+                        string imgP = Json.Str(a, "path");
+                        if (!IsAuthorizedImagePath(imgP)) throw new ApiException("Unauthorized image path");
+                        return Library.SetCustomCover(Json.Str(a, "key"), imgP);
+                    }
                 case "lib.clearCover":
                     {
                         string cf = Library.CoverPath(Json.Str(a, "key"));
                         try { if (File.Exists(cf)) File.Delete(cf); } catch { }
                         return true;
                     }
-                case "lib.jpegB64": return Library.EncodeJpegBase64(Json.Str(a, "path"));
+                case "lib.jpegB64":
+                    {
+                        string imgP = Json.Str(a, "path");
+                        if (!IsAuthorizedImagePath(imgP)) throw new ApiException("Unauthorized image path");
+                        return Library.EncodeJpegBase64(imgP);
+                    }
                 case "lib.pickFolder":
                     return Invoke((Func<object>)delegate
                     {
@@ -1684,7 +1753,9 @@ setInterval(function(){
                         {
                             d.Title = "커버 이미지 선택";
                             d.Filter = "이미지|*.jpg;*.jpeg;*.png;*.webp;*.bmp|모든 파일|*.*";
-                            return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null;
+                            if (d.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(d.FileName)) return null;
+                            try { lock (userPickedImages) { userPickedImages.Add(Path.GetFullPath(d.FileName)); } } catch { }
+                            return d.FileName;
                         }
                     });
                 case "lyrics.pickFile":
@@ -1714,7 +1785,7 @@ setInterval(function(){
                 case "cache.clear": Library.ClearArtCache(); return true;
 
                 // Spotify OAuth + API + Hidden WebView2 SDK
-                case "auth.reset": MediaServer.ResetAuth(); return true;
+                case "auth.reset": MediaServer.ResetAuth(Json.Str(a, "state", "")); return true;
                 case "auth.poll": return MediaServer.PollAuth();
                 case "spotify.tokenReq": return MediaServer.SpotifyTokenRequest(Json.Str(a, "form"));
                 case "spotify.api":

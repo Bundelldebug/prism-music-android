@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1C4";
+    static final String VERSION = "9.5 A1C5";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -435,16 +435,13 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     private void handleIntent(Intent i) {
         if (i == null) return;
-        String ovJson = i.getStringExtra("override_payload");
-        if (ovJson != null && !ovJson.isEmpty()) {
-            i.removeExtra("override_payload");
-            OverrideService.consumePendingOverride();
-            try {
-                final JSONObject msg = new JSONObject(ovJson);
-                if (root != null) {
-                    root.post(() -> Player.handleIncomingOverride(MainActivity.this, MainActivity.this, msg, true));
-                }
-            } catch (Throwable ignored) {}
+        String ovTok = i.getStringExtra("override_launch_token");
+        if (ovTok != null && !ovTok.isEmpty()) {
+            i.removeExtra("override_launch_token");
+            final JSONObject msg = OverrideService.consumePendingOverrideForToken(ovTok);
+            if (msg != null && root != null) {
+                root.post(() -> Player.handleIncomingOverride(MainActivity.this, MainActivity.this, msg, true));
+            }
             return;
         }
         if (Intent.ACTION_VIEW.equals(i.getAction()) && i.getData() != null

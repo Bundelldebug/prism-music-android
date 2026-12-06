@@ -10,6 +10,7 @@ public final class PrismApp extends Application {
     @Override public void onCreate() {
         super.onCreate();
         LocalMusic.app = this;
+        YouTubeMusic.app = this;
         try { Spotify.init(MainActivity.prefs(this)); } catch (Throwable ignored) {}
         try { AudioInfo.init(this); } catch (Throwable ignored) {}
         OverrideKeepAliveService.clearLegacyNotifications(this);
