@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1C1";
+    static final String VERSION = "9.5 A1C2";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -445,6 +445,40 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                     root.post(() -> Player.handleIncomingOverride(MainActivity.this, MainActivity.this, msg, true));
                 }
             } catch (Throwable ignored) {}
+            return;
+        }
+        if (Intent.ACTION_VIEW.equals(i.getAction()) && i.getData() != null
+                && !"prismmusic".equalsIgnoreCase(i.getData().getScheme())) {
+            final android.net.Uri audioUri = i.getData();
+            String nm = audioUri.getLastPathSegment();
+            try (android.database.Cursor cur = getContentResolver().query(audioUri,
+                    new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (cur != null && cur.moveToFirst()) {
+                    String dn = cur.getString(0);
+                    if (dn != null && !dn.isEmpty()) nm = dn;
+                }
+            } catch (Throwable ignored) {}
+            if (nm == null || nm.isEmpty()) nm = "Audio";
+            int dot = nm.lastIndexOf('.');
+            if (dot > 0) nm = nm.substring(0, dot);
+            Player.Track tr = new Player.Track();
+            tr.id = "local:" + audioUri.toString();
+            tr.uri = audioUri.toString();
+            tr.name = nm;
+            tr.artist = getString(R.string.source_local);
+            tr.album = "";
+            List<Player.Track> one = new ArrayList<>();
+            one.add(tr);
+            LocalMusic.play(one, 0, "local:external", tr.name);
+            if (np != null && root != null) root.post(np::open);
+            return;
+        }
+        if ("android.media.action.MEDIA_PLAY_FROM_SEARCH".equals(i.getAction())) {
+            String q = i.getStringExtra(android.app.SearchManager.QUERY);
+            if (q != null && !q.trim().isEmpty() && dock != null && root != null) {
+                final String query = q.trim();
+                root.post(() -> { onSearch(); if (dock.field != null) dock.field.setText(query); });
+            }
             return;
         }
         if (i.getBooleanExtra("open_queue", false)) {

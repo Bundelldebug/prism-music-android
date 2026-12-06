@@ -1847,8 +1847,9 @@ final class YouTubeMusic {
             + "function getV(){return document.querySelector('video.html5-main-video')||document.querySelector('video');}"
             + "function isAd(p){"
             + "  if(p&&(p.classList.contains('ad-showing')||p.classList.contains('ad-interrupting')))return true;"
-            + "  return !!document.querySelector('.html5-video-player.ad-showing,.html5-video-player.ad-interrupting,.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout');"
+            + "  return !!document.querySelector('.html5-video-player.ad-showing,.html5-video-player.ad-interrupting,.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout,ytmusic-player-bar[is-advertisement]');"
             + "}"
+            + "try{if(window.ytInitialPlayerResponse&&window.__prismAdBlock){delete window.ytInitialPlayerResponse.adPlacements;delete window.ytInitialPlayerResponse.playerAds;delete window.ytInitialPlayerResponse.adSlots;}}catch(e){}"
             + "function enforceAdMute(p,v){"
             + "  if(!window.__prismAdBlock||!isAd(p))return false;"
             + "  window.__prismWasAd=true;"
@@ -1959,8 +1960,10 @@ final class YouTubeMusic {
             + "};"
             + "window.__prismSeek=function(sec){"
             + "  window.__prismPendingSeek=0;"
+            + "  window.__prismSeekGuardUntil=Date.now()+950;"
             + "  var p=getP(),v=getV();"
-            + "  try{if(p&&p.seekTo)p.seekTo(sec,true);else if(v)v.currentTime=sec;}catch(e){}"
+            + "  try{if(p&&p.seekTo)p.seekTo(sec,true);}catch(e){}"
+            + "  try{if(v&&isFinite(v.duration)&&v.duration>0)v.currentTime=Math.max(0,Math.min(sec,v.duration-0.4));else if(v)v.currentTime=sec;}catch(e){}"
             + "};"
             + "function fireEnded(){"
             + "  if(window.__prismEndedGen===window.__prismGen)return;"
@@ -2018,10 +2021,16 @@ final class YouTubeMusic {
             + "  if(ad){"
             + "    window.__prismWasAd=true;"
             + "    if(window.__prismAdBlock){enforceAdMute(p,v);}"
-            + "  }else if(window.__prismWasAd){"
-            + "    window.__prismWasAd=false;"
-            + "    try{if(v){v.playbackRate=1;v.muted=false;v.volume=Math.max(0,Math.min(1,window.__prismVol/100));}}catch(e){}"
-            + "    try{if(p&&p.unMute)p.unMute();if(p&&p.setVolume)p.setVolume(window.__prismVol);}catch(e){}"
+            + "  }else{"
+            + "    if(window.__prismWasAd){"
+            + "      window.__prismWasAd=false;"
+            + "      try{if(v){v.playbackRate=1;v.muted=false;v.volume=Math.max(0,Math.min(1,window.__prismVol/100));}}catch(e){}"
+            + "      try{if(p&&p.unMute)p.unMute();if(p&&p.setVolume)p.setVolume(window.__prismVol);}catch(e){}"
+            + "    }"
+            + "    if(window.__prismWantPlay){"
+            + "      try{if(v){if(v.playbackRate!==1)v.playbackRate=1;if(v.muted&&window.__prismVol>0)v.muted=false;var tv=Math.max(0,Math.min(1,window.__prismVol/100));if(tv>0&&v.volume<0.01)v.volume=tv;}}catch(e){}"
+            + "      try{if(p&&window.__prismVol>0&&p.isMuted&&p.isMuted()){if(p.unMute)p.unMute();if(p.setVolume)p.setVolume(window.__prismVol);}}catch(e){}"
+            + "    }"
             + "  }"
             + "  if(window.__prismWantPlay){"
             + "    try{"
@@ -2073,6 +2082,7 @@ final class YouTubeMusic {
             + "  if(!ad&&window.__prismSawTarget&&(pState===0||(v&&v.ended&&dur>5)||(dur>10&&ct>=dur-0.35&&playing))){"
             + "    fireEnded();return;"
             + "  }"
+            + "  if(Date.now()<(window.__prismSeekGuardUntil||0)){return;}"
             + "  try{PrismYtm.onState(__prismN,window.__prismGen,playing,Math.round(ct*1000),Math.round(dur*1000),ad,adRem,canSkip);}catch(e){}"
             + "}"
             + "setInterval(tick,500);"
@@ -2637,6 +2647,7 @@ final class YouTubeMusic {
     static void seek(long ms) {
         if (Player.adPlaying) return;
         long clamped = Math.max(0L, ms);
+        pendingSeekSec = clamped / 1000.0;
         Player.progress = clamped;
         Player.stamp = SystemClock.elapsedRealtime();
         if (web != null) {

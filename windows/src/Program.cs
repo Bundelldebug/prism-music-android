@@ -20,7 +20,7 @@ namespace PrismPC
     {
         public const string Id = "Prism";
         public const string Title = "프리즘";
-        public const string Version = "9.5 A1C1";
+        public const string Version = "9.5 A1C2";
         public const string Repo = "Bundelldebug/prism-music-android";
     }
 
@@ -871,8 +871,9 @@ function isAd(){
   if(p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'))) return true;
   var mp = document.querySelector('.html5-video-player');
   if(mp && (mp.classList.contains('ad-showing') || mp.classList.contains('ad-interrupting'))) return true;
-  return !!document.querySelector('.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout');
+  return !!document.querySelector('.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout,ytmusic-player-bar[is-advertisement]');
 }
+try { if(window.ytInitialPlayerResponse && window.__pAdBlock){ delete window.ytInitialPlayerResponse.adPlacements; delete window.ytInitialPlayerResponse.playerAds; delete window.ytInitialPlayerResponse.adSlots; } } catch(e){}
 function enforceAdMute(p, v){
   if(!window.__pAdBlock || !isAd()) return false;
   window.__pWasAd = true;
@@ -1009,8 +1010,9 @@ window.__pCmd = function(cmd, arg){
     if(v){ try{ v.pause(); }catch(e){} }
   } else if(cmd === 'seek'){
     var sec = Math.max(0, arg / 1000);
+    window.__pSeekGuardUntil = Date.now() + 950;
     if(p && p.seekTo){ try{ p.seekTo(sec, true); }catch(e){} }
-    if(v){ try{ v.currentTime = sec; }catch(e){} }
+    if(v){ try{ v.currentTime = isFinite(v.duration) && v.duration > 0 ? Math.min(sec, Math.max(0, v.duration - 0.4)) : sec; }catch(e){} }
   } else if(cmd === 'skipAd'){
     var b = document.querySelector('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button');
     if(b) try{ b.click(); }catch(e){}
@@ -1057,7 +1059,12 @@ setInterval(function(){
       try { v.playbackRate = 1; v.muted = (window.__pVol === 0); v.volume = window.__pVol; } catch(e){}
       try { if(p && p.unMute && window.__pVol > 0) p.unMute(); if(p && p.setVolume) p.setVolume(Math.round(window.__pVol * 100)); } catch(e){}
     }
-    try { if(Math.abs(v.volume - window.__pVol) > 0.02) v.volume = window.__pVol; if(window.__pVol > 0 && v.muted) v.muted = false; } catch(e){}
+    try {
+      if(v.playbackRate !== 1) v.playbackRate = 1;
+      if(Math.abs(v.volume - window.__pVol) > 0.02) v.volume = window.__pVol;
+      if(window.__pVol > 0 && v.muted) v.muted = false;
+      if(p && window.__pVol > 0 && p.isMuted && p.isMuted()){ if(p.unMute) p.unMute(); if(p.setVolume) p.setVolume(Math.round(window.__pVol * 100)); }
+    } catch(e){}
     if(window.__pSeek > 0 && isFinite(v.duration) && v.duration > window.__pSeek){
       try{ v.currentTime = window.__pSeek; window.__pSeek = 0; }catch(e){}
     }
@@ -1085,6 +1092,7 @@ setInterval(function(){
     return;
   }
   var isPl = !v.paused && !v.ended;
+  if(Date.now() < (window.__pSeekGuardUntil || 0)) return;
   var sk = window.__pGen+'|'+(isPl?'1':'0')+'|'+Math.floor(posMs/500)+'|'+(durMs>0?1:0)+'|'+(adShowing?1:0)+'|'+adRemain+'|'+(adSkippable?1:0);
   if(sk === window.__pLastStateKey) return;
   window.__pLastStateKey = sk;
@@ -1768,6 +1776,7 @@ setInterval(function(){
                                 await EnsureYtmWeb();
                                 if (ytmWeb != null && ytmWeb.CoreWebView2 != null)
                                 {
+                                    try { ytmWeb.CoreWebView2.IsMuted = false; } catch { }
                                     if (ytmBridgeRegisteredAdBlock != ytmAdBlock)
                                         await RegisterYtmBridgeScriptAsync(ytmWeb.CoreWebView2);
                                     string curSrc = ytmWeb.CoreWebView2.Source ?? "";

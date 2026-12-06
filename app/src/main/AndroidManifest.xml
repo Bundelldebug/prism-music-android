@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.oneuibook.prism"
-    android:versionCode="273"
-    android:versionName="9.5 A1C1">
+    android:versionCode="274"
+    android:versionName="9.5 A1C2">
 
     <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="35" />
 
@@ -62,6 +62,31 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="prismmusic" android:host="callback" />
             </intent-filter>
+            <!-- One UI / Android Default Music App (CATEGORY_APP_MUSIC + MUSIC_PLAYER) -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.APP_MUSIC" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MUSIC_PLAYER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- Open local audio files directly with Prism -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/ogg" />
+                <data android:mimeType="application/x-ogg" />
+            </intent-filter>
+            <!-- Voice / Assistant / One UI media play from search -->
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <!-- Default Classic Prism launcher icon -->
@@ -113,9 +138,10 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
-        <!-- Clear Liquid Glass Home-Screen Widget -->
+        <!-- Clear Liquid Glass / Style-Aware Home-Screen Widgets (4x3, 4x2, 4x1) -->
         <receiver
             android:name=".PrismWidget"
+            android:label="@string/app_name"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -123,6 +149,30 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/prism_widget" />
+        </receiver>
+
+        <receiver
+            android:name=".PrismWidget$Card"
+            android:label="프리즘 카드 (4×2)"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/prism_widget_card" />
+        </receiver>
+
+        <receiver
+            android:name=".PrismWidget$Mini"
+            android:label="프리즘 미니 (4×1)"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/prism_widget_mini" />
         </receiver>
 
         <!-- Widget transport buttons: internal only, reached through Prism's own PendingIntents -->

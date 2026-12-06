@@ -510,7 +510,6 @@ final class Player {
         if ("ytm".equals(src)) {
             YouTubeMusic.wakeForBackground();
             YouTubeMusic.play(qList, idx, null, "YouTube Music", handoffPosition(msg, seekMs));
-            if (app != null) LocalMusic.PlaybackService.claimControl(app);
         } else {
             if (app != null && (SpotifyWeb.web == null || SpotifyWeb.failed)) {
                 SpotifyWeb.start(act != null ? act : app, act != null ? act.root : null);

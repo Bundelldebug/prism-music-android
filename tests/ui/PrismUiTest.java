@@ -2153,9 +2153,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1C1", MainActivity.VERSION);
-        assertEquals("9.5 A1C2", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1C2", MainActivity.VERSION));
+        assertEquals("9.5 A1C2", MainActivity.VERSION);
+        assertEquals("9.5 A1C3", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1C3", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2907,9 +2907,9 @@ public class PrismUiTest {
         MainActivity a = ctrl.get();
         idle(150);
 
-        // 1) Version bumped to 9.5 A1C1
-        assertEquals("9.5 A1C1", MainActivity.VERSION);
-        assertEquals("9.5 A1C1", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        // 1) Version bumped to 9.5 A1C2
+        assertEquals("9.5 A1C2", MainActivity.VERSION);
+        assertEquals("9.5 A1C2", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3095,8 +3095,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1C1", MainActivity.VERSION);
-        assertEquals("9.5 A1C2", Updater.nextVersion(MainActivity.VERSION));
+        assertEquals("9.5 A1C2", MainActivity.VERSION);
+        assertEquals("9.5 A1C3", Updater.nextVersion(MainActivity.VERSION));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
