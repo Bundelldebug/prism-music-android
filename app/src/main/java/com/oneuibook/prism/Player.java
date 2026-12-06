@@ -509,8 +509,7 @@ final class Player {
 
         if ("ytm".equals(src)) {
             YouTubeMusic.wakeForBackground();
-            YouTubeMusic.play(qList, idx, "YouTube Music");
-            if (seekMs > 800L) Spotify.MAIN.postDelayed(() -> YouTubeMusic.seek(handoffPosition(msg, seekMs)), 550L);
+            YouTubeMusic.play(qList, idx, null, "YouTube Music", handoffPosition(msg, seekMs));
             if (app != null) LocalMusic.PlaybackService.claimControl(app);
         } else {
             if (app != null && (SpotifyWeb.web == null || SpotifyWeb.failed)) {

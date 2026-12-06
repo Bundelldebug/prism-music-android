@@ -70,7 +70,7 @@ final class OverrideService {
     static final int DEFAULT_TCP_PORT = 48393;
     private static final String MULTICAST_ADDR = "239.255.77.83";
     private static final int MAX_FRAME_BYTES = 262_144;
-    private static final long MAX_SKEW_MS = 30_000L;
+    private static final long MAX_SKEW_MS = 180_000L;
 
     static final class DerivedKey {
         final String rawKey;
@@ -521,11 +521,12 @@ final class OverrideService {
             if (uid != null && !uid.trim().isEmpty()) keys.add("sp:" + uid.trim().toLowerCase(Locale.US));
         }
         if (c != null && YouTubeMusic.signedIn(c)) {
-            String yh = YouTubeMusic.accountHandle(c);
-            if (yh != null && !yh.trim().isEmpty()) {
-                String clean = yh.trim().replaceAll("^@+", "").toLowerCase(Locale.US);
-                if (!clean.isEmpty()) keys.add("ytm:" + clean);
+            for (String yk : YouTubeMusic.overrideAccountKeys(c)) {
+                if (!keys.contains(yk)) keys.add(yk);
             }
+        }
+        if (c != null && hasValidPasskey(c)) {
+            keys.add("prism:shared");
         }
         return keys;
     }
@@ -1210,8 +1211,16 @@ final class OverrideService {
         } catch (Throwable ignored) {}
     }
 
+    private static String cleanIpv4(String raw) {
+        if (raw == null) return "";
+        String s = raw.trim();
+        if (s.startsWith("::ffff:") || s.startsWith("::FFFF:")) s = s.substring(7);
+        return s.contains(":") ? "" : s;
+    }
+
     private static void upsertPeer(String pid, String nm, String plat, String ff, String primaryHost, int pPort,
                                    String matchTag, String src, boolean pl, String ver, JSONArray ipsArr, JSONObject meta) {
+        primaryHost = cleanIpv4(primaryHost);
         if (pid == null || pid.isEmpty() || pid.equals(deviceId) || pPort <= 0 || pPort > 65535) return;
         String resolvedName = DeviceNames.resolve(appCtx, nm, "");
         if (resolvedName.isEmpty()) resolvedName = nm == null ? "Prism" : nm;
@@ -1261,10 +1270,19 @@ final class OverrideService {
             existing.version = ver;
             existing.lastSeenMs = System.currentTimeMillis();
             if (!primaryHost.isEmpty() && !existing.hosts.contains(primaryHost)) { existing.hosts.add(0, primaryHost); persist = true; }
+            if (primaryHost != null && !primaryHost.isEmpty()) {
+                if (!existing.hosts.contains(primaryHost)) {
+                    existing.hosts.add(0, primaryHost);
+                    persist = true;
+                } else if (!primaryHost.equals(existing.hosts.get(0))) {
+                    existing.hosts.remove(primaryHost);
+                    existing.hosts.add(0, primaryHost);
+                }
+            }
             if (ipsArr != null) {
                 for (int i = 0; i < ipsArr.length(); i++) {
-                    String ip = ipsArr.optString(i);
-                    if (ip != null && !ip.isEmpty() && !ip.startsWith("127.") && !existing.hosts.contains(ip)) {
+                    String ip = cleanIpv4(ipsArr.optString(i));
+                    if (!ip.isEmpty() && !ip.startsWith("127.") && !existing.hosts.contains(ip)) {
                         existing.hosts.add(ip);
                         persist = true;
                     }
@@ -1386,7 +1404,7 @@ final class OverrideService {
             Listener l;
             synchronized (LOCK) { l = listener; }
 
-            String safeHost = (remoteAddr == null || remoteAddr.contains(":")) ? "" : remoteAddr;
+            String safeHost = cleanIpv4(remoteAddr);
             msg.put("rxMs", System.currentTimeMillis());
             if ("override".equals(cmd)) {
                 String src = msg.optString("source");
@@ -1558,7 +1576,16 @@ final class OverrideService {
                 DerivedKey dk;
                 synchronized (LOCK) {
                     if (!enabled) throw new IllegalStateException("Override disabled");
-                    dk = KEYS_BY_TAG.get(acctTag);
+                    dk = acctTag != null ? KEYS_BY_TAG.get(acctTag) : null;
+                    if (dk == null && host != null) {
+                        for (Peer p : PEERS.values()) {
+                            if ((host.equals(p.host) || p.hosts.contains(host)) && p.acctTag != null && KEYS_BY_TAG.containsKey(p.acctTag)) {
+                                dk = KEYS_BY_TAG.get(p.acctTag);
+                                break;
+                            }
+                        }
+                    }
+                    if (dk == null && !KEYS_BY_TAG.isEmpty()) dk = KEYS_BY_TAG.values().iterator().next();
                     if (dk == null) throw new IllegalStateException("Key mismatch");
                 }
                 JSONObject body = new JSONObject(payload.toString());
@@ -1576,7 +1603,7 @@ final class OverrideService {
                 if (host != null && !host.isEmpty()) tryHosts.add(host);
                 synchronized (LOCK) {
                     for (Peer p : PEERS.values()) {
-                        if (acctTag.equals(p.acctTag) && (host.equals(p.host) || p.hosts.contains(host))) {
+                        if (host != null && (host.equals(p.host) || p.hosts.contains(host))) {
                             for (String h : p.hosts) if (h != null && !h.isEmpty() && !tryHosts.contains(h)) tryHosts.add(h);
                             if (p.bleAddress != null && !p.bleAddress.isEmpty()) peerBleAddr = p.bleAddress;
                         }

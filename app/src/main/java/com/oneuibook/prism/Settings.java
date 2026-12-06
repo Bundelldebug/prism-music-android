@@ -244,7 +244,7 @@ final class Settings {
             content.addView(Widgets.caption(m, m.getString(R.string.ytm_vpn_note)));
 
             Widgets.Group pb = new Widgets.Group(m, m.getString(R.string.set_playback));
-            toggleRow(pb, Icons.YTM, m.getString(R.string.ytm_adblock), YouTubeMusic.PREF_ADBLOCK, false, YouTubeMusic::syncAdBlock);
+            toggleRow(pb, Icons.YTM, m.getString(R.string.ytm_adblock), YouTubeMusic.PREF_ADBLOCK, true, YouTubeMusic::syncAdBlock);
             content.addView(pb, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.ytm_adblock_note)));
             content.addView(Widgets.caption(m, m.getString(R.string.ytm_guest_note)));
@@ -787,7 +787,7 @@ final class Settings {
             a.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.open_spotify_app), null, true, v -> Player.openInSpotify("spotify:"));
             content.addView(a, Widgets.MW);
             Widgets.Group fx = new Widgets.Group(m, m.getString(R.string.set_player_screen));
-            toggleRow(fx, Icons.YTM, m.getString(R.string.ytm_adblock), YouTubeMusic.PREF_ADBLOCK, false, YouTubeMusic::syncAdBlock);
+            toggleRow(fx, Icons.YTM, m.getString(R.string.ytm_adblock), YouTubeMusic.PREF_ADBLOCK, true, YouTubeMusic::syncAdBlock);
             toggleRow(fx, Icons.ALBUM, m.getString(R.string.shrink_paused), "shrink_paused", true, null);
             toggleRow(fx, Icons.CLOCK, m.getString(R.string.show_total), "show_total", false, Player::notifyAll0);
             toggleRow(fx, Icons.NOTE, m.getString(R.string.media_notif_source_icon), LocalMusic.PlaybackService.PREF_NOTIF_SOURCE_ICON, false,

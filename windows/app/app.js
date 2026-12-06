@@ -38,6 +38,10 @@
   var searchTimer = 0;
   var sourceDataCache = { spotify: null, ytm: null };
   var ytmAccountCache = null;
+  try {
+    var savedYtmAcc = localStorage.getItem('prism_ytm_account');
+    if (savedYtmAcc) ytmAccountCache = JSON.parse(savedYtmAcc);
+  } catch (_) {}
   var navHistory = [];
   var navCursor = -1;
   var lastNavEvtTs = 0;
@@ -118,11 +122,16 @@
   }
 
   function syncYtmAccountIfNeeded() {
-    if (!window.YouTubeMusic || !window.YouTubeMusic.isSignedIn()) { ytmAccountCache = null; return; }
-    if (ytmAccountCache) return;
+    if (!window.YouTubeMusic || !window.YouTubeMusic.isSignedIn()) {
+      ytmAccountCache = null;
+      try { localStorage.removeItem('prism_ytm_account'); } catch (_) {}
+      return;
+    }
+    if (ytmAccountCache && (ytmAccountCache.handle || ytmAccountCache.name)) return;
     window.YouTubeMusic.getAccountInfo().then(function (info) {
-      if (info && info.name) {
+      if (info && (info.name || info.handle)) {
         ytmAccountCache = info;
+        try { localStorage.setItem('prism_ytm_account', JSON.stringify(info)); } catch (_) {}
         updateProfileBar();
         if (window.Player && window.Player.syncOverrideConfig) window.Player.syncOverrideConfig();
       }
@@ -961,7 +970,8 @@
     refreshChromeLabels: refreshChromeLabels,
     get currentTab() { return currentTab; },
     get filterQuery() { return filterQuery; },
-    get ytmAccountHandle() { return (ytmAccountCache && (ytmAccountCache.handle || ytmAccountCache.name)) || ''; }
+    get ytmAccountHandle() { return (ytmAccountCache && (ytmAccountCache.handle || ytmAccountCache.name)) || ''; },
+    get ytmAccountName() { return (ytmAccountCache && ytmAccountCache.name) || ''; }
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootstrap);

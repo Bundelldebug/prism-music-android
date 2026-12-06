@@ -479,10 +479,16 @@
       acc.push('sp:' + String(window.Spotify.profile.id).trim().toLowerCase());
     }
     if (window.YouTubeMusic && window.YouTubeMusic.isSignedIn()) {
-      var yh = (window.App && window.App.ytmAccountHandle) || '';
-      yh = String(yh || '').trim().replace(/^@+/, '').toLowerCase();
-      if (yh) acc.push('ytm:' + yh);
+      var cands = [
+        (window.App && window.App.ytmAccountHandle) || '',
+        (window.App && window.App.ytmAccountName) || ''
+      ];
+      for (var yi = 0; yi < cands.length; yi++) {
+        var yh = String(cands[yi] || '').trim().replace(/^@+/, '').toLowerCase();
+        if (yh && acc.indexOf('ytm:' + yh) < 0) acc.push('ytm:' + yh);
+      }
     }
+    acc.push('prism:shared');
     return acc;
   }
 
@@ -858,7 +864,7 @@
   function normOverrideTrack(o, fbSrc) {
     if (!o) return null;
     var src = o.source || fbSrc || 'spotify';
-    var raw = String(o.rawId || o.id || o.uri || '').replace(/^(ytm:|spotify:track:|sp:)/, '');
+    var raw = String(o.rawId || o.id || o.uri || '').replace(/^(ytm:track:|ytm:|spotify:track:|sp:)/, '');
     if (!raw) return null;
     return {
       id: o.id || (src === 'ytm' ? ('ytm:' + raw) : ('sp:' + raw)),

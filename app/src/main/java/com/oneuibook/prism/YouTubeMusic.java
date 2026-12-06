@@ -60,11 +60,25 @@ final class YouTubeMusic {
 
     static boolean adBlockEnabled(Context c) {
         Context ctx = c != null ? c : app;
-        return ctx != null && MainActivity.prefs(ctx).getBoolean(PREF_ADBLOCK, false);
+        return ctx == null || MainActivity.prefs(ctx).getBoolean(PREF_ADBLOCK, true);
     }
 
-    /** Account-safe mode: never blocks YouTube ad-network requests. */
-    static boolean isAdUrl(String rawUrl) { return false; }
+    /** Matches standard ad-network hosts & YouTube ad-only endpoints (never blocks actual playback/player endpoints). */
+    static boolean isAdUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.isEmpty()) return false;
+        String u = rawUrl.toLowerCase(Locale.US);
+        if (u.contains("googlevideo.com/videoplayback")) return false;
+        if (u.contains("/youtubei/v1/player") || u.contains("/youtubei/v1/next") || u.contains("/youtubei/v1/browse")) return false;
+        return u.contains("doubleclick.net")
+                || u.contains("googlesyndication.com")
+                || u.contains("googleadservices.com")
+                || u.contains("adservice.google.")
+                || u.contains("/pagead/")
+                || u.contains("/api/stats/ads")
+                || u.contains("/ptracking")
+                || u.contains("/get_midroll_info")
+                || u.contains("/youtubei/v1/ad_break");
+    }
 
     static final ExecutorService IO = Executors.newFixedThreadPool(4);
     static Context app;
@@ -189,6 +203,20 @@ final class YouTubeMusic {
         Context ctx = c != null ? c : app;
         if (ctx == null || !signedIn(ctx)) return "";
         return MainActivity.prefs(ctx).getString(PREF_ACCOUNT_HANDLE, "");
+    }
+
+    static List<String> overrideAccountKeys(Context c) {
+        List<String> out = new ArrayList<>();
+        Context ctx = c != null ? c : app;
+        if (ctx == null || !signedIn(ctx)) return out;
+        SharedPreferences sp = MainActivity.prefs(ctx);
+        String[] cands = { sp.getString(PREF_ACCOUNT_HANDLE, ""), sp.getString(PREF_ACCOUNT, "") };
+        for (String raw : cands) {
+            if (raw == null) continue;
+            String clean = raw.trim().replaceAll("^@+", "").toLowerCase(Locale.US);
+            if (!clean.isEmpty() && !out.contains("ytm:" + clean)) out.add("ytm:" + clean);
+        }
+        return out;
     }
 
     private static JSONObject findFirstKey(Object node, String target) {
@@ -1825,6 +1853,18 @@ final class YouTubeMusic {
             + "  if(!window.__prismAdBlock||!isAd(p))return false;"
             + "  window.__prismWasAd=true;"
             + "  try{if(v)v.muted=true;if(p&&p.mute)p.mute();}catch(e){}"
+            + "  try{"
+            + "    var sb=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button-slot button,button[id^=\"skip-button\"]');"
+            + "    if(sb&&sb.offsetParent!==null&&!sb.disabled)sb.click();"
+            + "    var cb=document.querySelector('.ytp-ad-overlay-close-button');"
+            + "    if(cb&&cb.offsetParent!==null)cb.click();"
+            + "  }catch(e){}"
+            + "  try{"
+            + "    if(v&&isFinite(v.duration)&&v.duration>0.5&&isFinite(v.currentTime)&&v.currentTime<v.duration-0.2){"
+            + "      v.playbackRate=16;"
+            + "      v.currentTime=Math.max(v.currentTime,v.duration-0.1);"
+            + "    }"
+            + "  }catch(e){}"
             + "  return true;"
             + "}"
             + "function applyPan(force){"
@@ -1938,6 +1978,8 @@ final class YouTubeMusic {
             + "  v.addEventListener('playing',onEv);"
             + "  v.addEventListener('volumechange',onEv);"
             + "  v.addEventListener('loadedmetadata',onEv);"
+            + "  v.addEventListener('durationchange',onEv);"
+            + "  v.addEventListener('timeupdate',onEv);"
             + "  v.addEventListener('ended',function(){"
             + "    var p=getP();"
             + "    var ad=isAd(p);"
@@ -1975,9 +2017,7 @@ final class YouTubeMusic {
             + "  var canSkip=!!(skipBtn&&skipBtn.offsetParent!==null&&!skipBtn.disabled);"
             + "  if(ad){"
             + "    window.__prismWasAd=true;"
-            + "    if(window.__prismAdBlock){"
-            + "      try{if(v){v.muted=true;if(p&&p.mute)p.mute();}}catch(e){}"
-            + "    }"
+            + "    if(window.__prismAdBlock){enforceAdMute(p,v);}"
             + "  }else if(window.__prismWasAd){"
             + "    window.__prismWasAd=false;"
             + "    try{if(v){v.playbackRate=1;v.muted=false;v.volume=Math.max(0,Math.min(1,window.__prismVol/100));}}catch(e){}"
@@ -2179,6 +2219,13 @@ final class YouTubeMusic {
             cm.setAcceptThirdPartyCookies(web, true);
         } catch (Throwable ignored) {}
         web.setWebViewClient(new WebViewClient() {
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, android.webkit.WebResourceRequest request) {
+                if (request != null && request.getUrl() != null && adBlockEnabled(app) && isAdUrl(request.getUrl().toString())) {
+                    return new android.webkit.WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
+                }
+                return super.shouldInterceptRequest(view, request);
+            }
+
             @Override public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
                 if (request == null || request.getUrl() == null) return true;
                 String u = request.getUrl().toString();
@@ -2372,10 +2419,14 @@ final class YouTubeMusic {
     }
 
     static void play(List<Player.Track> list, int idx, String sourceTitle) {
-        play(list, idx, null, sourceTitle);
+        play(list, idx, null, sourceTitle, 0L);
     }
 
     static void play(List<Player.Track> list, int idx, String sourceUri, String sourceTitle) {
+        play(list, idx, sourceUri, sourceTitle, 0L);
+    }
+
+    static void play(List<Player.Track> list, int idx, String sourceUri, String sourceTitle, long seekMs) {
         if (list == null || list.isEmpty()) return;
         Player.clearOverrideRemote();
         UnifiedPlaylist.clearActive();
@@ -2391,7 +2442,7 @@ final class YouTubeMusic {
         queue.addAll(list);
         index = Math.max(0, Math.min(idx, list.size() - 1));
         if (Player.shuffle) shuffleRest();
-        start(0);
+        start(Math.max(0L, seekMs));
     }
 
     /** Appends a track right after the currently playing track in the YTM queue (or starts it if queue is empty). */

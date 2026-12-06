@@ -20,7 +20,7 @@ namespace PrismPC
     {
         public const string Id = "Prism";
         public const string Title = "프리즘";
-        public const string Version = "9.5 A1B8";
+        public const string Version = "9.5 A1B9";
         public const string Repo = "Bundelldebug/prism-music-android";
     }
 
@@ -219,7 +219,7 @@ namespace PrismPC
         WebView2 ytmWeb;
         readonly SemaphoreSlim wvInitLock = new SemaphoreSlim(1, 1);
         bool uiReady;
-        bool ytmAdBlock = false;
+        bool ytmAdBlock = true;
         string ytmBridgeScriptId = null;
         bool ytmBridgeRegisteredAdBlock = false;
         string ytmTargetVid = "";
@@ -875,8 +875,29 @@ function isAd(){
 }
 function enforceAdMute(p, v){
   if(!window.__pAdBlock || !isAd()) return false;
+  window.__pWasAd = true;
   try { if(v) v.muted = true; if(p && p.mute) p.mute(); } catch(e){}
+  try {
+    var sb = document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button-slot button,button[id^=""skip-button""]');
+    if(sb && sb.offsetParent !== null && !sb.disabled) sb.click();
+    var cb = document.querySelector('.ytp-ad-overlay-close-button');
+    if(cb && cb.offsetParent !== null) cb.click();
+  } catch(e){}
+  try {
+    if(v && isFinite(v.duration) && v.duration > 0.5 && isFinite(v.currentTime) && v.currentTime < v.duration - 0.2){
+      v.playbackRate = 16;
+      v.currentTime = Math.max(v.currentTime, v.duration - 0.1);
+    }
+  } catch(e){}
   return true;
+}
+function suppressMS(){
+  try {
+    if('mediaSession' in navigator && (navigator.mediaSession.metadata !== null || navigator.mediaSession.playbackState !== 'none')){
+      navigator.mediaSession.metadata = null;
+      navigator.mediaSession.playbackState = 'none';
+    }
+  } catch(e){}
 }
 function hookV(v){
   if(!v || v.__pEvHooked) return;
@@ -886,6 +907,8 @@ function hookV(v){
   v.addEventListener('playing', onEv);
   v.addEventListener('volumechange', onEv);
   v.addEventListener('loadedmetadata', onEv);
+  v.addEventListener('durationchange', onEv);
+  v.addEventListener('timeupdate', onEv);
 }
 function ensureObs(){
   if(window.__pObs || typeof MutationObserver !== 'function' || !document.documentElement) return;
@@ -1015,6 +1038,7 @@ function __applyYtmMeta(){
 window.__setMeta = function(m){ window.__pLastMetaKey = ''; window.__pMeta = m; __applyYtmMeta(); };
 setInterval(function(){
   ensureObs();
+  suppressMS();
   var p = getP(), v = getV();
   if(!v) return;
   hookV(v);
@@ -1025,9 +1049,14 @@ setInterval(function(){
   if(adShowing){
     if(isFinite(v.duration) && v.duration > 0) adRemain = Math.max(0, Math.ceil(v.duration - v.currentTime));
     if(window.__pAdBlock){
-      try { v.muted = true; if(p && p.mute) p.mute(); } catch(e){}
+      enforceAdMute(p, v);
     }
   } else {
+    if(window.__pWasAd){
+      window.__pWasAd = false;
+      try { v.playbackRate = 1; v.muted = (window.__pVol === 0); v.volume = window.__pVol; } catch(e){}
+      try { if(p && p.unMute && window.__pVol > 0) p.unMute(); if(p && p.setVolume) p.setVolume(Math.round(window.__pVol * 100)); } catch(e){}
+    }
     try { if(Math.abs(v.volume - window.__pVol) > 0.02) v.volume = window.__pVol; if(window.__pVol > 0 && v.muted) v.muted = false; } catch(e){}
     if(window.__pSeek > 0 && isFinite(v.duration) && v.duration > window.__pSeek){
       try{ v.currentTime = window.__pSeek; window.__pSeek = 0; }catch(e){}
@@ -1095,6 +1124,23 @@ setInterval(function(){
                 Json.Stringify(safeVid), ytmPendingSeek, ytmGen, ytmWantPlay ? "true" : "false", ytmAdBlock ? "true" : "false"));
         }
 
+        static bool IsYtmAdUrl(string rawUrl)
+        {
+            if (string.IsNullOrEmpty(rawUrl)) return false;
+            string u = rawUrl.ToLowerInvariant();
+            if (u.Contains("googlevideo.com/videoplayback")) return false;
+            if (u.Contains("/youtubei/v1/player") || u.Contains("/youtubei/v1/next") || u.Contains("/youtubei/v1/browse")) return false;
+            return u.Contains("doubleclick.net")
+                || u.Contains("googlesyndication.com")
+                || u.Contains("googleadservices.com")
+                || u.Contains("adservice.google.")
+                || u.Contains("/pagead/")
+                || u.Contains("/api/stats/ads")
+                || u.Contains("/ptracking")
+                || u.Contains("/get_midroll_info")
+                || u.Contains("/youtubei/v1/ad_break");
+        }
+
         async Task EnsureYtmWeb()
         {
             if (ytmWeb != null && ytmWeb.CoreWebView2 != null) return;
@@ -1103,8 +1149,9 @@ setInterval(function(){
             {
                 if (ytmWeb != null && ytmWeb.CoreWebView2 != null) return;
                 ytmWeb = new WebView2();
-                ytmWeb.Size = new Size(1280, 720);
-                ytmWeb.Location = new Point(0, 0);
+                ytmWeb.Size = new Size(2, 2);
+                ytmWeb.Location = new Point(-10, -10);
+                ytmWeb.TabStop = false;
                 Controls.Add(ytmWeb);
                 ytmWeb.SendToBack();
                 await ytmWeb.EnsureCoreWebView2Async(env);
@@ -1116,6 +1163,18 @@ setInterval(function(){
             core.Settings.AreHostObjectsAllowed = false;
             core.Settings.IsPasswordAutosaveEnabled = false;
             core.Settings.IsGeneralAutofillEnabled = false;
+            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += delegate(object s, CoreWebView2WebResourceRequestedEventArgs e)
+            {
+                try
+                {
+                    if (ytmAdBlock && e.Request != null && IsYtmAdUrl(e.Request.Uri))
+                    {
+                        e.Response = env.CreateWebResourceResponse(new MemoryStream(new byte[0]), 200, "OK", "Content-Type: text/plain");
+                    }
+                }
+                catch { }
+            };
             ytmBridgeNonce = NewNonce();
             await RegisterYtmBridgeScriptAsync(core);
             core.NavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs e)

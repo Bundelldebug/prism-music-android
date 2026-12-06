@@ -900,7 +900,7 @@
       videoId: track.rawId,
       gen: gen,
       seekSec: Math.max(0, Number(startSec || 0)),
-      adBlock: window.Bridge.prefs.ytmAdBlock === true
+      adBlock: window.Bridge.prefs.ytmAdBlock !== false
     }).catch(function () {});
   }
 

@@ -85,7 +85,7 @@
     volume: 0.85,
     shuffle: false,
     repeat: 0,
-    ytmAdBlock: false,
+    ytmAdBlock: true,
     shrinkPaused: true,
     showTotal: false,
     overrideEnabled: false,

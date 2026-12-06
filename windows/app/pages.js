@@ -1911,11 +1911,11 @@
       wrap.appendChild(st2);
 
       var pb = makeGroup('재생');
-      pb.appendChild(makeToggleRow('ytm', 'YouTube Music 광고 음소거', '', p.ytmAdBlock === true, function (v) {
+      pb.appendChild(makeToggleRow('ytm', 'YouTube Music 광고 차단 · 자동 건너뛰기', '', p.ytmAdBlock !== false, function (v) {
         p.ytmAdBlock = v; window.Bridge.savePrefs(); window.YouTubeMusic.setAdBlock(v);
       }, '#ff2d55'));
       wrap.appendChild(pb);
-      wrap.appendChild(makeCaption('광고가 재생되는 동안 소리만 음소거합니다. 네트워크 요청 차단이나 강제 건너뛰기를 하지 않아 계정에 안전해요.'));
+      wrap.appendChild(makeCaption('YouTube Music 재생 중 광고 요청을 차단하고, 광고가 나오면 음소거 후 자동으로 건너뜁니다.'));
       wrap.appendChild(makeCaption('로그인 없이도 YouTube Music 탐색·검색·재생이 가능해요. Google 로그인 시 내 보관함, 좋아요 목록, 공식 리캡이 동기화돼요.'));
 
     // ------------------------------------------------------------ 3. 일반 (GeneralPage)
@@ -2117,7 +2117,7 @@
       wrap.appendChild(gOpen);
 
       var gSc = makeGroup('재생 화면');
-      gSc.appendChild(makeToggleRow('ytm', 'YouTube Music 광고 음소거', '', p.ytmAdBlock === true, function (v) { p.ytmAdBlock = v; window.Bridge.savePrefs(); window.YouTubeMusic.setAdBlock(v); }, '#ff2d55'));
+      gSc.appendChild(makeToggleRow('ytm', 'YouTube Music 광고 차단 · 자동 건너뛰기', '', p.ytmAdBlock !== false, function (v) { p.ytmAdBlock = v; window.Bridge.savePrefs(); window.YouTubeMusic.setAdBlock(v); }, '#ff2d55'));
       gSc.appendChild(makeToggleRow('album', '일시정지하면 앨범 아트 축소', '', p.shrinkPaused !== false, function (v) { p.shrinkPaused = v; window.Bridge.savePrefs(); }));
       gSc.appendChild(makeToggleRow('info', '남은 시간 대신 곡 전체 길이 표시', '', !!p.showTotal, function (v) { p.showTotal = v; window.Bridge.savePrefs(); }));
       gSc.appendChild(makeNavRow('eq', '이퀄라이저', d.eqEnabled ? '켜짐' : '꺼짐', function () { window.App.pushView('settings_sub', { key: 'eq' }); }));

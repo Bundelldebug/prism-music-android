@@ -23,7 +23,7 @@ namespace PrismPC
         public const int DefaultTcpPort = 48393;
         const string MulticastAddr = "239.255.77.83";
         const int MaxFrameBytes = 262144;
-        const long MaxSkewMs = 30000;
+        const long MaxSkewMs = 180000;
         const long PeerOfflineCutoffMs = 35000;
         const long PeerExpireMs = 30L * 86400000L;
 
@@ -426,8 +426,11 @@ namespace PrismPC
                 enabled = isEnabled;
                 string official = DeviceNames.GetLocalOfficialName();
                 deviceName = !string.IsNullOrEmpty(official) ? official : (!string.IsNullOrEmpty(devName) ? devName.Trim() : Environment.MachineName);
-                activeSource = src ?? "";
-                activePlaying = playing;
+                if (!string.IsNullOrEmpty(src) || Json.Obj(lastSnapshot, "track") == null)
+                {
+                    activeSource = src ?? "";
+                    activePlaying = playing;
+                }
                 if (customHosts != null)
                 {
                     customHostsRaw = customHosts.Trim();
@@ -442,13 +445,18 @@ namespace PrismPC
                 }
                 KeysByTag.Clear();
                 string passkey = Passkey();
-                if (isEnabled && accountKeys != null && passkey.Length >= MinPasskeyLen)
+                if (isEnabled && passkey.Length >= MinPasskeyLen)
                 {
-                    foreach (object item in accountKeys)
+                    if (accountKeys != null)
                     {
-                        DerivedKey dk = DeriveKey(Convert.ToString(item), passkey);
-                        if (dk != null) KeysByTag[dk.Tag] = dk;
+                        foreach (object item in accountKeys)
+                        {
+                            DerivedKey dk = DeriveKey(Convert.ToString(item), passkey);
+                            if (dk != null) KeysByTag[dk.Tag] = dk;
+                        }
                     }
+                    DerivedKey sharedDk = DeriveKey("prism:shared", passkey);
+                    if (sharedDk != null) KeysByTag[sharedDk.Tag] = sharedDk;
                 }
                 shouldRun = enabled && KeysByTag.Count > 0;
                 if (!shouldRun)
@@ -1061,9 +1069,18 @@ namespace PrismPC
             return hosts;
         }
 
+        static string CleanIpv4(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return "";
+            string s = raw.Trim();
+            if (s.StartsWith("::ffff:", StringComparison.OrdinalIgnoreCase)) s = s.Substring(7);
+            return s.IndexOf(':') >= 0 ? "" : s;
+        }
+
         static void UpsertPeer(string pid, string nm, string plat, string ff, string primaryHost, int pPort,
             string matchTag, string src, bool pl, string ver, ArrayList ipsArr, Dictionary<string, object> meta)
         {
+            primaryHost = CleanIpv4(primaryHost);
             if (string.IsNullOrEmpty(pid) || pid == deviceId || pPort <= 0 || pPort > 65535) return;
             string resolved = DeviceNames.ResolveFriendlyName(nm);
             if (string.IsNullOrEmpty(resolved)) resolved = string.IsNullOrEmpty(nm) ? "Prism" : nm;
@@ -1089,7 +1106,7 @@ namespace PrismPC
                 }
                 if (!existing.Online || existing.Name != resolved || existing.Host != primaryHost || existing.Port != pPort)
                     persist = true;
-                if (!existing.Online || existing.Name != resolved || existing.Host != primaryHost || existing.Port != pPort || existing.Source != src || existing.Playing != pl
+                if (!existing.Online || existing.Name != resolved || existing.Host != primaryHost || existing.Port != pPort || existing.MatchTag != matchTag || existing.Source != src || existing.Playing != pl
                     || existing.Streamable != streamable || existing.TrackId != tid || existing.TrackArt != tArt
                     || (!string.IsNullOrEmpty(ff) && existing.FormFactor != ff))
                     changed = true;
@@ -1111,12 +1128,16 @@ namespace PrismPC
                 existing.DurMs = durMs;
                 existing.Version = ver;
                 existing.LastSeenMs = NowMs();
-                if (!string.IsNullOrEmpty(primaryHost) && !existing.Hosts.Contains(primaryHost)) { existing.Hosts.Insert(0, primaryHost); persist = true; }
+                if (!string.IsNullOrEmpty(primaryHost))
+                {
+                    if (!existing.Hosts.Contains(primaryHost)) { existing.Hosts.Insert(0, primaryHost); persist = true; }
+                    else if (existing.Hosts[0] != primaryHost) { existing.Hosts.Remove(primaryHost); existing.Hosts.Insert(0, primaryHost); }
+                }
                 if (ipsArr != null)
                 {
                     foreach (object ipObj in ipsArr)
                     {
-                        string ip = Convert.ToString(ipObj);
+                        string ip = CleanIpv4(Convert.ToString(ipObj));
                         if (!string.IsNullOrEmpty(ip) && !ip.StartsWith("127.", StringComparison.Ordinal) && !existing.Hosts.Contains(ip))
                         {
                             existing.Hosts.Add(ip);
@@ -1643,11 +1664,24 @@ namespace PrismPC
             if (string.IsNullOrEmpty(host) || port <= 0 || port > 65535)
                 throw new ApiException("잘못된 기기 주소");
 
-            DerivedKey dk;
+            DerivedKey dk = null;
             lock (Sync)
             {
                 if (!enabled) throw new ApiException("오버라이드가 꺼져 있어요");
-                if (string.IsNullOrEmpty(acctTag) || !KeysByTag.TryGetValue(acctTag, out dk))
+                if (!string.IsNullOrEmpty(acctTag)) KeysByTag.TryGetValue(acctTag, out dk);
+                if (dk == null)
+                {
+                    foreach (PeerInfo p in Peers.Values)
+                    {
+                        if ((p.Host == host || p.Hosts.Contains(host)) && !string.IsNullOrEmpty(p.MatchTag) && KeysByTag.TryGetValue(p.MatchTag, out dk))
+                            break;
+                    }
+                }
+                if (dk == null && KeysByTag.Count > 0)
+                {
+                    foreach (DerivedKey any in KeysByTag.Values) { dk = any; break; }
+                }
+                if (dk == null)
                     throw new ApiException("계정 인증 키가 일치하지 않아요");
             }
 
@@ -1668,7 +1702,7 @@ namespace PrismPC
             {
                 foreach (PeerInfo p in Peers.Values)
                 {
-                    if (p.MatchTag == acctTag && (p.Host == host || p.Hosts.Contains(host)))
+                    if (p.Host == host || p.Hosts.Contains(host))
                     {
                         foreach (string h in p.Hosts) if (!string.IsNullOrEmpty(h) && !tryHosts.Contains(h)) tryHosts.Add(h);
                         if (p.BleAddr != 0) peerBleAddr = p.BleAddr;

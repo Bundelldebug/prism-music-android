@@ -452,8 +452,8 @@
     <string name="ytm_ad_playing_time">광고 재생 중 · %1$s</string>
     <string name="ytm_ad_skip">광고 건너뛰기</string>
     <string name="ytm_ad_skip_time">광고 건너뛰기 · %1$s</string>
-    <string name="ytm_adblock">YouTube Music 광고 음소거</string>
-    <string name="ytm_adblock_note">광고가 재생되는 동안 소리만 음소거해요. 네트워크 차단이나 강제 건너뛰기를 하지 않아 계정에 안전해요.</string>
+    <string name="ytm_adblock">YouTube Music 광고 차단 · 자동 건너뛰기</string>
+    <string name="ytm_adblock_note">YouTube Music 재생 중 광고 요청을 차단하고, 광고가 나오면 음소거 후 자동으로 건너뛰어요.</string>
     <string name="aod_auto_screen_off">화면 끌 때 자체 AOD 자동 실행</string>
     <string name="bpa_categories">세부 설정</string>
     <string name="bpa_tuning_page">NPU 보정 프로파일 및 상세 튜닝</string>

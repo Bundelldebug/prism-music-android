@@ -1479,10 +1479,10 @@ public class PrismUiTest {
             assertEquals(75000L, Player.progress);
             assertEquals(281565L, Player.track.duration);
 
-            // Account-safe mode: never intercepts/blocks YouTube network requests
-            assertEquals(false, YouTubeMusic.isAdUrl("https://googleads.g.doubleclick.net/pagead/id"));
-            assertEquals(false, YouTubeMusic.isAdUrl("https://m.youtube.com/pagead/interaction/?ai=123"));
-            assertEquals(false, YouTubeMusic.isAdUrl("https://m.youtube.com/api/stats/ads?foo=bar"));
+            // Ad-block mode: blocks known ad-network endpoints while never touching playback/player endpoints
+            assertEquals(true, YouTubeMusic.isAdUrl("https://googleads.g.doubleclick.net/pagead/id"));
+            assertEquals(true, YouTubeMusic.isAdUrl("https://m.youtube.com/pagead/interaction/?ai=123"));
+            assertEquals(true, YouTubeMusic.isAdUrl("https://m.youtube.com/api/stats/ads?foo=bar"));
             assertEquals(false, YouTubeMusic.isAdUrl("https://rr1---sn-3u-bh2lk.googlevideo.com/videoplayback?expire=123"));
             assertEquals(false, YouTubeMusic.isAdUrl("https://m.youtube.com/youtubei/v1/player?prettyPrint=false"));
 
@@ -2153,9 +2153,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1B8", MainActivity.VERSION);
-        assertEquals("9.5 A1B9", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1B9", MainActivity.VERSION));
+        assertEquals("9.5 A1B9", MainActivity.VERSION);
+        assertEquals("9.5 A1C1", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1C1", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2682,7 +2682,7 @@ public class PrismUiTest {
 
         // Stale timestamp must be rejected
         org.json.JSONObject stalePayload = new org.json.JSONObject(payload.toString())
-                .put("ts", System.currentTimeMillis() - 120_000L)
+                .put("ts", System.currentTimeMillis() - 300_000L)
                 .put("nonce", "fedcba0987654321");
         String staleEnv = OverrideService.encryptEnvelope(dk, stalePayload);
         assertEquals(null, OverrideService.decryptEnvelope(staleEnv, keyMap, null));
@@ -2849,8 +2849,8 @@ public class PrismUiTest {
         OverrideService.setCustomHosts(a, "100.64.0.12, 192.168.0.22");
         assertEquals("100.64.0.12, 192.168.0.22", OverrideService.getCustomHosts(a));
         assertTrue("hires_master string uses Ultra label", a.getString(R.string.hires_master).toLowerCase(java.util.Locale.US).contains("ultra"));
-        assertTrue("YTM mute-only default is OFF for safety", !YouTubeMusic.adBlockEnabled(a));
-        assertTrue("isAdUrl returns false (no network interception)", !YouTubeMusic.isAdUrl("https://doubleclick.net/ad"));
+        assertTrue("YTM ad-block default is ON", YouTubeMusic.adBlockEnabled(a));
+        assertTrue("isAdUrl blocks doubleclick ad URL", YouTubeMusic.isAdUrl("https://doubleclick.net/ad"));
 
         android.graphics.drawable.Icon spIcon = LocalMusic.PlaybackService.smallSourceIcon(a, "spotify");
         android.graphics.drawable.Icon ytmIcon = LocalMusic.PlaybackService.smallSourceIcon(a, "ytm");
@@ -2907,9 +2907,9 @@ public class PrismUiTest {
         MainActivity a = ctrl.get();
         idle(150);
 
-        // 1) Version bumped to 9.5 A1B8
-        assertEquals("9.5 A1B8", MainActivity.VERSION);
-        assertEquals("9.5 A1B8", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        // 1) Version bumped to 9.5 A1B9
+        assertEquals("9.5 A1B9", MainActivity.VERSION);
+        assertEquals("9.5 A1B9", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3095,8 +3095,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1B8", MainActivity.VERSION);
-        assertEquals("9.5 A1B9", Updater.nextVersion(MainActivity.VERSION));
+        assertEquals("9.5 A1B9", MainActivity.VERSION);
+        assertEquals("9.5 A1C1", Updater.nextVersion(MainActivity.VERSION));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
