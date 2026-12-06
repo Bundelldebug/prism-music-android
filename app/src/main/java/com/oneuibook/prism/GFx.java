@@ -2,6 +2,7 @@ package com.oneuibook.prism;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.CornerPathEffect;
 import android.graphics.LinearGradient;
@@ -56,9 +57,32 @@ final class GFx {
         return null;
     }
 
-    /** Applies the stored main colour. Only the Android style has one; the others keep the product colours. */
+    static String mainColorPrefKey(String source) {
+        if ("local".equals(source)) return "e_color_local";
+        if ("ytm".equals(source)) return "e_color_ytm";
+        return "e_color_spotify";
+    }
+
+    static String mainColorKey(SharedPreferences p, String source) {
+        if (p == null) return "google";
+        String k = p.getString(mainColorPrefKey(source), null);
+        if (k != null && !k.isEmpty()) return k;
+        return p.getString("e_color", "google");
+    }
+
+    static void setMainColorForSource(Context c, String source, String key) {
+        if (c == null || key == null) return;
+        String src = (source == null || source.isEmpty()) ? MainActivity.source(c) : source;
+        SharedPreferences p = MainActivity.prefs(c);
+        SharedPreferences.Editor ed = p.edit().putString(mainColorPrefKey(src), key);
+        if (src.equals(MainActivity.source(c))) ed.putString("e_color", key);
+        ed.apply();
+        Ui.syncAccent(c);
+    }
+
+    /** Applies the stored main colour for the active source. Only the Android style has one; the others keep the product colours. */
     static void apply(Context c) {
-        String key = Ui.eStyle ? MainActivity.prefs(c).getString("e_color", "google") : "google";
+        String key = Ui.eStyle ? mainColorKey(MainActivity.prefs(c), MainActivity.source(c)) : "google";
         main = pairFor(c, key);
         AiStyle.retint();
     }

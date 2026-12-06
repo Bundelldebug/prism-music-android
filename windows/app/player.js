@@ -195,6 +195,7 @@
     window.Bridge.on('override.incoming', handleIncomingOverride);
     window.Bridge.on('override.remoteCmd', handleRemoteControl);
     window.Bridge.on('override.pullRequest', handlePullRequest);
+    window.Bridge.on('override.pullById', handlePullById);
     window.Bridge.on('window.hidden', stopAndClearMediaSession);
 
     syncOverrideConfig();
@@ -270,29 +271,68 @@
     if ($('mini-device-btn')) { $('mini-device-btn').innerHTML = ico; $('mini-device-btn').title = '출력 기기 · ' + label; }
   }
 
+  function pullFromPeer(pr) {
+    if (!pr || pullingOverride) return;
+    pullingOverride = true;
+    window.Bridge.toast((pr.name || '다른 기기') + '에서 재생을 가져오는 중…');
+    window.Bridge.invoke('override.pull', {
+      host: pr.host,
+      port: pr.port,
+      acctTag: pr.acctTag
+    }).then(function (resp) {
+      pullingOverride = false;
+      if (resp && resp.ok === false) throw new Error(resp.error || '가져올 곡이 없어요');
+      // current peers answer with the song itself; older ones send it back as a normal handoff
+      if (resp && resp.track) {
+        handleIncomingOverride(Object.assign({}, resp, { senderName: pr.name || resp.deviceName, playing: true }));
+      }
+    }).catch(function (e) {
+      pullingOverride = false;
+      window.Bridge.toast('이어받기 실패: ' + ((e && e.message) || '연결 오류'));
+    });
+  }
+
+  function findPeerById(list, peerId) {
+    if (!Array.isArray(list) || !peerId) return null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === peerId) return list[i];
+    }
+    return null;
+  }
+
+  function handlePullById(peerId) {
+    var pid = String(peerId || '').trim();
+    if (!pid) return;
+    if (!(window.Bridge.prefs && window.Bridge.prefs.overrideEnabled === true)) {
+      window.Bridge.toast('오버라이드 설정이 꺼져 있어요');
+      return;
+    }
+    var pr = findPeerById(overridePeers, pid);
+    if (pr && pr.online !== false) { pullFromPeer(pr); return; }
+    window.Bridge.invoke('override.peers').then(function (ps) {
+      if (Array.isArray(ps)) overridePeers = ps;
+      var found = findPeerById(overridePeers, pid);
+      if (found && found.online !== false) { pullFromPeer(found); return; }
+      return window.Bridge.invoke('override.probe').then(function () {
+        return new Promise(function (resolve) { setTimeout(resolve, 650); });
+      }).then(function () {
+        return window.Bridge.invoke('override.peers');
+      }).then(function (ps2) {
+        if (Array.isArray(ps2)) overridePeers = ps2;
+        var found2 = findPeerById(overridePeers, pid);
+        if (found2 && found2.online !== false) pullFromPeer(found2);
+        else window.Bridge.toast('해당 기기에서 재생 중인 곡을 찾지 못했어요');
+      });
+    }).catch(function () {
+      window.Bridge.toast('해당 기기에서 재생 중인 곡을 찾지 못했어요');
+    });
+  }
+
   function bindControls() {
     if ($('remote-cd-pill')) {
       $('remote-cd-pill').addEventListener('click', function () {
         var pr = activeRemoteCdPeer;
-        if (!pr) return;
-        if (pullingOverride) return;
-        pullingOverride = true;
-        window.Bridge.toast((pr.name || '다른 기기') + '에서 재생을 가져오는 중…');
-        window.Bridge.invoke('override.pull', {
-          host: pr.host,
-          port: pr.port,
-          acctTag: pr.acctTag
-        }).then(function (resp) {
-          pullingOverride = false;
-          if (resp && resp.ok === false) throw new Error(resp.error || '가져올 곡이 없어요');
-          // current peers answer with the song itself; older ones send it back as a normal handoff
-          if (resp && resp.track) {
-            handleIncomingOverride(Object.assign({}, resp, { senderName: pr.name || resp.deviceName, playing: true }));
-          }
-        }).catch(function (e) {
-          pullingOverride = false;
-          window.Bridge.toast('이어받기 실패: ' + ((e && e.message) || '연결 오류'));
-        });
+        if (pr) pullFromPeer(pr);
       });
     }
     $('mini-open-trigger').addEventListener('click', function () { openNowPlaying(); });
@@ -995,9 +1035,43 @@
     window.Recap.recordPlay(t);
   }
 
+  function normTrackKey(s) {
+    s = String(s || '');
+    if (s.indexOf('spotify:track:') === 0) return s.slice(14);
+    if (s.indexOf('sp:') === 0) return s.slice(3);
+    if (s.indexOf('ytm:track:') === 0) return 'ytm:' + s.slice(10);
+    return s;
+  }
+
+  function isCurrentTrack(tr) {
+    if (!currentTrack || !tr) return false;
+    if (currentTrack === tr) return true;
+    if (currentTrack.id && tr.id && currentTrack.id === tr.id) return true;
+    if (currentTrack.uri && tr.uri && currentTrack.uri === tr.uri) return true;
+    if (currentTrack.rawId && tr.rawId && currentTrack.rawId === tr.rawId) return true;
+    var c1 = normTrackKey(currentTrack.id || currentTrack.uri || currentTrack.rawId);
+    var c2 = normTrackKey(tr.id || tr.uri || tr.rawId);
+    return !!(c1 && c2 && (c1 === c2 || c1 === ('ytm:' + c2) || c2 === ('ytm:' + c1)));
+  }
+
+  function syncActiveTrackRows() {
+    var rows = document.querySelectorAll('#stage .t-row[data-track-id], #stage .st-row[data-track-id]');
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var match = isCurrentTrack({
+        id: r.dataset.trackId || '',
+        uri: r.dataset.trackUri || '',
+        rawId: r.dataset.rawId || ''
+      });
+      r.classList.toggle('is-playing', match);
+      r.classList.toggle('is-paused', match && !playing);
+    }
+  }
+
   function onTrackChanged() {
     updateTrackVisuals();
     renderQueuePanel();
+    syncActiveTrackRows();
     loadLyrics(false);
     pushOverrideSnapshot();
     maybeRecordRecap(currentTrack);
@@ -1501,6 +1575,7 @@
 
     var bars = document.querySelector('#np-queue-panel .q-item.is-current .eq-bars');
     if (bars) bars.classList.toggle('is-anim', playing);
+    syncActiveTrackRows();
     syncTimeDisplays(false);
   }
 
@@ -2769,6 +2844,7 @@
     toggleLikeTrack: toggleLikeTrack, syncLikedIds: syncLikedIds, getLikedTracks: getLikedTracks,
     isUnlikedInSession: function (id) { return unlikedSessionIds.has(id); },
     updateRemoteCdPill: updateRemoteCdPill, handleIncomingOverride: handleIncomingOverride,
+    isCurrentTrack: isCurrentTrack, syncActiveTrackRows: syncActiveTrackRows,
     setOverridePeersForTest: function (ps) { overridePeers = Array.isArray(ps) ? ps : []; updateRemoteCdPill(); },
     get overrideRemote() { return overrideRemote; },
     get activeRemoteCdPeer() { return activeRemoteCdPeer; },

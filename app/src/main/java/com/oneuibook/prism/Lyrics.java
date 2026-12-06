@@ -1421,21 +1421,63 @@ final class Lyrics {
         return r.trim().isEmpty() ? s : r.trim();
     }
 
+    static boolean isAllowedCustomNamuUrl(String raw) {
+        if (raw == null || raw.length() > 512) return false;
+        try {
+            java.net.URI u = java.net.URI.create(raw.trim());
+            if (!"https".equalsIgnoreCase(u.getScheme()) || u.getUserInfo() != null) return false;
+            String h = u.getHost();
+            if (h == null || h.isEmpty()) return false;
+            String host = h.toLowerCase(Locale.US);
+            return "namu.wiki".equals(host) || host.endsWith(".namu.wiki");
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private static String getText(String url, int timeout) throws Exception {
-        return getTextWithHeader(url, null, null, timeout);
+        return getTextWithHeader(url, null, null, timeout, false);
     }
 
     private static String getTextWithHeader(String url, String hKey, String hVal, int timeout) throws Exception {
-        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
-        h.setInstanceFollowRedirects(true);
-        h.setConnectTimeout(4500);
-        h.setReadTimeout(timeout);
-        h.setRequestProperty("User-Agent", "Prism/9.5 (Android)");
-        if (hKey != null && hVal != null) h.setRequestProperty(hKey, hVal);
-        try {
-            if (h.getResponseCode() != 200) return null;
-            return Spotify.read(h.getInputStream());
-        } finally { h.disconnect(); }
+        return getTextWithHeader(url, hKey, hVal, timeout, false);
+    }
+
+    private static String getTextWithHeader(String url, String hKey, String hVal, int timeout, boolean requireNamuHost) throws Exception {
+        String cur = url;
+        for (int hop = 0; hop <= 3; hop++) {
+            java.net.URI u = java.net.URI.create(cur);
+            if (!"https".equalsIgnoreCase(u.getScheme()) || u.getUserInfo() != null) throw new SecurityException("HTTPS only");
+            if (requireNamuHost && !isAllowedCustomNamuUrl(cur)) throw new SecurityException("Disallowed host");
+            HttpURLConnection h = (HttpURLConnection) new URL(cur).openConnection();
+            h.setInstanceFollowRedirects(false);
+            h.setConnectTimeout(4500);
+            h.setReadTimeout(timeout);
+            h.setRequestProperty("User-Agent", "Prism/9.5 (Android)");
+            if (hKey != null && hVal != null) h.setRequestProperty(hKey, hVal);
+            try {
+                int code = h.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String loc = h.getHeaderField("Location");
+                    if (loc == null || loc.isEmpty()) return null;
+                    cur = new URL(new URL(cur), loc).toString();
+                    continue;
+                }
+                if (code != 200) return null;
+                try (java.io.InputStream in = h.getInputStream()) {
+                    java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[16384];
+                    int n, total = 0;
+                    while ((n = in.read(buf)) > 0) {
+                        total += n;
+                        if (total > 4 * 1024 * 1024) throw new java.io.IOException("Response too large");
+                        bos.write(buf, 0, n);
+                    }
+                    return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+                }
+            } finally { h.disconnect(); }
+        }
+        return null;
     }
 
     private static JSONObject getObj(String url, int timeout) throws Exception {
@@ -1936,12 +1978,10 @@ final class Lyrics {
                 } else if (SRC_NAMU.equals(pid)) {
                     NamuMatch nm = null;
                     if (!urlStr.isEmpty()) {
-                        java.net.URI u = java.net.URI.create(urlStr);
-                        if (!"https".equalsIgnoreCase(u.getScheme()) || u.getHost() == null
-                                || !u.getHost().toLowerCase(Locale.US).endsWith("namu.wiki")) {
+                        if (!isAllowedCustomNamuUrl(urlStr)) {
                             throw new IllegalArgumentException("Only https://namu.wiki URLs allowed");
                         }
-                        String html = getText(urlStr, 6500);
+                        String html = getTextWithHeader(urlStr, null, null, 6500, true);
                         if (html == null || isNamuChallengePage(html)) {
                             throw new IllegalStateException("Namuwiki challenge or empty");
                         }

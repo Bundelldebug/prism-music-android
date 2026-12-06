@@ -781,13 +781,44 @@ body.np-is-open .win-controls .win-btn.win-close:hover {
   cursor: pointer; transition: background 0.14s ease;
 }
 .t-row:hover { background: var(--hover); }
-.t-row.is-playing .t-title { color: var(--accent); }
-.t-idx { width: 22px; text-align: center; font-size: 13px; font-weight: 600; color: var(--fg-2); flex-shrink: 0; }
+.t-row.is-playing { background: rgba(var(--accent-rgb), 0.10); }
+.t-row.is-playing:hover { background: rgba(var(--accent-rgb), 0.15); }
+.t-row.is-playing .t-title { color: var(--accent); font-weight: 800; }
+.t-idx { width: 22px; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 13px; font-weight: 600; color: var(--fg-2); flex-shrink: 0; }
+.t-idx .t-eq { display: none; }
+.t-row.is-playing .t-idx .t-idx-num { display: none; }
+.t-row.is-playing .t-idx .t-eq { display: inline-flex; }
 .t-art {
-  width: 46px; height: 46px; border-radius: 11px;
+  position: relative; width: 46px; height: 46px; border-radius: 11px;
   overflow: hidden; background: var(--placeholder); flex-shrink: 0;
 }
 .t-art img { width: 100%; height: 100%; object-fit: cover; }
+.t-art-eq {
+  display: none; position: absolute; inset: 0; border-radius: inherit;
+  background: rgba(0, 0, 0, 0.50); align-items: center; justify-content: center;
+}
+.t-row.is-playing .t-art-eq,
+.st-row.is-playing .st-thumb .t-art-eq { display: flex; }
+.st-thumb { position: relative; }
+.t-eq {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: 2px; width: 16px; height: 14px;
+}
+.t-eq i {
+  display: block; width: 2.4px; height: 12px; border-radius: 999px;
+  background: var(--accent); transform-origin: center;
+  animation: prismEq 0.72s ease-in-out infinite alternate;
+}
+.t-art-eq .t-eq i { background: #ffffff; }
+.t-eq i:nth-child(1) { animation-delay: 0s; animation-duration: 0.68s; }
+.t-eq i:nth-child(2) { animation-delay: -0.24s; animation-duration: 0.56s; }
+.t-eq i:nth-child(3) { animation-delay: -0.45s; animation-duration: 0.76s; }
+.t-eq i:nth-child(4) { animation-delay: -0.15s; animation-duration: 0.62s; }
+.is-paused .t-eq i { animation-play-state: paused; transform: scaleY(0.45); opacity: 0.82; }
+@keyframes prismEq {
+  0% { transform: scaleY(0.28); }
+  100% { transform: scaleY(1); }
+}
 .t-meta { flex: 1; min-width: 0; }
 .t-title { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .t-sub { font-size: 13px; color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }

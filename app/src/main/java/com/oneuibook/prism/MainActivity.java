@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1B7";
+    static final String VERSION = "9.5 A1B8";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -1158,6 +1158,10 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     void setSource(String s) {
         prefs(this).edit().putString("source", s).apply();
         Ui.syncAccent(this);
+        if (Ui.eStyle) {
+            getWindow().getDecorView().setBackgroundColor(Ui.bg());
+            if (backdrop != null) backdrop.setBackgroundColor(Ui.bg());
+        }
         if (np != null) np.applyStyle();
         if (dock != null) { dock.select(tab, false); dock.invalidate(); }
         if (header != null) header.invalidate();

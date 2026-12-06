@@ -2153,9 +2153,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1B7", MainActivity.VERSION);
-        assertEquals("9.5 A1B8", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1B8", MainActivity.VERSION));
+        assertEquals("9.5 A1B8", MainActivity.VERSION);
+        assertEquals("9.5 A1B9", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1B9", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2907,9 +2907,9 @@ public class PrismUiTest {
         MainActivity a = ctrl.get();
         idle(150);
 
-        // 1) Version bumped to 9.5 A1B7
-        assertEquals("9.5 A1B7", MainActivity.VERSION);
-        assertEquals("9.5 A1B7", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        // 1) Version bumped to 9.5 A1B8
+        assertEquals("9.5 A1B8", MainActivity.VERSION);
+        assertEquals("9.5 A1B8", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3095,8 +3095,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1B7", MainActivity.VERSION);
-        assertEquals("9.5 A1B8", Updater.nextVersion(MainActivity.VERSION));
+        assertEquals("9.5 A1B8", MainActivity.VERSION);
+        assertEquals("9.5 A1B9", Updater.nextVersion(MainActivity.VERSION));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -3575,6 +3575,90 @@ public class PrismUiTest {
         MainActivity.prefs(app).edit().clear().commit();
         OverrideService.stop();
         Ui.eStyle = false; Ui.gStyle = false;
+    }
+
+    @Test public void a1b8_playingIndicatorPerSourceEColorAndSecurity() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        MainActivity.prefs(app).edit().clear().putString("source", "local").putString("player_style", "google").commit();
+        ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-night-xxhdpi");
+        MainActivity a = c.get();
+        idle(400);
+
+        // 1) Now-playing indicator in numbered Album & artwork Playlist track rows
+        Player.Track t1 = new Player.Track();
+        t1.id = "trk-1"; t1.uri = "spotify:track:trk-1"; t1.name = "Supernova"; t1.artist = "aespa"; t1.duration = 179_000L;
+        Player.Track t2 = new Player.Track();
+        t2.id = "trk-2"; t2.uri = "spotify:track:trk-2"; t2.name = "Armageddon"; t2.artist = "aespa"; t2.duration = 197_000L;
+        Player.track = t1; Player.playing = true;
+
+        Widgets.Item i1 = new Widgets.Item(); i1.id = "trk-1"; i1.uri = "spotify:track:trk-1"; i1.title = "Supernova"; i1.subtitle = "aespa · 2:59"; i1.track = t1;
+        Widgets.Item i2 = new Widgets.Item(); i2.id = "trk-2"; i2.uri = "spotify:track:trk-2"; i2.title = "Armageddon"; i2.subtitle = "aespa · 3:17"; i2.track = t2;
+
+        android.widget.LinearLayout albumCard = new android.widget.LinearLayout(a);
+        albumCard.setOrientation(android.widget.LinearLayout.VERTICAL);
+        albumCard.setBackgroundColor(Ui.bg());
+        albumCard.setPadding(Ui.dp(12), Ui.dp(50), Ui.dp(12), Ui.dp(20));
+        albumCard.addView(Widgets.section(a, "앨범 트랙"), Widgets.MW);
+        android.view.View alb1 = Widgets.trackRow(a, i1, 1, v -> {}, null);
+        android.view.View alb2 = Widgets.trackRow(a, i2, 2, v -> {}, null);
+        albumCard.addView(alb1, Widgets.MW);
+        albumCard.addView(alb2, Widgets.MW);
+        albumCard.addView(Widgets.section(a, "플레이리스트 트랙"), Widgets.MW);
+        android.view.View pl1 = Widgets.trackRow(a, i1, 0, v -> {}, null);
+        android.view.View pl2 = Widgets.trackRow(a, i2, 0, v -> {}, null);
+        albumCard.addView(pl1, Widgets.MW);
+        albumCard.addView(pl2, Widgets.MW);
+
+        a.root.addView(albumCard, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        idle(250);
+        assertEquals("playing_row:1", alb1.getTag());
+        assertEquals("playing_row:0", alb2.getTag());
+        assertEquals("playing_row:1", pl1.getTag());
+        assertEquals("playing_row:0", pl2.getTag());
+        shot(a, "a1b8_playing_rows_t1");
+
+        // Live track switch updates row highlights without re-building the list
+        Player.track = t2;
+        Player.notifyAll0();
+        idle(200);
+        assertEquals("playing_row:0", alb1.getTag());
+        assertEquals("playing_row:1", alb2.getTag());
+        assertEquals("playing_row:0", pl1.getTag());
+        assertEquals("playing_row:1", pl2.getTag());
+        a.root.removeView(albumCard);
+
+        // 2) Per-source Android-style main colors (Local = green, Spotify = teal, YTM = red)
+        GFx.setMainColorForSource(a, "local", "green");
+        GFx.setMainColorForSource(a, "spotify", "teal");
+        GFx.setMainColorForSource(a, "ytm", "red");
+        a.setSource("local"); idle(300);
+        assertEquals(0xFF00AF57, GFx.base(GFx.BLUE));
+        a.setSource("spotify"); idle(300);
+        assertEquals(0xFF00A39B, GFx.base(GFx.BLUE));
+        a.setSource("ytm"); idle(300);
+        assertEquals(0xFFFC413D, GFx.base(GFx.BLUE));
+        a.push(new Settings.AppearancePage(a)); idle(500);
+        shot(a, "a1b8_ecolor_per_source");
+
+        // 3) Security hardening checks (Lyrics host suffix bypass, YTM origin, Img file:// restriction)
+        assertTrue(Lyrics.isAllowedCustomNamuUrl("https://namu.wiki/w/Supernova"));
+        assertTrue(!Lyrics.isAllowedCustomNamuUrl("https://evil-namu.wiki/w/Supernova"));
+        assertTrue(!Lyrics.isAllowedCustomNamuUrl("http://namu.wiki/w/Supernova"));
+        assertTrue(!Lyrics.isAllowedCustomNamuUrl("https://user@namu.wiki/w/test"));
+
+        assertTrue(YouTubeMusic.isYouTubeHttpsUrl("https://music.youtube.com/watch?v=dQw4w9WgXcQ"));
+        assertTrue(!YouTubeMusic.isYouTubeHttpsUrl("https://evil.com/?youtube.com"));
+        assertTrue(!YouTubeMusic.isYouTubeHttpsUrl("http://music.youtube.com/watch?v=dQw4w9WgXcQ"));
+
+        assertTrue(!Img.isAllowedLocalArtFile("file:///data/data/com.oneuibook.prism/shared_prefs/prism.xml"));
+        java.io.File cov = new java.io.File(new java.io.File(a.getFilesDir(), "covers"), "ok.jpg");
+        assertTrue(Img.isAllowedLocalArtFile("file://" + cov.getAbsolutePath() + "?v=1"));
+
+        c.pause().stop().destroy();
+        Player.track = null; Player.playing = false;
+        MainActivity.prefs(app).edit().clear().commit();
+        Ui.eStyle = false; Ui.gStyle = false;
+        GFx.apply(app);
     }
 
     private static android.content.res.Configuration koConfig(android.content.Context c) {

@@ -248,7 +248,7 @@
     <string name="accent_orange">オレンジ</string>
     <string name="accent_pink">ピンク</string>
     <string name="set_main_color">メインカラー</string>
-    <string name="main_color_note">Androidスタイルのグラデーション、ボタン、下部バー、光の効果に使う色です。Googleは複数の製品カラーを併用します。</string>
+    <string name="main_color_note">Androidスタイルのグラデーション、ボタン、下部バー、光の効果に使う色です。ローカル・Spotify・YouTube Music ごとに別々の色を設定できます。</string>
     <string name="main_color_google">Google</string>
     <string name="main_color_red">レッド</string>
     <string name="accent_indigo">インディゴ</string>

@@ -220,11 +220,17 @@
   function makeTrackRow(track, idx, list, ctxLabel, opts) {
     opts = opts || {};
     var row = document.createElement('div');
-    var isCur = window.Player.currentTrack && window.Player.currentTrack.id === track.id;
-    row.className = 't-row' + (isCur ? ' is-playing' : '');
+    var isCur = window.Player.isCurrentTrack ? window.Player.isCurrentTrack(track)
+      : (window.Player.currentTrack && window.Player.currentTrack.id === track.id);
+    row.className = 't-row' + (opts.numbered ? ' is-numbered' : '') + (isCur ? (' is-playing' + (window.Player.isPlaying ? '' : ' is-paused')) : '');
+    row.dataset.trackId = track.id || '';
+    row.dataset.trackUri = track.uri || '';
+    row.dataset.rawId = track.rawId || '';
     var badge = opts.showSource ? window.Unified.badgeHtml(track.source) : '';
-    row.innerHTML = (opts.numbered ? '<div class="t-idx">' + (idx + 1) + '</div>' : '')
-      + '<div class="t-art">' + (track.art ? '<img loading="lazy" decoding="async" src="' + esc(track.art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('music') + '</div>') + '</div>'
+    var eqHtml = '<span class="t-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>';
+    row.innerHTML = (opts.numbered ? '<div class="t-idx"><span class="t-idx-num">' + (idx + 1) + '</span>' + eqHtml + '</div>' : '')
+      + '<div class="t-art">' + (track.art ? '<img loading="lazy" decoding="async" src="' + esc(track.art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('music') + '</div>')
+      + (opts.numbered ? '' : '<span class="t-art-eq" aria-hidden="true">' + eqHtml + '</span>') + '</div>'
       + '<div class="t-meta"><div class="t-title">' + esc(track.title) + '</div>'
       + '<div class="t-sub">' + esc(track.artist) + '</div></div>'
       + '<div class="t-right">' + badge
@@ -907,10 +913,15 @@
       var curId = window.Player.currentTrack && window.Player.currentTrack.id;
       list.forEach(function (t, i) {
         var tr = document.createElement('tr');
-        tr.className = 'st-row' + (t.id === curId ? ' is-playing' : '');
+        var isCur = window.Player.isCurrentTrack ? window.Player.isCurrentTrack(t) : (t.id === curId);
+        tr.className = 'st-row' + (isCur ? (' is-playing' + (window.Player.isPlaying ? '' : ' is-paused')) : '');
+        tr.dataset.trackId = t.id || '';
+        tr.dataset.trackUri = t.uri || '';
+        tr.dataset.rawId = t.rawId || '';
         var srcName = t.source === 'spotify' ? 'Spotify' : (t.source === 'ytm' ? 'YouTube Music' : '내 기기');
         tr.innerHTML = '<td><div class="st-title-cell"><div class="st-thumb">'
           + (t.art ? '<img loading="lazy" decoding="async" src="' + esc(t.art) + '">' : window.Icons.svg('music'))
+          + '<span class="t-art-eq" aria-hidden="true"><span class="t-eq"><i></i><i></i><i></i><i></i></span></span>'
           + '</div><span class="st-title-txt">' + esc(t.title) + '</span></div></td>'
           + '<td style="color:var(--fg-2);font-variant-numeric:tabular-nums">' + (t.duration > 0 ? window.Bridge.fmtTime(t.duration) : '—') + '</td>'
           + '<td>' + esc(t.artist || '—') + '</td>'
@@ -1975,12 +1986,21 @@
       });
       gAc.appendChild(grid);
       if (isAndroidStyle) {
-        // the Android style has one main colour of its own, for every source
-        var gMain = makeGroup('메인 색상');
+        if (!p.eColorBySource || typeof p.eColorBySource !== 'object') {
+          var defEc = p.eColor || 'google';
+          p.eColorBySource = { local: defEc, spotify: defEc, ytm: defEc };
+        }
+        var curSrcEColor = window.Bridge.activeEColorKey ? window.Bridge.activeEColorKey(editingAccentSrc) : (p.eColorBySource[editingAccentSrc] || p.eColor || 'google');
+        var gMain = makeGroup('소스별 메인 색상');
+        gMain.appendChild(makePillLabel('대상 소스'));
+        gMain.appendChild(makePillSelector([['local', '내 기기 음악'], ['spotify', 'Spotify'], ['ytm', 'YouTube Music']], editingAccentSrc, function (sv) {
+          editingAccentSrc = sv;
+          rebuild();
+        }));
         var mGrid = document.createElement('div'); mGrid.className = 'accent-grid-4 accent-grid-main';
         [['google', 'Google'], ['blue', '블루'], ['indigo', '인디고'], ['pink', '핑크'], ['red', '레드'],
          ['orange', '오렌지'], ['yellow', '옐로'], ['green', '그린'], ['teal', '민트'], ['dynamic', '시스템']].forEach(function (sw) {
-          var sel = (p.eColor || 'google') === sw[0];
+          var sel = curSrcEColor === sw[0];
           var pair = window.Bridge.eColorPair(sw[0]);
           var ring = pair ? pair[0] : '#3186ff';
           var paint = pair ? 'linear-gradient(135deg,' + pair[0] + ' 0 52%,' + pair[1] + ')'
@@ -1992,13 +2012,15 @@
             + '<div class="accent-dot" style="background:' + paint + '">' + (sel ? window.Icons.svg('check') : '') + '</div></div>'
             + '<div class="accent-lbl">' + sw[1] + '</div>';
           cell.onclick = function () {
-            p.eColor = sw[0]; window.Bridge.savePrefs(); window.Bridge.applyThemeAndAppearance(); rebuild();
+            p.eColorBySource[editingAccentSrc] = sw[0];
+            if (editingAccentSrc === (p.source || 'local')) p.eColor = sw[0];
+            window.Bridge.savePrefs(); window.Bridge.applyThemeAndAppearance(); rebuild();
           };
           mGrid.appendChild(cell);
         });
         gMain.appendChild(mGrid);
         wrap.appendChild(gMain);
-        wrap.appendChild(makeCaption('안드로이드 스타일의 그라데이션, 버튼, 하단바, 빛 효과에 쓰는 색이에요. Google을 고르면 여러 제품 색을 함께 써요.'));
+        wrap.appendChild(makeCaption('내 기기 음악 · Spotify · YouTube Music별로 안드로이드 스타일 메인 색상을 다르게 고를 수 있어요. Google을 고르면 여러 제품 색을 함께 써요.'));
       }
       if (!isAndroidStyle) {
         wrap.appendChild(gAc);

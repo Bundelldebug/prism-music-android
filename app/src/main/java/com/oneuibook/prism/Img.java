@@ -100,22 +100,44 @@ final class Img {
                 return;
             }
             try {
+                if (!url.startsWith("https://")) return;
                 File f = new File(dir, hash(url));
                 if (!f.exists()) {
-                    HttpURLConnection c = null;
-                    try {
-                        c = (HttpURLConnection) new URL(url).openConnection();
-                        c.setConnectTimeout(15000);
-                        c.setReadTimeout(20000);
-                        File tmp = new File(dir, f.getName() + ".part");
-                        try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
-                            byte[] buf = new byte[16384];
-                            int n;
-                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    String cur = url;
+                    for (int hop = 0; hop <= 3; hop++) {
+                        if (!cur.startsWith("https://")) break;
+                        HttpURLConnection c = null;
+                        try {
+                            c = (HttpURLConnection) new URL(cur).openConnection();
+                            c.setInstanceFollowRedirects(false);
+                            c.setConnectTimeout(15000);
+                            c.setReadTimeout(20000);
+                            int code = c.getResponseCode();
+                            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                                String loc = c.getHeaderField("Location");
+                                if (loc == null || loc.isEmpty()) break;
+                                cur = new URL(new URL(cur), loc).toString();
+                                continue;
+                            }
+                            if (code != 200) break;
+                            long len = c.getContentLengthLong();
+                            if (len > 12L * 1024 * 1024) break;
+                            File tmp = new File(dir, f.getName() + "." + Thread.currentThread().getId() + ".part");
+                            long total = 0L;
+                            try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
+                                byte[] buf = new byte[16384];
+                                int n;
+                                while ((n = in.read(buf)) > 0) {
+                                    total += n;
+                                    if (total > 12L * 1024 * 1024) { tmp.delete(); total = -1L; break; }
+                                    out.write(buf, 0, n);
+                                }
+                            }
+                            if (total >= 0) tmp.renameTo(f);
+                            break;
+                        } finally {
+                            if (c != null) c.disconnect();
                         }
-                        tmp.renameTo(f);
-                    } finally {
-                        if (c != null) c.disconnect();
                     }
                 }
                 // decode no larger than ~640px: smaller bitmaps upload faster and keep scrolling smooth
@@ -138,6 +160,24 @@ final class Img {
         });
     }
 
+    /** Allows local file:// artwork strictly under app-private covers or cache directories (blocks shared_prefs/arbitrary FS). */
+    static boolean isAllowedLocalArtFile(String rawPath) {
+        if (rawPath == null || rawPath.isEmpty() || appContext == null) return false;
+        try {
+            String path = rawPath;
+            if (path.startsWith("file://")) path = path.substring(7);
+            int q = path.indexOf('?');
+            if (q >= 0) path = path.substring(0, q);
+            File target = new File(path).getCanonicalFile();
+            File covers = new File(appContext.getFilesDir(), "covers").getCanonicalFile();
+            File cache = appContext.getCacheDir().getCanonicalFile();
+            String tp = target.getPath();
+            return tp.startsWith(covers.getPath() + File.separator) || tp.startsWith(cache.getPath() + File.separator);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     /**
      * On-device artwork. "file://…?v=…" = a cover the user picked; "content://…albums/ID#song=URI" = the album's
      * MediaStore thumbnail (one decode per album), else that song's embedded picture; plain content URI = a song.
@@ -145,6 +185,7 @@ final class Img {
     private static Bitmap localArt(String url) {
         try {
             if (url.startsWith("file://")) {
+                if (!isAllowedLocalArtFile(url)) return null;
                 String path = url.substring(7);
                 int q = path.indexOf('?');
                 if (q >= 0) path = path.substring(0, q);

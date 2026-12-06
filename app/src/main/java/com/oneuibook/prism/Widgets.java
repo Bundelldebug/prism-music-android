@@ -318,6 +318,153 @@ final class Widgets {
         return v;
     }
 
+    private static String normTrackKey(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        if (raw.startsWith("spotify:track:")) return raw.substring(14);
+        if (raw.startsWith("sp:")) return raw.substring(3);
+        if (raw.startsWith("ytm:track:")) return "ytm:" + raw.substring(10);
+        return raw;
+    }
+
+    /** True when {@code it} represents the currently loaded/playing {@link Player#track}. */
+    static boolean isCurrentTrack(Item it) {
+        Player.Track cur = Player.track;
+        if (cur == null || it == null) return false;
+        if (it.track != null) {
+            if (it.track == cur) return true;
+            if (it.track.id != null && !it.track.id.isEmpty() && it.track.id.equals(cur.id)) return true;
+        }
+        String cid = cur.id == null ? "" : cur.id;
+        String curi = cur.uri == null ? "" : cur.uri;
+        if (!curi.isEmpty() && curi.equals(it.uri)) return true;
+        String nc = normTrackKey(cid);
+        if (!nc.isEmpty()) {
+            String ni = normTrackKey(it.id);
+            if (!ni.isEmpty() && (nc.equals(ni) || nc.equals("ytm:" + ni) || ni.equals("ytm:" + nc))) return true;
+            String nu = normTrackKey(it.uri);
+            if (!nu.isEmpty() && (nc.equals(nu) || nc.equals("ytm:" + nu) || nu.equals("ytm:" + nc))) return true;
+        }
+        return false;
+    }
+
+    /** Lightweight 4-bar equalizer indicator for active track rows inside Albums & Playlists. */
+    static final class RowWaveView extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF r = new RectF();
+        private final boolean onArt;
+        private boolean activePlaying;
+        private boolean running;
+        private final Runnable frame = new Runnable() {
+            @Override public void run() {
+                if (!running || !activePlaying || !isAttachedToWindow()) { running = false; return; }
+                invalidate();
+                postDelayed(this, 33);
+            }
+        };
+
+        RowWaveView(Context c, boolean onArt) {
+            super(c);
+            this.onArt = onArt;
+        }
+
+        void syncPlaying(boolean playingNow) {
+            activePlaying = playingNow;
+            if (playingNow && isAttachedToWindow() && getVisibility() == VISIBLE) {
+                if (!running) {
+                    running = true;
+                    removeCallbacks(frame);
+                    post(frame);
+                }
+            } else {
+                running = false;
+                removeCallbacks(frame);
+                invalidate();
+            }
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (activePlaying && getVisibility() == VISIBLE) syncPlaying(true);
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            running = false;
+            removeCallbacks(frame);
+            super.onDetachedFromWindow();
+        }
+
+        @Override public void onVisibilityAggregated(boolean visible) {
+            super.onVisibilityAggregated(visible);
+            if (visible && activePlaying) syncPlaying(true);
+            else { running = false; removeCallbacks(frame); }
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            int bars = 4;
+            float bw = Ui.dpf(2.2f), gap = Ui.dpf(2f);
+            float totalW = bars * bw + (bars - 1) * gap;
+            float x0 = (w - totalW) * 0.5f;
+            float maxH = Math.min(h * 0.85f, Ui.dpf(14f)), minH = Ui.dpf(3.2f), cy = h * 0.5f;
+            double t = android.os.SystemClock.uptimeMillis() / 1000.0;
+            float[] freqs = {5.4f, 7.1f, 6.2f, 4.9f};
+            float[] phases = {0.0f, 1.4f, 2.7f, 0.8f};
+            float[] idle = {0.35f, 0.62f, 0.44f, 0.30f};
+            if (!onArt && Ui.eStyle) {
+                p.setColor(0xFFFFFFFF);
+                p.setShader(new LinearGradient(0, cy - maxH / 2f, 0, cy + maxH / 2f,
+                        GFx.colors(GFx.BLUE), GFx.stops(0.45f), Shader.TileMode.CLAMP));
+            } else {
+                p.setShader(null);
+                p.setColor(onArt ? 0xFFFFFFFF : Ui.ACCENT);
+            }
+            for (int i = 0; i < bars; i++) {
+                float k = activePlaying
+                        ? (0.5f + 0.5f * (float) Math.sin(t * freqs[i] + phases[i]) * (0.78f + 0.22f * (float) Math.cos(t * 2.3 + i)))
+                        : idle[i];
+                float bh = minH + (maxH - minH) * Ui.clamp(k, 0f, 1f);
+                float bx = x0 + i * (bw + gap);
+                r.set(bx, cy - bh * 0.5f, bx + bw, cy + bh * 0.5f);
+                c.drawRoundRect(r, bw * 0.5f, bw * 0.5f, p);
+            }
+        }
+    }
+
+    private static void bindPlayingIndicator(final View row, final Item it, final TextView titleTv,
+                                             final TextView indexTv, final View waveContainer, final RowWaveView wave) {
+        final Runnable sync = () -> {
+            boolean active = isCurrentTrack(it);
+            row.setActivated(active);
+            row.setTag(active ? "playing_row:1" : "playing_row:0");
+            titleTv.setTextColor(active ? Ui.ACCENT : Ui.text());
+            titleTv.setTypeface(active ? Ui.semibold : Ui.medium);
+            if (active) {
+                int tintCol = Ui.eStyle && GFx.oneColour()
+                        ? Ui.alpha(GFx.base(GFx.BLUE), Ui.dark ? 0.16f : 0.09f)
+                        : Ui.alpha(Ui.ACCENT, Ui.dark ? 0.14f : 0.08f);
+                android.graphics.drawable.Drawable bg = Ui.round(tintCol, Ui.eStyle ? 18f : 14f);
+                row.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bg, ripple()}));
+            } else {
+                row.setBackground(ripple());
+            }
+            if (indexTv != null) indexTv.setVisibility(active ? View.INVISIBLE : View.VISIBLE);
+            waveContainer.setVisibility(active ? View.VISIBLE : View.GONE);
+            wave.syncPlaying(active && Player.playing);
+        };
+        sync.run();
+        row.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {
+                if (!Player.listeners.contains(sync)) Player.listeners.add(sync);
+                sync.run();
+            }
+            @Override public void onViewDetachedFromWindow(View v) {
+                Player.listeners.remove(sync);
+                wave.syncPlaying(false);
+            }
+        });
+    }
+
     /** Track row: artwork, title, artist and a trailing "more" glyph. */
     static View trackRow(Context c, Item it, int index, View.OnClickListener click, View.OnClickListener more) {
         LinearLayout r = new LinearLayout(c);
@@ -325,17 +472,40 @@ final class Widgets {
         int hPad = Ui.dp(Ui.gStyle ? 20 : 16);
         int vPad = Ui.dp(Ui.gStyle ? 10 : 7);
         r.setPadding(hPad, vPad, Ui.dp(Ui.gStyle ? 10 : 6), vPad);
+        final TextView indexTv;
+        final View waveBox;
+        final RowWaveView wave;
         if (index > 0) {
+            FrameLayout slot = new FrameLayout(c);
             TextView n = Ui.text(c, String.valueOf(index), 14, Ui.semibold, Ui.text2());
             n.setSingleLine(false);
             n.setMaxLines(1);
             n.setEllipsize(null);
             n.setGravity(Gravity.CENTER);
-            r.addView(n, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(46)));
+            slot.addView(n, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            RowWaveView rw = new RowWaveView(c, false);
+            rw.setVisibility(View.GONE);
+            slot.addView(rw, new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(16), Gravity.CENTER));
+            r.addView(slot, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(46)));
+            indexTv = n;
+            waveBox = rw;
+            wave = rw;
         } else {
-            Img.ArtView art = new Img.ArtView(c, Ui.gStyle ? 13 : 8);
+            int artRad = Ui.gStyle ? 13 : 8;
+            FrameLayout slot = new FrameLayout(c);
+            Img.ArtView art = new Img.ArtView(c, artRad);
             art.setUrl(it.image);
-            r.addView(art, new LinearLayout.LayoutParams(Ui.dp(46), Ui.dp(46)));
+            slot.addView(art, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            FrameLayout ov = new FrameLayout(c);
+            ov.setBackground(Ui.round(0x78000000, artRad));
+            ov.setVisibility(View.GONE);
+            RowWaveView rw = new RowWaveView(c, true);
+            ov.addView(rw, new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(16), Gravity.CENTER));
+            slot.addView(ov, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            r.addView(slot, new LinearLayout.LayoutParams(Ui.dp(46), Ui.dp(46)));
+            indexTv = null;
+            waveBox = ov;
+            wave = rw;
         }
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -355,7 +525,7 @@ final class Widgets {
         } else {
             r.setPadding(hPad, vPad, hPad, vPad);
         }
-        r.setBackground(ripple());
+        bindPlayingIndicator(r, it, t, indexTv, waveBox, wave);
         r.setOnClickListener(click);
         if (Ui.gStyle) Ui.press(r, 0.99f);
         return r;
@@ -376,11 +546,20 @@ final class Widgets {
         n.setGravity(Gravity.CENTER);
         r.addView(n, new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(44)));
 
-        Img.ArtView art = new Img.ArtView(c, Ui.gStyle ? 12 : 8);
+        int artRad = Ui.gStyle ? 12 : 8;
+        FrameLayout artSlot = new FrameLayout(c);
+        Img.ArtView art = new Img.ArtView(c, artRad);
         art.setUrl(it.image);
+        artSlot.addView(art, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        FrameLayout ov = new FrameLayout(c);
+        ov.setBackground(Ui.round(0x78000000, artRad));
+        ov.setVisibility(View.GONE);
+        RowWaveView rw = new RowWaveView(c, true);
+        ov.addView(rw, new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(16), Gravity.CENTER));
+        artSlot.addView(ov, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44));
         alp.leftMargin = Ui.dp(6);
-        r.addView(art, alp);
+        r.addView(artSlot, alp);
 
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -400,7 +579,7 @@ final class Widgets {
         } else {
             r.setPadding(hPad, vPad, hPad, vPad);
         }
-        r.setBackground(ripple());
+        bindPlayingIndicator(r, it, t, null, ov, rw);
         r.setOnClickListener(click);
         if (Ui.gStyle) Ui.press(r, 0.99f);
         return r;

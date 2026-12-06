@@ -6,6 +6,7 @@ using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -468,7 +469,7 @@ namespace PrismPC
                 }
             }
             if (shouldRun) StartListeners();
-            else Stop();
+            else { Stop(); DeleteTaskbarState(); }
             if (clearPeers) NotifyPeersChanged();
         }
 
@@ -705,8 +706,130 @@ namespace PrismPC
             return outList;
         }
 
+        public static Dictionary<string, object> GetPeerById(string peerId)
+        {
+            if (string.IsNullOrEmpty(peerId)) return null;
+            foreach (Dictionary<string, object> d in GetPeers())
+            {
+                if (string.Equals(Json.Str(d, "id"), peerId, StringComparison.Ordinal)) return d;
+            }
+            return null;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern bool MoveFileEx(string lpExistingFileName, string lpNewFileName, uint dwFlags);
+        const uint MOVEFILE_REPLACE_EXISTING = 0x1;
+
+        public static string ResolveTaskbarStatePath()
+        {
+            string custom = Environment.GetEnvironmentVariable("PRISM_OTB_STATE_FILE");
+            if (!string.IsNullOrEmpty(custom)) return Path.GetFullPath(custom);
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Prism", "override-state.json");
+        }
+
+        static bool HasReparsePoint(string path)
+        {
+            try
+            {
+                if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return true;
+                string dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir) && (new DirectoryInfo(dir).Attributes & FileAttributes.ReparsePoint) != 0) return true;
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>Atomically writes %LOCALAPPDATA%\Prism\override-state.json (schema 1) for One TaskBar.</summary>
+        public static void WriteTaskbarState()
+        {
+            try
+            {
+                bool active;
+                string selfId, selfName;
+                List<PeerInfo> snap = new List<PeerInfo>();
+                long cutoff = NowMs() - PeerOfflineCutoffMs;
+                lock (Sync)
+                {
+                    active = running && enabled && KeysByTag.Count > 0;
+                    selfId = deviceId ?? "";
+                    selfName = deviceName ?? "Prism PC";
+                    if (active) snap.AddRange(Peers.Values);
+                }
+                if (!active) { DeleteTaskbarState(); return; }
+
+                snap.Sort(delegate(PeerInfo a, PeerInfo b)
+                {
+                    bool ap = a.Online && a.Playing && a.LastSeenMs >= cutoff;
+                    bool bp = b.Online && b.Playing && b.LastSeenMs >= cutoff;
+                    if (ap != bp) return ap ? -1 : 1;
+                    return b.LastSeenMs.CompareTo(a.LastSeenMs);
+                });
+
+                ArrayList peersOut = new ArrayList();
+                foreach (PeerInfo p in snap)
+                {
+                    if (p == null || string.IsNullOrEmpty(p.Id) || p.Id == selfId) continue;
+                    bool online = p.Online && p.LastSeenMs >= cutoff;
+                    bool pl = online && p.Playing;
+                    peersOut.Add(new Dictionary<string, object>
+                    {
+                        { "id", p.Id },
+                        { "name", p.Name ?? "Prism" },
+                        { "platform", p.Platform ?? "android" },
+                        { "formFactor", p.FormFactor ?? "" },
+                        { "online", online },
+                        { "playing", pl },
+                        { "source", pl ? (p.Source ?? "") : "" },
+                        { "title", pl ? (p.TrackTitle ?? "") : "" },
+                        { "artist", pl ? (p.TrackArtist ?? "") : "" },
+                        { "art", pl ? SanitizeRemoteArtUrl(p.TrackArt) : "" },
+                        { "positionMs", pl ? p.PosMs : 0L },
+                        { "durationMs", pl ? p.DurMs : 0L }
+                    });
+                }
+
+                string exePath = "";
+                try { exePath = System.Windows.Forms.Application.ExecutablePath ?? ""; } catch { }
+                Dictionary<string, object> doc = new Dictionary<string, object>
+                {
+                    { "schema", 1 },
+                    { "updatedMs", NowMs() },
+                    { "program", exePath },
+                    { "self", new Dictionary<string, object> { { "id", selfId }, { "name", selfName } } },
+                    { "peers", peersOut }
+                };
+
+                string dst = ResolveTaskbarStatePath();
+                string dir = Path.GetDirectoryName(dst);
+                if (string.IsNullOrEmpty(dir)) return;
+                Directory.CreateDirectory(dir);
+                if (HasReparsePoint(dst)) return;
+                string tmp = dst + ".tmp";
+                File.WriteAllText(tmp, Json.Stringify(doc), new UTF8Encoding(false));
+                if (!MoveFileEx(tmp, dst, MOVEFILE_REPLACE_EXISTING))
+                {
+                    try { if (File.Exists(dst)) File.Delete(dst); File.Move(tmp, dst); } catch { }
+                }
+            }
+            catch { }
+        }
+
+        public static void DeleteTaskbarState()
+        {
+            try
+            {
+                string dst = ResolveTaskbarStatePath();
+                if (HasReparsePoint(dst)) return;
+                if (File.Exists(dst)) File.Delete(dst);
+                string tmp = dst + ".tmp";
+                if (File.Exists(tmp)) File.Delete(tmp);
+            }
+            catch { }
+        }
+
         static void NotifyPeersChanged()
         {
+            WriteTaskbarState();
             Action<List<Dictionary<string, object>>> cb = OnPeersChanged;
             if (cb != null)
             {
@@ -776,7 +899,9 @@ namespace PrismPC
                     SendBeacon();
                     ProbeDirectHostsIfDue();
                     GetPeers(); // prunes expired peers
+                    WriteTaskbarState();
                 }, null, 250, 3500);
+                WriteTaskbarState();
                 BleOverride.StartWatcher(delegate(string tagHex, ulong bleAddr)
                 {
                     lock (Sync)
@@ -794,6 +919,7 @@ namespace PrismPC
         {
             running = false;
             BleOverride.Stop();
+            DeleteTaskbarState();
             lock (Sync)
             {
                 try { if (beaconTimer != null) beaconTimer.Dispose(); } catch { }

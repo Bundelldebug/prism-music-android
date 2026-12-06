@@ -2,8 +2,8 @@
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$version = '9.5 A1B7'
-$asmVer = '9.5.47.0'
+$version = '9.5 A1B8'
+$asmVer = '9.5.48.0'
 $dist = Join-Path $root 'dist'
 $build = Join-Path $root 'build'
 $sdk = Join-Path $root 'sdk'
@@ -63,7 +63,9 @@ Write-Host "[3/3] Built: $dist\Prism.exe ($version)"
 
 if (-not $Installer) { return }
 $parent = Split-Path $root -Parent
+$grandParent = Split-Path $parent -Parent
 $kitInstaller = Join-Path $parent 'OneUI_AppKit\installer.cs'
+if (-not (Test-Path $kitInstaller)) { $kitInstaller = Join-Path $grandParent 'OneUI_AppKit\installer.cs' }
 if (Test-Path $kitInstaller) {
     Write-Host "[setup 1/3] Compiling Prism_Setup.exe..."
     $iinfo = @"
@@ -92,5 +94,10 @@ static class InstallerInfo {
     $out.Write($payload, 0, $payload.Length)
     $out.Write([BitConverter]::GetBytes([int64]$payload.Length), 0, 8)
     $m = [Text.Encoding]::ASCII.GetBytes('OUIPRS01'); $out.Write($m, 0, 8); $out.Flush(); $out.Dispose()
-    Write-Host ("[setup 3/3] {0} ({1:N2} MB)" -f $setup, ((Get-Item $setup).Length / 1MB))
+    $releaseDist = Join-Path $parent 'dist'
+    New-Item -ItemType Directory -Force $releaseDist | Out-Null
+    Copy-Item $setup (Join-Path $releaseDist 'Prism_Setup.exe') -Force
+    $portable = Join-Path $releaseDist 'Prism_Windows_Portable.zip'
+    Copy-Item $zip $portable -Force
+    Write-Host ("[setup 3/3] {0} ({1:N2} MB) + portable zip" -f (Join-Path $releaseDist 'Prism_Setup.exe'), ((Get-Item $setup).Length / 1MB))
 }

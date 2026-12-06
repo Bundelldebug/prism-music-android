@@ -20,7 +20,7 @@ namespace PrismPC
     {
         public const string Id = "Prism";
         public const string Title = "프리즘";
-        public const string Version = "9.5 A1B7";
+        public const string Version = "9.5 A1B8";
         public const string Repo = "Bundelldebug/prism-music-android";
     }
 
@@ -30,7 +30,64 @@ namespace PrismPC
         public static string TestScript, Screenshot;
         public static int TestWidth, TestHeight;
         public static bool TestExit;
+        public static string PendingCliAction = "";
+        public static string PendingCliPeerId = "";
         static Mutex mutex;
+
+        public static bool IsValidPeerId(string id)
+        {
+            return !string.IsNullOrEmpty(id) && Regex.IsMatch(id, @"^[A-Za-z0-9._:-]{1,64}$");
+        }
+
+        static string CliCmdFile { get { return Path.Combine(DataDir, "cli-cmd.json"); } }
+
+        static void WriteCliCommand(string action, string peerId)
+        {
+            try
+            {
+                long ms = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+                Dictionary<string, object> d = new Dictionary<string, object>
+                {
+                    { "action", action ?? "open" },
+                    { "peerId", IsValidPeerId(peerId) ? peerId : "" },
+                    { "ts", ms }
+                };
+                string tmp = CliCmdFile + ".tmp";
+                File.WriteAllText(tmp, Json.Stringify(d), new UTF8Encoding(false));
+                if (File.Exists(CliCmdFile)) File.Delete(CliCmdFile);
+                File.Move(tmp, CliCmdFile);
+            }
+            catch { }
+        }
+
+        public static bool ConsumeCliCommand(out string action, out string peerId)
+        {
+            action = ""; peerId = "";
+            if (!string.IsNullOrEmpty(PendingCliAction))
+            {
+                action = PendingCliAction;
+                peerId = PendingCliPeerId;
+                PendingCliAction = "";
+                PendingCliPeerId = "";
+                return true;
+            }
+            try
+            {
+                if (!File.Exists(CliCmdFile)) return false;
+                string raw = File.ReadAllText(CliCmdFile, Encoding.UTF8);
+                try { File.Delete(CliCmdFile); } catch { }
+                Dictionary<string, object> d = Json.Parse(raw);
+                long nowMs = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+                long ts = Json.Long(d, "ts");
+                if (Math.Abs(nowMs - ts) > 15000) return false;
+                string act = Json.Str(d, "action");
+                string pid = Json.Str(d, "peerId");
+                if (act == "pull" && IsValidPeerId(pid)) { action = "pull"; peerId = pid; return true; }
+                if (act == "open") { action = "open"; return true; }
+            }
+            catch { }
+            return false;
+        }
 
         [DllImport("shell32.dll")]
         static extern void SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string id);
@@ -86,11 +143,21 @@ namespace PrismPC
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--data-dir" && i + 1 < args.Length) DataDir = Path.GetFullPath(args[++i]);
-                else if (args[i] == "--test-script" && i + 1 < args.Length) TestScript = Path.GetFullPath(args[++i]);
+                else if (args[i] == "--test-script" && i + 1 < args.Length)
+                {
+                    string sp = Path.GetFullPath(args[++i]);
+                    if (File.Exists(sp)) TestScript = sp;
+                }
                 else if (args[i] == "--screenshot" && i + 1 < args.Length) Screenshot = Path.GetFullPath(args[++i]);
                 else if (args[i] == "--test-exit") TestExit = true;
                 else if (args[i] == "--test-width" && i + 1 < args.Length) int.TryParse(args[++i], out TestWidth);
                 else if (args[i] == "--test-height" && i + 1 < args.Length) int.TryParse(args[++i], out TestHeight);
+                else if (args[i] == "--override-pull" && i + 1 < args.Length)
+                {
+                    string pid = (args[++i] ?? "").Trim();
+                    if (IsValidPeerId(pid)) { PendingCliAction = "pull"; PendingCliPeerId = pid; }
+                }
+                else if (args[i] == "--override-open") PendingCliAction = "open";
             }
 
             try { SetCurrentProcessExplicitAppUserModelID("OneUIBook.Prism"); } catch { }
@@ -105,6 +172,7 @@ namespace PrismPC
             mutex = new Mutex(true, "Local\\OneUIBookPrism_" + key, out created);
             if (!created)
             {
+                if (!string.IsNullOrEmpty(PendingCliAction)) WriteCliCommand(PendingCliAction, PendingCliPeerId);
                 for (int a = 0; a < 15; a++)
                 {
                     try { using (EventWaitHandle ev = EventWaitHandle.OpenExisting("Local\\OneUIBookPrism_Act_" + key)) ev.Set(); return; }
@@ -124,7 +192,7 @@ namespace PrismPC
                     MainWindow w = new MainWindow();
                     RegisteredWaitHandle rwh = ThreadPool.RegisterWaitForSingleObject(signal, delegate(object st, bool to)
                     {
-                        try { if (!w.IsDisposed) w.BeginInvoke((Action)delegate { w.BringToFrontWindow(); }); } catch { }
+                        try { if (!w.IsDisposed) w.BeginInvoke((Action)delegate { w.HandleExternalActivation(); }); } catch { }
                     }, null, Timeout.Infinite, false);
                     Application.Run(w);
                     rwh.Unregister(null);
@@ -152,6 +220,8 @@ namespace PrismPC
         readonly SemaphoreSlim wvInitLock = new SemaphoreSlim(1, 1);
         bool uiReady;
         bool ytmAdBlock = false;
+        string ytmBridgeScriptId = null;
+        bool ytmBridgeRegisteredAdBlock = false;
         string ytmTargetVid = "";
         int ytmGen = 0;
         bool ytmWantPlay = false;
@@ -161,6 +231,7 @@ namespace PrismPC
         NotifyIcon trayIcon;
         bool overrideBgOpen = false;
         bool explicitExit = false;
+        string queuedCliPullPeerId = "";
 
         static string NewNonce()
         {
@@ -517,6 +588,17 @@ namespace PrismPC
             catch { }
         }
 
+        public void HandleExternalActivation()
+        {
+            BringToFrontWindow(true);
+            string act, pid;
+            if (Program.ConsumeCliCommand(out act, out pid) && act == "pull" && Program.IsValidPeerId(pid))
+            {
+                if (uiReady) EmitEvent("override.pullById", pid);
+                else queuedCliPullPeerId = pid;
+            }
+        }
+
         public void BringToFrontWindow(bool wakeOverride = false)
         {
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
@@ -537,7 +619,9 @@ namespace PrismPC
                 // IntensiveWakeUpThrottling/CalculateNativeWinOcclusion disabled so background/minimized playback never freezes.
                 string args = "--use-angle=d3d11 --ignore-gpu-blocklist --enable-zero-copy --enable-native-gpu-memory-buffers --autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling,MediaSessionService,IntensiveWakeUpThrottling,CalculateNativeWinOcclusion,OptGuideOnDeviceModel --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
                 string dbgPort = Environment.GetEnvironmentVariable("PRISM_DEBUG_PORT");
-                if (!string.IsNullOrEmpty(dbgPort)) args += " --remote-debugging-port=" + dbgPort;
+                int parsedDbgPort = 0;
+                bool validDbgPort = !string.IsNullOrEmpty(dbgPort) && int.TryParse(dbgPort, out parsedDbgPort) && parsedDbgPort >= 1024 && parsedDbgPort <= 65535;
+                if (validDbgPort) args += " --remote-debugging-port=" + parsedDbgPort;
                 string wvData = Path.Combine(Program.DataDir, "webview2");
                 Directory.CreateDirectory(wvData);
                 env = await CoreWebView2Environment.CreateAsync(null, wvData, new CoreWebView2EnvironmentOptions(args));
@@ -550,7 +634,7 @@ namespace PrismPC
 
                 CoreWebView2 core = uiWeb.CoreWebView2;
                 core.Settings.AreDefaultContextMenusEnabled = false;
-                core.Settings.AreDevToolsEnabled = !string.IsNullOrEmpty(dbgPort);
+                core.Settings.AreDevToolsEnabled = validDbgPort;
                 core.Settings.IsStatusBarEnabled = false;
                 core.Settings.IsZoomControlEnabled = false;
                 core.Settings.IsSwipeNavigationEnabled = false;
@@ -583,6 +667,17 @@ namespace PrismPC
                 {
                     uiReady = true;
                     try { await RefreshYtmCookiesFromWebViewAsync(); } catch { }
+                    string cliAct, cliPid;
+                    if (!string.IsNullOrEmpty(queuedCliPullPeerId))
+                    {
+                        string pid = queuedCliPullPeerId;
+                        queuedCliPullPeerId = "";
+                        EmitEvent("override.pullById", pid);
+                    }
+                    else if (Program.ConsumeCliCommand(out cliAct, out cliPid) && cliAct == "pull" && Program.IsValidPeerId(cliPid))
+                    {
+                        EmitEvent("override.pullById", cliPid);
+                    }
                     if (!string.IsNullOrEmpty(Program.TestScript) && File.Exists(Program.TestScript))
                     {
                         try
@@ -768,9 +863,44 @@ window.__prismYtmHooked = true;
 window.__pNonce = '__PRISM_YTM_NONCE__';
 function __post(o){ try{ o.nonce=window.__pNonce; window.chrome.webview.postMessage(JSON.stringify(o)); }catch(e){} }
 window.__pTarget = ''; window.__pGen = 0; window.__pWant = false; window.__pSeek = 0;
-window.__pAdBlock = false; window.__pVol = 1.0; window.__pEndedGen = -1; window.__pNavAt = 0; window.__pQualGen = -1;
+window.__pAdBlock = __PRISM_YTM_ADBLOCK__; window.__pVol = 1.0; window.__pEndedGen = -1; window.__pNavAt = 0; window.__pQualGen = -1;
 function getP(){ return document.getElementById('movie_player'); }
 function getV(){ return document.querySelector('video.html5-main-video') || document.querySelector('video'); }
+function isAd(){
+  var p = getP();
+  if(p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'))) return true;
+  var mp = document.querySelector('.html5-video-player');
+  if(mp && (mp.classList.contains('ad-showing') || mp.classList.contains('ad-interrupting'))) return true;
+  return !!document.querySelector('.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout');
+}
+function enforceAdMute(p, v){
+  if(!window.__pAdBlock || !isAd()) return false;
+  try { if(v) v.muted = true; if(p && p.mute) p.mute(); } catch(e){}
+  return true;
+}
+function hookV(v){
+  if(!v || v.__pEvHooked) return;
+  v.__pEvHooked = true;
+  var onEv = function(){ enforceAdMute(getP(), v); };
+  v.addEventListener('play', onEv);
+  v.addEventListener('playing', onEv);
+  v.addEventListener('volumechange', onEv);
+  v.addEventListener('loadedmetadata', onEv);
+}
+function ensureObs(){
+  if(window.__pObs || typeof MutationObserver !== 'function' || !document.documentElement) return;
+  try {
+    window.__pObs = new MutationObserver(function(){
+      if(!window.__pAdBlock) return;
+      var v = getV();
+      if(v) hookV(v);
+      enforceAdMute(getP(), v);
+    });
+    window.__pObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
+  } catch(e){}
+}
+ensureObs();
+document.addEventListener('DOMContentLoaded', ensureObs);
 function preferHighAudio(p){
   try {
     if(!p || window.__pQualGen === window.__pGen) return;
@@ -788,28 +918,37 @@ window.__pSync = function(vid, seekSec, gen, want, adBlock){
   window.__pTarget = vid || ''; window.__pSeek = seekSec || 0;
   window.__pGen = gen || 0; window.__pWant = !!want; window.__pAdBlock = !!adBlock;
   window.__pEndedGen = -1; window.__pQualGen = -1; window.__pNavAt = Date.now();
+  ensureObs();
   var p = getP(), v = getV();
+  if(v) hookV(v);
+  var adMuted = enforceAdMute(p, v);
   if(p){
-    try { if(p.setVolume) p.setVolume(Math.round(window.__pVol * 100)); if(window.__pVol > 0 && p.unMute) p.unMute(); } catch(e){}
-    if(want){ try{ if(p.playVideo) p.playVideo(); preferHighAudio(p); }catch(e){} }
+    if(!adMuted){
+      try { if(p.setVolume) p.setVolume(Math.round(window.__pVol * 100)); if(window.__pVol > 0 && p.unMute) p.unMute(); } catch(e){}
+    }
+    if(want){ try{ if(p.playVideo) p.playVideo(); if(!adMuted) preferHighAudio(p); }catch(e){} }
     else { try{ if(p.pauseVideo) p.pauseVideo(); }catch(e){} }
   }
   if(v){
-    try { v.volume = window.__pVol; v.muted = (window.__pVol === 0); } catch(e){}
-    if(seekSec > 0 && isFinite(v.duration) && v.duration > seekSec) { try{ v.currentTime = seekSec; window.__pSeek = 0; }catch(e){} }
+    if(!adMuted){
+      try { v.volume = window.__pVol; v.muted = (window.__pVol === 0); } catch(e){}
+      if(seekSec > 0 && isFinite(v.duration) && v.duration > seekSec) { try{ v.currentTime = seekSec; window.__pSeek = 0; }catch(e){} }
+    }
     if(want) { try{ v.play().catch(function(){}); }catch(e){} }
     else { try{ v.pause(); }catch(e){} }
   }
 };
 window.__pLoad = function(vid, seekSec, gen, adBlock){
   window.__pSync(vid, seekSec, gen, true, adBlock);
-  var p = getP();
+  var p = getP(), v = getV();
   if(p && typeof p.loadVideoById === 'function'){
     try {
       p.loadVideoById({ videoId: vid, startSeconds: seekSec || 0, suggestedQuality: 'hd720' });
-      if(p.unMute && window.__pVol > 0) p.unMute();
-      if(p.setVolume) p.setVolume(Math.round(window.__pVol * 100));
-      preferHighAudio(p);
+      if(!enforceAdMute(p, v)){
+        if(p.unMute && window.__pVol > 0) p.unMute();
+        if(p.setVolume) p.setVolume(Math.round(window.__pVol * 100));
+        preferHighAudio(p);
+      }
       if(p.playVideo) p.playVideo();
       return 'SPA';
     } catch(e){}
@@ -820,15 +959,27 @@ window.__pCmd = function(cmd, arg){
   var p = getP(), v = getV();
   if(cmd === 'vol'){
     window.__pVol = Math.max(0, Math.min(1, arg));
+    if(enforceAdMute(p, v)) return;
     if(p){ try{ if(p.setVolume) p.setVolume(Math.round(window.__pVol * 100)); if(window.__pVol === 0 && p.mute) p.mute(); else if(window.__pVol > 0 && p.unMute) p.unMute(); }catch(e){} }
     if(v){ try{ v.volume = window.__pVol; v.muted = (window.__pVol === 0); }catch(e){} }
     return;
   }
-  if(cmd === 'adblock'){ window.__pAdBlock = !!arg; return; }
+  if(cmd === 'adblock'){
+    window.__pAdBlock = !!arg;
+    if(isAd()){
+      if(window.__pAdBlock){ enforceAdMute(p, v); }
+      else {
+        if(p){ try{ if(p.setVolume) p.setVolume(Math.round(window.__pVol * 100)); if(window.__pVol > 0 && p.unMute) p.unMute(); }catch(e){} }
+        if(v){ try{ v.volume = window.__pVol; v.muted = (window.__pVol === 0); }catch(e){} }
+      }
+    }
+    return;
+  }
   if(cmd === 'play'){
     window.__pWant = true;
-    if(p){ try{ if(p.unMute && window.__pVol > 0) p.unMute(); if(p.playVideo) p.playVideo(); }catch(e){} }
-    if(v){ try{ v.muted = (window.__pVol === 0); v.play().catch(function(){}); }catch(e){} }
+    var adMuted = enforceAdMute(p, v);
+    if(p){ try{ if(!adMuted && p.unMute && window.__pVol > 0) p.unMute(); if(p.playVideo) p.playVideo(); }catch(e){} }
+    if(v){ try{ if(!adMuted) v.muted = (window.__pVol === 0); v.play().catch(function(){}); }catch(e){} }
   } else if(cmd === 'pause'){
     window.__pWant = false;
     if(p){ try{ if(p.pauseVideo) p.pauseVideo(); }catch(e){} }
@@ -863,10 +1014,11 @@ function __applyYtmMeta(){
 }
 window.__setMeta = function(m){ window.__pLastMetaKey = ''; window.__pMeta = m; __applyYtmMeta(); };
 setInterval(function(){
+  ensureObs();
   var p = getP(), v = getV();
   if(!v) return;
-  var mp = document.querySelector('.html5-video-player');
-  var adShowing = !!(mp && (mp.classList.contains('ad-showing') || mp.classList.contains('ad-interrupting')));
+  hookV(v);
+  var adShowing = isAd();
   var skipBtn = document.querySelector('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button');
   var adSkippable = !!(skipBtn && skipBtn.offsetParent !== null);
   var adRemain = 0;
@@ -914,6 +1066,35 @@ setInterval(function(){
 }, 350);
 })();";
 
+        string BuildYtmBridgeScript()
+        {
+            return YTM_BRIDGE_JS
+                .Replace("__PRISM_YTM_NONCE__", ytmBridgeNonce)
+                .Replace("__PRISM_YTM_ADBLOCK__", ytmAdBlock ? "true" : "false");
+        }
+
+        async Task RegisterYtmBridgeScriptAsync(CoreWebView2 core)
+        {
+            if (core == null) return;
+            if (!string.IsNullOrEmpty(ytmBridgeScriptId))
+            {
+                try { core.RemoveScriptToExecuteOnDocumentCreated(ytmBridgeScriptId); } catch { }
+                ytmBridgeScriptId = null;
+            }
+            ytmBridgeScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildYtmBridgeScript());
+            ytmBridgeRegisteredAdBlock = ytmAdBlock;
+        }
+
+        async Task SyncYtmBridgeStateAsync(CoreWebView2 core)
+        {
+            if (core == null) return;
+            await core.ExecuteScriptAsync(BuildYtmBridgeScript());
+            string safeVid = IsValidVideoId(ytmTargetVid) ? ytmTargetVid : "";
+            await core.ExecuteScriptAsync(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "window.__pSync && window.__pSync({0},{1},{2},{3},{4});",
+                Json.Stringify(safeVid), ytmPendingSeek, ytmGen, ytmWantPlay ? "true" : "false", ytmAdBlock ? "true" : "false"));
+        }
+
         async Task EnsureYtmWeb()
         {
             if (ytmWeb != null && ytmWeb.CoreWebView2 != null) return;
@@ -936,8 +1117,7 @@ setInterval(function(){
             core.Settings.IsPasswordAutosaveEnabled = false;
             core.Settings.IsGeneralAutofillEnabled = false;
             ytmBridgeNonce = NewNonce();
-            string bridgeScript = YTM_BRIDGE_JS.Replace("__PRISM_YTM_NONCE__", ytmBridgeNonce);
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(bridgeScript);
+            await RegisterYtmBridgeScriptAsync(core);
             core.NavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs e)
             {
                 string rawU = e.Uri ?? "";
@@ -958,15 +1138,19 @@ setInterval(function(){
                 else
                     e.State = CoreWebView2PermissionState.Deny;
             };
+            core.DOMContentLoaded += async delegate
+            {
+                try
+                {
+                    await SyncYtmBridgeStateAsync(core);
+                }
+                catch { }
+            };
             core.NavigationCompleted += async delegate
             {
                 try
                 {
-                    await core.ExecuteScriptAsync(YTM_BRIDGE_JS.Replace("__PRISM_YTM_NONCE__", ytmBridgeNonce));
-                    string safeVid = IsValidVideoId(ytmTargetVid) ? ytmTargetVid : "";
-                    await core.ExecuteScriptAsync(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        "window.__pSync && window.__pSync({0},{1},{2},{3},{4});",
-                        Json.Stringify(safeVid), ytmPendingSeek, ytmGen, ytmWantPlay ? "true" : "false", ytmAdBlock ? "true" : "false"));
+                    await SyncYtmBridgeStateAsync(core);
                     await RefreshYtmCookiesFromWebViewAsync();
                 }
                 catch { }
@@ -998,6 +1182,11 @@ setInterval(function(){
                             BeginInvoke((Action)delegate { try { ytmWeb.CoreWebView2.Navigate("https://www.youtube.com/watch?v=" + Uri.EscapeDataString(vid)); } catch { } });
                         }
                         return;
+                    }
+                    if (mType == "state")
+                    {
+                        bool adNow = Json.Bool(msg, "adShowing", false);
+                        try { core.IsMuted = ytmAdBlock && adNow; } catch { }
                     }
                     EmitEvent("ytm.sdk", msg);
                 }
@@ -1520,6 +1709,8 @@ setInterval(function(){
                                 await EnsureYtmWeb();
                                 if (ytmWeb != null && ytmWeb.CoreWebView2 != null)
                                 {
+                                    if (ytmBridgeRegisteredAdBlock != ytmAdBlock)
+                                        await RegisterYtmBridgeScriptAsync(ytmWeb.CoreWebView2);
                                     string curSrc = ytmWeb.CoreWebView2.Source ?? "";
                                     if (curSrc.IndexOf("youtube.com/watch", StringComparison.OrdinalIgnoreCase) >= 0)
                                     {
@@ -1546,11 +1737,17 @@ setInterval(function(){
                         if (cmd == "adblock") ytmAdBlock = arg > 0.5;
                         if (cmd == "pause") ytmWantPlay = false;
                         if (cmd == "play") ytmWantPlay = true;
-                        if (!IsDisposed) BeginInvoke((Action)delegate
+                        if (!IsDisposed) BeginInvoke((Action)async delegate
                         {
                             if (ytmWeb == null || ytmWeb.CoreWebView2 == null) return;
-                            if (cmd == "stop") { ytmWantPlay = false; ytmWeb.CoreWebView2.Navigate("about:blank"); return; }
-                            ytmWeb.CoreWebView2.ExecuteScriptAsync(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                            if (cmd == "adblock")
+                            {
+                                if (!ytmAdBlock) try { ytmWeb.CoreWebView2.IsMuted = false; } catch { }
+                                if (ytmBridgeRegisteredAdBlock != ytmAdBlock)
+                                    try { await RegisterYtmBridgeScriptAsync(ytmWeb.CoreWebView2); } catch { }
+                            }
+                            if (cmd == "stop") { ytmWantPlay = false; try { ytmWeb.CoreWebView2.IsMuted = false; } catch { } ytmWeb.CoreWebView2.Navigate("about:blank"); return; }
+                            await ytmWeb.CoreWebView2.ExecuteScriptAsync(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                                 "window.__pCmd&&window.__pCmd({0},{1});", Json.Stringify(cmd), arg));
                         });
                         return true;

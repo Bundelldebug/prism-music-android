@@ -481,13 +481,68 @@ final class Settings {
         }
 
         private View buildMainColorPicker(MainActivity m) {
-            final String cur = MainActivity.prefs(m).getString("e_color", "google");
+            final android.content.SharedPreferences prefs = MainActivity.prefs(m);
+            if (accentEditSource == null || accentEditSource.isEmpty()) accentEditSource = MainActivity.source(m);
+            final String editSource = accentEditSource;
+            final String cur = GFx.mainColorKey(prefs, editSource);
             final int[] labels = {R.string.main_color_google, R.string.accent_blue, R.string.accent_indigo, R.string.accent_pink,
                     R.string.main_color_red, R.string.accent_orange, R.string.accent_yellow, R.string.accent_green,
                     R.string.accent_teal, R.string.accent_dynamic};
             LinearLayout grid = new LinearLayout(m);
             grid.setOrientation(LinearLayout.VERTICAL);
             grid.setPadding(Ui.dp(10), Ui.dp(12), Ui.dp(10), Ui.dp(10));
+
+            // 3-way per-source segmented selector (Local / Spotify / YT Music) with live main color dots
+            LinearLayout srcRow = new LinearLayout(m);
+            srcRow.setOrientation(LinearLayout.HORIZONTAL);
+            srcRow.setPadding(Ui.dp(4), Ui.dp(2), Ui.dp(4), Ui.dp(12));
+            String[][] srcs = {
+                    {"local", m.getString(R.string.source_local)},
+                    {"spotify", "Spotify"},
+                    {"ytm", "YT Music"}
+            };
+            for (int s = 0; s < srcs.length; s++) {
+                final String sk = srcs[s][0];
+                final boolean sSel = sk.equals(editSource);
+                String sKey = GFx.mainColorKey(prefs, sk);
+                int[] sPair = GFx.pairFor(m, sKey);
+                int srcCol = sPair != null ? sPair[0] : ("google".equals(sKey) ? 0xFF3186FF : 0xFF8A8A8E);
+                int[] dotSwatches = sPair != null ? new int[]{sPair[0], sPair[1]}
+                        : ("google".equals(sKey) ? new int[]{0xFF3186FF, 0xFFFC413D, 0xFFFFC700, 0xFF00AF57}
+                        : new int[]{0xFF8A8A8E, 0xFF8A8A8E});
+                LinearLayout pill = new LinearLayout(m);
+                pill.setOrientation(LinearLayout.HORIZONTAL);
+                pill.setGravity(android.view.Gravity.CENTER);
+                pill.setPadding(Ui.dp(8), Ui.dp(8), Ui.dp(8), Ui.dp(8));
+                pill.setTag("ecolor_src:" + sk);
+                android.graphics.drawable.GradientDrawable bg = Ui.round(sSel ? Ui.alpha(srcCol, Ui.dark ? 0.24f : 0.14f) : Ui.chip(), 100);
+                if (sSel) bg.setStroke(Math.max(1, Ui.dp(1.4f)), srcCol);
+                pill.setBackground(bg);
+
+                View dot = new View(m);
+                android.graphics.drawable.GradientDrawable dotBg = new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR, dotSwatches);
+                dotBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                dot.setBackground(dotBg);
+                pill.addView(dot, new LinearLayout.LayoutParams(Ui.dp(9), Ui.dp(9)));
+
+                TextView stv = Ui.text(m, srcs[s][1], 12f, sSel ? Ui.bold : Ui.medium, sSel ? Ui.text() : Ui.text2());
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                tlp.leftMargin = Ui.dp(6);
+                pill.addView(stv, tlp);
+
+                pill.setOnClickListener(v -> {
+                    if (sk.equals(accentEditSource)) return;
+                    accentEditSource = sk;
+                    rebuild();
+                });
+                Ui.press(pill, 0.95f);
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (s > 0) plp.leftMargin = Ui.dp(6);
+                srcRow.addView(pill, plp);
+            }
+            grid.addView(srcRow, Widgets.MW);
+
             LinearLayout row = null;
             for (int i = 0; i < GFx.MAIN_KEYS.length; i++) {
                 if (i % 5 == 0) {
@@ -532,10 +587,10 @@ final class Settings {
                 llp.topMargin = Ui.dp(4);
                 cell.addView(lbl, llp);
                 cell.setOnClickListener(v -> {
-                    if (key.equals(MainActivity.prefs(m).getString("e_color", "google"))) return;
-                    MainActivity.prefs(m).edit().putString("e_color", key).apply();
-                    Ui.syncAccent(m);
-                    m.refreshAppearance();
+                    if (key.equals(GFx.mainColorKey(MainActivity.prefs(m), editSource))) return;
+                    GFx.setMainColorForSource(m, editSource, key);
+                    if (editSource.equals(MainActivity.source(m))) m.refreshAppearance();
+                    else rebuild();
                 });
                 Ui.press(cell, 0.92f);
                 row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

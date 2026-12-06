@@ -65,6 +65,7 @@
     theme: 'system',        // system | light | dark
     style: 'a',             // a (glass) | g (One UI 9.5)
     eColor: 'google',       // 안드로이드 스타일 main colour
+    eColorBySource: { local: 'google', spotify: 'google', ytm: 'google' },
     accent: 'red',          // fallback accent
     accentBySource: { local: 'red', spotify: 'green', ytm: 'red' },
     keepExpanded: false,
@@ -165,7 +166,13 @@
 
   function loadPrefs() {
     return invoke('store.read', { name: 'prefs', fallback: '{}' }).then(function (raw) {
-      try { deepMerge(prefs, JSON.parse(raw || '{}')); } catch (_) {}
+      try {
+        var parsed = JSON.parse(raw || '{}');
+        deepMerge(prefs, parsed);
+        if (parsed && typeof parsed.eColor === 'string' && (!parsed.eColorBySource || typeof parsed.eColorBySource !== 'object')) {
+          prefs.eColorBySource = { local: parsed.eColor, spotify: parsed.eColor, ytm: parsed.eColor };
+        }
+      } catch (_) {}
       return prefs;
     }).catch(function () { return prefs; });
   }
@@ -218,6 +225,12 @@
     return bySrc[prefs.source || 'local'] || prefs.accent || 'red';
   }
 
+  function activeEColorKey(src) {
+    var s = src || prefs.source || 'local';
+    var bySrc = prefs.eColorBySource || {};
+    return bySrc[s] || prefs.eColor || 'google';
+  }
+
   // 안드로이드 스타일 main colour: the same keys and pairs as GFx.java
   var E_COLORS = {
     blue: ['#3186ff', '#a9a8ff'], indigo: ['#7573ff', '#b9a6ff'], pink: ['#f2478f', '#ffa8d2'], red: ['#fc413d', '#ff63a1'],
@@ -253,7 +266,7 @@
     eProps.forEach(function (n) { root.style.removeProperty(n); });
     eProps = [];
     eStops = E_GOOGLE_STOPS;
-    var pair = isE ? eColorPair(prefs.eColor) : null;
+    var pair = isE ? eColorPair(activeEColorKey()) : null;
     if (!pair) return;
     var b = pair[0], t = pair[1], mid = mixHex(b, t, 0.5), deep = deepOf(b);
     var ink = lumaOf(b) > 168 ? mixHex(b, '#000000', 0.78) : '#ffffff';
@@ -383,6 +396,7 @@
     get prefs() { return prefs; },
     initInfo: initInfo, loadPrefs: loadPrefs, savePrefs: savePrefs,
     activeAccentKey: activeAccentKey,
+    activeEColorKey: activeEColorKey,
     eColorPair: eColorPair,
     autoUpdate: autoUpdate,
     get eStops() { return eStops; },

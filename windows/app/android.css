@@ -236,6 +236,8 @@ html[data-e="1"] .np-cap-btn.is-on { background: linear-gradient(105deg, var(--e
 html[data-e="1"] .np-bottom-pill { background: rgba(30, 33, 44, 0.92); backdrop-filter: none; -webkit-backdrop-filter: none; border-color: transparent; }
 html[data-e="1"] .np-bp-indicator { background: linear-gradient(105deg, var(--eb) 0 54%, var(--eb-t)) !important; }
 html[data-e="1"] .np-bp-btn.is-active { color: var(--e-ink); }
+html[data-e="1"] .t-row.is-playing { background: rgba(var(--eb-rgb), 0.11); }
+html[data-e="1"] .t-row.is-playing .t-idx .t-eq i { background: linear-gradient(180deg, var(--eb) 0 50%, var(--eb-t)); }
 
 @media (prefers-reduced-motion: reduce) {
   html[data-e="1"][data-playing="1"] .np-ctl-play::before { animation: none; border-radius: 34%; }
