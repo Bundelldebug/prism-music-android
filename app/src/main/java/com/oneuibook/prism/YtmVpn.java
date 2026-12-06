@@ -355,6 +355,7 @@ final class YtmVpn {
         Spotify.MAIN.post(() -> {
             clearWebViewProxy();
             YouTubeMusic.stopWeb();
+            SpotifyWeb.onNetworkChanged();
         });
     }
 

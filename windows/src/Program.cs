@@ -20,7 +20,7 @@ namespace PrismPC
     {
         public const string Id = "Prism";
         public const string Title = "프리즘";
-        public const string Version = "9.5 A1C3";
+        public const string Version = "9.5 A1C4";
         public const string Repo = "Bundelldebug/prism-music-android";
     }
 
@@ -220,6 +220,7 @@ namespace PrismPC
         readonly SemaphoreSlim wvInitLock = new SemaphoreSlim(1, 1);
         bool uiReady;
         bool ytmAdBlock = true;
+        bool ytmUseFallbackHost = false;
         string ytmBridgeScriptId = null;
         bool ytmBridgeRegisteredAdBlock = false;
         string ytmTargetVid = "";
@@ -863,18 +864,28 @@ window.__prismYtmHooked = true;
 window.__pNonce = '__PRISM_YTM_NONCE__';
 function __post(o){ try{ o.nonce=window.__pNonce; window.chrome.webview.postMessage(JSON.stringify(o)); }catch(e){} }
 window.__pTarget = ''; window.__pGen = 0; window.__pWant = false; window.__pSeek = 0;
-window.__pAdBlock = __PRISM_YTM_ADBLOCK__; window.__pVol = 1.0; window.__pEndedGen = -1; window.__pNavAt = 0; window.__pQualGen = -1;
+window.__pAdBlock = __PRISM_YTM_ADBLOCK__; window.__pVol = 1.0; window.__pEndedGen = -1; window.__pNavAt = 0; window.__pQualGen = -1; window.__pBootAt = Date.now(); window.__pFbGen = -1;
 function getP(){ return document.getElementById('movie_player') || document.querySelector('.html5-video-player'); }
 function getV(){ return document.querySelector('video.html5-main-video') || document.querySelector('video'); }
+function isVisEl(el){ if(!el || el.offsetParent === null) return false; try{ var r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1; }catch(e){ return false; } }
+function isUnsupportedYtm(){
+  try {
+    if(location.hostname !== 'music.youtube.com') return false;
+    if(document.querySelector('a[href*=""google.com/chrome""]')) return true;
+    var txt = (document.body && document.body.innerText) || '';
+    return txt.indexOf('최적화되지 않았') >= 0 || txt.indexOf('not optimized') >= 0 || txt.indexOf('unsupported browser') >= 0;
+  } catch(e){ return false; }
+}
 function isAd(){
   var p = getP();
   if(p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'))) return true;
   var mp = document.querySelector('.html5-video-player');
   if(mp && (mp.classList.contains('ad-showing') || mp.classList.contains('ad-interrupting'))) return true;
-  if(document.querySelector('.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout')) return true;
+  var ov = document.querySelector('.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout');
+  if(isVisEl(ov) && ((ov.textContent && ov.textContent.trim().length > 0) || ov.querySelector('button,a'))) return true;
   if(document.querySelector('ytmusic-player-bar[is-advertisement]')){
     var cur = ''; try { if(p && p.getVideoData) cur = (p.getVideoData() && p.getVideoData().video_id) || ''; } catch(e){}
-    if(!window.__pTarget || cur !== window.__pTarget) return true;
+    if(cur && window.__pTarget && cur !== window.__pTarget) return true;
   }
   return false;
 }
@@ -890,7 +901,10 @@ function enforceAdMute(p, v){
   } catch(e){}
   try {
     var now = Date.now();
-    if(v && v.readyState >= 2 && isFinite(v.duration) && v.duration > 1.0 && v.duration < 180 && isFinite(v.currentTime) && v.currentTime < v.duration - 0.35 && now - (window.__pLastAdSeek || 0) > 1200){
+    var mpAd = !!(p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting')));
+    var curVid = ''; try { if(p && p.getVideoData) curVid = (p.getVideoData() && p.getVideoData().video_id) || ''; } catch(e){}
+    var safeAd = mpAd && (!curVid || curVid !== window.__pTarget);
+    if(safeAd && v && v.readyState >= 2 && isFinite(v.duration) && v.duration > 1.0 && v.duration < 180 && isFinite(v.currentTime) && v.currentTime < v.duration - 0.35 && now - (window.__pLastAdSeek || 0) > 1200){
       window.__pLastAdSeek = now;
       v.playbackRate = 16;
       v.currentTime = Math.max(v.currentTime, v.duration - 0.2);
@@ -947,7 +961,7 @@ function preferHighAudio(p){
 window.__pSync = function(vid, seekSec, gen, want, adBlock){
   window.__pTarget = vid || ''; window.__pSeek = seekSec || 0;
   window.__pGen = gen || 0; window.__pWant = !!want; window.__pAdBlock = !!adBlock;
-  window.__pEndedGen = -1; window.__pQualGen = -1; window.__pNavAt = Date.now();
+  window.__pEndedGen = -1; window.__pQualGen = -1; window.__pFbGen = -1; window.__pNavAt = Date.now();
   ensureObs();
   var p = getP(), v = getV();
   if(v) hookV(v);
@@ -1048,7 +1062,19 @@ setInterval(function(){
   ensureObs();
   suppressMS();
   var p = getP(), v = getV();
-  if(!v) return;
+  if(!v){
+    if(window.__pWant && window.__pTarget && window.__pFbGen !== window.__pGen){
+      var unsup = isUnsupportedYtm();
+      if(unsup || (location.hostname === 'music.youtube.com' && Date.now() - (window.__pBootAt || 0) > 5500)){
+        window.__pFbGen = window.__pGen;
+        __post({type:'fallback', videoId:window.__pTarget, gen:window.__pGen});
+      } else if(Date.now() - window.__pNavAt > 6500){
+        window.__pNavAt = Date.now() + 999999;
+        __post({type:'needNav', videoId:window.__pTarget, gen:window.__pGen});
+      }
+    }
+    return;
+  }
   hookV(v);
   var adShowing = isAd();
   var skipBtn = document.querySelector('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button');
@@ -1076,6 +1102,15 @@ setInterval(function(){
     }
     if(window.__pWant && v.paused && !v.ended && v.readyState >= 2){
       try{ if(p && p.playVideo) p.playVideo(); v.play().catch(function(){}); }catch(e){}
+      try{
+        var pbs = document.querySelectorAll('ytmusic-player-bar #play-pause-button,.ytp-large-play-button,.ytp-play-button');
+        for(var bi = 0; bi < pbs.length; bi++){
+          var b = pbs[bi]; if(!isVisEl(b)) continue;
+          var lbl = (b.getAttribute('aria-label') || b.getAttribute('title') || '').toLowerCase();
+          if(lbl.indexOf('pause') >= 0 || lbl.indexOf('일시') >= 0) continue;
+          b.click(); break;
+        }
+      }catch(e){}
     }
     if(window.__pWant && !v.paused && v.currentTime > 0.15) preferHighAudio(p);
   }
@@ -1158,8 +1193,8 @@ setInterval(function(){
             {
                 if (ytmWeb != null && ytmWeb.CoreWebView2 != null) return;
                 ytmWeb = new WebView2();
-                ytmWeb.Size = new Size(2, 2);
-                ytmWeb.Location = new Point(-10, -10);
+                ytmWeb.Size = new Size(960, 540);
+                ytmWeb.Location = new Point(0, 0);
                 ytmWeb.TabStop = false;
                 Controls.Add(ytmWeb);
                 ytmWeb.SendToBack();
@@ -1172,7 +1207,10 @@ setInterval(function(){
             core.Settings.AreHostObjectsAllowed = false;
             core.Settings.IsPasswordAutosaveEnabled = false;
             core.Settings.IsGeneralAutofillEnabled = false;
-            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("*://*.doubleclick.net/*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("*://*.googlesyndication.com/*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("*://*.googleadservices.com/*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("*://adservice.google.*/*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += delegate(object s, CoreWebView2WebResourceRequestedEventArgs e)
             {
                 try
@@ -1193,7 +1231,7 @@ setInterval(function(){
                 Uri u;
                 if (!Uri.TryCreate(rawU, UriKind.Absolute, out u) || u.Scheme != "https") { e.Cancel = true; return; }
                 string h = u.Host.ToLowerInvariant();
-                if (!IsHostMatch(h, "youtube.com") && !IsHostMatch(h, "google.com") && !IsHostMatch(h, "googlevideo.com"))
+                if (!IsHostMatch(h, "youtube.com") && !IsHostMatch(h, "google.com") && !IsHostMatch(h, "googlevideo.com") && !IsHostMatch(h, "gstatic.com") && !IsHostMatch(h, "googleapis.com"))
                     e.Cancel = true;
             };
             core.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs e) { e.Handled = true; };
@@ -1226,7 +1264,9 @@ setInterval(function(){
             core.WebMessageReceived += delegate(object s, CoreWebView2WebMessageReceivedEventArgs e)
             {
                 string src = e.Source ?? "";
-                if (!src.StartsWith("https://www.youtube.com/", StringComparison.OrdinalIgnoreCase) && !src.StartsWith("https://music.youtube.com/", StringComparison.OrdinalIgnoreCase))
+                if (!src.StartsWith("https://www.youtube.com/", StringComparison.OrdinalIgnoreCase)
+                    && !src.StartsWith("https://music.youtube.com/", StringComparison.OrdinalIgnoreCase)
+                    && !src.StartsWith("https://m.youtube.com/", StringComparison.OrdinalIgnoreCase))
                     return;
                 try
                 {
@@ -1241,13 +1281,25 @@ setInterval(function(){
                         else EmitEvent("media.key", cmd);
                         return;
                     }
+                    if (mType == "fallback")
+                    {
+                        string vid = Json.Str(msg, "videoId");
+                        int g = Json.Int(msg, "gen");
+                        if (IsValidVideoId(vid) && vid == ytmTargetVid && g == ytmGen && ytmWeb != null && ytmWeb.CoreWebView2 != null)
+                        {
+                            ytmUseFallbackHost = true;
+                            BeginInvoke((Action)delegate { try { ytmWeb.CoreWebView2.Navigate("https://www.youtube.com/watch?v=" + Uri.EscapeDataString(vid)); } catch { } });
+                        }
+                        return;
+                    }
                     if (mType == "needNav")
                     {
                         string vid = Json.Str(msg, "videoId");
                         int g = Json.Int(msg, "gen");
                         if (IsValidVideoId(vid) && vid == ytmTargetVid && g == ytmGen && ytmWeb != null && ytmWeb.CoreWebView2 != null)
                         {
-                            BeginInvoke((Action)delegate { try { ytmWeb.CoreWebView2.Navigate("https://music.youtube.com/watch?v=" + Uri.EscapeDataString(vid)); } catch { } });
+                            string baseWatch = ytmUseFallbackHost ? "https://www.youtube.com/watch?v=" : "https://music.youtube.com/watch?v=";
+                            BeginInvoke((Action)delegate { try { ytmWeb.CoreWebView2.Navigate(baseWatch + Uri.EscapeDataString(vid)); } catch { } });
                         }
                         return;
                     }
@@ -1750,6 +1802,7 @@ setInterval(function(){
                     return Vault.HasSecret("ytm_cookie");
                 case "ytm.logout":
                     Vault.SetSecret("ytm_cookie", "");
+                    ytmUseFallbackHost = false;
                     Invoke((Action)delegate
                     {
                         if (ytmWeb != null && ytmWeb.CoreWebView2 != null)
@@ -1781,7 +1834,8 @@ setInterval(function(){
                                     if (ytmBridgeRegisteredAdBlock != ytmAdBlock)
                                         await RegisterYtmBridgeScriptAsync(ytmWeb.CoreWebView2);
                                     string curSrc = ytmWeb.CoreWebView2.Source ?? "";
-                                    if (curSrc.IndexOf("music.youtube.com/watch", StringComparison.OrdinalIgnoreCase) >= 0)
+                                    if (curSrc.IndexOf("music.youtube.com/watch", StringComparison.OrdinalIgnoreCase) >= 0
+                                        || curSrc.IndexOf("www.youtube.com/watch", StringComparison.OrdinalIgnoreCase) >= 0)
                                     {
                                         try
                                         {
@@ -1792,7 +1846,8 @@ setInterval(function(){
                                         }
                                         catch { }
                                     }
-                                    ytmWeb.CoreWebView2.Navigate("https://music.youtube.com/watch?v=" + Uri.EscapeDataString(vid));
+                                    string baseWatch = ytmUseFallbackHost ? "https://www.youtube.com/watch?v=" : "https://music.youtube.com/watch?v=";
+                                    ytmWeb.CoreWebView2.Navigate(baseWatch + Uri.EscapeDataString(vid));
                                 }
                             }
                             catch { }

@@ -41,6 +41,8 @@ final class SpotifyWeb {
     private static int reconnectAttempts;
     private static long lastReconnectMs;
     private static volatile long preservePlayUntilMs;
+    private static android.net.ConnectivityManager.NetworkCallback netCb;
+    private static final Runnable NET_REFRESH_RUNNABLE = SpotifyWeb::onNetworkChanged;
 
     /** Keeps Spotify Web Playback SDK alive when backgrounded or switched away via Override. */
     private static final class SpotifyWebView extends WebView {
@@ -278,7 +280,55 @@ final class SpotifyWeb {
         // 1px, invisible, but attached when a window exists so the SDK stays active
         if (root != null) root.addView(web, 0, new FrameLayout.LayoutParams(1, 1));
         web.setAlpha(0f);
+        registerNetworkCallback(a);
         web.loadDataWithBaseURL("https://prism.local/", buildHtml(playerDeviceName(a)), "text/html", "utf-8", null);
+    }
+
+    private static void registerNetworkCallback(android.content.Context a) {
+        if (a == null || netCb != null || "robolectric".equals(android.os.Build.FINGERPRINT)) return;
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) a.getApplicationContext().getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            android.net.ConnectivityManager.NetworkCallback cb = new android.net.ConnectivityManager.NetworkCallback() {
+                private void bump() {
+                    Spotify.MAIN.removeCallbacks(NET_REFRESH_RUNNABLE);
+                    Spotify.MAIN.postDelayed(NET_REFRESH_RUNNABLE, 1200L);
+                }
+                @Override public void onAvailable(android.net.Network network) { bump(); }
+                @Override public void onLost(android.net.Network network) { bump(); }
+                @Override public void onCapabilitiesChanged(android.net.Network network, android.net.NetworkCapabilities nc) { bump(); }
+            };
+            cm.registerDefaultNetworkCallback(cb);
+            netCb = cb;
+        } catch (Throwable ignored) {}
+    }
+
+    private static void unregisterNetworkCallback(android.content.Context c) {
+        android.net.ConnectivityManager.NetworkCallback cb = netCb;
+        netCb = null;
+        if (cb == null || c == null) return;
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getApplicationContext().getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
+            if (cm != null) cm.unregisterNetworkCallback(cb);
+        } catch (Throwable ignored) {}
+    }
+
+    static void onNetworkChanged() {
+        if (web == null || !Spotify.loggedIn() || failed) return;
+        reconnectAttempts = 0;
+        if (!ready()) {
+            try { web.evaluateJavascript("window.prismPlayer && window.prismPlayer.connect()", null); } catch (Throwable ignored) {}
+        }
+    }
+
+    static void restartForStaleDevice(android.content.Context a, ViewGroup root) {
+        android.content.Context useCtx = a != null ? a : (ctx != null ? ctx.getApplicationContext() : LocalMusic.app);
+        deviceId = null;
+        failed = false;
+        error = null;
+        reconnectAttempts = 0;
+        if (web != null) stopInternal(false);
+        if (useCtx != null) start(useCtx, root);
     }
 
     /** Builds a distinct Spotify Connect device name ("Prism (<device>)") so multiple Prism devices are distinguishable. */
@@ -307,6 +357,11 @@ final class SpotifyWeb {
     }
 
     static void stop() {
+        stopInternal(true);
+    }
+
+    private static void stopInternal(boolean clearPlaybackState) {
+        if (ctx != null) unregisterNetworkCallback(ctx);
         if (web == null) return;
         web.evaluateJavascript("window.prismPlayer && window.prismPlayer.disconnect()", null);
         if (web.getParent() instanceof ViewGroup) ((ViewGroup) web.getParent()).removeView(web);
@@ -316,7 +371,7 @@ final class SpotifyWeb {
         deviceId = null;
         activated = false;
         // no player left: a notification still saying "playing" would be a lie
-        if (!LocalMusic.isLocal(Player.track) && !YouTubeMusic.isYtm(Player.track)) {
+        if (clearPlaybackState && !LocalMusic.isLocal(Player.track) && !YouTubeMusic.isYtm(Player.track)) {
             Player.playing = false;
             LocalMusic.PlaybackService.stopNow();
         }
@@ -465,6 +520,7 @@ final class SpotifyWeb {
             Spotify.MAIN.post(() -> {
                 if (id.equals(deviceId)) deviceId = null;
                 long now = android.os.SystemClock.elapsedRealtime();
+                if (now - lastReconnectMs > 30_000L) reconnectAttempts = 0;
                 if (web != null && !failed && Spotify.loggedIn() && reconnectAttempts < 3 && now - lastReconnectMs > 3000L) {
                     reconnectAttempts++;
                     lastReconnectMs = now;

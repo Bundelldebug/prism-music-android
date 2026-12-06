@@ -2154,9 +2154,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1C3", MainActivity.VERSION);
-        assertEquals("9.5 A1C4", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1C4", MainActivity.VERSION));
+        assertEquals("9.5 A1C4", MainActivity.VERSION);
+        assertEquals("9.5 A1C5", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1C5", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2908,9 +2908,9 @@ public class PrismUiTest {
         MainActivity a = ctrl.get();
         idle(150);
 
-        // 1) Version bumped to 9.5 A1C3
-        assertEquals("9.5 A1C3", MainActivity.VERSION);
-        assertEquals("9.5 A1C3", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        // 1) Version bumped to 9.5 A1C4
+        assertEquals("9.5 A1C4", MainActivity.VERSION);
+        assertEquals("9.5 A1C4", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3096,8 +3096,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1C3", MainActivity.VERSION);
-        assertEquals("9.5 A1C4", Updater.nextVersion(MainActivity.VERSION));
+        assertEquals("9.5 A1C4", MainActivity.VERSION);
+        assertEquals("9.5 A1C5", Updater.nextVersion(MainActivity.VERSION));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -3660,6 +3660,36 @@ public class PrismUiTest {
         MainActivity.prefs(app).edit().clear().commit();
         Ui.eStyle = false; Ui.gStyle = false;
         GFx.apply(app);
+    }
+
+    @Test public void a1c4_spotifyStaleDeviceAndYtmPlaybackFixes() throws Exception {
+        // 1) Stale Spotify SDK device must NOT be fabricated when absent from /me/player/devices
+        org.json.JSONArray devices = new org.json.JSONArray()
+                .put(new org.json.JSONObject().put("id", "live-pc-id").put("name", "Prism PC").put("type", "Computer").put("is_active", true).put("is_restricted", false));
+        assertEquals(null, Player.pickDeviceFromList(devices, "stale-vpn-sdk-id"));
+        org.json.JSONObject picked = Player.pickDeviceFromList(devices, "live-pc-id");
+        assertNotNull("Returns exact matching device when actually present in /devices", picked);
+        assertEquals("live-pc-id", picked.optString("id"));
+        org.json.JSONObject other = Player.pickFallbackOtherDevice(devices);
+        assertNotNull("Falls back to active non-restricted device", other);
+        assertEquals("live-pc-id", other.optString("id"));
+
+        // 2) YouTube Music redirect allowlist permits passive Google SSO/consent while blocking unsafe schemes/hosts
+        assertTrue(YouTubeMusic.isTrustedGoogleOrYouTubeUrl("https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com"));
+        assertTrue(YouTubeMusic.isTrustedGoogleOrYouTubeUrl("https://consent.youtube.com/m?continue=https%3A%2F%2Fmusic.youtube.com"));
+        assertTrue(!YouTubeMusic.isTrustedGoogleOrYouTubeUrl("intent://music.youtube.com/watch?v=dQw4w9WgXcQ"));
+        assertTrue(!YouTubeMusic.isTrustedGoogleOrYouTubeUrl("vnd.youtube.music://music.youtube.com/watch?v=dQw4w9WgXcQ"));
+        assertTrue(!YouTubeMusic.isTrustedGoogleOrYouTubeUrl("http://music.youtube.com/watch?v=dQw4w9WgXcQ"));
+        assertTrue(!YouTubeMusic.isTrustedGoogleOrYouTubeUrl("https://evil.example/accounts.google.com"));
+
+        // 3) YouTube Music watch URL primary + mobile fallback host
+        assertEquals("https://music.youtube.com/watch?v=dQw4w9WgXcQ", YouTubeMusic.watchUrlFor("dQw4w9WgXcQ", false));
+        assertEquals("https://m.youtube.com/watch?v=dQw4w9WgXcQ", YouTubeMusic.watchUrlFor("dQw4w9WgXcQ", true));
+
+        // 4) YouTube Music ad-block filter still blocks ad hosts while never blocking internal playback endpoints
+        assertTrue(YouTubeMusic.isAdUrl("https://googleads.g.doubleclick.net/pagead/id"));
+        assertTrue(!YouTubeMusic.isAdUrl("https://rr1---sn-example.googlevideo.com/videoplayback?id=1"));
+        assertTrue(!YouTubeMusic.isAdUrl("https://music.youtube.com/youtubei/v1/player"));
     }
 
     private static android.content.res.Configuration koConfig(android.content.Context c) {

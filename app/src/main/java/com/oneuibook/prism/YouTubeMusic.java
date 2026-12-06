@@ -1783,6 +1783,7 @@ final class YouTubeMusic {
     private static volatile long loadStampMs;
     private static volatile boolean loadRetryDone;
     private static volatile long preservePlayUntilMs;
+    private static volatile boolean ytmWebFallback;
 
     /**
      * Hidden WebView hosting YouTube's official mobile HTML5 player (m.youtube.com/watch?v=...).
@@ -1831,6 +1832,8 @@ final class YouTubeMusic {
             + "window.__prismQualGen=-1;"
             + "window.__prismAdBlock=__PRISM_YTM_ADBLOCK__;"
             + "window.__prismWasAd=false;"
+            + "window.__prismPageBootAt=Date.now();"
+            + "window.__prismFbGen=-1;"
             + "function suppressMS(){"
             + "  try{if(navigator.mediaSession&&"
             + "    (navigator.mediaSession.metadata!==null||navigator.mediaSession.playbackState!=='none')){"
@@ -1838,13 +1841,28 @@ final class YouTubeMusic {
             + "    navigator.mediaSession.playbackState='none';"
             + "  }}catch(e){}"
             + "}"
+            + "function isVisibleEl(el){"
+            + "  if(!el||el.offsetParent===null)return false;"
+            + "  try{var r=el.getBoundingClientRect();return r.width>1&&r.height>1;}catch(e){return false;}"
+            + "}"
+            + "function isUnsupportedYtmPage(){"
+            + "  try{"
+            + "    if(location.hostname!=='music.youtube.com')return false;"
+            + "    if(document.querySelector('a[href*=\"google.com/chrome\"]'))return true;"
+            + "    var txt=(document.body&&document.body.innerText)||'';"
+            + "    return txt.indexOf('최적화되지 않았')>=0||txt.indexOf('not optimized')>=0||txt.indexOf('unsupported browser')>=0||txt.indexOf('Get the app')>=0||txt.indexOf('YouTube Music 앱')>=0;"
+            + "  }catch(e){return false;}"
+            + "}"
             + "function getP(){return document.getElementById('movie_player')||document.querySelector('.html5-video-player');}"
             + "function getV(){return document.querySelector('video.html5-main-video')||document.querySelector('video');}"
             + "function isAd(p){"
             + "  if(p&&(p.classList.contains('ad-showing')||p.classList.contains('ad-interrupting')))return true;"
-            + "  if(document.querySelector('.html5-video-player.ad-showing,.html5-video-player.ad-interrupting,.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout'))return true;"
+            + "  var mp=document.querySelector('.html5-video-player');"
+            + "  if(mp&&(mp.classList.contains('ad-showing')||mp.classList.contains('ad-interrupting')))return true;"
+            + "  var ov=document.querySelector('.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout');"
+            + "  if(isVisibleEl(ov)&&((ov.textContent&&ov.textContent.trim().length>0)||ov.querySelector('button,a')))return true;"
             + "  var barAd=document.querySelector('ytmusic-player-bar[is-advertisement]');"
-            + "  if(barAd){var cur='';try{if(p&&p.getVideoData)cur=(p.getVideoData()&&p.getVideoData().video_id)||'';}catch(e){} if(!window.__prismTargetVid||cur!==window.__prismTargetVid)return true;}"
+            + "  if(barAd){var cur='';try{if(p&&p.getVideoData)cur=(p.getVideoData()&&p.getVideoData().video_id)||'';}catch(e){} if(cur&&window.__prismTargetVid&&cur!==window.__prismTargetVid)return true;}"
             + "  return false;"
             + "}"
             + "function enforceAdMute(p,v){"
@@ -1859,8 +1877,11 @@ final class YouTubeMusic {
             + "  }catch(e){}"
             + "  try{"
             + "    var now=Date.now();"
-            + "    if(v&&v.readyState>=2&&isFinite(v.duration)&&v.duration>1.0&&v.duration<180&&isFinite(v.currentTime)&&v.currentTime<v.duration-0.35&&now-(window.__prismLastAdSeek||0)>1200){"
-            + "      window.__prismLastAdSeek=now;"
+            + "    var mpAd=(p&&(p.classList.contains('ad-showing')||p.classList.contains('ad-interrupting')));"
+            + "    var curVid='';try{if(p&&p.getVideoData)curVid=(p.getVideoData()&&p.getVideoData().video_id)||'';}catch(e){}"
+            + "    var safeAd=mpAd&&(!curVid||curVid!==window.__prismTargetVid);"
+            + "    if(safeAd&&v&&v.readyState>=2&&isFinite(v.duration)&&v.duration>1.0&&v.duration<180&&isFinite(v.currentTime)&&v.currentTime<v.duration-0.35&&now-(window.__pLastAdSeek||0)>1200){"
+            + "      window.__pLastAdSeek=now;"
             + "      v.playbackRate=16;"
             + "      v.currentTime=Math.max(v.currentTime,v.duration-0.2);"
             + "    }"
@@ -1923,6 +1944,7 @@ final class YouTubeMusic {
             + "  window.__prismPendingSeek=startSec||0;"
             + "  window.__prismSawTarget=false;"
             + "  window.__prismEndedGen=-1;"
+            + "  window.__prismFbGen=-1;"
             + "  window.__prismNudgeLeft=want?20:0;"
             + "  window.__prismSwitchUntil=Date.now()+3500;"
             + "  suppressMS();"
@@ -2004,7 +2026,16 @@ final class YouTubeMusic {
             + "  suppressMS();"
             + "  var p=getP(),v=getV();"
             + "  hookVideo(v);"
-            + "  if(!p&&!v)return;"
+            + "  if(!p&&!v){"
+            + "    if(window.__prismWantPlay&&window.__prismTargetVid&&window.__prismFbGen!==window.__prismGen){"
+            + "      var unsup=isUnsupportedYtmPage();"
+            + "      if(unsup||(location.hostname==='music.youtube.com'&&Date.now()-window.__prismPageBootAt>4500)){"
+            + "        window.__prismFbGen=window.__prismGen;"
+            + "        try{PrismYtm.onFallback(__prismN,window.__prismGen,unsup?'unsupported_browser':'no_player');}catch(e){}"
+            + "      }"
+            + "    }"
+            + "    return;"
+            + "  }"
             + "  var ad=isAd(p);"
             + "  var curVid='';"
             + "  try{if(p&&p.getVideoData)curVid=(p.getVideoData()&&p.getVideoData().video_id)||'';}catch(e){}"
@@ -2042,6 +2073,15 @@ final class YouTubeMusic {
             + "    if((v&&(v.paused||(!ad&&v.muted)))||pState===-1||pState===5||pState===2){"
             + "      try{if(!ad&&p&&p.unMute)p.unMute();if(!ad&&p&&p.setVolume)p.setVolume(window.__prismVol);if(p&&p.playVideo)p.playVideo();}catch(e){}"
             + "      try{if(v){if(!ad)v.muted=false;if(v.paused)v.play().catch(function(){});}}catch(e){}"
+            + "      try{"
+            + "        var pbs=document.querySelectorAll('.ytp-large-play-button,.ytp-play-button,ytmusic-player-bar #play-pause-button');"
+            + "        for(var bi=0;bi<pbs.length;bi++){"
+            + "          var b=pbs[bi];if(!isVisibleEl(b))continue;"
+            + "          var lbl=(b.getAttribute('aria-label')||b.getAttribute('title')||'').toLowerCase();"
+            + "          if(lbl.indexOf('pause')>=0||lbl.indexOf('일시')>=0)continue;"
+            + "          b.click();break;"
+            + "        }"
+            + "      }catch(e){}"
             + "      window.__prismNudgeLeft--;"
             + "    }else if(!ad&&v&&!v.paused&&vCt>0.15){"
             + "      window.__prismNudgeLeft=0;"
@@ -2118,7 +2158,7 @@ final class YouTubeMusic {
         final boolean shouldResume = wantPlaying || SystemClock.elapsedRealtime() < preservePlayUntilMs;
         if (webCtx != null) webCtx.setBaseContext(a);
         if (web.getParent() instanceof ViewGroup) ((ViewGroup) web.getParent()).removeView(web);
-        root.addView(web, 0, new FrameLayout.LayoutParams(Ui.dp(2), Ui.dp(2)));
+        root.addView(web, 0, new FrameLayout.LayoutParams(Ui.dp(360), Ui.dp(220)));
         try {
             web.onResume();
             web.resumeTimers();
@@ -2160,6 +2200,7 @@ final class YouTubeMusic {
     /** Completely destroys the hidden WebView (used on sign-in/out cookie change or full shutdown when paused). */
     static void stopWeb() {
         webPageReady = false;
+        ytmWebFallback = false;
         if (web == null) return;
         try {
             if (web.getParent() instanceof ViewGroup) ((ViewGroup) web.getParent()).removeView(web);
@@ -2220,12 +2261,28 @@ final class YouTubeMusic {
         ws.setDomStorageEnabled(true);
         ws.setDatabaseEnabled(true);
         ws.setMediaPlaybackRequiresUserGesture(false);
-        // Save RAM & data: Prism renders artwork natively, so skip downloading thumbnails inside the hidden WebView
-        ws.setBlockNetworkImage(true);
+        ws.setBlockNetworkImage(false);
+        ws.setUseWideViewPort(true);
+        ws.setLoadWithOverviewMode(true);
         try {
             CookieManager cm = CookieManager.getInstance();
             cm.setAcceptCookie(true);
             cm.setAcceptThirdPartyCookies(web, true);
+            String savedCk = cookie(app != null ? app : base);
+            if (!savedCk.isEmpty()) {
+                String curMusic = cm.getCookie("https://music.youtube.com");
+                if (curMusic == null || (!curMusic.contains("SAPISID=") && !curMusic.contains("__Secure-3PAPISID="))) {
+                    for (String part : savedCk.split(";")) {
+                        String t = part.trim();
+                        if (!t.isEmpty() && t.indexOf('=') > 0) {
+                            cm.setCookie("https://music.youtube.com", t + "; Path=/; Secure");
+                            cm.setCookie("https://www.youtube.com", t + "; Path=/; Secure");
+                            cm.setCookie("https://m.youtube.com", t + "; Path=/; Secure");
+                        }
+                    }
+                    cm.flush();
+                }
+            }
         } catch (Throwable ignored) {}
         web.setWebViewClient(new WebViewClient() {
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, android.webkit.WebResourceRequest request) {
@@ -2238,11 +2295,8 @@ final class YouTubeMusic {
             @Override public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
                 if (request == null || request.getUrl() == null) return true;
                 String u = request.getUrl().toString();
-                // Block intent:// or external app-launch redirects; keep everything inside YouTube's official web player
-                if (isYouTubeHttpsUrl(u)) {
-                    return false;
-                }
-                return true;
+                // Allow trusted HTTPS YouTube / Google auth & consent redirects; block intent:// / external schemes / untrusted hosts
+                return !isTrustedGoogleOrYouTubeUrl(u);
             }
 
             @Override public void onPageCommitVisible(WebView view, String url) {
@@ -2279,13 +2333,14 @@ final class YouTubeMusic {
         try {
             web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         } catch (Throwable ignored) {}
-        // Keep inside viewport at 2dp x 2dp behind the opaque backdrop so Chromium never throttles MSE audio timers
+        // Keep active dimensions behind the opaque backdrop so YouTube's HTML5 player & MSE timers initialize cleanly
         web.setAlpha(0.01f);
         web.setTranslationX(0f);
         web.setClickable(false);
         web.setFocusable(false);
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         if (root != null) {
-            root.addView(web, 0, new FrameLayout.LayoutParams(Ui.dp(2), Ui.dp(2)));
+            root.addView(web, 0, new FrameLayout.LayoutParams(Ui.dp(360), Ui.dp(220)));
         }
     }
 
@@ -2347,6 +2402,26 @@ final class YouTubeMusic {
             if (!validWebNonce(nonce)) return;
             Spotify.MAIN.post(() -> handleWebError(gen, reason));
         }
+
+        @JavascriptInterface public void onFallback(String nonce, int gen, String reason) {
+            if (!validWebNonce(nonce)) return;
+            Spotify.MAIN.post(() -> handleWebFallback(gen, reason));
+        }
+    }
+
+    static String watchUrlFor(String vid, boolean fallback) {
+        String clean = sanitizeVideoId(vid);
+        return (fallback ? "https://m.youtube.com/watch?v=" : "https://music.youtube.com/watch?v=") + clean;
+    }
+
+    static void handleWebFallback(int gen, String reason) {
+        if (gen != playGen || !wantPlaying || ytmWebFallback || web == null) return;
+        String vid = sanitizeVideoId(activeVideoId);
+        if (vid.isEmpty()) return;
+        ytmWebFallback = true;
+        webPageReady = false;
+        web.loadUrl(watchUrlFor(vid, true));
+        scheduleEarlyBridgeInject(gen);
     }
 
     /** Handles YouTube player error / geo-block reported from YtmWebView, diagnosing KR IP accurately. */
@@ -2532,7 +2607,7 @@ final class YouTubeMusic {
             Player.toast(R.string.playback_failed);
             return;
         }
-        final String watchUrl = "https://music.youtube.com/watch?v=" + vid;
+        final String watchUrl = watchUrlFor(vid, ytmWebFallback);
         final boolean ab = adBlockEnabled(app);
         if (webPageReady) {
             web.evaluateJavascript(
@@ -2551,12 +2626,19 @@ final class YouTubeMusic {
             scheduleEarlyBridgeInject(gen);
         }
 
+        // If music.youtube.com fails to start a player (mobile browser wall / timeout), fall back seamlessly to m.youtube.com
+        Spotify.MAIN.postDelayed(() -> {
+            if (!ytmWebFallback && gen == playGen && wantPlaying && everStartedGen != gen && !Player.adPlaying && web != null) {
+                handleWebFallback(gen, "timeout");
+            }
+        }, 6000L);
+
         // Single safety reload if the official mobile web player hasn't begun playback within 12 seconds
         Spotify.MAIN.postDelayed(() -> {
-            if (gen != playGen || !wantPlaying || everStartedGen == gen || loadRetryDone || web == null) return;
+            if (gen != playGen || !wantPlaying || everStartedGen == gen || loadRetryDone || Player.adPlaying || web == null) return;
             loadRetryDone = true;
             webPageReady = false;
-            web.loadUrl(watchUrl);
+            web.loadUrl(watchUrlFor(vid, ytmWebFallback));
         }, 12000L);
     }
 

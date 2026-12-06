@@ -105,6 +105,11 @@
       listenersBound = true;
       window.Bridge.on('auth.callback', handleAuthCallback);
       window.Bridge.on('spotify.sdk', handleSdkEvent);
+      window.addEventListener('online', function () {
+        if (isConnected() && !sdkReady) {
+          setTimeout(function () { if (isConnected() && !sdkReady) startSdk(); }, 900);
+        }
+      });
     }
     if (initPromise) return initPromise;
 
@@ -911,6 +916,16 @@
     });
   }
 
+  function restartSdkAndWait(ms) {
+    sdkReady = false;
+    sdkDeviceId = '';
+    return window.Bridge.invoke('spotify.sdkStop').catch(function () {}).then(function () {
+      return new Promise(function (r) { setTimeout(r, 150); });
+    }).then(function () {
+      return waitForSdkReady(ms || 6500);
+    });
+  }
+
   function transferPlayback(devId, play) {
     if (!isConnected() || !devId) return Promise.resolve();
     return api('PUT', '/me/player', { device_ids: [devId], play: play !== false }, { play: true, noCache: true }).catch(function () {});
@@ -925,12 +940,33 @@
       if (offsetIndex > 0) body.offset = { position: offsetIndex };
       if (positionMs > 800) body.position_ms = Math.round(positionMs);
       return api('PUT', '/me/player/play' + q, body, { play: true }).catch(function (e) {
-        if (dev && String(e.message || '').indexOf('404') >= 0) {
-          return api('PUT', '/me/player', { device_ids: [dev], play: false }, { play: true, noCache: true })
-            .then(function () { return new Promise(function (r) { setTimeout(r, 350); }); })
-            .then(function () { return api('PUT', '/me/player/play' + q, body, { play: true }); });
-        }
-        throw e;
+        if (String(e && e.message || '').indexOf('404') < 0) throw e;
+        return getDevices().then(function (devices) {
+          var liveDev = dev && Array.isArray(devices) && devices.some(function (d) { return d && d.id === dev; });
+          if (liveDev) {
+            return api('PUT', '/me/player', { device_ids: [dev], play: false }, { play: true, noCache: true })
+              .then(function () { return new Promise(function (r) { setTimeout(r, 350); }); })
+              .then(function () { return api('PUT', '/me/player/play' + q, body, { play: true }); });
+          }
+          if (activeDeviceId === dev) activeDeviceId = '';
+          return restartSdkAndWait(6500).then(function (newDev) {
+            if (newDev) {
+              var nq = '?device_id=' + encodeURIComponent(newDev);
+              return api('PUT', '/me/player/play' + nq, body, { play: true }).catch(function (e2) {
+                if (String(e2 && e2.message || '').indexOf('404') < 0) throw e2;
+                return api('PUT', '/me/player', { device_ids: [newDev], play: false }, { play: true, noCache: true })
+                  .then(function () { return new Promise(function (r) { setTimeout(r, 350); }); })
+                  .then(function () { return api('PUT', '/me/player/play' + nq, body, { play: true }); });
+              });
+            }
+            var fallback = Array.isArray(devices) ? devices.find(function (d) { return d && !d.is_restricted && d.id; }) : null;
+            if (fallback) {
+              activeDeviceId = fallback.id;
+              return api('PUT', '/me/player/play?device_id=' + encodeURIComponent(fallback.id), body, { play: true });
+            }
+            throw e;
+          });
+        });
       });
     }).then(function () {
       var rep = Number(window.Bridge.prefs.repeat || 0);

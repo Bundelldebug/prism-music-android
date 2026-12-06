@@ -1207,33 +1207,34 @@ final class Player {
         });
     }
 
+    static JSONObject pickDeviceFromList(JSONArray ds, String localSdkId) {
+        if (ds == null || localSdkId == null || localSdkId.isEmpty()) return null;
+        for (int i = 0; i < ds.length(); i++) {
+            JSONObject d = ds.optJSONObject(i);
+            if (d != null && localSdkId.equals(d.optString("id"))) return d;
+        }
+        return null;
+    }
+
+    static JSONObject pickFallbackOtherDevice(JSONArray ds) {
+        if (ds == null) return null;
+        JSONObject pick = null;
+        for (int i = 0; i < ds.length(); i++) {
+            JSONObject d = ds.optJSONObject(i);
+            if (d == null || d.optBoolean("is_restricted")) continue;
+            if (pick == null || d.optBoolean("is_active") || "Smartphone".equalsIgnoreCase(d.optString("type"))) pick = d;
+        }
+        return pick;
+    }
+
     private static void recoverNoDevice(String method, String path, String body, String openUri) {
         final String cleanPath = stripDeviceId(path);
         Spotify.getPlay("/me/player/devices", new Spotify.Cb() {
             @Override public void ok(JSONObject o) {
                 JSONArray ds = o.optJSONArray("devices");
-                JSONObject pick = null;
-                if (SpotifyWeb.ready()) {
-                    // Prefer the in-app player if Spotify actually sees it in /devices, else pick any active non-restricted device
-                    if (ds != null) {
-                        for (int i = 0; i < ds.length(); i++) {
-                            JSONObject d = ds.optJSONObject(i);
-                            if (d != null && SpotifyWeb.deviceId.equals(d.optString("id"))) { pick = d; break; }
-                        }
-                    }
-                    if (pick == null) {
-                        try { pick = new JSONObject().put("id", SpotifyWeb.deviceId); } catch (Exception ignored) {}
-                    }
-                }
-                if (pick == null && ds != null) {
-                    for (int i = 0; i < ds.length(); i++) {
-                        JSONObject d = ds.optJSONObject(i);
-                        if (d == null || d.optBoolean("is_restricted")) continue;
-                        if (pick == null || d.optBoolean("is_active") || "Smartphone".equalsIgnoreCase(d.optString("type"))) pick = d;
-                    }
-                }
-                if (pick != null) {
-                    String id = pick.optString("id");
+                JSONObject liveLocal = SpotifyWeb.ready() ? pickDeviceFromList(ds, SpotifyWeb.deviceId) : null;
+                if (liveLocal != null) {
+                    String id = liveLocal.optString("id");
                     String sep = cleanPath.contains("?") ? "&" : "?";
                     Spotify.sendPlay(method, cleanPath + sep + "device_id=" + Spotify.enc(id), body, new Spotify.Cb() {
                         @Override public void ok(JSONObject r) { later(); }
@@ -1242,19 +1243,84 @@ final class Player {
                             refresh();
                         }
                     });
-                } else {
-                    // no Spotify app needed: wait for the in-app player instead of launching Spotify
-                    toast(SpotifyWeb.failed ? R.string.prism_player_failed : R.string.prism_player_starting);
+                    return;
+                }
+                boolean canRestartSdk = !SpotifyWeb.failed && (SpotifyWeb.web != null || (Spotify.loggedIn() && Spotify.hasScope("streaming")));
+                if (canRestartSdk) {
+                    toast(R.string.prism_player_starting);
+                    if (SpotifyWeb.deviceId != null || SpotifyWeb.web == null) {
+                        android.content.Context ctx = activity != null ? activity : LocalMusic.app;
+                        android.view.ViewGroup root = (activity instanceof MainActivity) ? ((MainActivity) activity).root : null;
+                        SpotifyWeb.restartForStaleDevice(ctx, root);
+                    }
                     SpotifyWeb.whenReady(() -> {
+                        String newId = SpotifyWeb.deviceId;
+                        if (newId == null || newId.isEmpty()) {
+                            JSONObject other = pickFallbackOtherDevice(ds);
+                            if (other != null) sendToPickedDevice(method, cleanPath, body, other.optString("id"));
+                            return;
+                        }
                         String sep = cleanPath.contains("?") ? "&" : "?";
-                        Spotify.sendPlay(method, cleanPath + sep + "device_id=" + Spotify.enc(SpotifyWeb.deviceId), body, new Spotify.Cb() {
+                        String targetUrl = cleanPath + sep + "device_id=" + Spotify.enc(newId);
+                        Spotify.sendPlay(method, targetUrl, body, new Spotify.Cb() {
                             @Override public void ok(JSONObject r) { later(); }
+                            @Override public void err(int c, String m) {
+                                if (c == 404) {
+                                    try {
+                                        String trBody = new JSONObject().put("device_ids", new JSONArray().put(newId)).put("play", false).toString();
+                                        Spotify.sendPlay("PUT", "/me/player", trBody, new Spotify.Cb() {
+                                            @Override public void ok(JSONObject x) {
+                                                Spotify.MAIN.postDelayed(() -> Spotify.sendPlay(method, targetUrl, body, new Spotify.Cb() {
+                                                    @Override public void ok(JSONObject r2) { later(); }
+                                                    @Override public void err(int c2, String m2) {
+                                                        if (activity != null) Toast.makeText(activity, activity.getString(R.string.playback_failed_code, c2 > 0 ? String.valueOf(c2) : "net"), Toast.LENGTH_SHORT).show();
+                                                        refresh();
+                                                    }
+                                                }), 350);
+                                            }
+                                            @Override public void err(int c2, String m2) {
+                                                if (activity != null) Toast.makeText(activity, activity.getString(R.string.playback_failed_code, c2 > 0 ? String.valueOf(c2) : "net"), Toast.LENGTH_SHORT).show();
+                                                refresh();
+                                            }
+                                        });
+                                        return;
+                                    } catch (Exception ignored) {}
+                                }
+                                if (activity != null) Toast.makeText(activity, activity.getString(R.string.playback_failed_code, c > 0 ? String.valueOf(c) : "net"), Toast.LENGTH_SHORT).show();
+                                refresh();
+                            }
                         });
-                    }, () -> {});
+                    }, () -> {
+                        JSONObject other = pickFallbackOtherDevice(ds);
+                        if (other != null) {
+                            sendToPickedDevice(method, cleanPath, body, other.optString("id"));
+                        } else if (activity != null) {
+                            toast(SpotifyWeb.failed ? R.string.prism_player_failed : R.string.playback_failed);
+                        }
+                    });
+                    return;
+                }
+                JSONObject other = pickFallbackOtherDevice(ds);
+                if (other != null) {
+                    sendToPickedDevice(method, cleanPath, body, other.optString("id"));
+                } else {
+                    toast(SpotifyWeb.failed ? R.string.prism_player_failed : R.string.prism_player_starting);
                 }
             }
             @Override public void err(int code, String message) {
                 if (activity != null) Toast.makeText(activity, activity.getString(R.string.playback_failed_code, code > 0 ? String.valueOf(code) : "net"), Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private static void sendToPickedDevice(String method, String cleanPath, String body, String id) {
+        if (id == null || id.isEmpty()) return;
+        String sep = cleanPath.contains("?") ? "&" : "?";
+        Spotify.sendPlay(method, cleanPath + sep + "device_id=" + Spotify.enc(id), body, new Spotify.Cb() {
+            @Override public void ok(JSONObject r) { later(); }
+            @Override public void err(int c, String m) {
+                if (activity != null) Toast.makeText(activity, activity.getString(R.string.playback_failed_code, c > 0 ? String.valueOf(c) : "net"), Toast.LENGTH_SHORT).show();
+                refresh();
             }
         });
     }
