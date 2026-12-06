@@ -72,12 +72,7 @@ final class YouTubeMusic {
         return u.contains("doubleclick.net")
                 || u.contains("googlesyndication.com")
                 || u.contains("googleadservices.com")
-                || u.contains("adservice.google.")
-                || u.contains("/pagead/")
-                || u.contains("/api/stats/ads")
-                || u.contains("/ptracking")
-                || u.contains("/get_midroll_info")
-                || u.contains("/youtubei/v1/ad_break");
+                || u.contains("adservice.google.");
     }
 
     static final ExecutorService IO = Executors.newFixedThreadPool(4);
@@ -1847,9 +1842,11 @@ final class YouTubeMusic {
             + "function getV(){return document.querySelector('video.html5-main-video')||document.querySelector('video');}"
             + "function isAd(p){"
             + "  if(p&&(p.classList.contains('ad-showing')||p.classList.contains('ad-interrupting')))return true;"
-            + "  return !!document.querySelector('.html5-video-player.ad-showing,.html5-video-player.ad-interrupting,.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout,ytmusic-player-bar[is-advertisement]');"
+            + "  if(document.querySelector('.html5-video-player.ad-showing,.html5-video-player.ad-interrupting,.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout'))return true;"
+            + "  var barAd=document.querySelector('ytmusic-player-bar[is-advertisement]');"
+            + "  if(barAd){var cur='';try{if(p&&p.getVideoData)cur=(p.getVideoData()&&p.getVideoData().video_id)||'';}catch(e){} if(!window.__prismTargetVid||cur!==window.__prismTargetVid)return true;}"
+            + "  return false;"
             + "}"
-            + "try{if(window.ytInitialPlayerResponse&&window.__prismAdBlock){delete window.ytInitialPlayerResponse.adPlacements;delete window.ytInitialPlayerResponse.playerAds;delete window.ytInitialPlayerResponse.adSlots;}}catch(e){}"
             + "function enforceAdMute(p,v){"
             + "  if(!window.__prismAdBlock||!isAd(p))return false;"
             + "  window.__prismWasAd=true;"
@@ -1861,9 +1858,11 @@ final class YouTubeMusic {
             + "    if(cb&&cb.offsetParent!==null)cb.click();"
             + "  }catch(e){}"
             + "  try{"
-            + "    if(v&&isFinite(v.duration)&&v.duration>0.5&&isFinite(v.currentTime)&&v.currentTime<v.duration-0.2){"
+            + "    var now=Date.now();"
+            + "    if(v&&v.readyState>=2&&isFinite(v.duration)&&v.duration>1.0&&v.duration<180&&isFinite(v.currentTime)&&v.currentTime<v.duration-0.35&&now-(window.__prismLastAdSeek||0)>1200){"
+            + "      window.__prismLastAdSeek=now;"
             + "      v.playbackRate=16;"
-            + "      v.currentTime=Math.max(v.currentTime,v.duration-0.1);"
+            + "      v.currentTime=Math.max(v.currentTime,v.duration-0.2);"
             + "    }"
             + "  }catch(e){}"
             + "  return true;"

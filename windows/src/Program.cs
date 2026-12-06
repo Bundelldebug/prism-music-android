@@ -20,7 +20,7 @@ namespace PrismPC
     {
         public const string Id = "Prism";
         public const string Title = "프리즘";
-        public const string Version = "9.5 A1C2";
+        public const string Version = "9.5 A1C3";
         public const string Repo = "Bundelldebug/prism-music-android";
     }
 
@@ -871,9 +871,13 @@ function isAd(){
   if(p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'))) return true;
   var mp = document.querySelector('.html5-video-player');
   if(mp && (mp.classList.contains('ad-showing') || mp.classList.contains('ad-interrupting'))) return true;
-  return !!document.querySelector('.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout,ytmusic-player-bar[is-advertisement]');
+  if(document.querySelector('.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout')) return true;
+  if(document.querySelector('ytmusic-player-bar[is-advertisement]')){
+    var cur = ''; try { if(p && p.getVideoData) cur = (p.getVideoData() && p.getVideoData().video_id) || ''; } catch(e){}
+    if(!window.__pTarget || cur !== window.__pTarget) return true;
+  }
+  return false;
 }
-try { if(window.ytInitialPlayerResponse && window.__pAdBlock){ delete window.ytInitialPlayerResponse.adPlacements; delete window.ytInitialPlayerResponse.playerAds; delete window.ytInitialPlayerResponse.adSlots; } } catch(e){}
 function enforceAdMute(p, v){
   if(!window.__pAdBlock || !isAd()) return false;
   window.__pWasAd = true;
@@ -885,9 +889,11 @@ function enforceAdMute(p, v){
     if(cb && cb.offsetParent !== null) cb.click();
   } catch(e){}
   try {
-    if(v && isFinite(v.duration) && v.duration > 0.5 && isFinite(v.currentTime) && v.currentTime < v.duration - 0.2){
+    var now = Date.now();
+    if(v && v.readyState >= 2 && isFinite(v.duration) && v.duration > 1.0 && v.duration < 180 && isFinite(v.currentTime) && v.currentTime < v.duration - 0.35 && now - (window.__pLastAdSeek || 0) > 1200){
+      window.__pLastAdSeek = now;
       v.playbackRate = 16;
-      v.currentTime = Math.max(v.currentTime, v.duration - 0.1);
+      v.currentTime = Math.max(v.currentTime, v.duration - 0.2);
     }
   } catch(e){}
   return true;
@@ -1141,12 +1147,7 @@ setInterval(function(){
             return u.Contains("doubleclick.net")
                 || u.Contains("googlesyndication.com")
                 || u.Contains("googleadservices.com")
-                || u.Contains("adservice.google.")
-                || u.Contains("/pagead/")
-                || u.Contains("/api/stats/ads")
-                || u.Contains("/ptracking")
-                || u.Contains("/get_midroll_info")
-                || u.Contains("/youtubei/v1/ad_break");
+                || u.Contains("adservice.google.");
         }
 
         async Task EnsureYtmWeb()
