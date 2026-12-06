@@ -466,13 +466,15 @@ namespace PrismPC
                 }
                 else
                 {
-                    List<string> staleTags = new List<string>();
+                    string fallbackTag = PrimaryKeyTagLocked();
                     foreach (KeyValuePair<string, PeerInfo> kv in Peers)
                     {
                         if (string.IsNullOrEmpty(kv.Value.MatchTag) || !KeysByTag.ContainsKey(kv.Value.MatchTag))
-                            staleTags.Add(kv.Key);
+                        {
+                            kv.Value.MatchTag = fallbackTag;
+                            clearPeers = true;
+                        }
                     }
-                    foreach (string k in staleTags) { Peers.Remove(k); clearPeers = true; }
                     if (LoadKnownPeersLocked()) clearPeers = true;
                 }
             }
@@ -561,6 +563,24 @@ namespace PrismPC
             };
         }
 
+        static bool IsSharedKeyTagLocked(string tag)
+        {
+            DerivedKey dk;
+            return !string.IsNullOrEmpty(tag) && KeysByTag.TryGetValue(tag, out dk) && dk.RawKey == "prism:shared";
+        }
+
+        static string PrimaryKeyTagLocked()
+        {
+            string fallback = "";
+            foreach (DerivedKey dk in KeysByTag.Values)
+            {
+                if (dk == null || string.IsNullOrEmpty(dk.Tag)) continue;
+                if (dk.RawKey != "prism:shared") return dk.Tag;
+                if (fallback.Length == 0) fallback = dk.Tag;
+            }
+            return fallback;
+        }
+
         static bool LoadKnownPeersLocked()
         {
             bool added = false;
@@ -578,8 +598,9 @@ namespace PrismPC
                     string tag = Json.Str(o, "acctTag");
                     int pPort = Json.Int(o, "port", DefaultTcpPort);
                     long seen = Json.Long(o, "lastSeenMs");
-                    if (string.IsNullOrEmpty(pid) || pid == deviceId || string.IsNullOrEmpty(tag) || !KeysByTag.ContainsKey(tag) || pPort <= 0 || seen < expiry)
+                    if (string.IsNullOrEmpty(pid) || pid == deviceId || KeysByTag.Count == 0 || pPort <= 0 || seen < expiry)
                         continue;
+                    if (string.IsNullOrEmpty(tag) || !KeysByTag.ContainsKey(tag)) tag = PrimaryKeyTagLocked();
                     if (Peers.ContainsKey(pid)) continue;
                     PeerInfo p = new PeerInfo
                     {
@@ -1104,9 +1125,16 @@ namespace PrismPC
                     changed = true;
                     persist = true;
                 }
+                // Preserve account-specific (sp:/ytm:) tag over prism:shared so A1B7 & A1C1 peers stay 100% compatible
+                string effectiveTag = matchTag;
+                if (IsSharedKeyTagLocked(matchTag) && !string.IsNullOrEmpty(existing.MatchTag)
+                    && KeysByTag.ContainsKey(existing.MatchTag) && !IsSharedKeyTagLocked(existing.MatchTag))
+                {
+                    effectiveTag = existing.MatchTag;
+                }
                 if (!existing.Online || existing.Name != resolved || existing.Host != primaryHost || existing.Port != pPort)
                     persist = true;
-                if (!existing.Online || existing.Name != resolved || existing.Host != primaryHost || existing.Port != pPort || existing.MatchTag != matchTag || existing.Source != src || existing.Playing != pl
+                if (!existing.Online || existing.Name != resolved || existing.Host != primaryHost || existing.Port != pPort || existing.MatchTag != effectiveTag || existing.Source != src || existing.Playing != pl
                     || existing.Streamable != streamable || existing.TrackId != tid || existing.TrackArt != tArt
                     || (!string.IsNullOrEmpty(ff) && existing.FormFactor != ff))
                     changed = true;
@@ -1116,7 +1144,7 @@ namespace PrismPC
                 if (!string.IsNullOrEmpty(ff)) existing.FormFactor = ff;
                 existing.Host = primaryHost;
                 existing.Port = pPort;
-                existing.MatchTag = matchTag;
+                existing.MatchTag = effectiveTag;
                 existing.Source = src;
                 existing.Playing = pl;
                 existing.Streamable = streamable;
@@ -1679,7 +1707,9 @@ namespace PrismPC
                 }
                 if (dk == null && KeysByTag.Count > 0)
                 {
-                    foreach (DerivedKey any in KeysByTag.Values) { dk = any; break; }
+                    string pref = PrimaryKeyTagLocked();
+                    if (!string.IsNullOrEmpty(pref)) KeysByTag.TryGetValue(pref, out dk);
+                    if (dk == null) foreach (DerivedKey any in KeysByTag.Values) { dk = any; break; }
                 }
                 if (dk == null)
                     throw new ApiException("계정 인증 키가 일치하지 않아요");

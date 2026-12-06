@@ -20,7 +20,7 @@ namespace PrismPC
     {
         public const string Id = "Prism";
         public const string Title = "프리즘";
-        public const string Version = "9.5 A1B9";
+        public const string Version = "9.5 A1C1";
         public const string Repo = "Bundelldebug/prism-music-android";
     }
 
@@ -864,7 +864,7 @@ window.__pNonce = '__PRISM_YTM_NONCE__';
 function __post(o){ try{ o.nonce=window.__pNonce; window.chrome.webview.postMessage(JSON.stringify(o)); }catch(e){} }
 window.__pTarget = ''; window.__pGen = 0; window.__pWant = false; window.__pSeek = 0;
 window.__pAdBlock = __PRISM_YTM_ADBLOCK__; window.__pVol = 1.0; window.__pEndedGen = -1; window.__pNavAt = 0; window.__pQualGen = -1;
-function getP(){ return document.getElementById('movie_player'); }
+function getP(){ return document.getElementById('movie_player') || document.querySelector('.html5-video-player'); }
 function getV(){ return document.querySelector('video.html5-main-video') || document.querySelector('video'); }
 function isAd(){
   var p = getP();
@@ -1238,7 +1238,7 @@ setInterval(function(){
                         int g = Json.Int(msg, "gen");
                         if (IsValidVideoId(vid) && vid == ytmTargetVid && g == ytmGen && ytmWeb != null && ytmWeb.CoreWebView2 != null)
                         {
-                            BeginInvoke((Action)delegate { try { ytmWeb.CoreWebView2.Navigate("https://www.youtube.com/watch?v=" + Uri.EscapeDataString(vid)); } catch { } });
+                            BeginInvoke((Action)delegate { try { ytmWeb.CoreWebView2.Navigate("https://music.youtube.com/watch?v=" + Uri.EscapeDataString(vid)); } catch { } });
                         }
                         return;
                     }
@@ -1771,7 +1771,7 @@ setInterval(function(){
                                     if (ytmBridgeRegisteredAdBlock != ytmAdBlock)
                                         await RegisterYtmBridgeScriptAsync(ytmWeb.CoreWebView2);
                                     string curSrc = ytmWeb.CoreWebView2.Source ?? "";
-                                    if (curSrc.IndexOf("youtube.com/watch", StringComparison.OrdinalIgnoreCase) >= 0)
+                                    if (curSrc.IndexOf("music.youtube.com/watch", StringComparison.OrdinalIgnoreCase) >= 0)
                                     {
                                         try
                                         {
@@ -1782,7 +1782,7 @@ setInterval(function(){
                                         }
                                         catch { }
                                     }
-                                    ytmWeb.CoreWebView2.Navigate("https://www.youtube.com/watch?v=" + Uri.EscapeDataString(vid));
+                                    ytmWeb.CoreWebView2.Navigate("https://music.youtube.com/watch?v=" + Uri.EscapeDataString(vid));
                                 }
                             }
                             catch { }

@@ -514,6 +514,54 @@ final class OverrideService {
         return inner;
     }
 
+    private static boolean isSharedKeyTagLocked(String tag) {
+        if (tag == null || tag.isEmpty()) return false;
+        DerivedKey dk = KEYS_BY_TAG.get(tag);
+        return dk != null && "prism:shared".equals(dk.rawKey);
+    }
+
+    private static String primaryBleTagLocked() {
+        String fallback = "";
+        for (DerivedKey dk : KEYS_BY_TAG.values()) {
+            if (dk == null || dk.tag == null || dk.tag.isEmpty()) continue;
+            if (!"prism:shared".equals(dk.rawKey)) return dk.tag;
+            if (fallback.isEmpty()) fallback = dk.tag;
+        }
+        return fallback;
+    }
+
+    private static android.net.Network findWifiNetwork(Context c) {
+        if (c == null) return null;
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return null;
+            for (android.net.Network n : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc != null
+                        && nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                        && nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
+                    return n;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static boolean isPrivateLanIpv4(String ip) {
+        if (ip == null || ip.isEmpty()) return false;
+        if (ip.startsWith("192.168.") || ip.startsWith("10.")) return true;
+        if (ip.startsWith("172.")) {
+            int dot = ip.indexOf('.', 4);
+            if (dot > 4) {
+                try {
+                    int b = Integer.parseInt(ip.substring(4, dot));
+                    return b >= 16 && b <= 31;
+                } catch (Throwable ignored) {}
+            }
+        }
+        return false;
+    }
+
     static List<String> collectAccountKeys(Context c) {
         List<String> keys = new ArrayList<>();
         if (Spotify.loggedIn()) {
@@ -564,11 +612,10 @@ final class OverrideService {
                 cleared = !PEERS.isEmpty();
                 PEERS.clear();
             } else {
-                Iterator<Map.Entry<String, Peer>> it = PEERS.entrySet().iterator();
-                while (it.hasNext()) {
-                    Peer ep = it.next().getValue();
+                String fallbackTag = primaryBleTagLocked();
+                for (Peer ep : PEERS.values()) {
                     if (ep.acctTag == null || !KEYS_BY_TAG.containsKey(ep.acctTag)) {
-                        it.remove();
+                        ep.acctTag = fallbackTag;
                         cleared = true;
                     }
                 }
@@ -859,7 +906,8 @@ final class OverrideService {
             getPeers();
         }, 400, 6000, TimeUnit.MILLISECONDS);
         try {
-            String firstTag = KEYS_BY_TAG.isEmpty() ? "" : KEYS_BY_TAG.keySet().iterator().next();
+            String firstTag;
+            synchronized (LOCK) { firstTag = primaryBleTagLocked(); }
             BleOverride.registerPassiveWake(c);
             BleOverride.startServerAndAdvertise(c, firstTag, deviceId, activePlaying, detectFormFactor(c));
             scanBleForPeers(c);
@@ -1003,22 +1051,33 @@ final class OverrideService {
     private static List<String> localIpv4List() {
         long now = System.currentTimeMillis();
         if (now - cachedIpv4Ms < 12_000L && !cachedIpv4s.isEmpty()) return cachedIpv4s;
-        List<String> out = new ArrayList<>();
+        List<String> lan = new ArrayList<>();
+        List<String> other = new ArrayList<>();
         try {
             Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
             while (nis != null && nis.hasMoreElements()) {
                 NetworkInterface ni = nis.nextElement();
                 if (!ni.isUp() || ni.isLoopback()) continue;
+                String niName = ni.getName() == null ? "" : ni.getName().toLowerCase(Locale.US);
+                boolean isVpnTun = niName.startsWith("tun") || niName.startsWith("wg") || niName.startsWith("ppp") || niName.startsWith("ipsec");
                 Enumeration<InetAddress> addrs = ni.getInetAddresses();
                 while (addrs.hasMoreElements()) {
                     InetAddress ia = addrs.nextElement();
                     if (ia instanceof java.net.Inet4Address && !ia.isLoopbackAddress()) {
                         String ip = ia.getHostAddress();
-                        if (ip != null && !ip.isEmpty() && !out.contains(ip)) out.add(ip);
+                        if (ip == null || ip.isEmpty()) continue;
+                        if (!isVpnTun && isPrivateLanIpv4(ip)) {
+                            if (!lan.contains(ip)) lan.add(ip);
+                        } else if (!isVpnTun || ip.startsWith("100.")) {
+                            if (!other.contains(ip)) other.add(ip);
+                        }
                     }
                 }
             }
         } catch (Throwable ignored) {}
+        List<String> out = new ArrayList<>(lan.size() + other.size());
+        out.addAll(lan);
+        for (String ip : other) if (!out.contains(ip)) out.add(ip);
         cachedIpv4s = Collections.unmodifiableList(out);
         cachedIpv4Ms = now;
         return cachedIpv4s;
@@ -1041,7 +1100,7 @@ final class OverrideService {
                 probeDirectHostsNow();
                 if (appCtx != null && !KEYS_BY_TAG.isEmpty()) {
                     String firstTag;
-                    synchronized (LOCK) { firstTag = KEYS_BY_TAG.keySet().iterator().next(); }
+                    synchronized (LOCK) { firstTag = primaryBleTagLocked(); }
                     BleOverride.emitWakeBurst(appCtx, firstTag, deviceId, detectFormFactor(appCtx));
                     scanBleForPeers(appCtx);
                 }
@@ -1106,6 +1165,8 @@ final class OverrideService {
                                 synchronized (LOCK) { appendTrackSummary(body, lastSnapshot); }
                                 String env = encryptEnvelope(dk, body);
                                 try (Socket s = new Socket()) {
+                                    android.net.Network wifiNet = isPrivateLanIpv4(host) ? findWifiNetwork(appCtx) : null;
+                                    if (wifiNet != null) { try { wifiNet.bindSocket(s); } catch (Throwable ignored) {} }
                                     s.connect(new InetSocketAddress(host, tPort), 1200);
                                     s.setSoTimeout(2000);
                                     writeFrame(s.getOutputStream(), env);
@@ -1180,6 +1241,7 @@ final class OverrideService {
         try {
             InetAddress mcast = InetAddress.getByName(MULTICAST_ADDR);
             InetAddress bcast = InetAddress.getByName("255.255.255.255");
+            android.net.Network wifiNet = findWifiNetwork(appCtx);
             Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
             while (nis != null && nis.hasMoreElements()) {
                 NetworkInterface ni = nis.nextElement();
@@ -1187,9 +1249,12 @@ final class OverrideService {
                 for (InterfaceAddress ia : ni.getInterfaceAddresses()) {
                     InetAddress addr = ia.getAddress();
                     if (!(addr instanceof java.net.Inet4Address)) continue;
-                    // Bind TX socket to each physical/virtual interface so active VPN default routes don't capture LAN multicast
+                    // Bind TX socket to physical Wi-Fi network (bypasses external VPN tun0) + interface IP
                     try (DatagramSocket tx = new DatagramSocket(new InetSocketAddress(addr, 0))) {
                         tx.setBroadcast(true);
+                        if (wifiNet != null && isPrivateLanIpv4(addr.getHostAddress())) {
+                            try { wifiNet.bindSocket(tx); } catch (Throwable ignored) {}
+                        }
                         InetAddress bc = ia.getBroadcast();
                         if (bc != null) {
                             try { tx.send(new DatagramPacket(bytes, bytes.length, bc, DISCOVERY_PORT)); } catch (Throwable ignored) {}
@@ -1201,12 +1266,15 @@ final class OverrideService {
             }
             List<String> direct = collectDirectProbeHosts();
             if (!direct.isEmpty()) {
-                try (DatagramSocket utx = new DatagramSocket()) {
-                    for (String rawH : direct) {
-                        String host = rawH.contains(":") ? rawH.substring(0, rawH.lastIndexOf(':')) : rawH;
-                        try { utx.send(new DatagramPacket(bytes, bytes.length, InetAddress.getByName(host), DISCOVERY_PORT)); } catch (Throwable ignored) {}
-                    }
-                } catch (Throwable ignored) {}
+                for (String rawH : direct) {
+                    String host = rawH.contains(":") ? rawH.substring(0, rawH.lastIndexOf(':')) : rawH;
+                    try (DatagramSocket utx = new DatagramSocket()) {
+                        if (wifiNet != null && isPrivateLanIpv4(host)) {
+                            try { wifiNet.bindSocket(utx); } catch (Throwable ignored) {}
+                        }
+                        utx.send(new DatagramPacket(bytes, bytes.length, InetAddress.getByName(host), DISCOVERY_PORT));
+                    } catch (Throwable ignored) {}
+                }
             }
         } catch (Throwable ignored) {}
     }
@@ -1246,7 +1314,14 @@ final class OverrideService {
             if (!existing.online || !resolvedName.equals(existing.name) || !primaryHost.equals(existing.host) || pPort != existing.port) {
                 persist = true;
             }
+            // Preserve account-specific (sp:/ytm:) tag over prism:shared so A1B7 & A1C1 peers stay 100% compatible
+            String effectiveTag = matchTag;
+            if (isSharedKeyTagLocked(matchTag) && existing.acctTag != null && !existing.acctTag.isEmpty()
+                    && KEYS_BY_TAG.containsKey(existing.acctTag) && !isSharedKeyTagLocked(existing.acctTag)) {
+                effectiveTag = existing.acctTag;
+            }
             if (!existing.online || !resolvedName.equals(existing.name) || !primaryHost.equals(existing.host) || pPort != existing.port
+                    || !effectiveTag.equals(existing.acctTag)
                     || !src.equals(existing.source) || pl != existing.playing
                     || streamable != existing.streamable
                     || !tid.equals(existing.trackId) || !tArt.equals(existing.trackArt)
@@ -1257,7 +1332,7 @@ final class OverrideService {
             if (ff != null && !ff.isEmpty()) existing.formFactor = ff;
             existing.host = primaryHost;
             existing.port = pPort;
-            existing.acctTag = matchTag;
+            existing.acctTag = effectiveTag;
             existing.source = src;
             existing.playing = pl;
             existing.streamable = streamable;
@@ -1269,7 +1344,6 @@ final class OverrideService {
             existing.durMs = durMs;
             existing.version = ver;
             existing.lastSeenMs = System.currentTimeMillis();
-            if (!primaryHost.isEmpty() && !existing.hosts.contains(primaryHost)) { existing.hosts.add(0, primaryHost); persist = true; }
             if (primaryHost != null && !primaryHost.isEmpty()) {
                 if (!existing.hosts.contains(primaryHost)) {
                     existing.hosts.add(0, primaryHost);
@@ -1537,6 +1611,7 @@ final class OverrideService {
     private static Link race(List<InetSocketAddress> candidates) {
         final java.util.concurrent.LinkedBlockingQueue<Object> results = new java.util.concurrent.LinkedBlockingQueue<>();
         final java.util.concurrent.atomic.AtomicBoolean decided = new java.util.concurrent.atomic.AtomicBoolean();
+        final android.net.Network wifiNet = findWifiNetwork(appCtx);
         for (int i = 0; i < candidates.size(); i++) {
             final InetSocketAddress at = candidates.get(i);
             final long delay = i == 0 ? 0L : 220L;
@@ -1545,6 +1620,9 @@ final class OverrideService {
                 try {
                     if (delay > 0) Thread.sleep(delay);
                     if (decided.get()) throw new IllegalStateException();
+                    if (wifiNet != null && isPrivateLanIpv4(at.getHostString())) {
+                        try { wifiNet.bindSocket(s); } catch (Throwable ignored) {}
+                    }
                     s.connect(new InetSocketAddress(at.getHostString(), at.getPort()), 2600);
                     if (decided.compareAndSet(false, true)) {
                         results.add(new Link(s, at.getHostString()));
@@ -1585,7 +1663,10 @@ final class OverrideService {
                             }
                         }
                     }
-                    if (dk == null && !KEYS_BY_TAG.isEmpty()) dk = KEYS_BY_TAG.values().iterator().next();
+                    if (dk == null && !KEYS_BY_TAG.isEmpty()) {
+                        String pref = primaryBleTagLocked();
+                        dk = pref.isEmpty() ? KEYS_BY_TAG.values().iterator().next() : KEYS_BY_TAG.get(pref);
+                    }
                     if (dk == null) throw new IllegalStateException("Key mismatch");
                 }
                 JSONObject body = new JSONObject(payload.toString());

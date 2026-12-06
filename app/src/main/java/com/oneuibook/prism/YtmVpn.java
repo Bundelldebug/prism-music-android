@@ -391,18 +391,31 @@ final class YtmVpn {
     // ---------------------------------------------------------------- Region & Korea IP Detection
     static boolean isExternalVpnActive(Context c) {
         Context ctx = c != null ? c : YouTubeMusic.app;
-        if (ctx == null) return false;
+        if (ctx != null) {
+            try {
+                ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm != null) {
+                    Network active = cm.getActiveNetwork();
+                    if (active != null) {
+                        NetworkCapabilities nc = cm.getNetworkCapabilities(active);
+                        if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+                    }
+                    for (Network n : cm.getAllNetworks()) {
+                        NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                        if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
         try {
-            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (cm == null) return false;
-            Network active = cm.getActiveNetwork();
-            if (active != null) {
-                NetworkCapabilities nc = cm.getNetworkCapabilities(active);
-                if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
-            }
-            for (Network n : cm.getAllNetworks()) {
-                NetworkCapabilities nc = cm.getNetworkCapabilities(n);
-                if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+            java.util.Enumeration<java.net.NetworkInterface> nis = java.net.NetworkInterface.getNetworkInterfaces();
+            while (nis != null && nis.hasMoreElements()) {
+                java.net.NetworkInterface ni = nis.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                String nm = ni.getName() == null ? "" : ni.getName().toLowerCase(Locale.US);
+                if (nm.startsWith("tun") || nm.startsWith("wg") || nm.startsWith("ppp") || nm.startsWith("ipsec") || nm.startsWith("utun")) {
+                    if (ni.getInetAddresses().hasMoreElements()) return true;
+                }
             }
         } catch (Throwable ignored) {}
         return false;
@@ -418,11 +431,15 @@ final class YtmVpn {
             if (cb != null) Spotify.MAIN.post(() -> cb.accept(ri));
             return;
         }
+        boolean liveExt = isExternalVpnActive(c);
         RegionInfo cur = cachedRegion;
         long now = SystemClock.elapsedRealtime();
-        if (!force && cur != null && (now - cur.checkedAtMs) < 300_000L && !cur.country.isEmpty()) {
+        if (!force && cur != null && cur.externalVpn == liveExt && (now - cur.checkedAtMs) < 300_000L && !cur.country.isEmpty()) {
             if (cb != null) Spotify.MAIN.post(() -> cb.accept(cur));
             return;
+        }
+        if (cur != null && cur.externalVpn != liveExt) {
+            cachedRegion = null;
         }
         final Context app = c != null ? c.getApplicationContext() : YouTubeMusic.app;
         NET.execute(() -> {
@@ -551,9 +568,14 @@ final class YtmVpn {
      * (either an explicit YouTube geo/Premium message OR confirmed KR egress IP without an active VPN).
      */
     static boolean isKoreaIpRestriction(Context c, String errorReason) {
-        if (isKoreaIpBlockedMessage(errorReason)) return true;
+        boolean liveExt = isExternalVpnActive(c);
         RegionInfo ri = cachedRegionInfo();
-        if (ri != null && ri.isKorea() && !ri.builtInVpn && !ri.externalVpn) {
+        if (liveExt && (ri == null || !ri.isKorea())) {
+            // External VPN is active and egress IP is not confirmed KR: avoid false-positive KR prompt
+            return false;
+        }
+        if (isKoreaIpBlockedMessage(errorReason)) return true;
+        if (ri != null && ri.isKorea() && !ri.builtInVpn && !liveExt && !ri.externalVpn) {
             return true;
         }
         return false;
@@ -564,12 +586,13 @@ final class YtmVpn {
      * with {@code true} ONLY if a Korea IP / regional restriction is confirmed.
      */
     static void diagnosePlaybackFailure(Context c, String reason, Consumer<Boolean> onResult) {
-        if (isKoreaIpBlockedMessage(reason)) {
+        boolean liveExt = isExternalVpnActive(c);
+        if (!liveExt && isKoreaIpBlockedMessage(reason)) {
             if (onResult != null) Spotify.MAIN.post(() -> onResult.accept(true));
             return;
         }
-        checkEgressRegion(c, false, ri -> {
-            boolean krBlocked = ri != null && ri.isKorea() && !ri.builtInVpn && !ri.externalVpn;
+        checkEgressRegion(c, liveExt, ri -> {
+            boolean krBlocked = ri != null && ri.isKorea() && !ri.builtInVpn && (!isExternalVpnActive(c) || isKoreaIpBlockedMessage(reason));
             if (onResult != null) onResult.accept(krBlocked);
         });
     }
@@ -716,74 +739,109 @@ final class YtmVpn {
                 }
             }
         }
-        // 2) Fetch live HTTPS-CONNECT capable US/JP public relay candidates
+        // 2) Fetch live HTTPS-CONNECT / SOCKS5 capable US/JP public relay candidates
         List<RelayNode> cands = fetchPublicCandidates(wantCountry);
         if (cands.isEmpty()) return null;
 
+        int maxProbe = Math.min(24, cands.size());
+        ExecutorService probePool = Executors.newFixedThreadPool(Math.min(12, maxProbe));
         List<Future<RelayNode>> futs = new ArrayList<>();
-        int maxProbe = Math.min(10, cands.size());
-        for (int i = 0; i < maxProbe; i++) {
-            final RelayNode cand = cands.get(i);
-            futs.add(NET.submit(() -> verifyRelay(cand, wantCountry, false)));
+        try {
+            for (int i = 0; i < maxProbe; i++) {
+                final RelayNode cand = cands.get(i);
+                futs.add(probePool.submit(() -> verifyRelay(cand, wantCountry, false)));
+            }
+            List<RelayNode> okList = new ArrayList<>();
+            long deadline = SystemClock.elapsedRealtime() + 8500L;
+            for (Future<RelayNode> f : futs) {
+                try {
+                    long rem = Math.max(250L, deadline - SystemClock.elapsedRealtime());
+                    RelayNode r = f.get(rem, TimeUnit.MILLISECONDS);
+                    if (r != null) okList.add(r);
+                } catch (Exception ignored) {}
+            }
+            if (okList.isEmpty()) return null;
+            okList.sort((a, b) -> Long.compare(a.latencyMs, b.latencyMs));
+            backupRelays.clear();
+            backupRelays.addAll(okList);
+            return okList.get(0);
+        } finally {
+            probePool.shutdownNow();
         }
-        List<RelayNode> okList = new ArrayList<>();
-        for (Future<RelayNode> f : futs) {
-            try {
-                RelayNode r = f.get(6, TimeUnit.SECONDS);
-                if (r != null) okList.add(r);
-            } catch (Exception ignored) {}
+    }
+
+    private static void addLinesAsRelays(String body, String cc, java.net.Proxy.Type type, java.util.Set<String> seen, List<RelayNode> out, int cap) {
+        if (body == null) return;
+        String prefix = type == java.net.Proxy.Type.SOCKS ? "socks5://" : "http://";
+        for (String line : body.split("\\r?\\n")) {
+            String t = line.trim();
+            if (t.isEmpty() || !t.contains(":")) continue;
+            String key = prefix + t;
+            if (!seen.add(key)) continue;
+            RelayNode n = parseProxySpec(key, cc);
+            if (n != null) out.add(n);
+            if (out.size() >= cap) break;
         }
-        if (okList.isEmpty()) return null;
-        okList.sort((a, b) -> Long.compare(a.latencyMs, b.latencyMs));
-        backupRelays.clear();
-        backupRelays.addAll(okList);
-        return okList.get(0);
     }
 
     private static List<RelayNode> fetchPublicCandidates(String cc) {
         List<RelayNode> out = new ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
-        // Source 1: ProxyScrape v2 HTTPS-CONNECT capable nodes filtered strictly by country (US / JP)
+        // Source 1: ProxyScrape SOCKS5 (especially reliable for JP where HTTPS-only HTTP proxies are sparse)
         try {
-            String u1 = "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=4000&country="
-                    + cc + "&ssl=yes&anonymity=all";
-            String body = httpGetViaRelay(u1, null, 5000);
-            if (body != null) {
-                for (String line : body.split("\\r?\\n")) {
-                    String t = line.trim();
-                    if (t.isEmpty() || !seen.add(t)) continue;
-                    RelayNode n = parseProxySpec(t, cc);
-                    if (n != null) out.add(n);
-                    if (out.size() >= 12) break;
-                }
-            }
+            String uSocks = "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=socks5&timeout=6000&country=" + cc;
+            addLinesAsRelays(httpGetViaRelay(uSocks, null, 5000), cc, java.net.Proxy.Type.SOCKS, seen, out, 14);
         } catch (Exception ignored) {}
-        // Source 2: GeoNode open proxy API (HTTP & SOCKS5 in US / JP)
-        if (out.size() < 6) {
+        // Source 2: ProxyScrape v2 HTTPS-CONNECT capable HTTP nodes filtered strictly by country (US / JP)
+        try {
+            String u1 = "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=6000&country="
+                    + cc + "&ssl=yes&anonymity=all";
+            addLinesAsRelays(httpGetViaRelay(u1, null, 5000), cc, java.net.Proxy.Type.HTTP, seen, out, 22);
+        } catch (Exception ignored) {}
+        // Source 3: ProxyScrape HTTP general fallback if sparse (TLS CONNECT verified in verifyRelay)
+        if (out.size() < 12) {
             try {
-                String u2 = "https://proxylist.geonode.com/api/proxy-list?limit=15&page=1&sort_by=lastChecked&sort_type=desc&country="
-                        + cc + "&protocols=http,socks5";
+                String u1b = "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=6000&country=" + cc;
+                addLinesAsRelays(httpGetViaRelay(u1b, null, 5000), cc, java.net.Proxy.Type.HTTP, seen, out, 24);
+            } catch (Exception ignored) {}
+        }
+        // Source 4: GeoNode open proxy API (SOCKS5 & HTTP in US / JP)
+        if (out.size() < 20) {
+            try {
+                String u2 = "https://proxylist.geonode.com/api/proxy-list?limit=30&page=1&sort_by=lastChecked&sort_type=desc&country="
+                        + cc + "&protocols=socks5,http";
                 String body = httpGetViaRelay(u2, null, 5000);
                 if (body != null && body.startsWith("{")) {
                     JSONArray data = new JSONObject(body).optJSONArray("data");
                     if (data != null) {
-                        for (int i = 0; i < data.length() && out.size() < 16; i++) {
+                        for (int i = 0; i < data.length() && out.size() < 28; i++) {
                             JSONObject o = data.optJSONObject(i);
                             if (o == null) continue;
                             String ip = o.optString("ip", "").trim();
                             int port = o.optInt("port", 0);
                             if (ip.isEmpty() || port <= 0) continue;
-                            String key = ip + ":" + port;
-                            if (!seen.add(key)) continue;
                             JSONArray protos = o.optJSONArray("protocols");
                             java.net.Proxy.Type ptype = java.net.Proxy.Type.HTTP;
                             if (protos != null && protos.length() > 0 && "socks5".equalsIgnoreCase(protos.optString(0))) {
                                 ptype = java.net.Proxy.Type.SOCKS;
                             }
+                            String key = (ptype == java.net.Proxy.Type.SOCKS ? "socks5://" : "http://") + ip + ":" + port;
+                            if (!seen.add(key)) continue;
                             out.add(new RelayNode(ip, port, ptype, "", "", cc, 0L, ""));
                         }
                     }
                 }
+            } catch (Exception ignored) {}
+        }
+        // Source 5: proxy-list.download SOCKS5/HTTPS fallback
+        if (out.size() < 24) {
+            try {
+                addLinesAsRelays(httpGetViaRelay("https://www.proxy-list.download/api/v1/get?type=socks5&country=" + cc, null, 4500),
+                        cc, java.net.Proxy.Type.SOCKS, seen, out, 30);
+            } catch (Exception ignored) {}
+            try {
+                addLinesAsRelays(httpGetViaRelay("https://www.proxy-list.download/api/v1/get?type=https&country=" + cc, null, 4500),
+                        cc, java.net.Proxy.Type.HTTP, seen, out, 34);
             } catch (Exception ignored) {}
         }
         return out;
@@ -793,25 +851,37 @@ final class YtmVpn {
     private static RelayNode verifyRelay(RelayNode cand, String wantCountry, boolean allowAnyNonKr) {
         long t0 = SystemClock.elapsedRealtime();
         try {
-            // 1) Confirm TLS CONNECT + real exit country
-            String geoBody = httpGetViaRelay("https://api.country.is/", cand, 4000);
-            if (geoBody == null || !geoBody.startsWith("{")) return null;
-            JSONObject geo = new JSONObject(geoBody);
-            String cc = geo.optString("country", "").trim().toUpperCase(Locale.US);
-            String ip = geo.optString("ip", "").trim();
+            // 1) Confirm TLS CONNECT + real exit country (with ipwho.is fallback if api.country.is rate-limits)
+            String cc = "", ip = "";
+            try {
+                String geoBody = httpGetViaRelay("https://api.country.is/", cand, 4000);
+                if (geoBody != null && geoBody.startsWith("{")) {
+                    JSONObject geo = new JSONObject(geoBody);
+                    cc = geo.optString("country", "").trim().toUpperCase(Locale.US);
+                    ip = geo.optString("ip", "").trim();
+                }
+            } catch (Exception ignored) {}
+            if (cc.isEmpty()) {
+                String geoBody2 = httpGetViaRelay("https://ipwho.is/", cand, 4000);
+                if (geoBody2 != null && geoBody2.startsWith("{")) {
+                    JSONObject geo2 = new JSONObject(geoBody2);
+                    cc = geo2.optString("country_code", "").trim().toUpperCase(Locale.US);
+                    ip = geo2.optString("ip", "").trim();
+                }
+            }
             if (cc.isEmpty() || "KR".equals(cc)) return null;
             if (!allowAnyNonKr && !wantCountry.equals(cc)) return null;
 
             // 2) Confirm music.youtube.com is reachable through this relay
             HttpURLConnection yt = (HttpURLConnection) new URL("https://music.youtube.com/generate_204").openConnection(cand.toJavaProxy());
             yt.setInstanceFollowRedirects(false);
-            yt.setConnectTimeout(4000);
-            yt.setReadTimeout(4000);
+            yt.setConnectTimeout(4500);
+            yt.setReadTimeout(4500);
             String auth = cand.basicAuthHeader();
             if (auth != null && cand.type == java.net.Proxy.Type.HTTP) yt.setRequestProperty("Proxy-Authorization", auth);
             int code;
             try { code = yt.getResponseCode(); } finally { yt.disconnect(); }
-            if (code != 204 && code != 200) return null;
+            if (code != 204 && code != 200 && code != 301 && code != 302) return null;
             long ms = Math.max(1L, SystemClock.elapsedRealtime() - t0);
             return new RelayNode(cand.host, cand.port, cand.type, cand.user, cand.pass, cc, ms, ip);
         } catch (Exception e) {

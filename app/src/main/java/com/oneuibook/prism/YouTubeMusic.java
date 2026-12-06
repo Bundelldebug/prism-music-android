@@ -1843,7 +1843,7 @@ final class YouTubeMusic {
             + "    navigator.mediaSession.playbackState='none';"
             + "  }}catch(e){}"
             + "}"
-            + "function getP(){return document.getElementById('movie_player');}"
+            + "function getP(){return document.getElementById('movie_player')||document.querySelector('.html5-video-player');}"
             + "function getV(){return document.querySelector('video.html5-main-video')||document.querySelector('video');}"
             + "function isAd(p){"
             + "  if(p&&(p.classList.contains('ad-showing')||p.classList.contains('ad-interrupting')))return true;"
@@ -2523,7 +2523,7 @@ final class YouTubeMusic {
             Player.toast(R.string.playback_failed);
             return;
         }
-        final String watchUrl = "https://m.youtube.com/watch?v=" + vid;
+        final String watchUrl = "https://music.youtube.com/watch?v=" + vid;
         final boolean ab = adBlockEnabled(app);
         if (webPageReady) {
             web.evaluateJavascript(
