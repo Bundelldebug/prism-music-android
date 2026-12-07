@@ -1985,6 +1985,7 @@ final class YouTubeMusic {
             + "  try{if(!adMuted&&p&&p.unMute)p.unMute();if(!adMuted&&p&&p.setVolume)p.setVolume(window.__prismVol);if(p&&p.playVideo)p.playVideo();}catch(e){}"
             + "  try{if(v){if(!adMuted)v.muted=false;v.play().catch(function(){});}}catch(e){}"
             + "  if(window.__prismAc)try{window.__prismAc.resume();}catch(e){}"
+            + "  if(window.__prismSchedule)window.__prismSchedule(80);"
             + "};"
             + "window.__prismPause=function(){"
             + "  window.__prismWantPlay=false;window.__prismNudgeLeft=0;"
@@ -2011,8 +2012,8 @@ final class YouTubeMusic {
             + "  if(!v||v.__prismEvents)return;"
             + "  v.__prismEvents=true;"
             + "  var onEv=function(){enforceAdMute(getP(),v);};"
-            + "  v.addEventListener('play',onEv);"
-            + "  v.addEventListener('playing',onEv);"
+            + "  v.addEventListener('play',function(){onEv();if(window.__prismSchedule)window.__prismSchedule(80);});"
+            + "  v.addEventListener('playing',function(){onEv();if(window.__prismSchedule)window.__prismSchedule(80);});"
             + "  v.addEventListener('volumechange',onEv);"
             + "  v.addEventListener('loadedmetadata',onEv);"
             + "  v.addEventListener('durationchange',onEv);"
@@ -2028,14 +2029,12 @@ final class YouTubeMusic {
             + "    new MutationObserver(function(){"
             + "      if(!window.__prismAdBlock)return;"
             + "      var v=getV();if(v)hookVideo(v);"
+            + "      if(!window.__prismWantPlay&&(!v||v.paused))return;"
             + "      enforceAdMute(getP(),v);"
             + "    }).observe(document.documentElement,{attributes:true,attributeFilter:['class'],childList:true,subtree:true});"
             + "  }"
             + "}catch(e){}"
             + "function tick(){"
-            // paused with nothing asked of the page: look every 2s instead of every 500ms
-            + "  if(!window.__prismWantPlay){var iv=document.querySelector('video');"
-            + "    if((!iv||iv.paused)&&((window.__prismIdle=(window.__prismIdle|0)+1)%4)!==0)return;}"
             + "  suppressMS();"
             + "  var p=getP(),v=getV();"
             + "  hookVideo(v);"
@@ -2138,8 +2137,18 @@ final class YouTubeMusic {
             + "  try{PrismYtm.onState(__prismN,window.__prismGen,playing,Math.round(ct*1000),Math.round(dur*1000),ad,adRem,canSkip);}catch(e){}"
             + "}"
             + "enforceAdMute(getP(),getV());"
-            + "setInterval(tick,500);"
+            + "var __prismTid=0;"
+            + "function scheduleTick(ms){"
+            + "  if(__prismTid){clearTimeout(__prismTid);__prismTid=0;}"
+            + "  if(typeof ms!=='number'){"
+            + "    var v=getV();var active=window.__prismWantPlay||(v&&!v.paused&&!v.ended);"
+            + "    ms=active?(window.__prismBg?1500:500):4000;"
+            + "  }"
+            + "  __prismTid=setTimeout(function(){__prismTid=0;tick();scheduleTick();},ms);"
+            + "}"
+            + "window.__prismSchedule=scheduleTick;"
             + "tick();"
+            + "scheduleTick();"
             + "})();";
 
     static String bridgeJsForTest() { return BRIDGE_JS; }
@@ -2154,6 +2163,16 @@ final class YouTubeMusic {
             }
         }
         return sb.toString();
+    }
+
+    static void setBackground(boolean bg) {
+        if (web != null) {
+            try {
+                web.evaluateJavascript("window.__prismBg=" + (bg ? "true" : "false") + ";", null);
+                if (bg && !wantPlaying) web.onPause();
+                else if (!bg) { web.onResume(); web.resumeTimers(); }
+            } catch (Throwable ignored) {}
+        }
     }
 
     static void wakeForBackground() {

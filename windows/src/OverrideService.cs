@@ -773,6 +773,20 @@ namespace PrismPC
             return false;
         }
 
+        static volatile bool UiForeground = true;
+        static long lastTaskbarWriteMs;
+        static string lastTaskbarSig = "";
+
+        public static void SetUiForeground(bool fg)
+        {
+            bool woke = fg && !UiForeground;
+            UiForeground = fg;
+            if (woke && running && beaconTimer != null)
+            {
+                try { beaconTimer.Change(100, Timeout.Infinite); } catch { }
+            }
+        }
+
         /// <summary>Atomically writes %LOCALAPPDATA%\Prism\override-state.json (schema 1) for One TaskBar.</summary>
         public static void WriteTaskbarState()
         {
@@ -822,12 +836,16 @@ namespace PrismPC
                     });
                 }
 
+                string sig = selfId + "|" + selfName + "|" + Json.Stringify(peersOut);
+                long nowMs = NowMs();
+                if (sig == lastTaskbarSig && (!activePlaying || nowMs - lastTaskbarWriteMs < 15000L)) return;
+
                 string exePath = "";
                 try { exePath = System.Windows.Forms.Application.ExecutablePath ?? ""; } catch { }
                 Dictionary<string, object> doc = new Dictionary<string, object>
                 {
                     { "schema", 1 },
-                    { "updatedMs", NowMs() },
+                    { "updatedMs", nowMs },
                     { "program", exePath },
                     { "self", new Dictionary<string, object> { { "id", selfId }, { "name", selfName } } },
                     { "peers", peersOut }
@@ -844,6 +862,8 @@ namespace PrismPC
                 {
                     try { if (File.Exists(dst)) File.Delete(dst); File.Move(tmp, dst); } catch { }
                 }
+                lastTaskbarSig = sig;
+                lastTaskbarWriteMs = nowMs;
             }
             catch { }
         }
@@ -934,7 +954,9 @@ namespace PrismPC
                     ProbeDirectHostsIfDue();
                     GetPeers(); // prunes expired peers
                     WriteTaskbarState();
-                }, null, 250, 3500);
+                    int nextMs = (UiForeground || activePlaying) ? 5000 : 15000;
+                    try { if (running && beaconTimer != null) beaconTimer.Change(nextMs, Timeout.Infinite); } catch { }
+                }, null, 250, Timeout.Infinite);
                 WriteTaskbarState();
                 BleOverride.StartWatcher(delegate(string tagHex, ulong bleAddr)
                 {
@@ -1216,7 +1238,8 @@ namespace PrismPC
         static void ProbeDirectHostsIfDue()
         {
             long now = NowMs();
-            if (now - lastDirectProbeMs < 5500) return;
+            long interval = (UiForeground || activePlaying) ? 15000L : 60000L;
+            if (now - lastDirectProbeMs < interval) return;
             ThreadPool.QueueUserWorkItem(delegate { ProbeDirectHostsNow(); });
         }
 

@@ -677,7 +677,10 @@ final class OverrideService {
         long now = System.currentTimeMillis();
         if (running && (stateChanged || now - lastSnapshotBeaconMs > 5000L)) {
             lastSnapshotBeaconMs = now;
-            OVERRIDE_IO.execute(OverrideService::sendBeacon);
+            OVERRIDE_IO.execute(() -> {
+                sendBeacon();
+                if (stateChanged) scheduleNextTick(nextTickDelayMs());
+            });
         }
     }
 
@@ -930,11 +933,8 @@ final class OverrideService {
         } catch (Throwable ignored) {}
 
         scheduler = SCHED;
-        SCHED.scheduleWithFixedDelay(() -> {
-            if (!running) return;
-            powerAwareTick();
-            getPeers();
-        }, 400, 6000, TimeUnit.MILLISECONDS);
+        registerScreenOnReceiver(c);
+        scheduleNextTick(400L);
         try {
             String firstTag;
             synchronized (LOCK) { firstTag = primaryBleTagLocked(); }
@@ -958,6 +958,62 @@ final class OverrideService {
      * hosts are spaced out; with the screen off the Wi-Fi multicast filter is let go as well. The TCP server and BLE
      * wake stay up, so an Override sent to this phone arrives just as fast.
      */
+    private static android.content.BroadcastReceiver screenOnRx;
+    private static java.util.concurrent.ScheduledFuture<?> tickFuture;
+    private static int tickGen;
+
+    private static void scheduleNextTick(long delayMs) {
+        if (!running) return;
+        final int gen;
+        synchronized (LOCK) {
+            if (tickFuture != null) { tickFuture.cancel(false); tickFuture = null; }
+            gen = ++tickGen;
+        }
+        tickFuture = SCHED.schedule(() -> {
+            if (!running) return;
+            synchronized (LOCK) { if (gen != tickGen) return; }
+            powerAwareTick();
+            getPeers();
+            if (running) scheduleNextTick(nextTickDelayMs());
+        }, Math.max(0L, delayMs), TimeUnit.MILLISECONDS);
+    }
+
+    private static long nextTickDelayMs() {
+        Context c = appCtx;
+        boolean foreground = MainActivity.isForeground, screenOn = true;
+        try {
+            android.os.PowerManager pm = c == null ? null : (android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) screenOn = pm.isInteractive();
+        } catch (Throwable ignored) {}
+        if (foreground && screenOn) return 6000L;
+        if (screenOn) return BEACON_BACKGROUND_MS;
+        return activePlaying ? BEACON_SCREEN_OFF_MS : 120_000L;
+    }
+
+    private static void registerScreenOnReceiver(Context c) {
+        if (c == null || screenOnRx != null) return;
+        try {
+            screenOnRx = new android.content.BroadcastReceiver() {
+                @Override public void onReceive(Context ctx, Intent intent) {
+                    if (!running) return;
+                    OVERRIDE_IO.execute(() -> {
+                        powerAwareTick();
+                        scheduleNextTick(nextTickDelayMs());
+                    });
+                }
+            };
+            android.content.IntentFilter f = new android.content.IntentFilter(Intent.ACTION_SCREEN_ON);
+            if (Build.VERSION.SDK_INT >= 33) c.getApplicationContext().registerReceiver(screenOnRx, f, Context.RECEIVER_NOT_EXPORTED);
+            else c.getApplicationContext().registerReceiver(screenOnRx, f);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void unregisterScreenOnReceiver(Context c) {
+        if (c == null || screenOnRx == null) return;
+        try { c.getApplicationContext().unregisterReceiver(screenOnRx); } catch (Throwable ignored) {}
+        screenOnRx = null;
+    }
+
     private static void powerAwareTick() {
         Context c = appCtx;
         boolean foreground = MainActivity.isForeground, screenOn = true;
@@ -966,6 +1022,8 @@ final class OverrideService {
             if (pm != null) screenOn = pm.isInteractive();
         } catch (Throwable ignored) {}
         holdMulticast(screenOn);
+        // Screen off and nothing playing: TCP server + BLE passive wake stay listening with zero periodic wakeups.
+        if (!foreground && !screenOn && !activePlaying) return;
         long now = android.os.SystemClock.elapsedRealtime();
         long spacing = beaconSpacing(foreground && screenOn, screenOn);
         if (spacing > 0 && now - lastBeaconTickMs < spacing - 500L) return;
@@ -1003,7 +1061,10 @@ final class OverrideService {
     static void stop() {
         running = false;
         BleOverride.stop();
+        unregisterScreenOnReceiver(appCtx);
         synchronized (LOCK) {
+            tickGen++;
+            if (tickFuture != null) { tickFuture.cancel(false); tickFuture = null; }
             scheduler = null;
             try { if (tcpServer != null) tcpServer.close(); } catch (Throwable ignored) {}
             tcpServer = null;

@@ -197,6 +197,11 @@
     window.Bridge.on('override.pullRequest', handlePullRequest);
     window.Bridge.on('override.pullById', handlePullById);
     window.Bridge.on('window.hidden', stopAndClearMediaSession);
+    window.Bridge.on('window.visibility', function (d) {
+      window.__prismWinHidden = !!(d && d.hidden);
+      if (document.body) document.body.classList.toggle('win-hidden', window.__prismWinHidden);
+      syncLoops();
+    });
 
     syncOverrideConfig();
     syncVolumeUI();
@@ -2084,7 +2089,7 @@
 
   function tickNp(now) {
     rafId = 0;
-    if (!npOpen || document.hidden) return;
+    if (!npOpen || document.hidden || window.__prismWinHidden) return;
     advancePlaybackClock(now);
     var fading = coverFadeStart && (now - coverFadeStart) < 580;
     var activeCanvas = playing || waveDragging || seekHover || fading;
@@ -2099,7 +2104,7 @@
       updateLyricsHighlight(posMs);
       pausedSettled = !activeCanvas && !prevBlurredCoverCanvas;
     }
-    if (npOpen && !document.hidden && (playing || waveDragging || seekHover || fading || !pausedSettled)) {
+    if (npOpen && !document.hidden && !window.__prismWinHidden && (playing || waveDragging || seekHover || fading || !pausedSettled)) {
       rafId = requestAnimationFrame(tickNp);
     }
   }
@@ -2107,14 +2112,14 @@
   function syncLoops() {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     if (miniTimerId) { clearInterval(miniTimerId); miniTimerId = 0; }
-    if (document.hidden) return;
+    if (document.hidden || window.__prismWinHidden) return;
     if (npOpen) {
       pausedSettled = false;
       rafId = requestAnimationFrame(tickNp);
     } else if (playing) {
       syncTimeDisplays(false);
       miniTimerId = setInterval(function () {
-        if (document.hidden || npOpen || !playing) return;
+        if (document.hidden || window.__prismWinHidden || npOpen || !playing) return;
         advancePlaybackClock(performance.now());
         syncTimeDisplays(false);
       }, 500);

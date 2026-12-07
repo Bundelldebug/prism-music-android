@@ -64,6 +64,15 @@ final class SpotifyWeb {
         }
     }
 
+    static void setBackground(boolean bg) {
+        if (web != null) {
+            try {
+                if (bg && !Player.playing) web.onPause();
+                else if (!bg) { web.onResume(); web.resumeTimers(); }
+            } catch (Throwable ignored) {}
+        }
+    }
+
     static void wakeForBackground() {
         preservePlayUntilMs = android.os.SystemClock.elapsedRealtime() + 15_000L;
         if (web != null) {

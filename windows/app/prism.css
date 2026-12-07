@@ -2406,3 +2406,4 @@ html[data-style="g"] .recap-card { transition: transform 0.35s cubic-bezier(0.22
 html[data-e="1"] .mc-btn.is-tap::after { border-color: var(--eb, #3186ff); }
 html[data-e="1"] .mc-btn.is-tap::before { display: none; }
 @media (prefers-reduced-motion: reduce) { .mc-btn.is-tap svg, .mc-btn.is-tap::after, .mc-btn.is-tap::before { animation: none !important; opacity: 1; border: none; box-shadow: none; } }
+body.win-hidden * { animation-play-state: paused !important; }

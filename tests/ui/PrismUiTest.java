@@ -2154,9 +2154,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1C5", MainActivity.VERSION);
-        assertEquals("9.5 A1C6", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1C6", MainActivity.VERSION));
+        assertEquals("9.5 A1C6", MainActivity.VERSION);
+        assertEquals("9.5 A1C7", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1C7", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2908,9 +2908,9 @@ public class PrismUiTest {
         MainActivity a = ctrl.get();
         idle(150);
 
-        // 1) Version bumped to 9.5 A1C5
-        assertEquals("9.5 A1C5", MainActivity.VERSION);
-        assertEquals("9.5 A1C5", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        // 1) Version bumped to 9.5 A1C6
+        assertEquals("9.5 A1C6", MainActivity.VERSION);
+        assertEquals("9.5 A1C6", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3096,8 +3096,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1C5", MainActivity.VERSION);
-        assertEquals("9.5 A1C6", Updater.nextVersion(MainActivity.VERSION));
+        assertEquals("9.5 A1C6", MainActivity.VERSION);
+        assertEquals("9.5 A1C7", Updater.nextVersion(MainActivity.VERSION));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -3721,6 +3721,17 @@ public class PrismUiTest {
         // 4) Override launch Intent token guard rejects missing/invalid tokens
         assertEquals(null, OverrideService.consumePendingOverrideForToken(null));
         assertEquals(null, OverrideService.consumePendingOverrideForToken("forged-external-token"));
+    }
+
+    @Test public void a1c6_backgroundBatteryOptimizations() {
+        String js = YouTubeMusic.bridgeJsForTest();
+        assertTrue("YTM bridge uses adaptive scheduler instead of fixed 500ms interval",
+                js.contains("window.__prismSchedule") && !js.contains("setInterval(tick,500)"));
+        assertTrue("YTM MutationObserver skips when paused",
+                js.contains("if(!window.__prismWantPlay&&(!v||v.paused))return;"));
+        assertEquals(0L, OverrideService.beaconSpacing(true, true));
+        assertEquals(OverrideService.BEACON_BACKGROUND_MS, OverrideService.beaconSpacing(false, true));
+        assertEquals(OverrideService.BEACON_SCREEN_OFF_MS, OverrideService.beaconSpacing(false, false));
     }
 
     private static android.content.res.Configuration koConfig(android.content.Context c) {

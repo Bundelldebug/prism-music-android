@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1C5";
+    static final String VERSION = "9.5 A1C6";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -336,6 +336,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         super.onResume();
         activeInstance = this;
         isForeground = true;
+        YouTubeMusic.setBackground(false);
+        SpotifyWeb.setBackground(false);
         Player.activity = this;
         Player.start(this);
         root.post(() -> {
@@ -425,6 +427,18 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             LocalMusic.PlaybackService.claimControl(getApplicationContext());
         }
         Player.stop();
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        YouTubeMusic.setBackground(true);
+        SpotifyWeb.setBackground(true);
+        if (!Player.playing) {
+            try {
+                if (YouTubeMusic.web != null) YouTubeMusic.web.pauseTimers();
+                else if (SpotifyWeb.web != null) SpotifyWeb.web.pauseTimers();
+            } catch (Throwable ignored) {}
+        }
     }
 
     @Override protected void onNewIntent(Intent intent) {

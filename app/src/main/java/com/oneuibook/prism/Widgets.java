@@ -356,7 +356,7 @@ final class Widgets {
         private boolean running;
         private final Runnable frame = new Runnable() {
             @Override public void run() {
-                if (!running || !activePlaying || !isAttachedToWindow()) { running = false; return; }
+                if (!running || !activePlaying || !isAttachedToWindow() || getWindowVisibility() != VISIBLE) { running = false; return; }
                 invalidate();
                 postDelayed(this, 33);
             }
@@ -369,7 +369,7 @@ final class Widgets {
 
         void syncPlaying(boolean playingNow) {
             activePlaying = playingNow;
-            if (playingNow && isAttachedToWindow() && getVisibility() == VISIBLE) {
+            if (playingNow && isAttachedToWindow() && getVisibility() == VISIBLE && getWindowVisibility() == VISIBLE) {
                 if (!running) {
                     running = true;
                     removeCallbacks(frame);

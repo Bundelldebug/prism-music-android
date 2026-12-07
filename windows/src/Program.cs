@@ -20,7 +20,7 @@ namespace PrismPC
     {
         public const string Id = "Prism";
         public const string Title = "프리즘";
-        public const string Version = "9.5 A1C5";
+        public const string Version = "9.5 A1C6";
         public const string Repo = "Bundelldebug/prism-music-android";
     }
 
@@ -387,7 +387,9 @@ namespace PrismPC
                 }
                 lastWinState = WindowState;
                 EmitEvent("window.state", new Dictionary<string, object> { { "maximized", WindowState == FormWindowState.Maximized } });
+                SyncWindowVisibility();
             };
+            VisibleChanged += delegate { SyncWindowVisibility(); };
             FormClosing += delegate(object s, FormClosingEventArgs e)
             {
                 SaveBounds();
@@ -581,6 +583,22 @@ namespace PrismPC
                 menu.Items.Add("끝내기", null, delegate { explicitExit = true; BeginInvoke((Action)delegate { Close(); }); });
                 trayIcon.ContextMenuStrip = menu;
                 trayIcon.DoubleClick += delegate { BeginInvoke((Action)delegate { BringToFrontWindow(true); }); };
+            }
+            catch { }
+        }
+
+        bool lastUiVisible = true;
+        void SyncWindowVisibility()
+        {
+            bool vis = Visible && WindowState != FormWindowState.Minimized;
+            OverrideService.SetUiForeground(vis);
+            if (vis == lastUiVisible) return;
+            lastUiVisible = vis;
+            try { EmitEvent("window.visibility", new Dictionary<string, object> { { "hidden", !vis } }); } catch { }
+            try
+            {
+                if (ytmWeb != null && ytmWeb.CoreWebView2 != null)
+                    ytmWeb.CoreWebView2.ExecuteScriptAsync("window.__pWinBg=" + (vis ? "false" : "true") + ";");
             }
             catch { }
         }
@@ -962,8 +980,8 @@ function hookV(v){
   if(!v || v.__pEvHooked) return;
   v.__pEvHooked = true;
   var onEv = function(){ enforceAdMute(getP(), v); };
-  v.addEventListener('play', onEv);
-  v.addEventListener('playing', onEv);
+  v.addEventListener('play', function(){ onEv(); if(window.__pSchedule) window.__pSchedule(60); });
+  v.addEventListener('playing', function(){ onEv(); if(window.__pSchedule) window.__pSchedule(60); });
   v.addEventListener('volumechange', onEv);
   v.addEventListener('loadedmetadata', onEv);
   v.addEventListener('durationchange', onEv);
@@ -976,6 +994,7 @@ function ensureObs(){
       if(!window.__pAdBlock) return;
       var v = getV();
       if(v) hookV(v);
+      if(!window.__pWant && (!v || v.paused)) return;
       enforceAdMute(getP(), v);
     });
     window.__pObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
@@ -1016,7 +1035,7 @@ window.__pSync = function(vid, seekSec, gen, want, adBlock){
       try { v.volume = window.__pVol; v.muted = (window.__pVol === 0); } catch(e){}
       if(seekSec > 0 && isFinite(v.duration) && v.duration > seekSec) { try{ v.currentTime = seekSec; window.__pSeek = 0; }catch(e){} }
     }
-    if(want) { try{ v.play().catch(function(){}); }catch(e){} }
+    if(want) { try{ v.play().catch(function(){}); }catch(e){} if(window.__pSchedule) window.__pSchedule(60); }
     else { try{ v.pause(); }catch(e){} }
   }
 };
@@ -1098,7 +1117,7 @@ function __applyYtmMeta(){
 }
 window.__setMeta = function(m){ window.__pLastMetaKey = ''; window.__pMeta = m; __applyYtmMeta(); };
 enforceAdMute(getP(), getV());
-setInterval(function(){
+function __pTick(){
   ensureObs();
   suppressMS();
   var p = getP(), v = getV();
@@ -1181,7 +1200,20 @@ setInterval(function(){
     type:'state', gen:window.__pGen, playing:isPl,
     posMs:posMs, durMs:durMs, adShowing:adShowing, adRemainSec:adRemain, adSkippable:adSkippable
   });
-}, 350);
+}
+var __pTid = 0;
+function __pSchedule(ms){
+  if(__pTid){ clearTimeout(__pTid); __pTid = 0; }
+  if(typeof ms !== 'number'){
+    var v = getV();
+    var active = window.__pWant || (v && !v.paused && !v.ended);
+    ms = active ? (window.__pWinBg ? 1200 : 400) : 3000;
+  }
+  __pTid = setTimeout(function(){ __pTid = 0; __pTick(); __pSchedule(); }, ms);
+}
+window.__pSchedule = __pSchedule;
+__pTick();
+__pSchedule();
 })();";
 
         string BuildYtmBridgeScript()
