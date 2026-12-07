@@ -44,7 +44,7 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / 셰이�
 
 </div>
 
-> 위 Android 다섯 화면은 실기기 촬영 화면이며, `9.5 A1A4`–`9.5 A1B2` 신규 기능·최적화는 Android Robolectric(`PrismUiTest`, 25개 테스트)과 Windows PC `Prism.exe` (`9.5 A1A9`–`9.5 A1B2`) DevTools E2E로 검증했습니다. 실기기 프레임 체감·두 실기기 간 물리 네트워크/BLE 오버라이드 전송·백그라운드 프로세스 부활·실계정 스트리밍 출력은 실기기 환경에서 직접 확인하지 못했습니다.
+> 위 Android 다섯 화면은 실기기 촬영 화면이며, `9.5 A1A4`–`9.5 A1B2` 신규 기능·최적화는 Android Robolectric(`PrismUiTest`, 37개 테스트)과 Windows PC `Prism.exe` (`9.5 A1A9`–`9.5 A1B2`) DevTools E2E로 검증했습니다. 실기기 프레임 체감·두 실기기 간 물리 네트워크/BLE 오버라이드 전송·백그라운드 프로세스 부활·실계정 스트리밍 출력은 실기기 환경에서 직접 확인하지 못했습니다.
 
 ## 차례
 
@@ -200,7 +200,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 powershell -ExecutionPolicy Bypass -File tests\ui\run.ps1
 ```
 
-빌드 후 `dist/PrismMusic_Android.apk`가 생성되며, 23개 Robolectric 테스트가 실행됩니다.
+빌드 후 `dist/PrismMusic_Android.apk`가 생성되며, 37개 Robolectric 테스트가 실행됩니다.
 
 ### Windows PC
 Windows 기본 .NET Framework 4.8(`csc.exe`) 및 PowerShell 5.1 이상이 필요합니다.
@@ -211,6 +211,13 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
 실행 시 `windows\dist\Prism.exe`가 생성됩니다.
+
+## 프로젝트 문서
+
+- [CHANGELOG.md](CHANGELOG.md) — 버전 히스토리
+- [CONTRIBUTING.md](CONTRIBUTING.md) — 빌드·테스트·풀 리퀘스트 가이드
+- [SECURITY.md](SECURITY.md) — 보안 취약점 신고 안내
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 
 ## 라이선스
 

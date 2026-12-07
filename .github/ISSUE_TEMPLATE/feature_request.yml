@@ -1,0 +1,49 @@
+name: ✨ Feature request
+description: Suggest a new feature or improvement for Prism
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an idea! Please describe the problem it solves, not just the solution —
+        that helps evaluate alternatives too.
+
+        > Note: integration requests for third-party services (e.g. additional streaming platforms)
+        > are tracked here. Service integrations that require API keys or paid subscriptions may take
+        > longer to evaluate.
+  - type: textarea
+    attributes:
+      label: Problem / motivation
+      description: What are you trying to do that Prism makes hard or impossible today?
+      placeholder: As a user, I want ... so that ...
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Proposed solution
+      description: How do you think it should work? UI sketches are welcome.
+    validations:
+      required: false
+  - type: dropdown
+    attributes:
+      label: Scope
+      options:
+        - Android app
+        - Windows PC app
+        - Both
+        - Lyrics / metadata providers
+        - Device integration (DAC, Buds, Wear OS, etc.)
+        - Other / infrastructure
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds or other apps that do this today?
+  - type: checkboxes
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true

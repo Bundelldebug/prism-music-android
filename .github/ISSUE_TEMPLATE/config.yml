@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 Questions & help
+    url: https://github.com/Bundelldebug/prism-music-android/discussions
+    about: Ask usage questions and share setups here instead of opening an issue.
+  - name: 🔒 Report a security vulnerability
+    url: https://github.com/Bundelldebug/prism-music-android/blob/main/SECURITY.md
+    about: Please do not report security issues in public issues. See SECURITY.md for private disclosure.

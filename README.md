@@ -44,7 +44,7 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / Shader 
 
 </div>
 
-> The five top Android screens are real-device captures; Android `9.5 A1A4`–`9.5 A1B2` logic and views are verified via Robolectric (`PrismUiTest`, 25 tests), and the Windows PC captures (`pc-*.png`) are captured from `Prism.exe` (`9.5 A1A9`–`9.5 A1B2`) via Chromium DevTools Protocol with sample/loopback fixtures. Two-device physical LAN/VPN/Tailscale Override playback, cold background/BLE auto-wake on a physical phone, live hardware audio output, live signed-in Spotify/YouTube Music streaming, and physical-device frame smoothness were verified structurally/via Robolectric and loopback rather than on physical Android hardware.
+> The five top Android screens are real-device captures; Android `9.5 A1A4`–`9.5 A1B2` logic and views are verified via Robolectric (`PrismUiTest`, 37 tests), and the Windows PC captures (`pc-*.png`) are captured from `Prism.exe` (`9.5 A1A9`–`9.5 A1B2`) via Chromium DevTools Protocol with sample/loopback fixtures. Two-device physical LAN/VPN/Tailscale Override playback, cold background/BLE auto-wake on a physical phone, live hardware audio output, live signed-in Spotify/YouTube Music streaming, and physical-device frame smoothness were verified structurally/via Robolectric and loopback rather than on physical Android hardware.
 
 ## Contents
 
@@ -204,7 +204,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 powershell -ExecutionPolicy Bypass -File tests\ui\run.ps1
 ```
 
-Outputs `dist/PrismMusic_Android.apk` and executes 23 Robolectric UI/unit checks.
+Outputs `dist/PrismMusic_Android.apk` and executes the 37 Robolectric UI/unit checks.
 
 ### Windows PC
 Requires Windows .NET Framework 4.8 (`csc.exe` bundled with Windows) and PowerShell 5.1+:
@@ -215,6 +215,13 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
 Outputs `windows\dist\Prism.exe` (`-Installer` additionally builds `Prism_Setup.exe` when the companion installer stub is present).
+
+## Project Documentation
+
+- [CHANGELOG.md](CHANGELOG.md) — version history
+- [CONTRIBUTING.md](CONTRIBUTING.md) — how to build, test, and submit pull requests
+- [SECURITY.md](SECURITY.md) — how to report vulnerabilities privately
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 
 ## License
 

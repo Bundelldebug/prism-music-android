@@ -1,0 +1,87 @@
+name: 🐛 Bug report
+description: Report a crash, misbehavior, or regression in Prism (Android or Windows PC)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Please fill out the sections below —
+        the more detail you provide, the faster it can be fixed.
+
+        For **security vulnerabilities**, please use [our security policy](../blob/main/SECURITY.md) instead of a public issue.
+  - type: dropdown
+    attributes:
+      label: Platform
+      options:
+        - Android (phone)
+        - Android (foldable / tablet)
+        - Windows PC
+        - Both
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Prism version
+      description: Found in Settings → About (e.g. `9.5 A1D1`). If you're not on the latest release, please check whether the issue persists.
+      placeholder: 9.5 A1D1
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Device model (Android) / PC specs (Windows)
+      placeholder: e.g. Galaxy Z Fold 6 / Surface Pro 11
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: OS version
+      placeholder: e.g. Android 15 / One UI 7, or Windows 11 24H2
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Affected music source
+      options:
+        - Spotify
+        - YouTube Music
+        - TIDAL
+        - Local music
+        - Not source-specific
+        - Unknown / N/A
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+      description: What did you do, step by step?
+      placeholder: |
+        1. Open Prism and go to ...
+        2. Tap on ...
+        3. See error
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Expected behavior
+      placeholder: What you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Actual behavior
+      placeholder: What actually happened. Include error messages if any.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Logs / screenshots
+      description: Drag & drop screenshots, screen recordings, or logcat output. Logs help a lot!
+  - type: checkboxes
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I am on the latest Prism release (or have verified the issue on it).
+          required: false
