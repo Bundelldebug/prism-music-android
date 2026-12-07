@@ -255,20 +255,20 @@ final class AiStyle {
         }
     }
 
-    /** Full-screen player backdrop: black stage, the cover's colour, a halftone swell and the aurora. */
+    /** Full-screen player backdrop: black (or white in light mode) stage, cover colour, halftone swell and aurora. */
     static void playerStage(Canvas c, RectF r, int coverColor, boolean playing, float t) {
         fillPaint.setShader(null);
-        fillPaint.setColor(0xFF000000);
+        fillPaint.setColor(Ui.dark ? 0xFF000000 : 0xFFFDFDFE);
         c.drawRect(r, fillPaint);
-        spot(c, S_LAVENDER, r.centerX(), r.top - r.height() * 0.06f, r.width() * 0.9f, r.height() * 0.30f, 0.16f);
+        spot(c, S_LAVENDER, r.centerX(), r.top - r.height() * 0.06f, r.width() * 0.9f, r.height() * 0.30f, Ui.dark ? 0.16f : 0.10f);
         fillPaint.setColor(0xFFFFFFFF);
         fillPaint.setShader(new RadialGradient(r.centerX(), r.top + r.height() * 0.34f, Math.max(1f, r.width() * 0.86f),
-                Ui.alpha(coverColor, 0.34f), coverColor & 0x00FFFFFF, Shader.TileMode.CLAMP));
+                Ui.alpha(coverColor, Ui.dark ? 0.34f : 0.14f), coverColor & 0x00FFFFFF, Shader.TileMode.CLAMP));
         c.drawRect(r, fillPaint);
         fillPaint.setShader(null);
-        halftone(c, r.left, r.top + r.height() * 0.62f, r.right, r.bottom, 0xFF9C8CFF, 0.65f, t);
+        halftone(c, r.left, r.top + r.height() * 0.62f, r.right, r.bottom, Ui.dark ? 0xFF9C8CFF : 0xFF5A7FFF, Ui.dark ? 0.65f : 0.24f, t);
         float breathe = playing ? 0.92f + 0.08f * (float) Math.sin(t * 2.4f) : 0.62f;
-        aurora(c, r.left, r.right, r.bottom, r.height() * 0.30f, breathe, t, true);
+        aurora(c, r.left, r.right, r.bottom, r.height() * 0.30f, breathe, t, Ui.dark);
     }
 
     // ---------------------------------------------------------------- sparkle, greeting, ask pill

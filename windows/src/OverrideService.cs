@@ -23,7 +23,7 @@ namespace PrismPC
         public const int DefaultTcpPort = 48393;
         const string MulticastAddr = "239.255.77.83";
         const int MaxFrameBytes = 524288;
-        const long MaxSkewMs = 180000;
+        const long MaxSkewMs = 90000;
         const long PeerOfflineCutoffMs = 35000;
         const long PeerExpireMs = 30L * 86400000L;
 
@@ -54,7 +54,8 @@ namespace PrismPC
         }
 
         public const int MinPasskeyLen = 6;
-        const int Pbkdf2Iterations = 10000;
+        const int Pbkdf2Iterations = 120000;
+        const int Pbkdf2LegacyIterations = 10000;
         const string PasskeySecret = "override_passkey";
         const int MaxNonceCache = 4096;
         static readonly Dictionary<string, DerivedKey> KeyCache = new Dictionary<string, DerivedKey>(StringComparer.Ordinal);
@@ -173,16 +174,21 @@ namespace PrismPC
         // Key set from the (public) account id AND the user-shared pairing passkey; null without a valid passkey.
         static DerivedKey DeriveKey(string rawKey, string passkey)
         {
+            return DeriveKeyIter(rawKey, passkey, Pbkdf2Iterations);
+        }
+
+        static DerivedKey DeriveKeyIter(string rawKey, string passkey, int iterations)
+        {
             string k = (rawKey ?? "").Trim().ToLowerInvariant();
             string pk = (passkey ?? "").Trim();
             if (k.Length == 0 || pk.Length < MinPasskeyLen) return null;
-            string cacheKey = k + "|" + pk;
+            string cacheKey = k + "|" + iterations + "|" + pk;
             lock (Sync)
             {
                 DerivedKey hit;
                 if (KeyCache.TryGetValue(cacheKey, out hit)) return hit;
             }
-            byte[] master = Pbkdf2Sha256(Encoding.UTF8.GetBytes(pk), Encoding.UTF8.GetBytes("prism-override-v2|" + k), Pbkdf2Iterations);
+            byte[] master = Pbkdf2Sha256(Encoding.UTF8.GetBytes(pk), Encoding.UTF8.GetBytes("prism-override-v2|" + k), iterations);
             byte[] tagBytes = Hmac(master, "tag");
             DerivedKey dk = new DerivedKey
             {
@@ -195,7 +201,7 @@ namespace PrismPC
             };
             lock (Sync)
             {
-                if (KeyCache.Count > 16) KeyCache.Clear();
+                if (KeyCache.Count > 32) KeyCache.Clear();
                 KeyCache[cacheKey] = dk;
             }
             return dk;
@@ -460,12 +466,17 @@ namespace PrismPC
                     {
                         foreach (object item in accountKeys)
                         {
-                            DerivedKey dk = DeriveKey(Convert.ToString(item), passkey);
+                            string ks = Convert.ToString(item);
+                            DerivedKey dk = DeriveKey(ks, passkey);
                             if (dk != null) KeysByTag[dk.Tag] = dk;
+                            DerivedKey leg = DeriveKeyIter(ks, passkey, Pbkdf2LegacyIterations);
+                            if (leg != null && !KeysByTag.ContainsKey(leg.Tag)) KeysByTag[leg.Tag] = leg;
                         }
                     }
                     DerivedKey sharedDk = DeriveKey("prism:shared", passkey);
                     if (sharedDk != null) KeysByTag[sharedDk.Tag] = sharedDk;
+                    DerivedKey sharedLeg = DeriveKeyIter("prism:shared", passkey, Pbkdf2LegacyIterations);
+                    if (sharedLeg != null && !KeysByTag.ContainsKey(sharedLeg.Tag)) KeysByTag[sharedLeg.Tag] = sharedLeg;
                 }
                 shouldRun = enabled && KeysByTag.Count > 0;
                 if (!shouldRun)

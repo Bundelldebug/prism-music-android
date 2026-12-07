@@ -115,7 +115,6 @@ final class Ui {
         String theme = p.getString("theme", "system");
         if ("dark".equals(theme)) dark = true;
         else if ("light".equals(theme)) dark = false;
-        else if (eStyle) dark = true;
         else dark = (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         glass = p.getBoolean("glass", true);
         glassT = readGlassT(p);

@@ -169,6 +169,9 @@ namespace PrismPC
                     string target = parts[1];
 
                     string rangeHeader = null;
+                    string originHeader = null;
+                    string secFetchSite = null;
+                    string tokenHeader = null;
                     string line;
                     int headerLines = 0;
                     while (!string.IsNullOrEmpty(line = sr.ReadLine()))
@@ -176,6 +179,12 @@ namespace PrismPC
                         if (++headerLines > 64 || line.Length > 4096) return;
                         if (line.StartsWith("Range:", StringComparison.OrdinalIgnoreCase))
                             rangeHeader = line.Substring(6).Trim();
+                        else if (line.StartsWith("Origin:", StringComparison.OrdinalIgnoreCase))
+                            originHeader = line.Substring(7).Trim();
+                        else if (line.StartsWith("Sec-Fetch-Site:", StringComparison.OrdinalIgnoreCase))
+                            secFetchSite = line.Substring(15).Trim();
+                        else if (line.StartsWith("X-Prism-Token:", StringComparison.OrdinalIgnoreCase))
+                            tokenHeader = line.Substring(14).Trim();
                     }
 
                     if (method == "OPTIONS")
@@ -201,9 +210,7 @@ namespace PrismPC
                     }
                     if (path.StartsWith("/share-audio/", StringComparison.OrdinalIgnoreCase))
                     {
-                        Dictionary<string, string> sq = ParseQuery(query);
-                        string tok;
-                        if (!sq.TryGetValue("t", out tok) || !ConstantTimeEquals(tok, SessionToken))
+                        if (!IsAuthorizedMediaRequest(query, tokenHeader, originHeader, secFetchSite))
                         {
                             WriteText(ns, 403, "Forbidden", "forbidden");
                             return;
@@ -218,9 +225,7 @@ namespace PrismPC
                     }
                     if (path.StartsWith("/share-art/", StringComparison.OrdinalIgnoreCase))
                     {
-                        Dictionary<string, string> sq = ParseQuery(query);
-                        string tok;
-                        if (!sq.TryGetValue("t", out tok) || !ConstantTimeEquals(tok, SessionToken))
+                        if (!IsAuthorizedMediaRequest(query, tokenHeader, originHeader, secFetchSite))
                         {
                             WriteText(ns, 403, "Forbidden", "forbidden");
                             return;
@@ -239,9 +244,7 @@ namespace PrismPC
                     }
                     if (path.StartsWith("/audio/", StringComparison.OrdinalIgnoreCase))
                     {
-                        Dictionary<string, string> aq = ParseQuery(query);
-                        string tok;
-                        if (!aq.TryGetValue("t", out tok) || !ConstantTimeEquals(tok, SessionToken))
+                        if (!IsAuthorizedMediaRequest(query, tokenHeader, originHeader, secFetchSite))
                         {
                             WriteText(ns, 403, "Forbidden", "forbidden");
                             return;
@@ -258,9 +261,7 @@ namespace PrismPC
                     }
                     if (path.StartsWith("/cover/", StringComparison.OrdinalIgnoreCase))
                     {
-                        Dictionary<string, string> cq = ParseQuery(query);
-                        string tok;
-                        if (!cq.TryGetValue("t", out tok) || !ConstantTimeEquals(tok, SessionToken))
+                        if (!IsAuthorizedMediaRequest(query, tokenHeader, originHeader, secFetchSite))
                         {
                             WriteText(ns, 403, "Forbidden", "forbidden");
                             return;
@@ -290,6 +291,20 @@ namespace PrismPC
                 }
                 catch { }
             }
+        }
+
+        static bool IsAuthorizedMediaRequest(string query, string tokenHeader, string originHeader, string secFetchSite)
+        {
+            if (string.Equals(secFetchSite, "cross-site", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!string.IsNullOrEmpty(originHeader)
+                && !string.Equals(originHeader, "null", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(originHeader, "https://app.prism.local", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(originHeader, "http://127.0.0.1:" + Port, StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!string.IsNullOrEmpty(tokenHeader) && ConstantTimeEquals(tokenHeader, SessionToken)) return true;
+            Dictionary<string, string> q = ParseQuery(query);
+            string tok;
+            return q.TryGetValue("t", out tok) && ConstantTimeEquals(tok, SessionToken);
         }
 
         static void HandleOAuthCallback(NetworkStream ns, string query, string title)

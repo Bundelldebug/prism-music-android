@@ -2154,9 +2154,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1C8", MainActivity.VERSION);
-        assertEquals("9.5 A1C9", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1C9", MainActivity.VERSION));
+        assertEquals("9.5 A1D1", MainActivity.VERSION);
+        assertEquals("9.5 A1D2", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1D2", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2716,7 +2716,7 @@ public class PrismUiTest {
         // 2) deterministic cross-platform test vector + key isolation
         OverrideService.DerivedKey a = OverrideService.deriveKey("sp:test_user", "ABCD-EFGH-JKLM");
         assertNotNull(a);
-        assertEquals("9be6cffd2be68e9a", a.tag);
+        assertEquals("671be0090bf5a1bd", a.tag);
         OverrideService.DerivedKey b = OverrideService.deriveKey("sp:test_user", "WXYZ-2345-6789");
         assertTrue(!a.tag.equals(b.tag));
         assertTrue(!java.util.Arrays.equals(a.encKey, b.encKey));
@@ -2909,8 +2909,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1C8
-        assertEquals("9.5 A1C8", MainActivity.VERSION);
-        assertEquals("9.5 A1C8", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 A1D1", MainActivity.VERSION);
+        assertEquals("9.5 A1D1", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3096,8 +3096,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1C8", MainActivity.VERSION);
-        assertEquals("9.5 A1C9", Updater.nextVersion(MainActivity.VERSION));
+        assertEquals("9.5 A1D1", MainActivity.VERSION);
+        assertEquals("9.5 A1D2", Updater.nextVersion(MainActivity.VERSION));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();

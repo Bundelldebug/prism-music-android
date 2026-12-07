@@ -57,7 +57,8 @@ final class OverrideService {
     static final String PREF_ENABLED = "override_enabled";
     static final String PREF_PASSKEY = "override_passkey";
     static final int MIN_PASSKEY_LEN = 6;
-    private static final int PBKDF2_ITERATIONS = 10_000;
+    private static final int PBKDF2_ITERATIONS = 120_000;
+    private static final int PBKDF2_LEGACY_ITERATIONS = 10_000;
     private static final String PASSKEY_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
     static final String PREF_BG_OPEN = "override_bg_open";
     static final String PREF_BG_PROMPTED = "override_bg_prompted";
@@ -70,7 +71,7 @@ final class OverrideService {
     static final int DEFAULT_TCP_PORT = 48393;
     private static final String MULTICAST_ADDR = "239.255.77.83";
     private static final int MAX_FRAME_BYTES = 524_288;
-    private static final long MAX_SKEW_MS = 180_000L;
+    private static final long MAX_SKEW_MS = 90_000L;
 
     static final class DerivedKey {
         final String rawKey;
@@ -304,17 +305,21 @@ final class OverrideService {
      * Returns null without a passkey of at least {@link #MIN_PASSKEY_LEN} characters.
      */
     static DerivedKey deriveKey(String rawKey, String passkey) {
+        return deriveKeyIter(rawKey, passkey, PBKDF2_ITERATIONS);
+    }
+
+    private static DerivedKey deriveKeyIter(String rawKey, String passkey, int iterations) {
         String k = rawKey == null ? "" : rawKey.trim().toLowerCase(Locale.US);
         String pk = passkey == null ? "" : passkey.trim();
         if (k.isEmpty() || pk.length() < MIN_PASSKEY_LEN) return null;
-        String cacheKey = k + "|" + pk;
+        String cacheKey = k + "|" + iterations + "|" + pk;
         synchronized (KEY_CACHE) {
             DerivedKey hit = KEY_CACHE.get(cacheKey);
             if (hit != null) return hit;
         }
         try {
             byte[] master = pbkdf2Sha256(pk.getBytes(StandardCharsets.UTF_8),
-                    ("prism-override-v2|" + k).getBytes(StandardCharsets.UTF_8), PBKDF2_ITERATIONS);
+                    ("prism-override-v2|" + k).getBytes(StandardCharsets.UTF_8), iterations);
             byte[] tagBytes = hmac(master, "tag".getBytes(StandardCharsets.UTF_8));
             StringBuilder tag = new StringBuilder(16);
             for (int i = 0; i < 8; i++) tag.append(String.format(Locale.US, "%02x", tagBytes[i] & 0xff));
@@ -324,7 +329,7 @@ final class OverrideService {
                     hmac(master, "beacon-enc".getBytes(StandardCharsets.UTF_8)),
                     hmac(master, "beacon-mac".getBytes(StandardCharsets.UTF_8)));
             synchronized (KEY_CACHE) {
-                if (KEY_CACHE.size() > 16) KEY_CACHE.clear();
+                if (KEY_CACHE.size() > 32) KEY_CACHE.clear();
                 KEY_CACHE.put(cacheKey, dk);
             }
             return dk;
@@ -642,6 +647,10 @@ final class OverrideService {
                 if (dk != null) {
                     KEYS_BY_TAG.put(dk.tag, dk);
                     tags.add(dk.tag);
+                }
+                DerivedKey legacy = deriveKeyIter(k, pk, PBKDF2_LEGACY_ITERATIONS);
+                if (legacy != null && !KEYS_BY_TAG.containsKey(legacy.tag)) {
+                    KEYS_BY_TAG.put(legacy.tag, legacy);
                 }
             }
             Collections.sort(tags);

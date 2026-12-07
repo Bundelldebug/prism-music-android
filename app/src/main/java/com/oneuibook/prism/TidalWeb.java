@@ -53,6 +53,27 @@ final class TidalWeb {
         return MessageDigest.isEqual(cur.getBytes(StandardCharsets.UTF_8), candidate.getBytes(StandardCharsets.UTF_8));
     }
 
+    private static final String TIDAL_SDK_VER = "0.20.1";
+
+    static boolean isAllowedCdnRequest(Uri u) {
+        if (u == null || !"https".equalsIgnoreCase(u.getScheme())) return false;
+        String host = u.getHost();
+        if (host == null) return false;
+        String h = host.toLowerCase(Locale.ROOT);
+        String p = u.getPath() == null ? "" : u.getPath();
+        if ("esm.sh".equals(h)) {
+            return ("/@tidal-music/player@" + TIDAL_SDK_VER).equals(p)
+                    || p.startsWith("/@tidal-music/player@" + TIDAL_SDK_VER + "/")
+                    || p.startsWith("/@tidal-music/") && p.contains("@")
+                    || p.startsWith("/v") && p.contains("/@tidal-music/")
+                    || "/node/process.mjs".equals(p);
+        }
+        if ("unpkg.com".equals(h)) {
+            return p.startsWith("/@tidal-music/player@" + TIDAL_SDK_VER + "/");
+        }
+        return true;
+    }
+
     static boolean isTrustedOrigin(Uri org) {
         if (org == null || !"https".equalsIgnoreCase(org.getScheme())) return false;
         String host = org.getHost();
@@ -92,7 +113,7 @@ final class TidalWeb {
             + "let playerMod = null; let ready = false; let curGen = 0; let endedGen = -1; let curDurMs = 0;\n"
             + "async function boot(){\n"
             + "  try {\n"
-            + "    const urls = ['https://esm.sh/@tidal-music/player', 'https://unpkg.com/@tidal-music/player/dist/index.js'];\n"
+            + "    const urls = ['https://esm.sh/@tidal-music/player@" + TIDAL_SDK_VER + "', 'https://unpkg.com/@tidal-music/player@" + TIDAL_SDK_VER + "/dist/index.js'];\n"
             + "    let lastErr = null;\n"
             + "    for (const u of urls) {\n"
             + "      try { playerMod = await import(u); if (playerMod) break; } catch(e) { lastErr = e; }\n"
@@ -185,6 +206,14 @@ final class TidalWeb {
             w.setWebViewClient(new WebViewClient() {
                 @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                     return req == null || !isTrustedOrigin(req.getUrl());
+                }
+                @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                    Uri u = req == null ? null : req.getUrl();
+                    if (u != null && !isAllowedCdnRequest(u)) {
+                        return new android.webkit.WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
+                                java.util.Collections.emptyMap(), new java.io.ByteArrayInputStream(new byte[0]));
+                    }
+                    return super.shouldInterceptRequest(view, req);
                 }
             });
             w.addJavascriptInterface(new Bridge(), "PrismTidal");

@@ -1402,9 +1402,11 @@ final class NowPlaying extends FrameLayout {
         v.animate().alpha(0f).setDuration(120).withEndAction(() -> { v.setText(s); v.setSelected(true); v.animate().alpha(1f).setDuration(220).start(); }).start();
     }
 
+    private static boolean eLight() { return Ui.eStyle && !Ui.dark; }
+
     /** Foreground colour on the liquid-glass device chip, keeping contrast across light/dark and glassT. */
     private int chipFg() {
-        // the E player is a black stage in both themes
+        if (eLight()) return 0xFF1F1F1F;
         if (Ui.dark || Ui.eStyle) return 0xF2FFFFFF;
         if (Ui.gStyle) return 0xF2FFFFFF;            // frosted styles use a smoked chip on the player
         return Ui.glassT < 0.72f ? 0xFF1C1C1E : 0xF2FFFFFF;
@@ -1456,14 +1458,23 @@ final class NowPlaying extends FrameLayout {
                 play.sizeDp = 32;
                 play.invalidate();
             }
+            boolean el = eLight();
             // prev / next: expressive tonal containers that widen and square off when pressed
             for (Icons.IconView v : new Icons.IconView[]{prev, next}) {
-                if (!(v.getBackground() instanceof AiBar.MorphDrawable)) {
-                    v.setBackground(new AiBar.MorphDrawable(0x2EA8C7FA, 1.18f));
-                    v.sizeDp = 28;
-                    v.invalidate();
-                }
+                v.setBackground(new AiBar.MorphDrawable(el ? 0x1A0B57D0 : 0x2EA8C7FA, 1.18f));
+                v.sizeDp = 28;
+                v.setColor(el ? 0xFF1F1F1F : 0xFFFFFFFF);
+                v.invalidate();
             }
+            play.setColor(0xFFFFFFFF);
+            title.setTextColor(el ? 0xFF1F1F1F : 0xFFFFFFFF);
+            artist.setTextColor(el ? 0xFF5E6166 : 0xB3FFFFFF);
+            elapsed.setTextColor(el ? 0xFF5E6166 : 0x99FFFFFF);
+            remain.setTextColor(el ? 0xFF5E6166 : 0x99FFFFFF);
+            handle.setBackground(Ui.round(el ? 0x331F1F1F : 0x66FFFFFF, 3));
+            more.setColor(el ? 0xFF1F1F1F : 0xFFFFFFFF);
+            aodBtn.setColor(el ? 0xE61F1F1F : 0xE6FFFFFF);
+            outBtn.setColor(el ? 0xE61F1F1F : 0xE6FFFFFF);
             seek.invalidate();
         } else if (play.getBackground() instanceof AiStyle.BlobDrawable) {
             play.setBackground(o ? Ui.round(0x3BFFFFFF, 100) : null);
@@ -1472,15 +1483,24 @@ final class NowPlaying extends FrameLayout {
             for (Icons.IconView v : new Icons.IconView[]{prev, next}) {
                 v.setBackground(o ? Ui.round(0x21FFFFFF, 100) : null);
                 v.sizeDp = o ? 26 : 40;
+                v.setColor(0xFFFFFFFF);
                 v.invalidate();
             }
+            title.setTextColor(0xFFFFFFFF);
+            artist.setTextColor(0xB3FFFFFF);
+            elapsed.setTextColor(0x99FFFFFF);
+            remain.setTextColor(0x99FFFFFF);
+            handle.setBackground(Ui.round(0x66FFFFFF, 3));
+            more.setColor(0xFFFFFFFF);
+            aodBtn.setColor(0xE6FFFFFF);
+            outBtn.setColor(0xE6FFFFFF);
             seek.invalidate();
         }
         int cfg = chipFg();
         chipIcon.setColor(cfg);
         chipText.setTextColor(cfg);
         chip.invalidate();
-        star.setColor(Player.liked ? Ui.ACCENT : 0xFFFFFFFF);
+        star.setColor(Player.liked ? Ui.ACCENT : (eLight() ? 0xFF1F1F1F : 0xFFFFFFFF));
         syncActionButtons(getVisibility() == VISIBLE && openP > 0.5f);
         seek.invalidate();
         if (vol != null) vol.invalidate();
@@ -1495,12 +1515,13 @@ final class NowPlaying extends FrameLayout {
      */
     private void syncActionButtons(boolean animate) {
         boolean o = oneui;
-        // actionPill is crystal-clear glass over dark blurred album art — always keep icons crisp white regardless of theme
-        int pillActiveFg = 0xFFFFFFFF;
-        int pillInactiveFg = 0xA6FFFFFF;
-        int bgActiveTint = o ? Ui.alpha(Ui.ACCENT, 0.34f) : 0x38FFFFFF;
-        int bgActiveFg = o ? Ui.mix(Ui.ACCENT, 0xFFFFFFFF, 0.45f) : 0xFFFFFFFF;
-        int bgInactiveFg = 0xB8FFFFFF;
+        boolean el = eLight();
+        // actionPill is crystal-clear glass over dark blurred album art — except E light mode which sits on a white stage
+        int pillActiveFg = el ? GFx.deep() : 0xFFFFFFFF;
+        int pillInactiveFg = el ? 0x991F1F1F : 0xA6FFFFFF;
+        int bgActiveTint = o ? Ui.alpha(Ui.ACCENT, 0.34f) : (el ? Ui.alpha(GFx.base(GFx.BLUE), 0.16f) : 0x38FFFFFF);
+        int bgActiveFg = o ? Ui.mix(Ui.ACCENT, 0xFFFFFFFF, 0.45f) : (el ? GFx.deep() : 0xFFFFFFFF);
+        int bgInactiveFg = el ? 0xB81F1F1F : 0xB8FFFFFF;
 
         boolean rep = !"off".equals(Player.repeat);
         boolean shufInPill = !o && !wide;
@@ -1551,7 +1572,7 @@ final class NowPlaying extends FrameLayout {
         if (Player.track != null) {
             String adLbl = Player.adStatusText(getContext());
             artist.setText(!adLbl.isEmpty() ? adLbl : Player.track.artist);
-            artist.setTextColor(!adLbl.isEmpty() ? 0xFFFFD56B : 0xB3FFFFFF);
+            artist.setTextColor(!adLbl.isEmpty() ? (eLight() ? 0xFFB06000 : 0xFFFFD56B) : (eLight() ? 0xFF5E6166 : 0xB3FFFFFF));
             title.setSelected(true);
             artist.setSelected(true);
         }
@@ -2138,23 +2159,24 @@ final class NowPlaying extends FrameLayout {
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(Ui.dp(12), 0, Ui.dp(8), 0);
-        col.addView(Ui.text(c, name, 15, isCurrent ? Ui.bold : Ui.medium, 0xFFFFFFFF), Widgets.MW);
-        col.addView(Ui.text(c, artist, 13, isCurrent ? Ui.medium : Ui.regular, isCurrent ? 0xDDFFFFFF : 0x99FFFFFF), Widgets.MW);
+        boolean el = eLight();
+        col.addView(Ui.text(c, name, 15, isCurrent ? Ui.bold : Ui.medium, isCurrent && el ? GFx.deep() : (el ? 0xFF1F1F1F : 0xFFFFFFFF)), Widgets.MW);
+        col.addView(Ui.text(c, artist, 13, isCurrent ? Ui.medium : Ui.regular, el ? (isCurrent ? 0xCC1F1F1F : 0xFF5E6166) : (isCurrent ? 0xDDFFFFFF : 0x99FFFFFF)), Widgets.MW);
         r.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (isCurrent) {
             QueueWaveView wave = new QueueWaveView(c);
             activeQueueWave = wave;
             r.addView(wave, new LinearLayout.LayoutParams(Ui.dp(26), Ui.dp(26)));
         } else {
-            r.addView(new Icons.IconView(c, Icons.DRAG, 20, 0x66FFFFFF),
+            r.addView(new Icons.IconView(c, Icons.DRAG, 20, el ? 0x661F1F1F : 0x66FFFFFF),
                     new LinearLayout.LayoutParams(Ui.dp(26), Ui.dp(26)));
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(Ui.dp(16), Ui.dp(2), Ui.dp(16), Ui.dp(2));
         r.setLayoutParams(lp);
         if (isCurrent) {
-            android.graphics.drawable.GradientDrawable border = Ui.round(0x1FFFFFFF, 14);
-            border.setStroke(Math.max(2, Ui.dp(1.5f)), 0xEEFFFFFF);
+            android.graphics.drawable.GradientDrawable border = Ui.round(el ? Ui.alpha(GFx.base(GFx.BLUE), 0.10f) : 0x1FFFFFFF, 14);
+            border.setStroke(Math.max(2, Ui.dp(1.5f)), el ? GFx.base(GFx.BLUE) : 0xEEFFFFFF);
             r.setBackground(border);
         }
         return r;
@@ -3377,7 +3399,7 @@ final class NowPlaying extends FrameLayout {
                 // Crystal-clear transparent Liquid Glass over the vivid blurred player backdrop
                 pill.tint = Ui.alpha(0xFFFFFFFF, Ui.dark ? 0.06f : 0.12f);
                 pill.blurDp = 5.5f;
-                pill.strokeColor = 0x58FFFFFF;
+                pill.strokeColor = eLight() ? 0x1A1F1F1F : 0x58FFFFFF;
                 pill.refractDp = 16f + 4.5f * p;
                 pill.edgeDp = 18f + 2.5f * p;
                 pill.rim = 0.46f + 0.22f * p;
@@ -3385,13 +3407,13 @@ final class NowPlaying extends FrameLayout {
             } else {
                 pill.tint = Ui.barTint();
                 pill.blurDp = Ui.barBlur();
-                pill.strokeColor = Ui.glassStroke();
+                pill.strokeColor = eLight() ? 0x1A1F1F1F : Ui.glassStroke();
                 pill.refractDp = 12f + 4.5f * p;
                 pill.edgeDp = 14f + 2.5f * p;
                 pill.rim = 0.28f + 0.20f * p;
                 pill.shadowAlpha = 0.14f + 0.03f * p;
             }
-            pill.onStage = lens.onStage = true;
+            pill.onStage = lens.onStage = !eLight();
             pill.pressX = pulseX;
             pill.pressY = pulseY;
             pill.pressR = Ui.dpf(48);
@@ -3419,8 +3441,8 @@ final class NowPlaying extends FrameLayout {
                 View[] btns = {lyricsBtn, shuffleBtn, repeatBtn, queueBtn};
                 int visCount = 0;
                 for (View b : btns) if (b != null && b.getVisibility() == VISIBLE) visCount++;
-                int baseFill = 0x34FFFFFF;
-                int baseRim = 0x72FFFFFF;
+                int baseFill = eLight() ? Ui.alpha(GFx.base(GFx.BLUE), 0.16f) : 0x34FFFFFF;
+                int baseRim = eLight() ? Ui.alpha(GFx.deep(), 0.25f) : 0x72FFFFFF;
                 float insetY = Ui.dpf(5.5f);
                 float capH = Math.max(Ui.dpf(32), h - insetY * 2f);
                 float segW = w / (float) Math.max(1, visCount);
@@ -3495,11 +3517,11 @@ final class NowPlaying extends FrameLayout {
                 float pad0 = Ui.dpf(8), f = Ui.clamp(frac, 0f, 1f), cy = getHeight() / 2f;
                 float right = getWidth() - pad0;
                 AiBar.wavy(c, pad0, right, cy, f, Player.playing && !scrubbing ? 1f : 0f, Ui.dpf(5.5f + 2.5f * thick.value),
-                        GFx.colors(GFx.BLUE), 0x52FFFFFF, (SystemClock.uptimeMillis() % 100000) / 1000f, 1f);
+                        GFx.colors(GFx.BLUE), eLight() ? 0x261F1F1F : 0x52FFFFFF, (SystemClock.uptimeMillis() % 100000) / 1000f, 1f);
                 // Material 3 Expressive slider handle: an upright bar that stretches while held
                 float hx = pad0 + (right - pad0) * f, hh = Ui.dpf(11 + 4 * thick.value), hw = Ui.dpf(2.4f);
                 p.setShader(null);
-                p.setColor(0xFFFFFFFF);
+                p.setColor(eLight() ? GFx.deep() : 0xFFFFFFFF);
                 c.drawRoundRect(hx - hw, cy - hh, hx + hw, cy + hh, hw, hw, p);
                 if (Player.playing && !scrubbing && isShown() && android.animation.ValueAnimator.areAnimatorsEnabled()) postInvalidateDelayed(33);
                 return;
@@ -3667,17 +3689,17 @@ final class NowPlaying extends FrameLayout {
         @Override protected void onDraw(Canvas c) {
             float cy = getHeight() / 2f;
             boolean known = value >= 0;
-            int dim = known ? 0xB3FFFFFF : 0x4DFFFFFF;
+            int dim = eLight() ? (known ? 0xB31F1F1F : 0x4D1F1F1F) : (known ? 0xB3FFFFFF : 0x4DFFFFFF);
             Icons.draw(c, Icons.VOLUME_LOW, Ui.dpf(12), cy, Ui.dpf(18), dim);
             Icons.draw(c, Icons.VOLUME, getWidth() - Ui.dpf(12), cy, Ui.dpf(20), dim);
             if (Ui.eStyle && known) {
                 Expressive.drawSlider(c, left(), right(), cy, value, dragging ? 1f : 0f, Ui.dpf(12),
-                        Math.min(getHeight() - Ui.dpf(2), Ui.dpf(28)), 0x3DFFFFFF, 0xFFFFFFFF);
+                        Math.min(getHeight() - Ui.dpf(2), Ui.dpf(28)), eLight() ? 0x241F1F1F : 0x3DFFFFFF, eLight() ? GFx.deep() : 0xFFFFFFFF);
                 return;
             }
             float h = Ui.dpf(dragging ? 7 : 5);
             r.set(left(), cy - h / 2, right(), cy + h / 2);
-            p.setColor(0x3DFFFFFF);
+            p.setColor(eLight() ? 0x241F1F1F : 0x3DFFFFFF);
             c.drawRoundRect(r, h / 2, h / 2, p);
             if (!known) return;
             r.right = left() + (right() - left()) * value;
@@ -3803,7 +3825,7 @@ final class NowPlaying extends FrameLayout {
         private void drawFillingLine(Canvas c, StaticLayout l, float progress) {
             // Base unfilled layer
             tp.setShader(null);
-            tp.setColor(0x54FFFFFF);
+            tp.setColor(eLight() ? 0x481F1F1F : 0x54FFFFFF);
             l.draw(c);
             if (progress <= 0.001f) return;
 
@@ -3813,6 +3835,10 @@ final class NowPlaying extends FrameLayout {
             float filledW = totalW * Ui.clamp(progress, 0f, 1f);
             float acc = 0f;
             float feather = Ui.dpf(20);
+            int actSolid = eLight() ? 0xFF1F1F1F : 0xFFFFFFFF;
+            int[] eGrad = eLight()
+                    ? new int[]{GFx.deep(), GFx.base(GFx.BLUE), 0xFF1F1F1F}
+                    : new int[]{0xFF9CC2FF, 0xFFFFFFFF, 0xFFFFC2DC};
 
             for (int r = 0; r < rows; r++) {
                 float rw = Math.max(1f, l.getLineWidth(r));
@@ -3822,8 +3848,8 @@ final class NowPlaying extends FrameLayout {
                 if (filledW >= acc + rw) {
                     c.save();
                     c.clipRect(rLeft - Ui.dpf(4), rTop, rLeft + rw + Ui.dpf(4), rBot);
-                    tp.setColor(0xFFFFFFFF);
-                    tp.setShader(Ui.eStyle ? new LinearGradient(rLeft, 0, rLeft + rw + 1, 0, new int[]{0xFF9CC2FF, 0xFFFFFFFF, 0xFFFFC2DC}, null, Shader.TileMode.CLAMP) : null);
+                    tp.setColor(actSolid);
+                    tp.setShader(Ui.eStyle ? new LinearGradient(rLeft, 0, rLeft + rw + 1, 0, eGrad, null, Shader.TileMode.CLAMP) : null);
                     l.draw(c);
                     tp.setShader(null);
                     c.restore();
@@ -3831,9 +3857,9 @@ final class NowPlaying extends FrameLayout {
                     float edge = rLeft + (filledW - acc);
                     c.save();
                     c.clipRect(rLeft - Ui.dpf(4), rTop, rLeft + rw + Ui.dpf(4), rBot);
-                    tp.setColor(0xFFFFFFFF);
+                    tp.setColor(actSolid);
                     tp.setShader(new LinearGradient(edge - feather, 0, edge + feather * 0.45f, 0,
-                            new int[]{0xFFFFFFFF, Ui.eStyle ? 0xFF8FD8FF : 0xFFFFFFFF, 0x00FFFFFF},
+                            new int[]{actSolid, Ui.eStyle ? (eLight() ? GFx.base(GFx.BLUE) : 0xFF8FD8FF) : actSolid, actSolid & 0x00FFFFFF},
                             new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
                     l.draw(c);
                     tp.setShader(null);

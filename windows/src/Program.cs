@@ -20,8 +20,23 @@ namespace PrismPC
     {
         public const string Id = "Prism";
         public const string Title = "프리즘";
-        public const string Version = "9.5 A1C7";
+        public static readonly string Version = ReadVersion();
         public const string Repo = "Bundelldebug/prism-music-android";
+
+        static string ReadVersion()
+        {
+            try
+            {
+                object[] attrs = typeof(AppInfo).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false);
+                if (attrs != null && attrs.Length > 0)
+                {
+                    string v = ((System.Reflection.AssemblyInformationalVersionAttribute)attrs[0]).InformationalVersion;
+                    if (!string.IsNullOrEmpty(v)) return v;
+                }
+            }
+            catch { }
+            return "9.5 A1D1";
+        }
     }
 
     static class Program
@@ -955,7 +970,7 @@ namespace PrismPC
                 + "function requestCreds(){ return new Promise(resolve => { credWaiters.push(resolve); __post({ type: 'needCreds' }); }); }\n"
                 + "async function boot(){\n"
                 + "  try {\n"
-                + "    const urls = ['https://esm.sh/@tidal-music/player', 'https://unpkg.com/@tidal-music/player/dist/index.js'];\n"
+                + "    const urls = ['https://esm.sh/@tidal-music/player@0.20.1', 'https://unpkg.com/@tidal-music/player@0.20.1/dist/index.js'];\n"
                 + "    let lastErr = null;\n"
                 + "    for (const u of urls) { try { playerMod = await import(u); if (playerMod) break; } catch(e) { lastErr = e; } }\n"
                 + "    if (!playerMod) throw (lastErr || new Error('TIDAL SDK unavailable'));\n"
@@ -981,13 +996,41 @@ namespace PrismPC
                 + "boot();\n"
                 + "</script></head><body></body></html>";
 
+            core.NavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs e)
+            {
+                string u = e.Uri ?? "";
+                if (!u.StartsWith("https://prism.local/__tidal_sdk.html", StringComparison.OrdinalIgnoreCase)) e.Cancel = true;
+            };
             core.AddWebResourceRequestedFilter("https://prism.local/__tidal_sdk.html*", CoreWebView2WebResourceContext.Document);
+            core.AddWebResourceRequestedFilter("https://esm.sh/*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("https://unpkg.com/*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += delegate(object s, CoreWebView2WebResourceRequestedEventArgs e)
             {
                 if (e.Request.Uri.StartsWith("https://prism.local/__tidal_sdk.html", StringComparison.OrdinalIgnoreCase))
                 {
                     MemoryStream ms = new MemoryStream(Encoding.UTF8.GetBytes(tidalHtml));
                     e.Response = env.CreateWebResourceResponse(ms, 200, "OK", "Content-Type: text/html; charset=utf-8");
+                    return;
+                }
+                Uri ru;
+                if (Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out ru))
+                {
+                    string h = (ru.Host ?? "").ToLowerInvariant();
+                    string p = ru.AbsolutePath ?? "";
+                    bool ok = true;
+                    if (h == "esm.sh")
+                    {
+                        ok = p == "/@tidal-music/player@0.20.1"
+                            || p.StartsWith("/@tidal-music/player@0.20.1/", StringComparison.Ordinal)
+                            || (p.StartsWith("/@tidal-music/", StringComparison.Ordinal) && p.Contains("@"))
+                            || (p.StartsWith("/v", StringComparison.Ordinal) && p.Contains("/@tidal-music/"))
+                            || p == "/node/process.mjs";
+                    }
+                    else if (h == "unpkg.com")
+                    {
+                        ok = p.StartsWith("/@tidal-music/player@0.20.1/", StringComparison.Ordinal);
+                    }
+                    if (!ok) e.Response = env.CreateWebResourceResponse(new MemoryStream(new byte[0]), 403, "Forbidden", "");
                 }
             };
 
@@ -1585,12 +1628,20 @@ __pSchedule();
                     core.Settings.AreDevToolsEnabled = false;
                     core.Settings.AreHostObjectsAllowed = false;
                     core.Settings.IsPasswordAutosaveEnabled = false;
+                    core.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs e) { e.Handled = true; };
                     core.NavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs e)
                     {
                         string rawU = e.Uri ?? "";
                         if (rawU.Equals("about:blank", StringComparison.OrdinalIgnoreCase)) return;
                         Uri u;
-                        if (!Uri.TryCreate(rawU, UriKind.Absolute, out u) || u.Scheme != "https") e.Cancel = true;
+                        if (!Uri.TryCreate(rawU, UriKind.Absolute, out u) || u.Scheme != "https") { e.Cancel = true; return; }
+                        string h = (u.Host ?? "").ToLowerInvariant();
+                        bool trusted = IsHostMatch(h, "google.com") || IsHostMatch(h, "youtube.com")
+                            || IsHostMatch(h, "youtu.be") || IsHostMatch(h, "gstatic.com")
+                            || IsHostMatch(h, "googleusercontent.com") || IsHostMatch(h, "googleapis.com")
+                            || IsHostMatch(h, "withgoogle.com") || IsHostMatch(h, "ytimg.com")
+                            || IsHostMatch(h, "ggpht.com");
+                        if (!trusted) e.Cancel = true;
                     };
                     core.PermissionRequested += delegate(object s, CoreWebView2PermissionRequestedEventArgs e)
                     {
