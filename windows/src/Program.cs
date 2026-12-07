@@ -35,7 +35,7 @@ namespace PrismPC
                 }
             }
             catch { }
-            return "9.5 A1D1";
+            return "9.5 A1D2";
         }
     }
 
@@ -1054,6 +1054,21 @@ namespace PrismPC
         const string YTM_BRIDGE_JS = @"(function(){
 if(window.__prismYtmHooked) return;
 window.__prismYtmHooked = true;
+// Prism: neutralize the site leave-page guard so host-driven navigation (track change / stop / logout) never triggers a Chromium leave-site dialog. Runs at document start, before page scripts.
+try {
+  var __prismAddEL = EventTarget.prototype.addEventListener;
+  EventTarget.prototype.addEventListener = function (t, h, o) {
+    try { if (t === 'beforeunload' || t === 'unload') return; } catch (e0) {}
+    return __prismAddEL.call(this, t, h, o);
+  };
+  try {
+    Object.defineProperty(window, 'onbeforeunload', {
+      configurable: true, enumerable: true,
+      get: function () { return null; },
+      set: function () {}
+    });
+  } catch (e1) {}
+} catch (e) {}
 window.__pNonce = '__PRISM_YTM_NONCE__';
 function __post(o){ try{ o.nonce=window.__pNonce; window.chrome.webview.postMessage(JSON.stringify(o)); }catch(e){} }
 window.__pTarget = ''; window.__pGen = 0; window.__pWant = false; window.__pSeek = 0;
@@ -1285,6 +1300,15 @@ function __pTick(){
   }
   hookV(v);
   var adShowing = isAd();
+  var curVid = '';
+  try { var __pu = new URL(location.href); if (__pu.pathname === '/watch' || __pu.pathname === '/embed/') curVid = __pu.searchParams.get('v') || ''; } catch (eVid) {}
+  if (curVid && window.__pVid && curVid !== window.__pVid && !adShowing && window.__pGen > 0 && window.__pEndedGen !== window.__pGen) {
+    window.__pEndedGen = window.__pGen;
+    window.__pVid = curVid;
+    __post({ type: 'ended', gen: window.__pGen });
+    return;
+  }
+  if (curVid) window.__pVid = curVid;
   var skipBtn = document.querySelector('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button');
   var adSkippable = !!(skipBtn && skipBtn.offsetParent !== null);
   var adRemain = 0;

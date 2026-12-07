@@ -1215,7 +1215,7 @@
       if (currentTrack) { seek(0); resume(); return; }
     }
     if (autoplayOn || rep === 1 || queueIdx + 1 < queue.length) next(true);
-    else { playing = false; syncTransportUI(); }
+    else { playing = false; syncTransportUI(); if (currentTrack && currentTrack.source === 'ytm') window.YouTubeMusic.stop(); }
   }
 
   function togglePlay() {
