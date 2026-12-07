@@ -307,6 +307,7 @@ namespace PrismPC
             "tidal_token", "tidal_refresh", "tidal_exp",
             "tidal_pkce_verifier", "tidal_pkce_state",
             "mxm_api_key", "translate_api_key",
+            "mt_deepl_key", "mt_google_key", "mt_papago_id", "mt_papago_secret",
             "override_device_id"
         };
 
@@ -2211,6 +2212,10 @@ __pSchedule();
                 // Allowlisted HTTPS GET (7 lyrics providers, Bandsintown, GitHub Releases)
                 case "net.get":
                     return MediaServer.NetGet(Json.Str(a, "url"), Json.Str(a, "referer"), Json.Int(a, "timeout", 7000));
+
+                // Allowlisted HTTPS POST (lyrics machine translation — DeepL / Google / Papago)
+                case "net.post":
+                    return MediaServer.NetPost(a);
 
                 // Cross-Device Encrypted Override
                 case "override.config":

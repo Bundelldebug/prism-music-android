@@ -2550,7 +2550,7 @@
       gL1.appendChild(makeToggleRow('explore', '한국어 번역 자막 표시', '', p.lyricsKoTrans !== false, function (v) { p.lyricsKoTrans = v; window.Bridge.savePrefs(); window.Lyrics.clearCache(); }));
       gL1.appendChild(makeToggleRow('info', '나무위키 실시간 번역 가사', '', !!lp.namuwiki, function (v) { lp.namuwiki = v; window.Bridge.savePrefs(); window.Lyrics.clearCache(); }));
       wrap.appendChild(gL1);
-      wrap.appendChild(makeCaption('기계 번역 대신, 자막 소스에 한국어 번역 자막이 함께 포함된 경우에만 원문 아래에 작게 표시해요.'));
+      wrap.appendChild(makeCaption('자막 소스에 번역 자막이 함께 포함된 경우에만 원문 아래에 작게 표시해요.'));
       wrap.appendChild(makeCaption('기본은 꺼짐입니다. 켜면 외국어 가사에 번역 자막이 없을 때 나무위키 문서의 가사·번역을 실시간으로 매칭해 표시해요.'));
 
       var gLp = makeGroup('가사 조회 소스');
@@ -2565,6 +2565,28 @@
         gLp.appendChild(makeToggleRow('music', it[1], '', lp[it[0]] !== false, function (v) { lp[it[0]] = v; window.Bridge.savePrefs(); window.Lyrics.clearCache(); }));
       });
       wrap.appendChild(gLp);
+
+      // 기계 번역 (Android Settings.java MT 섹션 포트 — 기본 꺼짐, 엔진별 본인 API 키)
+      var mtEng = p.lyricsMtEngine || 'off';
+      var gLm = makeGroup('가사 기계 번역');
+      gLm.appendChild(makePillLabel('번역 엔진'));
+      gLm.appendChild(makePillSelector([
+        ['off', '꺼짐'], ['deepl', 'DeepL'], ['google', 'Google'], ['papago', 'Papago']
+      ], mtEng, function (v) {
+        p.lyricsMtEngine = v; window.Bridge.savePrefs(); window.Lyrics.clearCache(); rebuild();
+      }));
+      if (mtEng === 'deepl') gLm.appendChild(makeSecretRow('key', 'DeepL API 키', 'mt_deepl_key',
+        '본인의 DeepL API 키를 입력하세요(무료 키는 ":fx"로 끝나요). 암호화되어 저장되고 DeepL로만 전송돼요.', rebuild));
+      if (mtEng === 'google') gLm.appendChild(makeSecretRow('key', 'Google Cloud Translation API 키', 'mt_google_key',
+        '본인의 Google Cloud Translation API 키를 입력하세요. 암호화되어 저장되고 Google로만 전송돼요.', rebuild));
+      if (mtEng === 'papago') {
+        gLm.appendChild(makeSecretRow('key', 'Papago Client ID', 'mt_papago_id',
+          'NAVER Cloud Platform(Papago 번역)에서 발급한 Client ID를 입력하세요. 암호화되어 저장되고 NAVER Cloud로만 전송돼요.', rebuild));
+        gLm.appendChild(makeSecretRow('key', 'Papago Client Secret', 'mt_papago_secret',
+          'NAVER Cloud Platform(Papago 번역)에서 발급한 Client Secret을 입력하세요. 암호화되어 저장되고 NAVER Cloud로만 전송돼요.', rebuild));
+      }
+      wrap.appendChild(gLm);
+      wrap.appendChild(makeCaption('기본은 꺼짐입니다. 켜면 번역 자막이 없는 가사만 앱 언어(한국어·English·日本語)로 기계 번역해 각 줄 아래에 작게 표시해요. DeepL·Google·Papago는 본인 키로 해당 서비스에 가사 텍스트를 보내요. YouTube Music 앱 내 번역은 공개 API가 없어서 사용할 수 없어요.'));
 
       var gLc = makeGroup('');
       gLc.appendChild(makeClickRow('trash', '가사 캐시 비우기', '', function () { window.Lyrics.clearCache(); window.Bridge.toast('지웠어요'); }));
@@ -2638,6 +2660,16 @@
     row.onclick = onClick; return row;
   }
 
+  // 키 입력 행 (DPAPI 볼트 저장 — Android Settings.java editSecret 대응). 우측 상태는 vault.has로 비동기 갱신.
+  function makeSecretRow(icon, title, vaultKey, help, onSaved) {
+    var row = makeNavRow(icon, title, '…', function () { openSecretSheet(title, help, vaultKey, onSaved); });
+    window.Bridge.invoke('vault.has', { key: vaultKey }).then(function (has) {
+      var sp = row.querySelector('.oneui-row-right span');
+      if (sp) sp.textContent = has ? '저장됨' : '미설정';
+    }).catch(function () {});
+    return row;
+  }
+
   function makeClickRow(icon, title, rightText, onClick) {
     var row = document.createElement('div'); row.className = 'oneui-row is-clickable';
     row.innerHTML = '<div class="oneui-row-left"><div class="oneui-ico-bare">' + window.Icons.svg(icon) + '</div>'
@@ -2697,6 +2729,36 @@
       b.textContent = it[1]; b.onclick = function () { onPick(it[0]); }; row.appendChild(b);
     });
     return row;
+  }
+
+  // 시크릿 키 편집 시트 (Android Settings.java editSecret 대응 — 비밀번호 입력, 비우면 저장 안 함, 삭제 버튼)
+  function openSecretSheet(title, help, vaultKey, onSaved) {
+    window.Glass.sheet(title, function (body, close) {
+      var info = document.createElement('div'); info.style.fontSize = '13px'; info.style.color = 'var(--fg-2)'; info.style.marginBottom = '12px';
+      info.textContent = help;
+      var inp = document.createElement('input'); inp.className = 'field-input'; inp.type = 'password'; inp.placeholder = '키 입력…';
+      window.Bridge.invoke('vault.has', { key: vaultKey }).then(function (has) {
+        if (has) inp.placeholder = '저장됨 — 바꾸려면 새 키를 입력하세요';
+      }).catch(function () {});
+      var row = document.createElement('div'); row.style.display = 'flex'; row.style.justifyContent = 'flex-end'; row.style.gap = '8px'; row.style.marginTop = '14px';
+      var del = document.createElement('button'); del.className = 'btn btn-soft'; del.textContent = '삭제';
+      del.onclick = function () {
+        window.Bridge.invoke('vault.set', { key: vaultKey, val: '' }).then(function () {
+          window.Lyrics.clearCache(); close(); if (onSaved) onSaved();
+        }).catch(function () {});
+      };
+      var c = document.createElement('button'); c.className = 'btn btn-soft'; c.textContent = '취소'; c.onclick = close;
+      var ok = document.createElement('button'); ok.className = 'btn btn-primary'; ok.textContent = '저장';
+      ok.onclick = function () {
+        var v = inp.value.trim();
+        if (!v) return;
+        window.Bridge.invoke('vault.set', { key: vaultKey, val: v }).then(function () {
+          window.Lyrics.clearCache(); close(); if (onSaved) onSaved();
+        }).catch(function () {});
+      };
+      row.appendChild(del); row.appendChild(c); row.appendChild(ok);
+      body.appendChild(info); body.appendChild(inp); body.appendChild(row);
+    });
   }
 
   function openTidalClientIdSheet(onSaved) {

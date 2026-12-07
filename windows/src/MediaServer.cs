@@ -42,6 +42,15 @@ namespace PrismPC
             "api.github.com"
         };
 
+        // Machine-translation APIs (NetPost only) — mirrors Android LyricsTranslate engines.
+        static readonly HashSet<string> AllowedMtHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "api.deepl.com",          // DeepL Pro key
+            "api-free.deepl.com",     // DeepL Free key (":fx" suffix)
+            "translation.googleapis.com", // Google Cloud Translation v2
+            "papago.apigw.ntruss.com"     // Papago NCP (id + secret)
+        };
+
         static MediaServer()
         {
             try { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288; }
@@ -553,6 +562,74 @@ namespace PrismPC
                 }
             }
             throw new ApiException("Too many redirects");
+        }
+
+        // ------------------------------------------------------------------ lyrics MT (POST only, host-allowlisted)
+        // JSON body in, {status, body} out — even on HTTP errors (caller parses the error body).
+        // Mirrors Android LyricsTranslate: DeepL (form-free JSON POST), Google v2 translate, Papago ncu.
+        public static Dictionary<string, object> NetPost(Dictionary<string, object> j)
+        {
+            string url = Json.Str(j, "url", "");
+            if (!url.StartsWith("https://")) throw new ApiException("https only");
+            Uri u;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out u) || !AllowedMtHosts.Contains(u.Host))
+                throw new ApiException("host not allowed");
+            string body = Json.Str(j, "body", "");
+            string ctype = Json.Str(j, "contentType", "");
+            int timeout = Json.Int(j, "timeout", 15000);
+            if (timeout < 1000) timeout = 1000;
+            if (timeout > 30000) timeout = 30000;
+
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(u);
+            req.Method = "POST";
+            req.Timeout = timeout;
+            req.ReadWriteTimeout = timeout;
+            req.Accept = "application/json";
+            req.UserAgent = "PrismMusic/9.5";
+            req.ContentType = string.IsNullOrEmpty(ctype) ? "application/json; charset=utf-8" : ctype;
+            Dictionary<string, object> hdrs = Json.Obj(j, "headers");
+            if (hdrs != null)
+            {
+                foreach (KeyValuePair<string, object> kv in hdrs)
+                {
+                    if (string.IsNullOrEmpty(kv.Key) || kv.Value == null) continue;
+                    string hv = Convert.ToString(kv.Value, System.Globalization.CultureInfo.InvariantCulture);
+                    if (hv == null) continue;
+                    if (HasCrLf(kv.Key) || HasCrLf(hv)) continue; // header-injection guard
+                    req.Headers[kv.Key] = hv;
+                }
+            }
+            byte[] bodyBytes = Encoding.UTF8.GetBytes(body);
+            req.ContentLength = bodyBytes.Length;
+            using (Stream st = req.GetRequestStream()) st.Write(bodyBytes, 0, bodyBytes.Length);
+
+            try
+            {
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                {
+                    return new Dictionary<string, object>
+                    {
+                        { "status", (int)resp.StatusCode },
+                        { "body", ReadBounded(resp.GetResponseStream(), 4 * 1024 * 1024) }
+                    };
+                }
+            }
+            catch (WebException we)
+            {
+                HttpWebResponse er = we.Response as HttpWebResponse;
+                if (er != null)
+                {
+                    using (er)
+                    {
+                        return new Dictionary<string, object>
+                        {
+                            { "status", (int)er.StatusCode },
+                            { "body", ReadBounded(er.GetResponseStream(), 512 * 1024) }
+                        };
+                    }
+                }
+                throw new ApiException(we.Message);
+            }
         }
 
         // ------------------------------------------------------------------ YouTube Music InnerTube WEB_REMIX (SAPISIDHASH)

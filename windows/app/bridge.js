@@ -104,6 +104,7 @@
     lyricsKoTrans: true,
     lyricsPriority: 'auto',
     lyricsOffsets: {},
+    lyricsMtEngine: 'off',    // off | deepl | google | papago — keys live in the vault (mt_deepl_key etc.)
     lyricsProviders: {
       lrclib: true,
       netease: true,

@@ -372,6 +372,199 @@
     return ((track.title || '') + '|' + (track.artist || '')).toLowerCase();
   }
 
+  // ---- Machine translation (port of Android LyricsTranslate.java; off by default) ----
+  // Only lines whose source has no translation of its own are translated, into the app's
+  // language, and labelled with the engine. Keys live in the DPAPI vault, POSTs go through
+  // the net.post bridge (host-allowlisted in MediaServer.NetPost).
+  var MT_LABEL = { deepl: 'DeepL', google: 'Google Cloud Translation', papago: 'Papago (NAVER Cloud)' };
+  var RE_LETTER = /[\p{L}]/u;
+
+  function mtEngine() {
+    var e = window.Bridge.prefs.lyricsMtEngine || 'off';
+    return MT_LABEL[e] ? e : 'off';
+  }
+
+  function mtEnabled() { return mtEngine() !== 'off'; }
+
+  // "ko" / "en" / "ja" — the app's language (other languages: English)
+  function mtTarget() {
+    var l = (window.I18n && window.I18n.lang) || 'en';
+    return (l === 'ko' || l === 'ja') ? l : 'en';
+  }
+
+  function isLetter(ch) {
+    return ch.length === 1 && RE_LETTER.test(ch);
+  }
+
+  // True when the line is already mostly in the target language's script
+  function alreadyIn(s, lang) {
+    var letters = 0, hit = 0;
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (!isLetter(ch)) continue;
+      letters++;
+      var c = ch.charCodeAt(0);
+      if (lang === 'ko') { if (c >= 0xAC00 && c <= 0xD7A3) hit++; }
+      else if (lang === 'ja') { if ((c >= 0x3040 && c <= 0x30FF) || (c >= 0x4E00 && c <= 0x9FFF)) hit++; }
+      else if (c < 0x250) hit++;
+    }
+    return letters > 0 && hit * 2 > letters;
+  }
+
+  function hasLetters(s) {
+    for (var i = 0; i < s.length; i++) if (isLetter(s.charAt(i))) return true;
+    return false;
+  }
+
+  // Script of the source text (Papago needs an explicit source language)
+  function guessLang(lines) {
+    var kana = 0, hangul = 0, han = 0, latin = 0;
+    for (var li = 0; li < lines.length; li++) {
+      var s = lines[li];
+      for (var i = 0; i < s.length; i++) {
+        var c = s.charCodeAt(i);
+        if (c >= 0x3040 && c <= 0x30FF) kana++;
+        else if (c >= 0xAC00 && c <= 0xD7A3) hangul++;
+        else if (c >= 0x4E00 && c <= 0x9FFF) han++;
+        else if (c < 0x250 && isLetter(s.charAt(i))) latin++;
+      }
+    }
+    if (kana > 0 && kana + han >= latin) return 'ja';
+    if (hangul > latin && hangul > han) return 'ko';
+    if (han > latin) return 'zh';
+    return 'en';
+  }
+
+  function mtVaultGet(key) {
+    return window.Bridge.invoke('vault.get', { key: key }).then(function (v) {
+      return String(v == null ? '' : v).trim();
+    });
+  }
+
+  function mtPost(url, headers, body, contentType) {
+    return window.Bridge.invoke('net.post', {
+      url: url, headers: headers || {}, body: body,
+      contentType: contentType || 'application/json; charset=utf-8'
+    }).then(function (r) {
+      if (!r || r.status !== 200) throw new Error('HTTP ' + (r ? r.status : '?'));
+      return String(r.body || '');
+    });
+  }
+
+  // DeepL: 50 lines per call; free keys (":fx") go to api-free.deepl.com
+  function mtDeepl(src, target) {
+    return mtVaultGet('mt_deepl_key').then(function (k) {
+      if (!k) return null;
+      var host = k.slice(-3) === ':fx' ? 'https://api-free.deepl.com' : 'https://api.deepl.com';
+      var out = [];
+      function batch(i) {
+        if (i >= src.length) return Promise.resolve(out);
+        var part = src.slice(i, i + 50);
+        return mtPost(host + '/v2/translate', { Authorization: 'DeepL-Auth-Key ' + k },
+          JSON.stringify({ text: part, target_lang: target.toUpperCase() })).then(function (body) {
+            var res = JSON.parse(body);
+            var a = res && res.translations;
+            if (!Array.isArray(a)) throw new Error('bad response');
+            for (var j = 0; j < a.length; j++) out.push(a[j] && a[j].text != null ? String(a[j].text) : '');
+            return batch(i + 50);
+          });
+      }
+      return batch(0);
+    });
+  }
+
+  // Google Cloud Translation v2: 100 lines per call, key in a header (not the URL)
+  function mtGoogle(src, target) {
+    return mtVaultGet('mt_google_key').then(function (k) {
+      if (!k) return null;
+      var out = [];
+      function batch(i) {
+        if (i >= src.length) return Promise.resolve(out);
+        var part = src.slice(i, i + 100);
+        return mtPost('https://translation.googleapis.com/language/translate/v2', { 'X-Goog-Api-Key': k },
+          JSON.stringify({ q: part, target: target, format: 'text' })).then(function (body) {
+            var res = JSON.parse(body);
+            var a = res && res.data && res.data.translations;
+            if (!Array.isArray(a)) throw new Error('bad response');
+            for (var j = 0; j < a.length; j++) out.push(a[j] && a[j].translatedText != null ? String(a[j].translatedText) : '');
+            return batch(i + 100);
+          });
+      }
+      return batch(0);
+    });
+  }
+
+  // NAVER Cloud Papago: one text per call — lines go as one newline-joined text (< 4800 chars),
+  // and a batch whose translation changed line count is discarded (no misaligned lyrics).
+  function mtPapago(src, target) {
+    return Promise.all([mtVaultGet('mt_papago_id'), mtVaultGet('mt_papago_secret')]).then(function (ks) {
+      var id = ks[0], secret = ks[1];
+      if (!id || !secret) return null;
+      var source = guessLang(src);
+      if (source === 'zh') source = 'zh-CN';
+      var out = [];
+      var i = 0;
+      function call() {
+        if (i >= src.length) return Promise.resolve(out);
+        var sb = '', start = i;
+        while (i < src.length && sb.length + src[i].length + 1 < 4800) {
+          if (sb.length > 0) sb += '\n';
+          sb += src[i]; i++;
+        }
+        if (i === start) { sb = src[i].slice(0, Math.min(4800, src[i].length)); i++; }
+        var form = 'source=' + encodeURIComponent(source) + '&target=' + encodeURIComponent(target)
+          + '&text=' + encodeURIComponent(sb);
+        return mtPost('https://papago.apigw.ntruss.com/nmt/v1/translation',
+          { 'X-NCP-APIGW-API-KEY-ID': id, 'X-NCP-APIGW-API-KEY': secret },
+          form, 'application/x-www-form-urlencoded; charset=UTF-8').then(function (body) {
+            var res = JSON.parse(body);
+            var text = res && res.message && res.message.result && res.message.result.translatedText;
+            if (text == null) throw new Error('bad response');
+            var lines = String(text).split('\n');
+            if (lines.length !== i - start) return null; // line count changed: don't misalign translations
+            for (var j = 0; j < lines.length; j++) out.push(lines[j]);
+            return call();
+          });
+      }
+      return call();
+    });
+  }
+
+  function hasTranslations(res) {
+    return !!(res && res.lines && res.lines.some(function (ln) { return !!ln.trans; }));
+  }
+
+  /** Translates res's lines in place (into ln.trans); resolves true if anything was translated. */
+  function mtTranslate(res) {
+    if (!res || !res.lines || !res.lines.length) return Promise.resolve(false);
+    var e = mtEngine(), target = mtTarget();
+    if (e === 'off') return Promise.resolve(false);
+    // unique lines that aren't already in the target language
+    var todo = new Map();
+    res.lines.forEach(function (ln) {
+      var t = String(ln.text == null ? '' : ln.text).trim();
+      if (t.length < 2 || alreadyIn(t, target) || !hasLetters(t)) return;
+      todo.set(t, null);
+    });
+    if (!todo.size) return Promise.resolve(false);
+    var src = Array.from(todo.keys());
+    var run = e === 'deepl' ? mtDeepl(src, target) : e === 'google' ? mtGoogle(src, target) : mtPapago(src, target);
+    return run.then(function (out) {
+      if (!out || out.length !== src.length) return false;
+      var any = false;
+      for (var i = 0; i < src.length; i++) todo.set(src[i], out[i]);
+      res.lines.forEach(function (ln) {
+        var t = String(ln.text == null ? '' : ln.text).trim();
+        var tr = todo.get(t);
+        if (tr == null) return;
+        var trt = String(tr).trim();
+        if (trt && trt.toLowerCase() !== t.toLowerCase()) { ln.trans = trt; any = true; }
+      });
+      if (any) res.transEngine = MT_LABEL[e];
+      return any;
+    }).catch(function () { return false; });
+  }
+
   // ---- Per-Track Persistent Local Lyrics & Template Importer (9.5 A1A6) ----
   var localMap = null;
   var localLoadPromise = null;
@@ -621,7 +814,11 @@
           return run(i + 1);
         }).catch(function () { return run(i + 1); });
       }
-      return run(0);
+      // machine translation: only where the source has no translation of its own (port of Android Lyrics.java)
+      return run(0).then(function (res) {
+        if (!res || !mtEnabled() || hasTranslations(res)) return res;
+        return mtTranslate(res).then(function () { return res; });
+      });
     });
   }
 
