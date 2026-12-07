@@ -153,25 +153,30 @@ final class AiStyle {
 
     private static final Path loaderPath = new Path();
 
-    /** The "crafting…" loader: a glowing blob turning through its shapes. */
+    private static final RectF loaderArc = new RectF();
+
+    /** The 10.5-13.5s two-tone thick rounded-cap progress ring with a subtle inner glow. */
     static void loader(Canvas c, float cx, float cy, float radius, float t) {
-        blobPath(loaderPath, cx, cy, radius, t * 1.35f, t * 1.7f, 1f);
-        spot(c, S_BLUE, cx, cy, radius * 2.2f, radius * 2.2f, 0.35f);
-        // the film's progress blob changes product colour as it changes shape
-        int hue = GFx.hue((int) (t * 0.74f));
-        fillPaint.setColor(0xFFFFFFFF);
-        fillPaint.setShader(GFx.shader(hue, cx - radius, cy - radius, cx + radius, cy + radius));
-        c.drawPath(loaderPath, fillPaint);
-        fillPaint.setShader(null);
-        // and the ring of dots that circles the mark while it works
-        for (int i = 0; i < 6; i++) {
-            double a = t * 2.1 + i * Math.PI / 3;
-            float orbit = radius * (1.45f + 0.10f * (float) Math.sin(t * 4.2 + i * 2));
-            fillPaint.setColor(i % 2 == 0 ? GFx.base(i / 2 + 1) : GFx.tail(i / 2 + 1));
-            c.drawCircle(cx + (float) Math.cos(a) * orbit, cy + (float) Math.sin(a) * orbit,
-                    radius * (i % 2 == 0 ? 0.14f : 0.09f), fillPaint);
-        }
-        fillPaint.setColor(0xFFFFFFFF);
+        spot(c, S_BLUE, cx, cy, radius * 2.1f, radius * 2.1f, 0.28f);
+        float stroke = Math.max(Ui.dpf(4.5f), radius * 0.28f);
+        float r = radius - stroke * 0.5f;
+        loaderArc.set(cx - r, cy - r, cx + r, cy + r);
+        strokePaint.setStrokeWidth(stroke);
+        strokePaint.setShader(null);
+        // Dim navy secondary track arc
+        strokePaint.setColor(Ui.dark ? 0xFF132860 : Ui.alpha(GFx.base(GFx.BLUE), 0.22f));
+        float spin = (t * 240f) % 360f;
+        float activeSweep = 215f + 45f * (float) Math.sin(t * 2.6f);
+        float gap = 28f;
+        float trackSweep = Math.max(24f, 360f - activeSweep - gap * 2f);
+        c.drawArc(loaderArc, spin + activeSweep + gap, trackSweep, false, strokePaint);
+        // Bright gradient active arc
+        int b = GFx.base(GFx.BLUE), tail = GFx.tail(GFx.BLUE);
+        strokePaint.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r,
+                new int[]{b, Ui.mix(b, tail, 0.5f), Ui.mix(tail, 0xFFEAF7FF, 0.35f)}, null, Shader.TileMode.CLAMP));
+        strokePaint.setColor(0xFFFFFFFF);
+        c.drawArc(loaderArc, spin, activeSweep, false, strokePaint);
+        strokePaint.setShader(null);
     }
 
     /** The play button's backdrop: a circle at rest, a slowly morphing, turning shape while music plays. */
@@ -206,6 +211,13 @@ final class AiStyle {
             spot(c, S_BLUE, cx, cy, rad * 1.5f, rad * 1.5f, 0.30f + 0.18f * amount);
             p.setShader(GFx.shader(GFx.BLUE, cx - rad, cy - rad, cx + rad, cy + rad));
             c.drawPath(path, p);
+            // 10.5-11.5s bottom-right luminous radial bloom inside the active AI shape
+            int hot = Ui.mix(GFx.tail(GFx.BLUE), 0xFFE8F7FF, 0.72f);
+            p.setShader(new RadialGradient(cx + rad * 0.22f, cy + rad * 0.76f, rad * 1.15f,
+                    new int[]{Ui.alpha(hot, 0.76f + 0.18f * amount), Ui.alpha(GFx.tail(GFx.BLUE), 0.34f), 0x00FFFFFF},
+                    new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+            c.drawPath(path, p);
+            p.setShader(null);
             if ((playing || amount != target) && !scheduled && isVisible() && getCallback() != null && ValueAnimator.areAnimatorsEnabled()) {
                 scheduled = true;
                 scheduleSelf(this, now + 33);

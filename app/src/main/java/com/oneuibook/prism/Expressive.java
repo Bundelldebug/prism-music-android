@@ -75,11 +75,11 @@ final class Expressive {
             return this;
         }
 
-        /** The film's "generating" press: colour floods the capsule from one side and leaves a lit lower rim. */
+        /** The film's "generating" press: colour floods the capsule and a comet-arc aura sweeps the rim. */
         private void ignite() {
             if (sweep != null) sweep.cancel();
             sweep = ValueAnimator.ofFloat(0f, 1f);
-            sweep.setDuration(760);
+            sweep.setDuration(920);
             sweep.setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f));
             sweep.addUpdateListener(a -> { flow = (float) a.getAnimatedValue(); invalidateSelf(); });
             sweep.start();
@@ -87,21 +87,7 @@ final class Expressive {
 
         private void drawFlow(Canvas c, float rad) {
             if (flow >= 1f || flow <= 0f) return;
-            float fade = 1f - flow;
-            float head = box.left + box.width() * (flow * 1.7f - 0.2f), reach = Math.max(1f, box.width() * 0.55f);
-            int mid = sel > 0.5f ? 0xFFFFFFFF : GFx.base(hue);
-            int end = sel > 0.5f ? 0xFFFFFFFF : GFx.tail(hue);
-            light.setShader(new LinearGradient(head - reach, 0, head + reach * 0.5f, 0,
-                    new int[]{mid & 0x00FFFFFF, Ui.alpha(mid, 0.50f * fade), Ui.alpha(end, 0.62f * fade), end & 0x00FFFFFF},
-                    new float[]{0f, 0.5f, 0.72f, 1f}, Shader.TileMode.CLAMP));
-            c.save();
-            clip.reset();
-            clip.addRoundRect(box, rad, rad, Path.Direction.CW);
-            c.clipPath(clip);
-            c.drawRect(box, light);
-            c.restore();
-            light.setShader(null);
-            if (sel <= 0.5f) GFx.rimLight(c, box, rad, hue, Math.min(1f, fade * 1.6f));
+            GFx.cometAura(c, box, rad, hue, flow);
         }
 
         void setSelection(float s) { sel = Ui.clamp(s, 0f, 1f); invalidateSelf(); }
@@ -129,6 +115,7 @@ final class Expressive {
                 paint.setAlpha(Math.round(255 * sel));
                 c.drawRoundRect(box, rad, rad, paint);
                 paint.setShader(null);
+                if (sel > 0.65f) GFx.aiBloom(c, box, rad, hue, (sel - 0.65f) / 0.35f * 0.42f);
             }
             if (press > 0f) {
                 paint.setColor(Ui.alpha(sel > 0.5f ? 0xFFFFFFFF : Ui.text(), 0.10f * press));
@@ -197,6 +184,14 @@ final class Expressive {
                     new int[]{Ui.primaryContainer(), Ui.primaryContainer(), Ui.mix(Ui.primaryContainer(), GFx.tail(hue), 0.42f)},
                     GFx.stops(0.46f), Shader.TileMode.CLAMP));
             c.drawPath(outline, paint);
+            if (vivid) {
+                // 9.0-9.5s soft radial inner bloom on icon tiles
+                int glowCol = Ui.mix(GFx.tail(hue), 0xFFFFFFFF, 0.48f);
+                paint.setShader(new RadialGradient(b.left + b.width() * 0.72f, b.top + b.height() * 0.76f, Math.max(1f, rad * 1.35f),
+                        new int[]{Ui.alpha(glowCol, 0.46f), glowCol & 0x00FFFFFF}, null, Shader.TileMode.CLAMP));
+                c.drawPath(outline, paint);
+                paint.setShader(null);
+            }
         }
 
         @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }

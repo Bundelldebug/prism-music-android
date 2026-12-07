@@ -8,6 +8,7 @@ import android.graphics.CornerPathEffect;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.animation.LinearInterpolator;
@@ -295,5 +296,102 @@ final class GFx {
         rim.setShader(null);
         rim.setAlpha(255);
         c.restore();
+    }
+
+    // ---------------------------------------------------------------- 9-13s AI bloom & comet aura
+
+    private static final Paint bloom = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Path bloomClip = new Path();
+    private static final RectF bloomArc = new RectF();
+
+    /**
+     * Luminous bottom-right radial bloom seen on active AI buttons in the 10.5-11.5s segment of the film:
+     * a soft outer glow beneath the shape plus an inner cyan-white light pooling at the bottom-right rim.
+     */
+    static void aiBloom(Canvas c, RectF r, float radius, int h, float alpha) {
+        if (alpha <= 0.01f || r.isEmpty()) return;
+        int b = base(h), t = tail(h);
+        int hot = Ui.mix(t, 0xFFE6F7FF, 0.72f);
+        float cx = r.left + r.width() * 0.56f;
+        float cy = r.bottom - r.height() * 0.06f;
+        float rad = Math.max(r.width(), r.height()) * 0.78f;
+
+        // Soft outer halo below/right of the surface
+        bloom.setStyle(Paint.Style.FILL);
+        bloom.setShader(new RadialGradient(cx, r.bottom, rad * 0.92f,
+                new int[]{Ui.alpha(hot, 0.42f * alpha), Ui.alpha(b, 0.20f * alpha), b & 0x00FFFFFF},
+                new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+        c.drawRoundRect(r.left - Ui.dpf(6), r.top - Ui.dpf(2), r.right + Ui.dpf(6), r.bottom + Ui.dpf(10),
+                radius + Ui.dpf(6), radius + Ui.dpf(6), bloom);
+
+        // Inner radial pool at bottom-right
+        c.save();
+        bloomClip.reset();
+        bloomClip.addRoundRect(r, radius, radius, Path.Direction.CW);
+        c.clipPath(bloomClip);
+        bloom.setShader(new RadialGradient(cx, cy, rad,
+                new int[]{Ui.alpha(hot, 0.85f * alpha), Ui.alpha(t, 0.45f * alpha), b & 0x00FFFFFF},
+                new float[]{0f, 0.42f, 1f}, Shader.TileMode.CLAMP));
+        c.drawRect(r, bloom);
+        bloom.setShader(null);
+        c.restore();
+    }
+
+    /**
+     * "Generate -> Generating" 3-phase animation from 12.0-13.5s of the film:
+     * 1) radial cyan-blue flood from the left,
+     * 2) full gradient illumination + top-right border aura,
+     * 3) focused glowing comet arc sweeping clockwise along the perimeter.
+     */
+    static void cometAura(Canvas c, RectF r, float radius, int h, float phase) {
+        if (phase <= 0f || phase >= 1f || r.isEmpty()) return;
+        int b = base(h), t = tail(h);
+        int bright = Ui.mix(t, 0xFFEAF7FF, 0.65f);
+
+        // Phase 1 & 2: interior radial flood (peaks around 0.42)
+        float floodAlpha = phase < 0.42f ? (phase / 0.42f) : Math.max(0f, 1f - (phase - 0.42f) / 0.36f);
+        if (floodAlpha > 0.01f) {
+            c.save();
+            bloomClip.reset();
+            bloomClip.addRoundRect(r, radius, radius, Path.Direction.CW);
+            c.clipPath(bloomClip);
+            float fx = r.left + r.width() * Ui.clamp(phase * 1.45f, 0f, 1.1f);
+            float fr = Math.max(r.width() * 0.72f, r.height() * 1.6f);
+            bloom.setStyle(Paint.Style.FILL);
+            bloom.setShader(new RadialGradient(fx, r.centerY(), fr,
+                    new int[]{Ui.alpha(bright, 0.62f * floodAlpha), Ui.alpha(b, 0.42f * floodAlpha), b & 0x00FFFFFF},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            c.drawRect(r, bloom);
+            bloom.setShader(null);
+            c.restore();
+        }
+
+        // Phase 2 & 3: sweeping perimeter comet-arc aura (0.18 -> 1.0)
+        if (phase > 0.14f) {
+            float k = Ui.clamp((phase - 0.14f) / 0.86f, 0f, 1f);
+            float fade = k < 0.25f ? (k / 0.25f) : (1f - (k - 0.25f) / 0.75f);
+            if (fade > 0.01f) {
+                float angleDeg = -135f + k * 250f;
+                float cx = r.centerX(), cy = r.centerY();
+                float rad = Math.max(r.width(), r.height()) * 0.68f;
+                float hx = cx + (float) Math.cos(Math.toRadians(angleDeg)) * (r.width() * 0.42f);
+                float hy = cy + (float) Math.sin(Math.toRadians(angleDeg)) * (r.height() * 0.45f);
+                bloom.setStyle(Paint.Style.STROKE);
+                bloom.setShader(new RadialGradient(hx, hy, rad,
+                        new int[]{Ui.alpha(0xFFFFFFFF, 0.92f * fade), Ui.alpha(bright, 0.78f * fade),
+                                Ui.alpha(b, 0.35f * fade), b & 0x00FFFFFF},
+                        new float[]{0f, 0.28f, 0.62f, 1f}, Shader.TileMode.CLAMP));
+                float[] widths = {9f, 4.5f, 1.8f};
+                float[] strengths = {0.22f, 0.48f, 0.95f};
+                for (int i = 0; i < widths.length; i++) {
+                    bloom.setStrokeWidth(Ui.dpf(widths[i]));
+                    bloom.setAlpha(Math.round(255 * Ui.clamp(strengths[i] * fade, 0f, 1f)));
+                    bloomArc.set(r);
+                    c.drawRoundRect(bloomArc, radius, radius, bloom);
+                }
+                bloom.setShader(null);
+                bloom.setAlpha(255);
+            }
+        }
     }
 }

@@ -38,14 +38,14 @@ html[data-e="1"][data-theme="dark"] {
   --bg: #000000;
   --bg-grouped: #000000;
   --sidebar-bg: #000000;
-  --card: #111317;
-  --chip: #1a1d24;
+  --card: #14161a;
+  --chip: #1a1d23;
   --fg: #e3e3e3;
   --fg-2: #a8abb0;
   --sep: rgba(255, 255, 255, 0.12);
-  --surface-high: #1e1f23;
+  --surface-high: #1d2026;
   --primary: #a8c7fa;
-  --primary-c: #0842a0;
+  --primary-c: #122659;
   --on-primary-c: #d3e3fd;
   --accent: #4c8df6 !important;
   --accent-rgb: 76, 141, 246 !important;
@@ -102,7 +102,11 @@ html[data-e="1"] .glass-circle, html[data-e="1"] .glass-circle-sm, html[data-e="
 }
 html[data-e="1"] .btn:active, html[data-e="1"] .pill-btn:active, html[data-e="1"] .glass-circle:active,
 html[data-e="1"] .glass-circle-sm:active, html[data-e="1"] .ab-full-btn:active { border-radius: 12px; }
-html[data-e="1"] .btn-primary, html[data-e="1"] .pill-btn.is-accent { background: var(--energy); color: var(--e-ink); }
+html[data-e="1"] .btn-primary, html[data-e="1"] .pill-btn.is-accent {
+  background: radial-gradient(75% 80% at 60% 100%, rgba(220, 245, 255, 0.55), transparent 70%), var(--energy);
+  color: var(--e-ink);
+  box-shadow: 0 4px 18px rgba(var(--eb-rgb), 0.34);
+}
 html[data-e="1"] .chip, html[data-e="1"] .pill-opt { border-radius: 12px; }
 html[data-e="1"] .chip:active, html[data-e="1"] .pill-opt:active { border-radius: 999px; }
 html[data-e="1"] .chip.is-active, html[data-e="1"] .pill-opt.is-active { background: var(--g-blue); color: var(--e-ink); border-radius: 999px; }
@@ -132,16 +136,16 @@ html[data-e="1"] .oneui-row.is-clickable:hover { background-color: color-mix(in 
 html[data-e="1"] .oneui-row.is-clickable:active { border-radius: 26px; background-color: color-mix(in srgb, var(--card), var(--primary) 18%); }
 html[data-e="1"] .set-sec-lbl { color: var(--primary); }
 
-/* shaped icon tiles */
+/* shaped icon tiles (9.0-9.5s soft radial bloom) */
 html[data-e="1"] .oneui-ico-bare {
   width: 38px; height: 38px; color: var(--e-ink) !important;
-  background: linear-gradient(180deg, var(--eb) 0 50%, var(--eb-t));
+  background: radial-gradient(72% 72% at 72% 76%, rgba(255, 255, 255, 0.34), transparent 72%), linear-gradient(180deg, var(--eb) 0 50%, var(--eb-t));
   border-radius: 13px;
 }
-html[data-e="1"] .oneui-row:nth-child(5n+2) .oneui-ico-bare { background: linear-gradient(180deg, var(--h-red) 0 50%, var(--h-red-t)); }
-html[data-e="1"] .oneui-row:nth-child(5n+3) .oneui-ico-bare { background: linear-gradient(180deg, var(--h-yellow) 0 50%, var(--h-yellow-t)); color: var(--h-yellow-ink) !important; }
-html[data-e="1"] .oneui-row:nth-child(5n+4) .oneui-ico-bare { background: linear-gradient(180deg, var(--h-green) 0 50%, var(--h-green-t)); }
-html[data-e="1"] .oneui-row:nth-child(5n) .oneui-ico-bare { background: linear-gradient(180deg, var(--h-indigo) 0 50%, var(--h-indigo-t)); }
+html[data-e="1"] .oneui-row:nth-child(5n+2) .oneui-ico-bare { background: radial-gradient(72% 72% at 72% 76%, rgba(255, 255, 255, 0.32), transparent 72%), linear-gradient(180deg, var(--h-red) 0 50%, var(--h-red-t)); }
+html[data-e="1"] .oneui-row:nth-child(5n+3) .oneui-ico-bare { background: radial-gradient(72% 72% at 72% 76%, rgba(255, 255, 255, 0.38), transparent 72%), linear-gradient(180deg, var(--h-yellow) 0 50%, var(--h-yellow-t)); color: var(--h-yellow-ink) !important; }
+html[data-e="1"] .oneui-row:nth-child(5n+4) .oneui-ico-bare { background: radial-gradient(72% 72% at 72% 76%, rgba(255, 255, 255, 0.32), transparent 72%), linear-gradient(180deg, var(--h-green) 0 50%, var(--h-green-t)); }
+html[data-e="1"] .oneui-row:nth-child(5n) .oneui-ico-bare { background: radial-gradient(72% 72% at 72% 76%, rgba(255, 255, 255, 0.32), transparent 72%), linear-gradient(180deg, var(--h-indigo) 0 50%, var(--h-indigo-t)); }
 html[data-e="1"] .oneui-row:nth-child(3n+2) .oneui-ico-bare {
   border-radius: 0;
   clip-path: path("M19 0C23 0 24 4 27.5 5.5C31 7 35 6 36 9.500C37 13 34.500 15.500 36 19C37.500 22.500 38 25 36 28.500C34 32 31 31 27.500 32.500C24 34 23 38 19 38C15 38 14 34 10.500 32.500C7 31 3 32 2 28.500C1 25 3.500 22.500 2 19C0.500 15.500 0 13 2 9.500C4 6 7 7 10.500 5.500C14 4 15 0 19 0Z");
@@ -202,10 +206,13 @@ html[data-e="1"][data-playing="1"] .mini-art-wrap { border-radius: 50%; }
 html[data-e="1"] .mc-btn.mc-play { width: 38px; height: 38px; background: var(--energy); color: var(--e-ink); transition: border-radius 0.42s var(--spatial), transform 0.3s var(--spatial); }
 html[data-e="1"][data-playing="1"] .mc-btn.mc-play { border-radius: 13px; }
 html[data-e="1"] .mc-btn.is-active { background: var(--g-indigo); color: var(--e-ink); border-radius: 11px; }
-html[data-e="1"] .mc-btn.mc-play { background: linear-gradient(180deg, var(--eb) 0 50%, var(--eb-t)); }
+html[data-e="1"] .mc-btn.mc-play {
+  background: radial-gradient(75% 85% at 62% 96%, rgba(225, 246, 255, 0.62), transparent 68%), linear-gradient(180deg, var(--eb) 0 50%, var(--eb-t));
+  box-shadow: 0 3px 14px rgba(var(--eb-rgb), 0.38);
+}
 /* the glow rises when playback starts and sinks back when it stops; both states list the same three shadows so they blend */
 html[data-e="1"] .mini-bar.pg-surface { box-shadow: inset 0 -1px 0 0 rgba(var(--eb-soft), 0.30), inset 0 -4px 10px -14px rgba(var(--eb-rgb), 0.20), 0 6px 20px rgba(0, 0, 0, 0.14) !important; transition: box-shadow 0.55s cubic-bezier(0.2, 0, 0, 1); }
-html[data-e="1"][data-playing="1"] .mini-bar.pg-surface { box-shadow: inset 0 -1.5px 0 0 rgba(var(--eb-soft), 0.80), inset 0 -18px 24px -14px rgba(var(--eb-rgb), 0.70), 0 6px 20px rgba(0, 0, 0, 0.14) !important; }
+html[data-e="1"][data-playing="1"] .mini-bar.pg-surface { box-shadow: inset 0 -1.5px 0 0 rgba(215, 242, 255, 0.82), inset 0 -18px 26px -12px rgba(var(--eb-rgb), 0.72), 0 6px 22px rgba(var(--eb-rgb), 0.22) !important; }
 html[data-e="1"] .mini-progress-fill { height: 3.4px; background: linear-gradient(to right, var(--eb) 0 55%, var(--eb-t)); }
 
 html[data-e="1"] .np-meta-block { justify-content: flex-start; text-align: left; }
@@ -217,8 +224,8 @@ html[data-e="1"] .np-ctl-play {
 }
 html[data-e="1"] .np-ctl-play::before {
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 50%;
-  background: linear-gradient(180deg, var(--eb) 0 50%, var(--eb-t));
-  box-shadow: 0 0 30px rgba(var(--eb-rgb), 0.46);
+  background: radial-gradient(76% 80% at 62% 94%, rgba(230, 248, 255, 0.76), transparent 66%), linear-gradient(180deg, var(--eb) 0 50%, var(--eb-t));
+  box-shadow: 0 6px 32px rgba(var(--eb-rgb), 0.54), inset 0 -2px 8px rgba(230, 248, 255, 0.55);
   transition: border-radius 0.5s var(--spatial);
 }
 html[data-e="1"][data-playing="1"] .np-ctl-play::before { animation: eBlob 7s ease-in-out infinite; }

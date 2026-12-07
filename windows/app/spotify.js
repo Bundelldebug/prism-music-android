@@ -1025,13 +1025,21 @@
     return api('PUT', '/me/player', { device_ids: [devId], play: play !== false }, { play: true, noCache: true }).catch(function () {});
   }
 
+  var overrideStartGuardUntil = 0;
+
   function playTracks(uris, offsetIndex, positionMs) {
-    var readyPromise = (!sdkReady && (!activeDeviceId || activeDeviceId === sdkDeviceId) && isConnected()) ? waitForSdkReady(7500) : Promise.resolve(activeDeviceId || sdkDeviceId);
+    var guardActive = Date.now() < overrideStartGuardUntil;
+    var readyPromise = (!sdkReady && (guardActive || !activeDeviceId || activeDeviceId === sdkDeviceId) && isConnected()) ? waitForSdkReady(7500) : Promise.resolve(guardActive ? sdkDeviceId : (activeDeviceId || sdkDeviceId));
     return readyPromise.then(function () {
-      if (!(activeDeviceId || sdkDeviceId) && isConnected()) return restartSdkAndWait(6500);
-      return activeDeviceId || sdkDeviceId;
+      var target = guardActive ? sdkDeviceId : (activeDeviceId || sdkDeviceId);
+      if (!target && isConnected()) return restartSdkAndWait(6500);
+      return target;
     }).then(function () {
-      var dev = activeDeviceId || sdkDeviceId;
+      var dev = guardActive ? sdkDeviceId : (activeDeviceId || sdkDeviceId);
+      if (guardActive && !dev) {
+        window.Bridge.toast('PC Spotify 플레이어가 아직 준비되지 않았어요.');
+        throw new Error('PC Spotify SDK not ready for override');
+      }
       var q = dev ? ('?device_id=' + encodeURIComponent(dev)) : '';
       // Spotify PUT /me/player/play caps uris at ~100: window around offsetIndex so playlists > 100 tracks play cleanly!
       var sendUris = Array.isArray(uris) ? uris : [];
@@ -1063,6 +1071,10 @@
                   .then(function () { return new Promise(function (r) { setTimeout(r, 350); }); })
                   .then(function () { return api('PUT', '/me/player/play' + nq, body, { play: true }); });
               });
+            }
+            if (guardActive) {
+              window.Bridge.toast('PC Spotify 플레이어가 아직 준비되지 않았어요.');
+              throw e;
             }
             var fallback = Array.isArray(devices) ? devices.find(function (d) { return d && !d.is_restricted && d.id; }) : null;
             if (fallback) {
@@ -1169,6 +1181,8 @@
     get sdkDeviceId() { return sdkDeviceId; },
     get activeDeviceId() { return activeDeviceId; },
     set activeDeviceId(v) { activeDeviceId = v; },
+    get overrideStartGuardUntil() { return overrideStartGuardUntil; },
+    set overrideStartGuardUntil(v) { overrideStartGuardUntil = Number(v || 0); },
     getHome: getHome,
     getCachedHome: getCachedHome,
     EXPLORE_GENRES: EXPLORE_GENRES,

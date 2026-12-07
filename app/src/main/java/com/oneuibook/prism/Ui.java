@@ -160,11 +160,11 @@ final class Ui {
     // ---- palette (Style A, Flat G & Google AI E) ----
     static int bg() { return eStyle ? (dark ? 0xFF000000 : 0xFFFDFDFE) : (dark ? (gStyle ? 0xFF010102 : 0xFF000000) : (gStyle ? 0xFFF2F2F5 : 0xFFFFFFFF)); }
     static int groupedBg() { return eStyle ? (dark ? 0xFF000000 : 0xFFFDFDFE) : (dark ? (gStyle ? 0xFF010102 : 0xFF000000) : (gStyle ? 0xFFF2F2F5 : 0xFFF2F2F7)); }
-    static int card() { return eStyle ? (dark ? 0xFF111317 : 0xFFF1F4FB) : (dark ? (gStyle ? 0xFF17171A : 0xFF1C1C1E) : 0xFFFFFFFF); }
+    static int card() { return eStyle ? (dark ? 0xFF14161A : 0xFFF1F4FB) : (dark ? (gStyle ? 0xFF17171A : 0xFF1C1C1E) : 0xFFFFFFFF); }
     static int text() { return eStyle ? (dark ? 0xFFE3E3E3 : 0xFF1F1F1F) : (dark ? (gStyle ? 0xFFFCFCFF : 0xFFFFFFFF) : (gStyle ? 0xFF010102 : 0xFF000000)); }
     static int text2() { return eStyle ? (dark ? 0xFFA8ABB0 : 0xFF5E6166) : (dark ? (gStyle ? 0xFF99999E : 0x99EBEBF5) : (gStyle ? 0xFF77777A : 0x993C3C43)); }
     static int text3() { return dark ? 0x66EBEBF5 : 0x4D3C3C43; }
-    static int chip() { return eStyle ? (dark ? 0xFF1A1D24 : eTone(0xFFE6ECF8, 0.1f)) : (dark ? (gStyle ? 0xFF252528 : 0xFF1C1C1E) : (gStyle ? 0xFFE8E8ED : 0xFFF2F1F6)); }
+    static int chip() { return eStyle ? (dark ? 0xFF1A1D23 : eTone(0xFFE6ECF8, 0.1f)) : (dark ? (gStyle ? 0xFF252528 : 0xFF1C1C1E) : (gStyle ? 0xFFE8E8ED : 0xFFF2F1F6)); }
     static int separator() { return eStyle ? (dark ? 0x1FFFFFFF : 0x14000000) : (dark ? (gStyle ? 0x1EFFFFFF : 0x33FFFFFF) : (gStyle ? 0x10000000 : 0x1F000000)); }
     static int placeholder() { return dark ? 0xFF2C2C2E : 0xFFE9E9EE; }
     static int glassTint() { return dark ? 0x5C1C1C1E : 0x5CFAFAFC; }
@@ -195,7 +195,7 @@ final class Ui {
     static boolean eStyle;
 
     // ---- E style colour roles (Material 3 tonal system around the energy blue) ----
-    static int surfaceHigh() { return dark ? 0xFF1E1F23 : eTone(0xFFEDF1F9, 0.07f); }
+    static int surfaceHigh() { return dark ? 0xFF1D2026 : eTone(0xFFEDF1F9, 0.07f); }
     static int primary() {
         if (GFx.oneColour()) return dark ? mix(GFx.base(GFx.BLUE), 0xFFFFFFFF, 0.52f) : GFx.deep();
         return dark ? 0xFFA8C7FA : 0xFF0B57D0;
@@ -206,7 +206,7 @@ final class Ui {
     }
     static int primaryContainer() {
         if (GFx.oneColour()) return dark ? mix(GFx.base(GFx.BLUE), 0xFF000000, 0.54f) : mix(GFx.base(GFx.BLUE), 0xFFFFFFFF, 0.76f);
-        return dark ? 0xFF0842A0 : 0xFFD3E3FD;
+        return dark ? 0xFF122659 : 0xFFD3E3FD;
     }
     static int onPrimaryContainer() {
         if (GFx.oneColour()) return dark ? mix(GFx.base(GFx.BLUE), 0xFFFFFFFF, 0.76f) : mix(GFx.base(GFx.BLUE), 0xFF000000, 0.74f);

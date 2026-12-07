@@ -1828,6 +1828,10 @@ final class OverrideService {
     }
 
     static void sendPayload(String host, int port, String acctTag, JSONObject payload, SendCb cb) {
+        sendPayload(null, host, port, acctTag, payload, cb);
+    }
+
+    static void sendPayload(String targetPeerId, String host, int port, String acctTag, JSONObject payload, SendCb cb) {
         SEND_IO.execute(() -> {
             try {
                 DerivedKey dk;
@@ -1862,10 +1866,18 @@ final class OverrideService {
                 String peerBleAddr = "";
                 if (host != null && !host.isEmpty()) tryHosts.add(host);
                 synchronized (LOCK) {
-                    for (Peer p : PEERS.values()) {
-                        if (host != null && (host.equals(p.host) || p.hosts.contains(host))) {
-                            for (String h : p.hosts) if (h != null && !h.isEmpty() && !tryHosts.contains(h)) tryHosts.add(h);
-                            if (p.bleAddress != null && !p.bleAddress.isEmpty()) peerBleAddr = p.bleAddress;
+                    if (targetPeerId != null && !targetPeerId.isEmpty()) {
+                        Peer exact = PEERS.get(targetPeerId);
+                        if (exact != null) {
+                            for (String h : exact.hosts) if (h != null && !h.isEmpty() && !tryHosts.contains(h)) tryHosts.add(h);
+                            if (exact.bleAddress != null && !exact.bleAddress.isEmpty()) peerBleAddr = exact.bleAddress;
+                        }
+                    } else {
+                        for (Peer p : PEERS.values()) {
+                            if (host != null && (host.equals(p.host) || p.hosts.contains(host))) {
+                                for (String h : p.hosts) if (h != null && !h.isEmpty() && !tryHosts.contains(h)) tryHosts.add(h);
+                                if (p.bleAddress != null && !p.bleAddress.isEmpty()) peerBleAddr = p.bleAddress;
+                            }
                         }
                     }
                 }

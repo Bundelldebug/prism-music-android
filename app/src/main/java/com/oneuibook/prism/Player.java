@@ -488,7 +488,7 @@ final class Player {
                 if (sm == null) { toast(R.string.override_failed); return; }
                 payload.put("share", sm);
             }
-            OverrideService.sendPayload(peer.host, peer.port, peer.acctTag, payload, (ok, resp, err) -> {
+            OverrideService.sendPayload(peer.id, peer.host, peer.port, peer.acctTag, payload, (ok, resp, err) -> {
                 if (!ok) {
                     if (wasOffline && peer.id != null && !peer.id.isEmpty()) {
                         pendingOvPeerId = peer.id;

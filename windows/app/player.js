@@ -1009,7 +1009,10 @@
       if (!tr) return;
       overrideHandedOff = false;
       overrideRemote = null;
-      if (window.Spotify) window.Spotify.activeDeviceId = window.Spotify.sdkDeviceId || '';
+      if (window.Spotify) {
+        window.Spotify.overrideStartGuardUntil = Date.now() + 18000;
+        window.Spotify.activeDeviceId = window.Spotify.sdkDeviceId || '';
+      }
       remoteConnectName = '';
       remoteConnectType = '';
       var rawQ = Array.isArray(msg.queue) && msg.queue.length ? msg.queue : [msg.track];
