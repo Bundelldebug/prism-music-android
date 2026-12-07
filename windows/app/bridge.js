@@ -7,7 +7,7 @@
   var nextId = 1;
   var pending = new Map();
   var listeners = new Map();
-  var appInfo = { version: '9.5 A1A9', port: 43821, token: '', machine: 'PC', accent: '#E92D44', maximized: false };
+  var appInfo = { version: '9.5 A1C7', port: 43821, token: '', machine: 'PC', accent: '#E92D44', maximized: false };
 
   function hasHost() {
     return !!(window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function');
@@ -58,16 +58,16 @@
   var DEFAULT_PREFS = {
     // General
     lang: 'system',         // system | ko | en | ja
-    source: 'local',        // spotify | ytm | local
+    source: 'local',        // spotify | ytm | tidal | local
     sidebarOpen: true,
 
     // Appearance
     theme: 'system',        // system | light | dark
     style: 'a',             // a (glass) | g (One UI 9.5)
     eColor: 'google',       // 안드로이드 스타일 main colour
-    eColorBySource: { local: 'google', spotify: 'google', ytm: 'google' },
+    eColorBySource: { local: 'google', spotify: 'google', ytm: 'google', tidal: 'google' },
     accent: 'red',          // fallback accent
-    accentBySource: { local: 'red', spotify: 'green', ytm: 'red' },
+    accentBySource: { local: 'red', spotify: 'green', ytm: 'red', tidal: 'teal' },
     keepExpanded: false,
     raiseDp: 0,             // 0..24 dp bottom bar lift
     glassT: 0.5,            // 0..1 continuous glass transparency
@@ -94,8 +94,9 @@
     overrideBgPrompted: false,
     autoUpdate: true,
 
-    // Spotify & Search
+    // Spotify, TIDAL & Search
     spotifyClientId: '',
+    tidalClientId: '',
     recentSearches: [],
 
     // Lyrics
@@ -170,7 +171,7 @@
         var parsed = JSON.parse(raw || '{}');
         deepMerge(prefs, parsed);
         if (parsed && typeof parsed.eColor === 'string' && (!parsed.eColorBySource || typeof parsed.eColorBySource !== 'object')) {
-          prefs.eColorBySource = { local: parsed.eColor, spotify: parsed.eColor, ytm: parsed.eColor };
+          prefs.eColorBySource = { local: parsed.eColor, spotify: parsed.eColor, ytm: parsed.eColor, tidal: parsed.eColor };
         }
       } catch (_) {}
       return prefs;

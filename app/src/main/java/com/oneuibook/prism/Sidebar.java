@@ -122,6 +122,13 @@ final class Sidebar extends FrameLayout {
             libBox.addView(row(Icons.CLOCK, m.getString(R.string.lib_recent), v -> m.push(new Pages.YtmListPage(m, m.getString(R.string.lib_recent), "FEmusic_history"))), rowLp());
             return;
         }
+        if (m.isTidalSource()) {
+            libBox.addView(row(Icons.HEART, m.getString(R.string.lib_liked), v -> m.push(new Pages.TidalListPage(m, m.getString(R.string.lib_liked), "tracks"))), rowLp());
+            libBox.addView(row(Icons.QUEUE, m.getString(R.string.lib_playlists), v -> m.push(new Pages.TidalListPage(m, m.getString(R.string.lib_playlists), "playlists"))), rowLp());
+            libBox.addView(row(Icons.ALBUM, m.getString(R.string.lib_albums), v -> m.push(new Pages.TidalListPage(m, m.getString(R.string.lib_albums), "albums"))), rowLp());
+            libBox.addView(row(Icons.ARTIST, m.getString(R.string.lib_artists), v -> m.push(new Pages.TidalListPage(m, m.getString(R.string.lib_artists), "artists"))), rowLp());
+            return;
+        }
         libBox.addView(row(Icons.RECAP, m.getString(R.string.recap_spotify), v -> m.push(new Pages.RecapPage(m, false))), rowLp());
         libBox.addView(row(Icons.HEART, m.getString(R.string.lib_liked), v -> m.openLibrarySection("liked")), rowLp());
         libBox.addView(row(Icons.QUEUE, m.getString(R.string.lib_playlists), v -> m.openLibrarySection("playlists")), rowLp());

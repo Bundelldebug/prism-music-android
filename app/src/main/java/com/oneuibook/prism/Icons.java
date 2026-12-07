@@ -42,7 +42,8 @@ final class Icons {
             EDIFIER_CLASSIC = 115, EDIFIER_ANGLED = 116, EDIFIER_MONITOR = 117, EDIFIER_G2000 = 118,
             FIIO_K11 = 119, FIIO_K7 = 120, IFI_ZEN_DAC = 121, TOPPING_DX3 = 122,
             OVERRIDE = 123,
-            DEVICE_PHONE = 124, DEVICE_FOLDABLE = 125, DEVICE_TABLET = 126, DEVICE_PC = 127, DEVICE_WATCH = 128;
+            DEVICE_PHONE = 124, DEVICE_FOLDABLE = 125, DEVICE_TABLET = 126, DEVICE_PC = 127, DEVICE_WATCH = 128,
+            TIDAL = 129;
 
     private static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final CornerPathEffect ROUND2 = new CornerPathEffect(2.2f);
@@ -950,6 +951,22 @@ final class Icons {
                 p.reset();
                 stroke(1.5f);
                 p.moveTo(8.7f, 15.5f); p.quadTo(12f, 14.4f, 15.3f, 16.0f); c.drawPath(p, P);
+                break;
+            }
+            case TIDAL: {
+                // Classic 4-diamond TIDAL geometric emblem (3 across top + 1 centered below)
+                fill();
+                float[][] pts = {{6.0f, 9.0f}, {12.0f, 9.0f}, {18.0f, 9.0f}, {12.0f, 15.0f}};
+                float r = 2.75f;
+                for (float[] pt : pts) {
+                    p.reset();
+                    p.moveTo(pt[0], pt[1] - r);
+                    p.lineTo(pt[0] + r, pt[1]);
+                    p.lineTo(pt[0], pt[1] + r);
+                    p.lineTo(pt[0] - r, pt[1]);
+                    p.close();
+                    c.drawPath(p, P);
+                }
                 break;
             }
             case PRISM: {

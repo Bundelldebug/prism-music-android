@@ -474,6 +474,46 @@ namespace PrismPC
             catch { return false; }
         }
 
+        public static string ResolveArtPathForShare(string trackId, string audioFile)
+        {
+            string artFile = TrackArtPath(trackId);
+            if (!string.IsNullOrEmpty(artFile) && File.Exists(artFile)) return artFile;
+            if (!string.IsNullOrEmpty(audioFile) && File.Exists(audioFile))
+            {
+                try
+                {
+                    StorageFile sf = WaitWinRT(StorageFile.GetFileFromPathAsync(audioFile));
+                    StorageItemThumbnail thumb = WaitWinRT(sf.GetThumbnailAsync(ThumbnailMode.MusicView, 600, ThumbnailOptions.UseCurrentScale));
+                    if (thumb != null)
+                    {
+                        using (thumb)
+                        {
+                            if (thumb.Type == ThumbnailType.Image && thumb.Size > 256 && thumb.Size < 16 * 1024 * 1024)
+                            {
+                                uint sz = (uint)thumb.Size;
+                                byte[] bytes = new byte[sz];
+                                using (Windows.Storage.Streams.DataReader dr = new Windows.Storage.Streams.DataReader(thumb.GetInputStreamAt(0)))
+                                {
+                                    WaitWinRT(dr.LoadAsync(sz));
+                                    dr.ReadBytes(bytes);
+                                }
+                                File.WriteAllBytes(artFile, bytes);
+                                return artFile;
+                            }
+                        }
+                    }
+                }
+                catch { }
+                try
+                {
+                    string folderCover = FindFolderCover(Path.GetDirectoryName(audioFile));
+                    if (!string.IsNullOrEmpty(folderCover) && File.Exists(folderCover)) return folderCover;
+                }
+                catch { }
+            }
+            return null;
+        }
+
         public static string EncodeJpegBase64(string imagePath)
         {
             if (!IsSafeImageFile(imagePath)) return "";

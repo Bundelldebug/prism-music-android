@@ -68,6 +68,8 @@ final class Settings {
             acc.row(Icons.PROFILE, Ui.ACCENT, "Spotify", who, true, v -> m.push(new AccountPage(m)));
             String ytmWho = YouTubeMusic.signedIn(m) ? YouTubeMusic.accountLabel(m) : m.getString(R.string.not_connected);
             acc.row(Icons.YTM, 0xFFFF2D55, m.getString(R.string.source_ytm), ytmWho, true, v -> m.push(new YouTubeMusicAccountPage(m)));
+            String tidalWho = Tidal.loggedIn() ? Tidal.accountLabel(m) : m.getString(R.string.not_connected);
+            acc.row(Icons.TIDAL, UnifiedPlaylist.COLOR_TIDAL, m.getString(R.string.source_tidal), tidalWho, true, v -> m.push(new TidalAccountPage(m)));
             content.addView(acc, Widgets.MW);
 
             Widgets.Group app = new Widgets.Group(m, m.getString(R.string.set_application));
@@ -266,6 +268,74 @@ final class Settings {
                     .setPositiveButton(R.string.save, (d, w) -> {
                         YtmVpn.setCustomProxy(m, reg, e.getText().toString().trim());
                         if (reg.equals(YtmVpn.region(m))) YtmVpn.setRegion(m, reg, ok -> { if (isAttachedToWindow()) rebuild(); });
+                        rebuild();
+                    })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+        }
+    }
+
+    // ------------------------------------------------------------------ TIDAL Account
+    static final class TidalAccountPage extends Sub {
+        TidalAccountPage(MainActivity m) { super(m, R.string.tidal_account); }
+
+        @Override void build() {
+            MainActivity m = main;
+            Widgets.Group st = new Widgets.Group(m, m.getString(R.string.set_status));
+            if (Tidal.loggedIn()) {
+                st.row(Icons.TIDAL, UnifiedPlaylist.COLOR_TIDAL, Tidal.accountLabel(m), Tidal.country, false, null);
+                st.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.reconnect), null, true, v -> {
+                    if (!Tidal.configured()) { editClientId(); return; }
+                    Tidal.login(m);
+                });
+                st.row(Icons.LOGOUT, Ui.ACCENT, m.getString(R.string.logout), null, false, v -> {
+                    Tidal.logout();
+                    if (Player.tidal()) { Player.track = null; Player.notifyAll0(); }
+                    m.syncOverride();
+                    m.reloadAll();
+                    rebuild();
+                });
+            } else {
+                st.row(Icons.TIDAL, UnifiedPlaylist.COLOR_TIDAL, m.getString(R.string.not_connected), null, false, null);
+                st.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.connect_tidal), null, true, v -> {
+                    if (!Tidal.configured()) { editClientId(); return; }
+                    Tidal.login(m);
+                });
+            }
+            content.addView(st, Widgets.MW);
+
+            Widgets.Group dev = new Widgets.Group(m, m.getString(R.string.set_developer));
+            String id = Tidal.clientId();
+            String masked = id.length() <= 8 ? id : (id.substring(0, 4) + "…" + id.substring(id.length() - 4));
+            dev.row(Icons.KEY, Ui.ACCENT, "Client ID", id.isEmpty() ? m.getString(R.string.not_set) : masked, true, v -> editClientId());
+            dev.row(Icons.LINK, Ui.ACCENT, "Redirect URI", Tidal.REDIRECT, false, v -> {
+                ClipboardManager cm = (ClipboardManager) m.getSystemService(Context.CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(ClipData.newPlainText("Redirect URI", Tidal.REDIRECT));
+                Toast.makeText(m, R.string.copied, Toast.LENGTH_SHORT).show();
+            });
+            dev.row(Icons.GLOBE, Ui.ACCENT, m.getString(R.string.open_tidal_dashboard), "developer.tidal.com", true, v -> {
+                try { m.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://developer.tidal.com/dashboard"))); } catch (Exception ignored) {}
+            });
+            content.addView(dev, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.tidal_setup_steps, Tidal.REDIRECT)));
+        }
+
+        private void editClientId() {
+            MainActivity m = main;
+            EditText e = new EditText(m);
+            e.setSingleLine(true);
+            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            e.setText(Tidal.clientId());
+            e.setHint("TIDAL Client ID");
+            FrameLayout f = new FrameLayout(m);
+            f.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
+            f.addView(e);
+            new AlertDialog.Builder(m)
+                    .setTitle("TIDAL Client ID")
+                    .setMessage(R.string.tidal_client_id_help)
+                    .setView(f)
+                    .setPositiveButton(R.string.save, (d, w) -> {
+                        Tidal.setClientId(m, e.getText().toString());
                         rebuild();
                     })
                     .setNegativeButton(R.string.cancel, null)
@@ -499,7 +569,8 @@ final class Settings {
             String[][] srcs = {
                     {"local", m.getString(R.string.source_local)},
                     {"spotify", "Spotify"},
-                    {"ytm", "YT Music"}
+                    {"ytm", "YT Music"},
+                    {"tidal", "TIDAL"}
             };
             for (int s = 0; s < srcs.length; s++) {
                 final String sk = srcs[s][0];
@@ -614,7 +685,8 @@ final class Settings {
             String[][] srcs = {
                     {"local", m.getString(R.string.source_local)},
                     {"spotify", "Spotify"},
-                    {"ytm", "YT Music"}
+                    {"ytm", "YT Music"},
+                    {"tidal", "TIDAL"}
             };
             for (int s = 0; s < srcs.length; s++) {
                 final String sk = srcs[s][0];

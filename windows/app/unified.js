@@ -156,6 +156,7 @@
   function badgeHtml(source) {
     if (source === 'spotify') return '<span class="src-dot src-spotify" title="Spotify">' + window.Icons.svg('spotify') + '</span>';
     if (source === 'ytm') return '<span class="src-dot src-ytm" title="YouTube Music">' + window.Icons.svg('ytm') + '</span>';
+    if (source === 'tidal') return '<span class="src-dot src-tidal" title="TIDAL">' + window.Icons.svg('tidal') + '</span>';
     return '<span class="src-dot src-local" title="기기 음악">' + window.Icons.svg('music') + '</span>';
   }
 

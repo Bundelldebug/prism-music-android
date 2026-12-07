@@ -191,7 +191,50 @@ namespace PrismPC
 
                     if (path.Equals("/callback", StringComparison.OrdinalIgnoreCase))
                     {
-                        HandleOAuthCallback(ns, query);
+                        HandleOAuthCallback(ns, query, "Spotify 연결 완료");
+                        return;
+                    }
+                    if (path.Equals("/tidal-callback", StringComparison.OrdinalIgnoreCase))
+                    {
+                        HandleOAuthCallback(ns, query, "TIDAL 연결 완료");
+                        return;
+                    }
+                    if (path.StartsWith("/share-audio/", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Dictionary<string, string> sq = ParseQuery(query);
+                        string tok;
+                        if (!sq.TryGetValue("t", out tok) || !ConstantTimeEquals(tok, SessionToken))
+                        {
+                            WriteText(ns, 403, "Forbidden", "forbidden");
+                            return;
+                        }
+                        string rest = path.Substring(13);
+                        int sl = rest.IndexOf('/');
+                        if (sl <= 0 || sl >= rest.Length - 1) { WriteText(ns, 400, "Bad Request", "bad path"); return; }
+                        string sid = Uri.UnescapeDataString(rest.Substring(0, sl));
+                        string tid = Uri.UnescapeDataString(rest.Substring(sl + 1));
+                        ServeRemoteShareAudio(ns, sid, tid, rangeHeader, method == "HEAD");
+                        return;
+                    }
+                    if (path.StartsWith("/share-art/", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Dictionary<string, string> sq = ParseQuery(query);
+                        string tok;
+                        if (!sq.TryGetValue("t", out tok) || !ConstantTimeEquals(tok, SessionToken))
+                        {
+                            WriteText(ns, 403, "Forbidden", "forbidden");
+                            return;
+                        }
+                        string rest = path.Substring(11);
+                        int sl = rest.IndexOf('/');
+                        if (sl <= 0 || sl >= rest.Length - 1) { WriteText(ns, 400, "Bad Request", "bad path"); return; }
+                        string sid = Uri.UnescapeDataString(rest.Substring(0, sl));
+                        string tid = Uri.UnescapeDataString(rest.Substring(sl + 1));
+                        byte[] jpeg = LocalShare.ReadRemoteArt(sid, tid);
+                        if (jpeg == null || jpeg.Length == 0) { WriteText(ns, 404, "Not Found", ""); return; }
+                        WriteStatus(ns, 200, "OK", "image/jpeg", jpeg.Length, null);
+                        if (method != "HEAD") ns.Write(jpeg, 0, jpeg.Length);
+                        ns.Flush();
                         return;
                     }
                     if (path.StartsWith("/audio/", StringComparison.OrdinalIgnoreCase))
@@ -249,7 +292,7 @@ namespace PrismPC
             }
         }
 
-        static void HandleOAuthCallback(NetworkStream ns, string query)
+        static void HandleOAuthCallback(NetworkStream ns, string query, string title)
         {
             Dictionary<string, string> q = ParseQuery(query);
             lock (AuthLock)
@@ -277,7 +320,7 @@ namespace PrismPC
                 + "<style>body{font-family:'Segoe UI',sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#0b0b0e;color:#fff;text-align:center}"
                 + ".card{background:#18181d;border:1px solid rgba(255,255,255,.12);padding:32px 40px;border-radius:24px}"
                 + "h2{margin:0 0 8px}p{margin:0;color:rgba(255,255,255,.68);font-size:14px}</style></head>"
-                + "<body><div class='card'><h2>Spotify 연결 완료</h2><p>이 탭을 닫고 프리즘 앱으로 돌아가세요.</p></div>"
+                + "<body><div class='card'><h2>" + (string.IsNullOrEmpty(title) ? "연결 완료" : title) + "</h2><p>이 탭을 닫고 프리즘 앱으로 돌아가세요.</p></div>"
                 + "<script>setTimeout(function(){try{window.close();}catch(e){}},1200);</script></body></html>";
             byte[] data = Encoding.UTF8.GetBytes(html);
             WriteStatus(ns, 200, "OK", "text/html; charset=utf-8", data.Length,
@@ -286,6 +329,46 @@ namespace PrismPC
             ns.Flush();
             Action cb = OnAuthCallback;
             if (cb != null) { try { cb(); } catch { } }
+        }
+
+        static void ServeRemoteShareAudio(NetworkStream ns, string sessionId, string trackId, string rangeHeader, bool headOnly)
+        {
+            LocalShare.RemoteTrackMeta meta = LocalShare.OpenRemote(sessionId, trackId);
+            if (meta == null || meta.Size <= 0) { WriteText(ns, 404, "Not Found", "share unavailable"); return; }
+            long len = meta.Size;
+            long start = 0, end = len - 1;
+            bool partial = false;
+            if (!string.IsNullOrEmpty(rangeHeader) && rangeHeader.StartsWith("bytes="))
+            {
+                string[] segs = rangeHeader.Substring(6).Split('-');
+                long s;
+                if (long.TryParse(segs[0], out s) && s >= 0 && s < len)
+                {
+                    start = s;
+                    long e;
+                    if (segs.Length > 1 && long.TryParse(segs[1], out e) && e >= start && e < len) end = e;
+                    partial = true;
+                }
+            }
+            // Cap single partial burst to 512 KB (4 blocks) and flush every 128 KB block so playback starts immediately
+            long maxEnd = Math.Min(end, start + (512 * 1024) - 1);
+            if (partial) end = maxEnd;
+            long count = Math.Max(0, end - start + 1);
+            string extra = "Accept-Ranges: bytes\r\n" + (partial ? string.Format("Content-Range: bytes {0}-{1}/{2}\r\n", start, end, len) : "");
+            WriteStatus(ns, partial ? 206 : 200, partial ? "Partial Content" : "OK", meta.Mime, count, extra);
+            if (headOnly) { ns.Flush(); return; }
+            long pos = start;
+            long left = count;
+            while (left > 0)
+            {
+                int step = (int)Math.Min(LocalShare.BlockSize, left);
+                byte[] chunk = LocalShare.ReadRemoteRange(sessionId, trackId, pos, step, len);
+                if (chunk == null || chunk.Length == 0) break;
+                ns.Write(chunk, 0, chunk.Length);
+                ns.Flush();
+                pos += chunk.Length;
+                left -= chunk.Length;
+            }
         }
 
         static void ServeFileWithRange(NetworkStream ns, string file, string mime, string rangeHeader)
@@ -607,9 +690,9 @@ namespace PrismPC
             return ExecuteResponse(req);
         }
 
-        public static Dictionary<string, object> SpotifyApiRequest(string method, string path, string body, string contentType, string bearerToken)
+        public static Dictionary<string, object> SpotifyApiRequest(string method, string path, string body, string contentType, string bearerToken, string acceptLanguage = null)
         {
-            if (HasCrLf(bearerToken) || HasCrLf(contentType))
+            if (HasCrLf(bearerToken) || HasCrLf(contentType) || HasCrLf(acceptLanguage))
                 throw new ApiException("Invalid Spotify API header");
             string m = string.IsNullOrEmpty(method) ? "GET" : method.Trim().ToUpperInvariant();
             if (m != "GET" && m != "POST" && m != "PUT" && m != "DELETE")
@@ -628,11 +711,58 @@ namespace PrismPC
             req.ReadWriteTimeout = 15000;
             req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
             req.Accept = "application/json";
+            string lang = !string.IsNullOrWhiteSpace(acceptLanguage) ? acceptLanguage.Trim() : System.Globalization.CultureInfo.CurrentUICulture.Name;
+            if (!string.IsNullOrWhiteSpace(lang)) req.Headers["Accept-Language"] = lang;
             if (!string.IsNullOrEmpty(bearerToken)) req.Headers["Authorization"] = "Bearer " + bearerToken;
 
             if (body != null || m == "PUT" || m == "POST")
             {
                 req.ContentType = string.IsNullOrEmpty(contentType) ? "application/json" : contentType;
+                byte[] data = Encoding.UTF8.GetBytes(body ?? "");
+                req.ContentLength = data.Length;
+                using (Stream os = req.GetRequestStream()) os.Write(data, 0, data.Length);
+            }
+            return ExecuteResponse(req);
+        }
+
+        // ------------------------------------------------------------------ TIDAL OAuth 2.1 & OpenAPI v2 (JSON:API)
+        public static Dictionary<string, object> TidalTokenRequest(string formBody)
+        {
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://auth.tidal.com/v1/oauth2/token");
+            req.Method = "POST";
+            req.AllowAutoRedirect = false;
+            req.Timeout = 15000;
+            req.ContentType = "application/x-www-form-urlencoded";
+            byte[] data = Encoding.UTF8.GetBytes(formBody ?? "");
+            req.ContentLength = data.Length;
+            using (Stream os = req.GetRequestStream()) os.Write(data, 0, data.Length);
+            return ExecuteResponse(req);
+        }
+
+        public static Dictionary<string, object> TidalApiRequest(string method, string path, string body, string bearerToken)
+        {
+            if (HasCrLf(bearerToken)) throw new ApiException("Invalid TIDAL header");
+            string m = string.IsNullOrEmpty(method) ? "GET" : method.Trim().ToUpperInvariant();
+            if (m != "GET" && m != "POST" && m != "PUT" && m != "DELETE")
+                throw new ApiException("Disallowed HTTP method");
+            string url = (!string.IsNullOrEmpty(path) && path.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                ? path
+                : ("https://openapi.tidal.com/v2" + (path ?? ""));
+            Uri u;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out u) || u.Scheme != "https" || !u.Host.Equals("openapi.tidal.com", StringComparison.OrdinalIgnoreCase))
+                throw new ApiException("Disallowed TIDAL API host");
+
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(u);
+            req.Method = m;
+            req.AllowAutoRedirect = false;
+            req.Timeout = 14000;
+            req.ReadWriteTimeout = 18000;
+            req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            req.Accept = "application/vnd.api+json";
+            if (!string.IsNullOrEmpty(bearerToken)) req.Headers["Authorization"] = "Bearer " + bearerToken;
+            if (body != null || m == "POST" || m == "PUT")
+            {
+                req.ContentType = "application/vnd.api+json";
                 byte[] data = Encoding.UTF8.GetBytes(body ?? "");
                 req.ContentLength = data.Length;
                 using (Stream os = req.GetRequestStream()) os.Write(data, 0, data.Length);

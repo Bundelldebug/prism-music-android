@@ -54,6 +54,7 @@ final class Ui {
     static String accentPrefKey(String source) {
         if ("local".equals(source)) return "accent_color_local";
         if ("ytm".equals(source)) return "accent_color_ytm";
+        if ("tidal".equals(source)) return "accent_color_tidal";
         return "accent_color_spotify";
     }
 

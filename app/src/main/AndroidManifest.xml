@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.oneuibook.prism"
-    android:versionCode="278"
-    android:versionName="9.5 A1C6">
+    android:versionCode="279"
+    android:versionName="9.5 A1C7">
 
     <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="35" />
 
@@ -27,6 +27,7 @@
 
     <queries>
         <package android:name="com.spotify.music" />
+        <package android:name="com.aspiro.tidal" />
         <package android:name="com.nordvpn.android" />
         <package android:name="ch.protonvpn.android" />
         <package android:name="net.mullvad.mullvadvpn" />
@@ -55,12 +56,13 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
-            <!-- Spotify OAuth (Authorization Code + PKCE) redirect -->
+            <!-- Spotify & TIDAL OAuth (Authorization Code + PKCE) redirect -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="prismmusic" android:host="callback" />
+                <data android:scheme="prismmusic" android:host="tidal-callback" />
             </intent-filter>
             <!-- One UI / Android Default Music App (CATEGORY_APP_MUSIC + MUSIC_PLAYER) -->
             <intent-filter>

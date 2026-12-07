@@ -2154,9 +2154,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1C6", MainActivity.VERSION);
-        assertEquals("9.5 A1C7", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1C7", MainActivity.VERSION));
+        assertEquals("9.5 A1C7", MainActivity.VERSION);
+        assertEquals("9.5 A1C8", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1C8", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2908,9 +2908,9 @@ public class PrismUiTest {
         MainActivity a = ctrl.get();
         idle(150);
 
-        // 1) Version bumped to 9.5 A1C6
-        assertEquals("9.5 A1C6", MainActivity.VERSION);
-        assertEquals("9.5 A1C6", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        // 1) Version bumped to 9.5 A1C7
+        assertEquals("9.5 A1C7", MainActivity.VERSION);
+        assertEquals("9.5 A1C7", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3096,8 +3096,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1C6", MainActivity.VERSION);
-        assertEquals("9.5 A1C7", Updater.nextVersion(MainActivity.VERSION));
+        assertEquals("9.5 A1C7", MainActivity.VERSION);
+        assertEquals("9.5 A1C8", Updater.nextVersion(MainActivity.VERSION));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -3732,6 +3732,169 @@ public class PrismUiTest {
         assertEquals(0L, OverrideService.beaconSpacing(true, true));
         assertEquals(OverrideService.BEACON_BACKGROUND_MS, OverrideService.beaconSpacing(false, true));
         assertEquals(OverrideService.BEACON_SCREEN_OFF_MS, OverrideService.beaconSpacing(false, false));
+    }
+
+    @Test public void a1c7_tidalAndLocalMusicShareOverride() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+
+        // 1) TIDAL ISO-8601 duration, Hi-Res media tags, and OpenAPI v2 JSON:API search parser
+        assertEquals("ko-KR,ko;q=0.9,en-US;q=0.3", Spotify.acceptLanguageForCountry("KR"));
+        assertEquals("ja-JP,ja;q=0.9,en-US;q=0.3", Spotify.acceptLanguageForCountry("JP"));
+        assertEquals("en-US,en;q=0.9", Spotify.acceptLanguageForCountry("US"));
+        assertEquals(222_000L, Tidal.parseIsoDurationMs("PT3M42S"));
+        assertEquals(3_665_000L, Tidal.parseIsoDurationMs("PT1H1M5S"));
+        assertEquals("TIDAL MAX · Hi-Res FLAC", Tidal.qualityBadgeFromTags(new org.json.JSONArray().put("LOSSLESS").put("HIRES_LOSSLESS")));
+        assertEquals("TIDAL · Dolby Atmos", Tidal.qualityBadgeFromTags(new org.json.JSONArray().put("DOLBY_ATMOS")));
+        assertEquals("TIDAL · FLAC 16-bit", Tidal.qualityBadgeFromTags(new org.json.JSONArray().put("LOSSLESS")));
+
+        org.json.JSONObject tdSearch = new org.json.JSONObject(
+                "{\"data\":{\"id\":\"supernova\",\"type\":\"searchResults\",\"relationships\":{"
+                + "\"tracks\":{\"data\":[{\"id\":\"99887766\",\"type\":\"tracks\"}]},"
+                + "\"albums\":{\"data\":[{\"id\":\"55443322\",\"type\":\"albums\"}]},"
+                + "\"artists\":{\"data\":[{\"id\":\"11223344\",\"type\":\"artists\"}]}"
+                + "}},\"included\":["
+                + "{\"id\":\"11223344\",\"type\":\"artists\",\"attributes\":{\"name\":\"aespa\"}},"
+                + "{\"id\":\"777\",\"type\":\"artworks\",\"attributes\":{\"files\":[{\"href\":\"https://resources.tidal.com/images/test/640x640.jpg\",\"meta\":{\"width\":640,\"height\":640}}]}},"
+                + "{\"id\":\"55443322\",\"type\":\"albums\",\"attributes\":{\"title\":\"Armageddon\",\"releaseDate\":\"2024-05-27\"},\"relationships\":{\"artists\":{\"data\":[{\"id\":\"11223344\",\"type\":\"artists\"}]},\"coverArt\":{\"data\":[{\"id\":\"777\",\"type\":\"artworks\"}]}}},"
+                + "{\"id\":\"99887766\",\"type\":\"tracks\",\"attributes\":{\"title\":\"Supernova\",\"duration\":\"PT2M59S\",\"mediaTags\":[\"HIRES_LOSSLESS\",\"LOSSLESS\"]},\"relationships\":{\"artists\":{\"data\":[{\"id\":\"11223344\",\"type\":\"artists\"}]},\"albums\":{\"data\":[{\"id\":\"55443322\",\"type\":\"albums\"}]}}}"
+                + "]}"
+        );
+        Tidal.SearchBundle tsb = Tidal.parseSearchResponse(tdSearch);
+        assertEquals(1, tsb.tracks.size());
+        assertEquals("Supernova", tsb.tracks.get(0).title);
+        assertEquals("aespa", tsb.tracks.get(0).subtitle);
+        assertEquals("tidal:track:99887766", tsb.tracks.get(0).uri);
+        assertEquals(179_000L, tsb.tracks.get(0).track.duration);
+        assertEquals("https://resources.tidal.com/images/test/640x640.jpg", tsb.tracks.get(0).image);
+        assertEquals("TIDAL MAX · Hi-Res FLAC", tsb.tracks.get(0).caption);
+        assertEquals(1, tsb.albums.size());
+        assertEquals(1, tsb.artists.size());
+
+        // 2) UnifiedPlaylist supports TIDAL and Local Music Share URIs
+        assertEquals(UnifiedPlaylist.SRC_TIDAL, UnifiedPlaylist.sourceOfUri("tidal:track:99887766"));
+        assertEquals(UnifiedPlaylist.SRC_LOCAL, UnifiedPlaylist.sourceOfUri("lshare://dev1/loc_42"));
+        assertEquals(Icons.TIDAL, UnifiedPlaylist.sourceIcon(UnifiedPlaylist.SRC_TIDAL));
+
+        // 3) UI: 4-source switcher, TIDAL icon, per-source colors, and TidalAccountPage
+        MainActivity.prefs(app).edit().clear().putString("source", "tidal").commit();
+        Ui.setAccentForSource(app, "tidal", "teal");
+        GFx.setMainColorForSource(app, "tidal", "teal");
+        ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
+        MainActivity a = c.get();
+        idle(400);
+        assertEquals(Icons.TIDAL, a.sourceIcon());
+        assertEquals(Ui.resolveAccent(app, "teal"), Ui.ACCENT);
+        shot(a, "a1c7_01_tidal_home");
+        a.push(new Settings.TidalAccountPage(a));
+        idle(400);
+        shot(a, "a1c7_02_tidal_account_settings");
+        a.pop(); idle(200);
+
+        // 4) Local Music Share (AirPlay / Music Share style) allowlist + encrypted chunk streaming + RemoteMediaDataSource
+        java.io.File tmpAudio = new java.io.File(app.getCacheDir(), "a1c7_local_share_test.flac");
+        byte[] payload = new byte[300_000]; // spans 3 x 128 KB blocks
+        for (int i = 0; i < payload.length; i++) payload[i] = (byte) ((i * 31 + 17) & 0xff);
+        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(tmpAudio)) { fos.write(payload); }
+
+        Player.Track locTrack = new Player.Track();
+        locTrack.id = "loc_a1c7_1";
+        locTrack.uri = "file://" + tmpAudio.getAbsolutePath();
+        locTrack.name = "Hi-Res Local Test";
+        locTrack.artist = "Prism Studio";
+        locTrack.album = "Lossless";
+        locTrack.duration = 180_000L;
+
+        LocalShare.testFileResolver = id -> "loc_a1c7_1".equals(id) ? tmpAudio : null;
+        LocalShare.testRpcHandler = req -> {
+            String cmd = req.optString("cmd", "");
+            if ("local_open".equals(cmd)) return LocalShare.handleLocalOpen(app, req);
+            if ("local_chunk".equals(cmd)) return LocalShare.handleLocalChunk(app, req);
+            return new org.json.JSONObject();
+        };
+        try {
+            String shareTok = LocalShare.registerSession(java.util.Collections.singletonList(locTrack));
+            assertEquals(32, shareTok.length());
+
+            // Unauthorized track ID or wrong token MUST be rejected
+            org.json.JSONObject badTrack = LocalShare.handleLocalOpen(app, new org.json.JSONObject()
+                    .put("shareToken", shareTok).put("trackId", "not_in_queue"));
+            assertTrue(!badTrack.optBoolean("ok"));
+            org.json.JSONObject badTok = LocalShare.handleLocalOpen(app, new org.json.JSONObject()
+                    .put("shareToken", "00000000000000000000000000000000").put("trackId", "loc_a1c7_1"));
+            assertTrue(!badTok.optBoolean("ok"));
+
+            // Authorized open + RemoteMediaDataSource random-access read across 128 KB block boundary
+            LocalShare.TrackRef ref = new LocalShare.TrackRef();
+            ref.peerId = "host_pc";
+            ref.peerName = "Bundell PC";
+            ref.host = "192.168.0.2";
+            ref.port = OverrideService.DEFAULT_TCP_PORT;
+            ref.shareToken = shareTok;
+            ref.remoteTrackId = "loc_a1c7_1";
+            try (LocalShare.RemoteMediaDataSource ds = new LocalShare.RemoteMediaDataSource(ref)) {
+                assertEquals(payload.length, ds.getSize());
+                // Cross-boundary read spanning blocks 0 -> 1 -> 2
+                byte[] mid = new byte[150_000];
+                int n1 = ds.readAt(120_000L, mid, 0, mid.length);
+                assertEquals(mid.length, n1);
+                for (int i = 0; i < mid.length; i++) {
+                    assertEquals("byte mismatch at " + (120_000 + i), payload[120_000 + i], mid[i]);
+                }
+                // Tail read right up to EOF
+                byte[] tail = new byte[4096];
+                int n2 = ds.readAt(payload.length - 1024L, tail, 0, tail.length);
+                assertEquals(1024, n2);
+                for (int i = 0; i < 1024; i++) {
+                    assertEquals(payload[payload.length - 1024 + i], tail[i]);
+                }
+                assertEquals(-1, ds.readAt(payload.length, tail, 0, 16));
+            }
+
+            // Encrypted OverrideService envelope round-trip for local_open + local_chunk
+            java.lang.reflect.Field fKeys = OverrideService.class.getDeclaredField("KEYS_BY_TAG");
+            fKeys.setAccessible(true);
+            java.lang.reflect.Field fEnabled = OverrideService.class.getDeclaredField("enabled");
+            fEnabled.setAccessible(true);
+            java.lang.reflect.Field fApp = OverrideService.class.getDeclaredField("appCtx");
+            fApp.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            java.util.Map<String, OverrideService.DerivedKey> kmap = (java.util.Map<String, OverrideService.DerivedKey>) fKeys.get(null);
+            OverrideService.DerivedKey dk = OverrideService.deriveKey("prism:shared", "a1c7-secret-pass");
+            kmap.clear();
+            kmap.put(dk.tag, dk);
+            fApp.set(null, app);
+            fEnabled.setBoolean(null, true);
+            OverrideService.resetReplayForTest();
+
+            String openEnv = OverrideService.encryptEnvelope(dk, new org.json.JSONObject()
+                    .put("cmd", "local_open").put("shareToken", shareTok).put("trackId", "loc_a1c7_1")
+                    .put("ts", System.currentTimeMillis()).put("nonce", "a1c7open00000001"));
+            String openRep = OverrideService.handleExternalEnvelope(openEnv, "");
+            org.json.JSONObject openDec = OverrideService.decryptEnvelope(openRep, kmap, null);
+            assertTrue(openDec.optBoolean("ok"));
+            assertEquals(payload.length, openDec.optLong("size"));
+
+            String chunkEnv = OverrideService.encryptEnvelope(dk, new org.json.JSONObject()
+                    .put("cmd", "local_chunk").put("shareToken", shareTok).put("trackId", "loc_a1c7_1")
+                    .put("offset", 131_072L).put("length", 64)
+                    .put("ts", System.currentTimeMillis()).put("nonce", "a1c7chnk00000002"));
+            String chunkRep = OverrideService.handleExternalEnvelope(chunkEnv, "");
+            org.json.JSONObject chunkDec = OverrideService.decryptEnvelope(chunkRep, kmap, null);
+            assertTrue(chunkDec.optBoolean("ok"));
+            byte[] decBytes = android.util.Base64.decode(chunkDec.optString("data"), android.util.Base64.DEFAULT);
+            assertEquals(64, decBytes.length);
+            for (int i = 0; i < 64; i++) assertEquals(payload[131_072 + i], decBytes[i]);
+
+            kmap.clear();
+            fEnabled.setBoolean(null, false);
+        } finally {
+            LocalShare.testFileResolver = null;
+            LocalShare.testRpcHandler = null;
+            tmpAudio.delete();
+            c.pause().stop().destroy();
+            MainActivity.prefs(app).edit().clear().commit();
+            Ui.ACCENT = Ui.ACCENT_DEFAULT;
+        }
     }
 
     private static android.content.res.Configuration koConfig(android.content.Context c) {

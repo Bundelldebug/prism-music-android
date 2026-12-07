@@ -177,6 +177,21 @@
       onEnded: handleTrackEnded
     });
 
+    if (window.Tidal) {
+      window.Tidal.init({
+        onState: function (st) {
+          if (!currentTrack || currentTrack.source !== 'tidal') return;
+          playing = st.playing;
+          posMs = st.posMs;
+          if (st.durMs > 0) durMs = st.durMs;
+          lastTickTs = performance.now();
+          adShowing = false;
+          syncTransportUI();
+        },
+        onEnded: handleTrackEnded
+      });
+    }
+
     window.Bridge.on('media.key', function (cmd) {
       if (cmd === 'toggle') togglePlay();
       else if (cmd === 'play') resume();
@@ -289,7 +304,14 @@
       if (resp && resp.ok === false) throw new Error(resp.error || '가져올 곡이 없어요');
       // current peers answer with the song itself; older ones send it back as a normal handoff
       if (resp && resp.track) {
-        handleIncomingOverride(Object.assign({}, resp, { senderName: pr.name || resp.deviceName, playing: true }));
+        handleIncomingOverride(Object.assign({}, resp, {
+          senderName: pr.name || resp.deviceName,
+          senderHost: resp._resolvedHost || pr.host || '',
+          senderPort: pr.port || 48393,
+          acctTag: pr.acctTag || '',
+          senderId: pr.id || '',
+          playing: true
+        }));
       }
     }).catch(function (e) {
       pullingOverride = false;
@@ -475,6 +497,7 @@
   function stopOtherEngines(keep) {
     if (keep !== 'local') window.LocalMusic.stop();
     if (keep !== 'ytm') window.YouTubeMusic.stop();
+    if (keep !== 'tidal' && window.Tidal) window.Tidal.stop();
     if (keep !== 'spotify' && window.Spotify.isConnected()) window.Spotify.pause();
   }
 
@@ -492,6 +515,10 @@
         var yh = String(cands[yi] || '').trim().replace(/^@+/, '').toLowerCase();
         if (yh && acc.indexOf('ytm:' + yh) < 0) acc.push('ytm:' + yh);
       }
+    }
+    if (window.Tidal && window.Tidal.isConnected() && window.Tidal.profile && window.Tidal.profile.id) {
+      var tk = 'tidal:' + String(window.Tidal.profile.id).trim().toLowerCase();
+      if (acc.indexOf(tk) < 0) acc.push(tk);
     }
     acc.push('prism:shared');
     return acc;
@@ -586,8 +613,8 @@
     for (var i = 0; i < overridePeers.length; i++) {
       var pr = overridePeers[i];
       if (!pr || pr.online === false || !pr.playing) continue;
-      var src = String(pr.src || '').toLowerCase();
-      if (pr.streamable === true || src === 'spotify' || src === 'ytm') return pr;
+      var src = String(pr.src || pr.source || '').toLowerCase();
+      if (pr.streamable === true || src === 'spotify' || src === 'ytm' || src === 'tidal' || src === 'local') return pr;
     }
     return null;
   }
@@ -659,6 +686,7 @@
     playing = false;
     if (currentTrack.source === 'local') window.LocalMusic.stop();
     else if (currentTrack.source === 'ytm') window.YouTubeMusic.stop();
+    else if (currentTrack.source === 'tidal' && window.Tidal) window.Tidal.stop();
     else if (currentTrack.source === 'spotify') window.Spotify.pauseSdkOnly();
   }
 
@@ -762,6 +790,7 @@
     if (currentTrack) {
       if (currentTrack.source === 'local') window.LocalMusic.stop();
       else if (currentTrack.source === 'ytm') window.YouTubeMusic.stop();
+      else if (currentTrack.source === 'tidal' && window.Tidal) window.Tidal.stop();
       else if (currentTrack.source === 'spotify') window.Spotify.pauseSdkOnly();
     }
     if ('mediaSession' in navigator) {
@@ -781,33 +810,55 @@
       : (ff === 'foldable' ? 'Foldable'
       : (ff === 'tablet' ? 'Tablet'
       : (plat === 'windows' ? 'Windows PC' : 'Android Phone')));
-    return (pr && pr.online === false) ? (platLabel + ' · 앱 꺼짐 (대기)') : (platLabel + ' · 오버라이드');
+    return (pr && pr.online === false) ? (platLabel + ' · 앱 꺼짐 (대기)') : (platLabel + ' · ' + (currentTrack && currentTrack.source === 'local' ? 'Music Share' : '오버라이드'));
   }
 
   function sendOverrideToPeer(peer, suckOpts) {
     if (!peer || !currentTrack) return Promise.resolve(false);
-    if (currentTrack.source !== 'spotify' && currentTrack.source !== 'ytm') {
-      window.Bridge.toast('스트리밍 재생(Spotify · YouTube Music)만 오버라이드할 수 있어요');
+    var src = currentTrack.source || 'local';
+    if (src !== 'spotify' && src !== 'ytm' && src !== 'tidal' && src !== 'local') {
+      window.Bridge.toast('이 소스는 오버라이드할 수 없어요');
       return Promise.resolve(false);
     }
     var curPos = Math.round(posMs || 0);
     var win = buildOverrideWindow(queue, currentTrack, queueIdx);
-    var payload = {
-      cmd: 'override',
-      source: currentTrack.source,
-      track: currentTrack,
-      queue: win.list,
-      queueIndex: win.index,
-      positionMs: curPos,
-      playing: true
-    };
+    var prepShare = Promise.resolve(null);
+    if (src === 'local') {
+      if (currentTrack.shareMeta) {
+        prepShare = Promise.resolve(currentTrack.shareMeta);
+      } else {
+        var tids = win.list.map(function (x) { return (x && (x.rawId || x.id)) || ''; }).filter(Boolean);
+        prepShare = window.Bridge.invoke('localShare.registerHost', { trackIds: tids });
+      }
+    }
     var wasOffline = peer.online === false;
     var tidSnapshot = currentTrack.id;
-    return window.Bridge.invoke('override.send', {
-      host: peer.host,
-      port: peer.port,
-      acctTag: peer.acctTag,
-      payload: payload
+    return prepShare.then(function (shareMeta) {
+      var normList = win.list.map(function (t) {
+        if (!t || src !== 'local') return t;
+        return Object.assign({}, t, {
+          art: '',
+          originDeviceId: t.originDeviceId || (shareMeta && shareMeta.peerId) || '',
+          originTrackId: t.originTrackId || t.rawId || t.id
+        });
+      });
+      var curPayloadTrack = normList[win.index] || Object.assign({}, currentTrack, src === 'local' ? { art: '' } : {});
+      var payload = {
+        cmd: 'override',
+        source: src,
+        track: curPayloadTrack,
+        queue: normList,
+        queueIndex: win.index,
+        positionMs: curPos,
+        playing: true
+      };
+      if (shareMeta) payload.share = shareMeta;
+      return window.Bridge.invoke('override.send', {
+        host: peer.host,
+        port: peer.port,
+        acctTag: peer.acctTag,
+        payload: payload
+      });
     }).then(function (resp) {
       if (!resp || !resp.ok) throw new Error((resp && resp.error) || '전송 실패');
       clearPendingOfflineOverride();
@@ -866,15 +917,44 @@
     });
   }
 
-  function normOverrideTrack(o, fbSrc) {
+  function normOverrideTrack(o, fbSrc, remoteShare) {
     if (!o) return null;
     var src = o.source || fbSrc || 'spotify';
-    var raw = String(o.rawId || o.id || o.uri || '').replace(/^(ytm:track:|ytm:|spotify:track:|sp:)/, '');
+    if (src === 'local') {
+      var rawL = String(o.rawId || o.id || o.uri || '');
+      if (!rawL) return null;
+      // Smart origin return: if we already own this local track on this PC, play directly from disk!
+      if (o.originTrackId && window.LocalMusic && Array.isArray(window.LocalMusic.tracks)) {
+        var stripped = String(o.originTrackId).replace(/^local:/, '');
+        var own = window.LocalMusic.tracks.find(function (lt) { return lt && (lt.rawId === stripped || lt.id === o.originTrackId); });
+        if (own) return own;
+      }
+      if (!remoteShare || !remoteShare.sessionId) return null;
+      var tok = (window.Bridge.info && window.Bridge.info.token) ? ('?t=' + encodeURIComponent(window.Bridge.info.token)) : '';
+      var base = window.Bridge.mediaBase();
+      return {
+        id: 'lshare:' + remoteShare.sessionId + ':' + rawL,
+        rawId: rawL,
+        uri: 'lshare://' + (remoteShare.peerId || 'peer') + '/' + rawL,
+        source: 'local',
+        title: o.title || o.name || 'Track',
+        artist: o.artist || '',
+        album: o.album || '',
+        art: base + '/share-art/' + encodeURIComponent(remoteShare.sessionId) + '/' + encodeURIComponent(rawL) + tok,
+        shareUrl: base + '/share-audio/' + encodeURIComponent(remoteShare.sessionId) + '/' + encodeURIComponent(rawL) + tok,
+        shareMeta: remoteShare.rawShare,
+        sharePeerName: remoteShare.peerName || '다른 기기',
+        originDeviceId: o.originDeviceId || remoteShare.peerId || '',
+        originTrackId: o.originTrackId || rawL,
+        duration: Number(o.duration || 0)
+      };
+    }
+    var raw = String(o.rawId || o.id || o.uri || '').replace(/^(ytm:track:|ytm:|tidal:track:|tidal:|spotify:track:|sp:)/, '');
     if (!raw) return null;
     return {
-      id: o.id || (src === 'ytm' ? ('ytm:' + raw) : ('sp:' + raw)),
+      id: o.id || (src === 'ytm' ? ('ytm:' + raw) : (src === 'tidal' ? ('tidal:' + raw) : ('sp:' + raw))),
       rawId: raw,
-      uri: o.uri || (src === 'ytm' ? ('ytm:' + raw) : ('spotify:track:' + raw)),
+      uri: o.uri || (src === 'ytm' ? ('ytm:' + raw) : (src === 'tidal' ? ('tidal:track:' + raw) : ('spotify:track:' + raw))),
       source: src,
       title: o.title || o.name || 'Track',
       artist: o.artist || '',
@@ -891,7 +971,7 @@
       var u = new URL(url);
       if (u.protocol !== 'https:' || u.username || u.password) return '';
       var h = u.hostname.toLowerCase();
-      var ok = ['.scdn.co', '.spotifycdn.com', '.ytimg.com', '.ggpht.com', '.googleusercontent.com', '.mzstatic.com'];
+      var ok = ['.scdn.co', '.spotifycdn.com', '.ytimg.com', '.ggpht.com', '.googleusercontent.com', '.mzstatic.com', '.tidal.com'];
       for (var i = 0; i < ok.length; i++) if (h.endsWith(ok[i]) || h === ok[i].slice(1)) return url;
     } catch (_) {}
     return '';
@@ -899,33 +979,61 @@
 
   function handleIncomingOverride(msg) {
     if (!msg || (window.Bridge.prefs && window.Bridge.prefs.overrideEnabled !== true)) return;
-    var tr = normOverrideTrack(msg.track, msg.source);
-    if (!tr || (msg.source !== 'spotify' && msg.source !== 'ytm')) return;
-    overrideHandedOff = false;
-    overrideRemote = null;
-    if (window.Spotify) window.Spotify.activeDeviceId = window.Spotify.sdkDeviceId || '';
-    remoteConnectName = '';
-    remoteConnectType = '';
-    var rawQ = Array.isArray(msg.queue) && msg.queue.length ? msg.queue : [tr];
-    var q = rawQ.map(function (item) { return normOverrideTrack(item, msg.source); }).filter(Boolean);
-    if (!q.length) q = [tr];
-    var idx = Math.max(0, Math.min(q.length - 1, Number(msg.queueIndex || 0)));
-    var chosen = q[idx];
-    if (!chosen || (chosen.rawId !== tr.rawId && chosen.uri !== tr.uri && chosen.id !== tr.id)) {
-      var foundIdx = q.findIndex(function (x) { return x && (x.rawId === tr.rawId || x.uri === tr.uri || x.id === tr.id); });
-      if (foundIdx >= 0) idx = foundIdx;
-      else { q.unshift(tr); idx = 0; }
+    if (msg.source !== 'spotify' && msg.source !== 'ytm' && msg.source !== 'tidal' && msg.source !== 'local') return;
+
+    var prepRemote = Promise.resolve(null);
+    if (msg.source === 'local' && msg.share && msg.share.token) {
+      var sHost = msg.share.host || msg.senderHost || '';
+      var sPort = Number(msg.share.port || msg.senderPort || 48393);
+      var sPeerId = msg.share.peerId || msg.senderId || '';
+      var sPeerName = msg.share.peerName || msg.senderName || '다른 기기';
+      prepRemote = window.Bridge.invoke('localShare.registerRemote', {
+        host: sHost,
+        port: sPort,
+        acctTag: msg.acctTag || '',
+        token: msg.share.token,
+        peerId: sPeerId,
+        peerName: sPeerName
+      }).then(function (r) {
+        return {
+          sessionId: (r && r.sessionId) || '',
+          peerId: sPeerId,
+          peerName: sPeerName,
+          rawShare: Object.assign({}, msg.share, { host: sHost, port: sPort })
+        };
+      }).catch(function () { return null; });
     }
-    var seekMs = Math.max(0, Number(msg.positionMs || 0));
-    playQueue(q, idx, '오버라이드', null, seekMs);
-    if (msg.playing === false) setTimeout(function () { pause(); }, 250);
-    openNowPlayingFromOverride(msg.senderName || '다른 기기');
-    updateRemoteCdPill();
+
+    prepRemote.then(function (remoteShare) {
+      var tr = normOverrideTrack(msg.track, msg.source, remoteShare);
+      if (!tr) return;
+      overrideHandedOff = false;
+      overrideRemote = null;
+      if (window.Spotify) window.Spotify.activeDeviceId = window.Spotify.sdkDeviceId || '';
+      remoteConnectName = '';
+      remoteConnectType = '';
+      var rawQ = Array.isArray(msg.queue) && msg.queue.length ? msg.queue : [msg.track];
+      var q = rawQ.map(function (item) { return normOverrideTrack(item, msg.source, remoteShare); }).filter(Boolean);
+      if (!q.length) q = [tr];
+      var idx = Math.max(0, Math.min(q.length - 1, Number(msg.queueIndex || 0)));
+      var chosen = q[idx];
+      if (!chosen || (chosen.rawId !== tr.rawId && chosen.uri !== tr.uri && chosen.id !== tr.id)) {
+        var foundIdx = q.findIndex(function (x) { return x && (x.rawId === tr.rawId || x.uri === tr.uri || x.id === tr.id); });
+        if (foundIdx >= 0) idx = foundIdx;
+        else { q.unshift(tr); idx = 0; }
+      }
+      var seekMs = Math.max(0, Number(msg.positionMs || 0));
+      var ctxLbl = msg.source === 'local' ? ('Music Share · ' + (msg.senderName || '다른 기기')) : '오버라이드';
+      playQueue(q, idx, ctxLbl, null, seekMs);
+      if (msg.playing === false) setTimeout(function () { pause(); }, 250);
+      openNowPlayingFromOverride(msg.senderName || '다른 기기');
+      updateRemoteCdPill();
+    });
   }
 
   function handlePullRequest(msg) {
     if (!msg || (window.Bridge.prefs && window.Bridge.prefs.overrideEnabled !== true)) return;
-    if (!currentTrack || (currentTrack.source !== 'spotify' && currentTrack.source !== 'ytm')) return;
+    if (!currentTrack || (currentTrack.source !== 'spotify' && currentTrack.source !== 'ytm' && currentTrack.source !== 'tidal' && currentTrack.source !== 'local')) return;
     if (msg.inline) {
       // the other device already has the song from our reply: just stop here and show where it went
       var who = msg.senderName || '다른 기기';
@@ -980,6 +1088,7 @@
     playing = false;
     if (currentTrack.source === 'local') window.LocalMusic.pause();
     else if (currentTrack.source === 'ytm') window.YouTubeMusic.pause();
+    else if (currentTrack.source === 'tidal' && window.Tidal) window.Tidal.pause();
     else if (currentTrack.source === 'spotify') window.Spotify.pause();
     syncTransportUI();
   }
@@ -1020,10 +1129,11 @@
 
     stopOtherEngines(track.source);
     if (track.source === 'local') {
-      window.LocalMusic.playTrack(track);
-      if (seekMs > 800) setTimeout(function () { window.LocalMusic.seek(seekMs); }, 250);
+      window.LocalMusic.playTrack(track, seekMs);
     } else if (track.source === 'ytm') {
       window.YouTubeMusic.playTrack(track, seekMs / 1000);
+    } else if (track.source === 'tidal' && window.Tidal) {
+      window.Tidal.playTrack(track, seekMs);
     } else if (track.source === 'spotify') {
       var mixed = queue.some(function (q) { return q.source !== 'spotify'; });
       if (mixed) window.Spotify.playTracks([track.uri || ('spotify:track:' + track.rawId)], 0, seekMs);
@@ -1133,6 +1243,7 @@
     lastTickTs = performance.now();
     if (currentTrack.source === 'local') window.LocalMusic.resume();
     else if (currentTrack.source === 'ytm') window.YouTubeMusic.resume();
+    else if (currentTrack.source === 'tidal' && window.Tidal) window.Tidal.resume();
     else if (currentTrack.source === 'spotify') window.Spotify.resume();
     syncTransportUI();
     pushOverrideSnapshot();
@@ -1169,6 +1280,7 @@
     lastTickTs = performance.now();
     if (currentTrack.source === 'local') window.LocalMusic.seek(posMs);
     else if (currentTrack.source === 'ytm') window.YouTubeMusic.seek(posMs);
+    else if (currentTrack.source === 'tidal' && window.Tidal) window.Tidal.seek(posMs);
     else if (currentTrack.source === 'spotify') window.Spotify.seek(posMs);
     syncTimeDisplays();
   }
@@ -1180,6 +1292,7 @@
     window.Bridge.savePrefs();
     window.LocalMusic.setVolume(v);
     window.YouTubeMusic.setVolume(v);
+    if (window.Tidal) window.Tidal.setVolume(v);
     if (window.Spotify.isConnected()) window.Spotify.setVolume(v);
     syncVolumeUI();
   }
@@ -1230,6 +1343,8 @@
       window.Spotify.toggleSaveTrack(t.rawId, !liked).catch(function () {});
     } else if (t.source === 'ytm' && window.YouTubeMusic.isSignedIn()) {
       window.YouTubeMusic.likeTrack(t.rawId, !liked).catch(function () {});
+    } else if (t.source === 'tidal' && window.Tidal && window.Tidal.isConnected()) {
+      window.Tidal.toggleLike(t.rawId, !liked).catch(function () {});
     }
     updateLikeBtns();
     window.Bridge.emit('library.likedChanged');
@@ -1421,7 +1536,17 @@
     [['mini-art', 'mini-art-ph'], ['np-art', 'np-art-ph']].forEach(function (pair) {
       var img = $(pair[0]), ph = $(pair[1]);
       if (!img) return;
+      var retried = false;
       img.onerror = function () {
+        if (!retried && art && art.indexOf('/share-art/') >= 0) {
+          retried = true;
+          setTimeout(function () {
+            if (currentTrack && currentTrack.art === art) {
+              img.src = art + (art.indexOf('?') >= 0 ? '&r=1' : '?r=1');
+            }
+          }, 650);
+          return;
+        }
         img.removeAttribute('src');
         img.classList.remove('has-img');
         if (ph) ph.classList.remove('is-hidden');
@@ -2370,7 +2495,7 @@
     if (!t) return;
     window.Glass.sheet('오디오 음질 정보', function (body) {
       var d = window.Bridge.prefs.dsp || {};
-      var fmt = (t.format || (t.source === 'spotify' ? 'OGG / Widevine' : (t.source === 'ytm' ? 'Opus / AAC' : 'PCM'))).toUpperCase();
+      var fmt = (t.format || t.codec || (t.source === 'spotify' ? 'OGG / Widevine' : (t.source === 'ytm' ? 'Opus / AAC' : (t.source === 'tidal' ? 'FLAC / Hi-Res' : 'PCM')))).toUpperCase();
       var sr = t.sampleRate ? (t.sampleRate >= 1000 ? (t.sampleRate / 1000).toFixed(1).replace(/\.0$/, '') + ' kHz' : t.sampleRate + ' Hz') : '48 kHz';
       var bdVal = t.bitDepth || t.bits || 0;
       var bd = bdVal ? (bdVal + '-bit') : (t.source === 'local' ? '16-bit' : '스트리밍');
@@ -2381,7 +2506,7 @@
         ['포맷 / 코덱', fmt],
         ['해상도', bd + ' · ' + sr],
         ['비트레이트', br],
-        ['소스', t.source === 'spotify' ? 'Spotify' : (t.source === 'ytm' ? 'YouTube Music' : '내 기기 음악')],
+        ['소스', t.source === 'spotify' ? 'Spotify' : (t.source === 'ytm' ? 'YouTube Music' : (t.source === 'tidal' ? 'TIDAL' : (t.sharePeerName ? ('Music Share · ' + t.sharePeerName) : '내 기기 음악')))],
         ['비트퍼펙트 어시스트', d.bitPerfect ? '비트퍼펙트 Bypass 활성' : (d.enabled ? '활성 (' + (d.profile || 'natural') + ')' : '꺼짐')]
       ];
       rows.forEach(function (r) {
@@ -2778,7 +2903,7 @@
     wrap.addEventListener('pointerdown', function (e) {
       if (e.button !== 0 || !npOpen || !currentTrack) return;
       var ovOn = !!(window.Bridge.prefs && window.Bridge.prefs.overrideEnabled === true);
-      if (!ovOn || (currentTrack.source !== 'spotify' && currentTrack.source !== 'ytm')) return;
+      if (!ovOn || (currentTrack.source !== 'spotify' && currentTrack.source !== 'ytm' && currentTrack.source !== 'tidal' && currentTrack.source !== 'local')) return;
       downX = e.clientX; downY = e.clientY;
       clearTimeout(holdTimer);
       holdTimer = setTimeout(function () {

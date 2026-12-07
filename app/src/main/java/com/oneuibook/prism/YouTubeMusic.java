@@ -547,6 +547,11 @@ final class YouTubeMusic {
                 String c = ncd.optString("continuation", "");
                 if (!c.isEmpty()) return c;
             }
+            JSONObject cc = o.optJSONObject("continuationCommand");
+            if (cc != null) {
+                String c = cc.optString("token", "");
+                if (!c.isEmpty()) return c;
+            }
             java.util.Iterator<String> it = o.keys();
             while (it.hasNext()) {
                 String k = it.next();
@@ -574,7 +579,7 @@ final class YouTubeMusic {
             return;
         }
         IO.execute(() -> {
-            List<Widgets.Item> out = fetchBrowseListSync(browseId, 50);
+            List<Widgets.Item> out = fetchBrowseListSync(browseId, 2000);
             Spotify.MAIN.post(() -> cb.accept(out));
         });
     }
@@ -587,7 +592,21 @@ final class YouTubeMusic {
                     .put("context", webRemixContext())
                     .put("browseId", browseId);
             JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
-            if (res != null) extractAnyItemsRecursive(res, out, limit);
+            if (res != null) {
+                extractAnyItemsRecursive(res, out, limit);
+                java.util.Set<String> seenCont = new java.util.HashSet<>();
+                String cont = findContinuationToken(res);
+                for (int page = 0; page < 25 && !cont.isEmpty() && out.size() < limit && seenCont.add(cont); page++) {
+                    int before = out.size();
+                    JSONObject creq = new JSONObject().put("context", webRemixContext());
+                    JSONObject cres = postJson(API_BASE + "browse?ctoken=" + Spotify.enc(cont)
+                            + "&continuation=" + Spotify.enc(cont) + "&type=next&prettyPrint=false", creq, null, true);
+                    if (cres == null) break;
+                    extractAnyItemsRecursive(cres, out, limit);
+                    if (out.size() == before) break;
+                    cont = findContinuationToken(cres);
+                }
+            }
         } catch (Exception ignored) {}
         return out;
     }
@@ -1052,6 +1071,20 @@ final class YouTubeMusic {
                 JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
                 if (res != null) {
                     parseDetailResponse(res, d);
+                    if (!"ytm_artist".equals(d.type)) {
+                        java.util.Set<String> seenCont = new java.util.HashSet<>();
+                        String cont = findContinuationToken(res);
+                        for (int page = 0; page < 25 && !cont.isEmpty() && d.tracks.size() < 2500 && seenCont.add(cont); page++) {
+                            int before = d.tracks.size();
+                            JSONObject creq = new JSONObject().put("context", webRemixContext());
+                            JSONObject cres = postJson(API_BASE + "browse?ctoken=" + Spotify.enc(cont)
+                                    + "&continuation=" + Spotify.enc(cont) + "&type=next&prettyPrint=false", creq, null, true);
+                            if (cres == null) break;
+                            parseDetailContinuationTracks(cres, d);
+                            if (d.tracks.size() == before) break;
+                            cont = findContinuationToken(cres);
+                        }
+                    }
                 }
                 // If artist page came back without albums/singles shelves (e.g. topic channel), supplement via YTM search!
                 if ("ytm_artist".equals(d.type) && d.shelves.isEmpty() && d.title != null && !d.title.isEmpty()) {
@@ -1154,12 +1187,25 @@ final class YouTubeMusic {
         // Fallback: album pages sometimes place tracks directly in musicShelfRenderer without shelf headers
         if (d.tracks.isEmpty()) {
             List<Widgets.Item> all = new ArrayList<>();
-            extractAnyItemsRecursive(res, all, 100);
+            extractAnyItemsRecursive(res, all, 500);
             for (Widgets.Item it : all) {
                 if (it.track != null) {
                     decorateAlbumTrack(it, d, headerArtist);
                     if (!containsId(d.tracks, it.id)) d.tracks.add(it);
                 }
+            }
+        }
+    }
+
+    static void parseDetailContinuationTracks(JSONObject res, DetailData d) {
+        if (res == null || d == null) return;
+        String headerArtist = cleanSubtitleArtist(d.subtitle);
+        List<Widgets.Item> all = new ArrayList<>();
+        extractAnyItemsRecursive(res, all, 500);
+        for (Widgets.Item it : all) {
+            if (it.track != null) {
+                decorateAlbumTrack(it, d, headerArtist);
+                if (!containsId(d.tracks, it.id)) d.tracks.add(it);
             }
         }
     }
@@ -2567,6 +2613,7 @@ final class YouTubeMusic {
             Spotify.send("PUT", "/me/player/pause", null, null);
         }
         LocalMusic.stopForOther();
+        Tidal.stopForOther();
         Player.playingSourceUri = (sourceUri != null && !sourceUri.isEmpty()) ? sourceUri : "ytm:queue";
         Player.playingSourceTitle = (sourceTitle == null || sourceTitle.isEmpty()) ? "YouTube Music" : sourceTitle;
         original.clear();

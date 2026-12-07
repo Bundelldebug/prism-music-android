@@ -60,6 +60,7 @@ final class GFx {
     static String mainColorPrefKey(String source) {
         if ("local".equals(source)) return "e_color_local";
         if ("ytm".equals(source)) return "e_color_ytm";
+        if ("tidal".equals(source)) return "e_color_tidal";
         return "e_color_spotify";
     }
 

@@ -36,7 +36,7 @@
   var libCollapsed = false;
   var plCollapsed = false;
   var searchTimer = 0;
-  var sourceDataCache = { spotify: null, ytm: null };
+  var sourceDataCache = { spotify: null, ytm: null, tidal: null };
   var ytmAccountCache = null;
   try {
     var savedYtmAcc = localStorage.getItem('prism_ytm_account');
@@ -72,8 +72,8 @@
     var b = $('btn-hdr-source');
     if (!b) return;
     var s = window.Bridge.prefs.source || 'local';
-    var ico = s === 'spotify' ? 'spotify' : (s === 'ytm' ? 'ytm' : 'note');
-    var names = { spotify: 'Spotify', ytm: 'YouTube Music', local: '기기 음악' };
+    var ico = s === 'spotify' ? 'spotify' : (s === 'ytm' ? 'ytm' : (s === 'tidal' ? 'tidal' : 'note'));
+    var names = { spotify: 'Spotify', ytm: 'YouTube Music', tidal: 'TIDAL', local: '기기 음악' };
     b.innerHTML = window.Icons.svg(ico);
     b.title = '음악 소스 · ' + (names[s] || '기기 음악');
   }
@@ -85,10 +85,11 @@
     if (!av || !nm || !sub) return;
     var sp = window.Spotify && window.Spotify.isConnected() ? window.Spotify.profile : null;
     var ytmOn = window.YouTubeMusic && window.YouTubeMusic.isSignedIn();
+    var tidalOn = window.Tidal && window.Tidal.isConnected();
     var s = window.Bridge.prefs.source || 'local';
 
     var name = '프리즘 계정';
-    var subTxt = s === 'spotify' ? 'Spotify' : (s === 'ytm' ? 'YouTube Music' : '내 기기 음악');
+    var subTxt = s === 'spotify' ? 'Spotify' : (s === 'ytm' ? 'YouTube Music' : (s === 'tidal' ? 'TIDAL' : '내 기기 음악'));
     var img = '';
 
     if (s === 'spotify' && sp) {
@@ -99,6 +100,9 @@
       name = (ytmAccountCache && ytmAccountCache.name) || 'YouTube Music';
       subTxt = (ytmAccountCache && ytmAccountCache.handle) || 'Google 계정 동기화됨';
       img = (ytmAccountCache && ytmAccountCache.avatar) || '';
+    } else if (s === 'tidal' && tidalOn) {
+      name = (window.Tidal.profile && window.Tidal.profile.name) || 'TIDAL';
+      subTxt = 'TIDAL 연결됨';
     } else if (sp) {
       name = sp.display_name || 'Spotify';
       subTxt = '로컬 + 스트리밍';
@@ -232,7 +236,7 @@
     }
   }
 
-  var lastLibRefreshTs = { spotify: 0, ytm: 0 };
+  var lastLibRefreshTs = { spotify: 0, ytm: 0, tidal: 0 };
   function refreshSourcePlaylistCache(force) {
     var s = window.Bridge.prefs.source || 'local';
     var now = Date.now();
@@ -247,6 +251,12 @@
       lastLibRefreshTs.ytm = now;
       window.YouTubeMusic.getLibrary().then(function (lib) {
         sourceDataCache.ytm = lib;
+        renderSidebar();
+      }).catch(function () {});
+    } else if (s === 'tidal' && window.Tidal && window.Tidal.isConnected()) {
+      lastLibRefreshTs.tidal = now;
+      window.Tidal.getLibrary().then(function (lib) {
+        sourceDataCache.tidal = lib;
         renderSidebar();
       }).catch(function () {});
     }
@@ -746,6 +756,7 @@
       window.Glass.menu(e.currentTarget, [
         { icon: 'spotify', label: 'Spotify', checkable: true, checked: s === 'spotify', onClick: function () { setSource('spotify'); } },
         { icon: 'ytm', label: 'YouTube Music', checkable: true, checked: s === 'ytm', onClick: function () { setSource('ytm'); } },
+        { icon: 'tidal', label: 'TIDAL', checkable: true, checked: s === 'tidal', onClick: function () { setSource('tidal'); } },
         { icon: 'note', label: '기기 음악', checkable: true, checked: s === 'local', onClick: function () { setSource('local'); } }
       ]);
     };
@@ -818,6 +829,12 @@
       if (window.Player && window.Player.syncOverrideConfig) window.Player.syncOverrideConfig();
       refreshSourcePlaylistCache();
       if (window.Bridge.prefs.source === 'ytm') scheduleSourceRender();
+    });
+    window.Bridge.on('tidal.authChanged', function () {
+      updateProfileBar();
+      if (window.Player && window.Player.syncOverrideConfig) window.Player.syncOverrideConfig();
+      refreshSourcePlaylistCache(true);
+      if (window.Bridge.prefs.source === 'tidal' || currentTab === 'settings') scheduleSourceRender();
     });
 
     // Desktop Keyboard & Media Shortcuts

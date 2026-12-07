@@ -579,4 +579,17 @@
     <string name="override_passkey_generate">Generate</string>
     <string name="override_passkey_copy">Copy</string>
     <string name="override_passkey_short">The key must be at least 6 characters.</string>
+    <string name="source_tidal">TIDAL</string>
+    <string name="tidal_account">TIDAL account</string>
+    <string name="connect_tidal">Connect TIDAL</string>
+    <string name="tidal_client_id_help">Create an app at developer.tidal.com and enter its Client ID.</string>
+    <string name="tidal_setup_steps">1. Create an app at developer.tidal.com\n2. Add Redirect URI: %1$s\n3. Enter your Client ID above and connect TIDAL</string>
+    <string name="tidal_playback_error">Couldn’t start TIDAL playback. Check your TIDAL subscription and playback scope.</string>
+    <string name="open_in_tidal">Open in TIDAL</string>
+    <string name="open_tidal_dashboard">TIDAL Developer Dashboard</string>
+    <string name="recap_tidal">TIDAL Recap</string>
+    <string name="local_share_badge">Music Share · %1$s</string>
+    <string name="local_share_sent">Sharing local music to %1$s (Music Share)</string>
+    <string name="local_share_receiving">Streaming local music from %1$s</string>
+    <string name="local_share_hosting">Music Share active · %1$s</string>
 </resources>

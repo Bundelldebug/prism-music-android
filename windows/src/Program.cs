@@ -20,7 +20,7 @@ namespace PrismPC
     {
         public const string Id = "Prism";
         public const string Title = "프리즘";
-        public const string Version = "9.5 A1C6";
+        public const string Version = "9.5 A1C7";
         public const string Repo = "Bundelldebug/prism-music-android";
     }
 
@@ -225,6 +225,7 @@ namespace PrismPC
         WebView2 uiWeb;
         WebView2 spotifyWeb;
         WebView2 ytmWeb;
+        WebView2 tidalWeb;
         readonly SemaphoreSlim wvInitLock = new SemaphoreSlim(1, 1);
         bool uiReady;
         bool ytmAdBlock = true;
@@ -237,6 +238,7 @@ namespace PrismPC
         double ytmPendingSeek = 0;
         string spotifyBridgeNonce = "";
         string ytmBridgeNonce = "";
+        string tidalBridgeNonce = "";
         NotifyIcon trayIcon;
         bool overrideBgOpen = false;
         bool explicitExit = false;
@@ -287,6 +289,8 @@ namespace PrismPC
         {
             "sp_token", "sp_refresh", "sp_exp",
             "sp_pkce_verifier", "sp_pkce_state",
+            "tidal_token", "tidal_refresh", "tidal_exp",
+            "tidal_pkce_verifier", "tidal_pkce_state",
             "mxm_api_key", "translate_api_key",
             "override_device_id"
         };
@@ -899,6 +903,106 @@ namespace PrismPC
             };
 
             core.Navigate("https://prism.local/__spotify_sdk.html");
+        }
+
+        // ------------------------------------------------------------------ Hidden TIDAL Web Player SDK WebView2
+        async Task EnsureTidalWeb()
+        {
+            if (tidalWeb != null && tidalWeb.CoreWebView2 != null) return;
+            await wvInitLock.WaitAsync();
+            try
+            {
+                if (tidalWeb != null && tidalWeb.CoreWebView2 != null) return;
+                if (env == null) return;
+                tidalBridgeNonce = NewNonce();
+                tidalWeb = new WebView2 { Location = new Point(-10, -10), Size = new Size(2, 2), Visible = true, TabStop = false };
+                Controls.Add(tidalWeb);
+                tidalWeb.SendToBack();
+                await tidalWeb.EnsureCoreWebView2Async(env);
+            }
+            finally { wvInitLock.Release(); }
+
+            CoreWebView2 core = tidalWeb.CoreWebView2;
+            core.Settings.AreDevToolsEnabled = false;
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.IsWebMessageEnabled = true;
+
+            core.PermissionRequested += delegate(object s, CoreWebView2PermissionRequestedEventArgs e)
+            {
+                Uri pu;
+                if (Uri.TryCreate(e.Uri, UriKind.Absolute, out pu) && pu.Scheme == "https")
+                {
+                    string h = (pu.Host ?? "").ToLowerInvariant();
+                    if (!IsSensitivePermission(e.PermissionKind)
+                        && (h == "prism.local" || IsHostMatch(h, "tidal.com") || h == "esm.sh" || h == "unpkg.com"))
+                    {
+                        e.State = CoreWebView2PermissionState.Allow;
+                        return;
+                    }
+                }
+                e.State = CoreWebView2PermissionState.Deny;
+            };
+
+            string tidalHtml = "<!doctype html><html><head><meta charset='utf-8'><title>프리즘 TIDAL</title>"
+                + "<script>try{Object.defineProperty(navigator,'mediaSession',{configurable:true,get:function(){return {metadata:null,playbackState:'none',setActionHandler:function(){},setPositionState:function(){}};}});}catch(e){}</script>"
+                + "<script type='module'>\n"
+                + "const __N = '" + tidalBridgeNonce + "';\n"
+                + "function __post(o){ try{ o.nonce=__N; window.chrome.webview.postMessage(JSON.stringify(o)); }catch(e){} }\n"
+                + "let playerMod = null; let ready = false; let curGen = 0; let endedGen = -1; let curDurMs = 0;\n"
+                + "let credWaiters = [];\n"
+                + "window.__resolveTidalCreds = function(c){ const list = credWaiters.splice(0, credWaiters.length); list.forEach(fn => { try{ fn(c); }catch(_){} }); };\n"
+                + "function requestCreds(){ return new Promise(resolve => { credWaiters.push(resolve); __post({ type: 'needCreds' }); }); }\n"
+                + "async function boot(){\n"
+                + "  try {\n"
+                + "    const urls = ['https://esm.sh/@tidal-music/player', 'https://unpkg.com/@tidal-music/player/dist/index.js'];\n"
+                + "    let lastErr = null;\n"
+                + "    for (const u of urls) { try { playerMod = await import(u); if (playerMod) break; } catch(e) { lastErr = e; } }\n"
+                + "    if (!playerMod) throw (lastErr || new Error('TIDAL SDK unavailable'));\n"
+                + "    const credProvider = { bus: () => ({ unsubscribe: () => {} }), getCredentials: async () => {\n"
+                + "      const c = await requestCreds();\n"
+                + "      return { clientId: (c&&c.clientId)||'', token: (c&&c.token)||'', expires: (c&&c.expires)||(Date.now()+3600000), requestedScopes: ((c&&c.scopes)||'').split(' ') };\n"
+                + "    }};\n"
+                + "    if (playerMod.setCredentialsProvider) playerMod.setCredentialsProvider(credProvider);\n"
+                + "    if (playerMod.events) {\n"
+                + "      const onEv = (n, fn) => { try{ playerMod.events.addEventListener(n, fn); }catch(e){ try{ playerMod.events.on(n, fn); }catch(_){} } };\n"
+                + "      onEv('ended', () => { if (endedGen !== curGen) { endedGen = curGen; __post({ type:'ended', gen:curGen }); } });\n"
+                + "      onEv('media-product-transition', (ev) => { try{ const d = ev && ev.detail && ev.detail.playbackContext && ev.detail.playbackContext.actualDuration; if (d > 0) curDurMs = Math.round(d*1000); }catch(_){} });\n"
+                + "      onEv('playback-state-change', () => pushState());\n"
+                + "    }\n"
+                + "    ready = true; __post({ type:'ready' }); setInterval(pushState, 600);\n"
+                + "  } catch(err) { __post({ type:'error', message: String(err && err.message || err) }); }\n"
+                + "}\n"
+                + "function pushState(){ if(!ready||!playerMod) return; try{ const st = playerMod.getPlaybackState ? playerMod.getPlaybackState() : 'IDLE'; const pos = playerMod.getAssetPosition ? playerMod.getAssetPosition() : 0; __post({ type:'state', gen:curGen, playing: st==='PLAYING', posMs: Math.round((pos||0)*1000), durMs: curDurMs }); }catch(_){} }\n"
+                + "window.__tidalLoad = async function(id, seekMs, gen){ curGen=gen; endedGen=-1; curDurMs=0; if(!ready||!playerMod){ __post({type:'error',message:'SDK not ready'}); return; } try{ await playerMod.load({ productId:String(id), productType:'track', sourceId:'', sourceType:'' }, Math.max(0,(seekMs||0)/1000)); await playerMod.play(); pushState(); }catch(e){ __post({type:'error',message:String(e&&e.message||e)}); } };\n"
+                + "window.__tidalCmd = function(cmd, arg){ if(!playerMod) return; try{ if(cmd==='play') playerMod.play(); else if(cmd==='pause') playerMod.pause(); else if(cmd==='seek') playerMod.seek(Math.max(0,(arg||0)/1000)); else if(cmd==='vol' && playerMod.setVolumeLevel) playerMod.setVolumeLevel(Math.max(0,Math.min(1,arg))); }catch(_){} };\n"
+                + "boot();\n"
+                + "</script></head><body></body></html>";
+
+            core.AddWebResourceRequestedFilter("https://prism.local/__tidal_sdk.html*", CoreWebView2WebResourceContext.Document);
+            core.WebResourceRequested += delegate(object s, CoreWebView2WebResourceRequestedEventArgs e)
+            {
+                if (e.Request.Uri.StartsWith("https://prism.local/__tidal_sdk.html", StringComparison.OrdinalIgnoreCase))
+                {
+                    MemoryStream ms = new MemoryStream(Encoding.UTF8.GetBytes(tidalHtml));
+                    e.Response = env.CreateWebResourceResponse(ms, 200, "OK", "Content-Type: text/html; charset=utf-8");
+                }
+            };
+
+            core.WebMessageReceived += delegate(object s, CoreWebView2WebMessageReceivedEventArgs e)
+            {
+                if (e.Source == null || !e.Source.StartsWith("https://prism.local/", StringComparison.OrdinalIgnoreCase)) return;
+                try
+                {
+                    Dictionary<string, object> msg = Json.Parse(e.TryGetWebMessageAsString());
+                    if (!ConstantTimeEquals(Json.Str(msg, "nonce"), tidalBridgeNonce)) return;
+                    msg.Remove("nonce");
+                    EmitEvent("tidal.sdk", msg);
+                }
+                catch { }
+            };
+
+            core.Navigate("https://prism.local/__tidal_sdk.html");
         }
 
         // ------------------------------------------------------------------ Hidden YouTube Music Official HTML5 WebView2
@@ -1717,6 +1821,7 @@ __pSchedule();
                             throw new ApiException("Disallowed external URL");
                         string eh = (eu.Host ?? "").ToLowerInvariant();
                         bool okHost = IsHostMatch(eh, "spotify.com") || IsHostMatch(eh, "youtube.com")
+                            || IsHostMatch(eh, "tidal.com")
                             || IsHostMatch(eh, "github.com") || eh == "namu.wiki" || IsHostMatch(eh, "bandsintown.com");
                         if (!okHost) throw new ApiException("Disallowed external host");
                         Process.Start(new ProcessStartInfo(eu.AbsoluteUri) { UseShellExecute = true });
@@ -1822,7 +1927,8 @@ __pSchedule();
                 case "spotify.tokenReq": return MediaServer.SpotifyTokenRequest(Json.Str(a, "form"));
                 case "spotify.api":
                     return MediaServer.SpotifyApiRequest(Json.Str(a, "method", "GET"), Json.Str(a, "path"),
-                        a.ContainsKey("body") ? Json.Str(a, "body", null) : null, Json.Str(a, "contentType"), Json.Str(a, "token"));
+                        a.ContainsKey("body") ? Json.Str(a, "body", null) : null, Json.Str(a, "contentType"), Json.Str(a, "token"),
+                        Json.Str(a, "acceptLanguage"));
                 case "spotify.sdkStart":
                     {
                         string dn = Json.Str(a, "deviceName");
@@ -1978,6 +2084,75 @@ __pSchedule();
                                 "window.__pCmd&&window.__pCmd({0},{1});", Json.Stringify(cmd), arg));
                         });
                         return true;
+                    }
+
+                // TIDAL OAuth + OpenAPI v2 + Hidden WebView2 SDK
+                case "tidal.tokenReq": return MediaServer.TidalTokenRequest(Json.Str(a, "form"));
+                case "tidal.api":
+                    return MediaServer.TidalApiRequest(Json.Str(a, "method", "GET"), Json.Str(a, "path"),
+                        a.ContainsKey("body") ? Json.Str(a, "body", null) : null, Json.Str(a, "token"));
+                case "tidal.sdkStart":
+                    if (!IsDisposed) BeginInvoke((Action)delegate { var _ = EnsureTidalWeb(); });
+                    return true;
+                case "tidal.sdkStop":
+                    if (!IsDisposed) BeginInvoke((Action)delegate
+                    {
+                        if (tidalWeb != null)
+                        {
+                            Controls.Remove(tidalWeb);
+                            try { tidalWeb.Dispose(); } catch { }
+                            tidalWeb = null;
+                        }
+                    });
+                    return true;
+                case "tidal.sdkCreds":
+                    if (!IsDisposed) BeginInvoke((Action)delegate
+                    {
+                        if (tidalWeb != null && tidalWeb.CoreWebView2 != null)
+                            tidalWeb.CoreWebView2.ExecuteScriptAsync("window.__resolveTidalCreds&&window.__resolveTidalCreds(" + Json.Stringify(a) + ")");
+                    });
+                    return true;
+                case "tidal.sdkLoad":
+                    {
+                        string tid = Json.Str(a, "trackId");
+                        double seekMs = Json.Num(a, "seekMs");
+                        int gen = Json.Int(a, "gen");
+                        if (!IsDisposed) BeginInvoke((Action)async delegate
+                        {
+                            try
+                            {
+                                await EnsureTidalWeb();
+                                if (tidalWeb != null && tidalWeb.CoreWebView2 != null)
+                                    await tidalWeb.CoreWebView2.ExecuteScriptAsync(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                                        "window.__tidalLoad&&window.__tidalLoad({0},{1},{2});", Json.Stringify(tid), seekMs, gen));
+                            }
+                            catch { }
+                        });
+                        return true;
+                    }
+                case "tidal.sdkCmd":
+                    {
+                        string cmd = Json.Str(a, "cmd");
+                        double arg = Json.Num(a, "arg");
+                        if (!IsDisposed) BeginInvoke((Action)delegate
+                        {
+                            if (tidalWeb != null && tidalWeb.CoreWebView2 != null)
+                                tidalWeb.CoreWebView2.ExecuteScriptAsync(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                                    "window.__tidalCmd&&window.__tidalCmd({0},{1});", Json.Stringify(cmd), arg));
+                        });
+                        return true;
+                    }
+
+                // Local Music Share (Encrypted LAN/VPN Audio Streaming over Override TCP)
+                case "localShare.registerHost":
+                    return LocalShare.RegisterHostSession(Json.Arr(a, "trackIds"));
+                case "localShare.registerRemote":
+                    {
+                        string sid = LocalShare.RegisterRemoteSession(
+                            Json.Str(a, "host"), Json.Int(a, "port", OverrideService.DefaultTcpPort),
+                            Json.Str(a, "acctTag"), Json.Str(a, "token"),
+                            Json.Str(a, "peerId"), Json.Str(a, "peerName"));
+                        return new Dictionary<string, object> { { "sessionId", sid } };
                     }
 
                 // Allowlisted HTTPS GET (7 lyrics providers, Bandsintown, GitHub Releases)

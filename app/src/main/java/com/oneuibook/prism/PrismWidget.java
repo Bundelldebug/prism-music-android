@@ -322,7 +322,7 @@ public final class PrismWidget extends AppWidgetProvider {
 
     private static int sourceDrawable(String src) {
         if (UnifiedPlaylist.SRC_YTM.equals(src)) return R.drawable.ic_w_ytm;
-        if (UnifiedPlaylist.SRC_LOCAL.equals(src)) return R.drawable.ic_w_prism;
+        if (UnifiedPlaylist.SRC_LOCAL.equals(src) || UnifiedPlaylist.SRC_TIDAL.equals(src)) return R.drawable.ic_w_prism;
         return R.drawable.ic_w_spotify;
     }
 

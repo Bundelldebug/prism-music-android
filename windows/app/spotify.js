@@ -84,6 +84,44 @@
 
   function isConnected() { return !!(token || refreshToken); }
 
+  function acceptLanguageForCountry(cc) {
+    var code = String(cc || '').trim().toUpperCase();
+    var map = {
+      KR: 'ko-KR,ko;q=0.9,en-US;q=0.3',
+      JP: 'ja-JP,ja;q=0.9,en-US;q=0.3',
+      TW: 'zh-TW,zh-Hant;q=0.9,en-US;q=0.3',
+      HK: 'zh-HK,zh-Hant;q=0.9,en-US;q=0.3',
+      CN: 'zh-CN,zh-Hans;q=0.9,en-US;q=0.3',
+      TH: 'th-TH,th;q=0.9,en-US;q=0.3',
+      VN: 'vi-VN,vi;q=0.9,en-US;q=0.3',
+      DE: 'de-DE,de;q=0.9,en-US;q=0.3', AT: 'de-DE,de;q=0.9,en-US;q=0.3', CH: 'de-DE,de;q=0.9,en-US;q=0.3',
+      FR: 'fr-FR,fr;q=0.9,en-US;q=0.3',
+      ES: 'es-ES,es;q=0.9,en-US;q=0.3', MX: 'es-ES,es;q=0.9,en-US;q=0.3', AR: 'es-ES,es;q=0.9,en-US;q=0.3',
+      CO: 'es-ES,es;q=0.9,en-US;q=0.3', CL: 'es-ES,es;q=0.9,en-US;q=0.3', PE: 'es-ES,es;q=0.9,en-US;q=0.3',
+      BR: 'pt-BR,pt;q=0.9,en-US;q=0.3', PT: 'pt-BR,pt;q=0.9,en-US;q=0.3',
+      IT: 'it-IT,it;q=0.9,en-US;q=0.3',
+      RU: 'ru-RU,ru;q=0.9,en-US;q=0.3',
+      ID: 'id-ID,id;q=0.9,en-US;q=0.3',
+      TR: 'tr-TR,tr;q=0.9,en-US;q=0.3',
+      PL: 'pl-PL,pl;q=0.9,en-US;q=0.3',
+      NL: 'nl-NL,nl;q=0.9,en-US;q=0.3',
+      SE: 'sv-SE,sv;q=0.9,en-US;q=0.3',
+      US: 'en-US,en;q=0.9', GB: 'en-US,en;q=0.9', CA: 'en-US,en;q=0.9',
+      AU: 'en-US,en;q=0.9', NZ: 'en-US,en;q=0.9', IE: 'en-US,en;q=0.9', SG: 'en-US,en;q=0.9'
+    };
+    if (map[code]) return map[code];
+    var nav = (typeof navigator !== 'undefined' && navigator.language) ? String(navigator.language) : '';
+    if (nav) {
+      var base = nav.split('-')[0];
+      return base && base.toLowerCase() !== nav.toLowerCase() ? (nav + ',' + base + ';q=0.9,en-US;q=0.3') : (nav + ',en-US;q=0.3');
+    }
+    return 'en-US,en;q=0.9';
+  }
+
+  function acceptLanguage() {
+    return acceptLanguageForCountry(profile && profile.country);
+  }
+
   function readDisk(k) {
     try {
       var raw = localStorage.getItem('prism_sp_' + k);
@@ -95,12 +133,22 @@
   function writeDisk(k, v) {
     try { localStorage.setItem('prism_sp_' + k, JSON.stringify({ t: Date.now(), v: v })); } catch (_) {}
   }
+  function clearLocaleDiskCache() {
+    getCache.clear();
+    try { localStorage.removeItem('prism_sp_home'); localStorage.removeItem('prism_sp_library'); } catch (_) {}
+  }
 
   function init(callbacks) {
     if (callbacks && callbacks.onState) onStateCb = callbacks.onState;
     if (callbacks && callbacks.onEnded) onEndedCb = callbacks.onEnded;
 
     profile = readDisk('profile') || null;
+    try {
+      if (localStorage.getItem('prism_sp_loc_ver') !== '2') {
+        clearLocaleDiskCache();
+        localStorage.setItem('prism_sp_loc_ver', '2');
+      }
+    } catch (_) {}
     if (!listenersBound) {
       listenersBound = true;
       window.Bridge.on('auth.callback', handleAuthCallback);
@@ -379,7 +427,8 @@
           path: path,
           body: bodyStr,
           contentType: opts.contentType || 'application/json',
-          token: tok
+          token: tok,
+          acceptLanguage: acceptLanguage()
         });
       }).then(function (r) {
         if (r.status === 429) {
@@ -480,9 +529,11 @@
   }
 
   function fetchProfile() {
+    var prevCc = profile && profile.country;
     return api('GET', '/me').then(function (me) {
       profile = me;
       writeDisk('profile', me);
+      if (me && me.country && me.country !== prevCc) clearLocaleDiskCache();
       return me;
     });
   }
@@ -600,21 +651,55 @@
     });
   }
 
+  function fetchAllPages(firstPage, mapFn, maxItems, maxPages) {
+    var out = [];
+    var seenNext = new Set();
+    function collect(pg) {
+      if (!pg) return;
+      var box = (pg.artists && Array.isArray(pg.artists.items)) ? pg.artists : pg;
+      var arr = Array.isArray(box.items) ? box.items : [];
+      for (var i = 0; i < arr.length && out.length < maxItems; i++) {
+        var m = mapFn(arr[i]);
+        if (m) out.push(m);
+      }
+    }
+    function nextUrlOf(pg) {
+      if (!pg) return '';
+      var box = (pg.artists && typeof pg.artists === 'object') ? pg.artists : pg;
+      var n = box.next;
+      if (!n || n === 'null') return '';
+      return String(n).replace('limit=100', 'limit=50');
+    }
+    collect(firstPage);
+    function step(pg, pageIdx) {
+      var n = nextUrlOf(pg);
+      if (!n || pageIdx >= maxPages || out.length >= maxItems || seenNext.has(n)) return Promise.resolve(out);
+      seenNext.add(n);
+      return api('GET', n).then(function (pg2) {
+        var before = out.length;
+        collect(pg2);
+        if (out.length <= before) return out;
+        return step(pg2, pageIdx + 1);
+      }).catch(function () { return out; });
+    }
+    return step(firstPage, 0);
+  }
+
   function getLibrary() {
     var diskLib = readDisk('library');
     return Promise.all([
-      api('GET', '/me/tracks?limit=50').catch(function () { return null; }),
-      api('GET', '/me/albums?limit=30').catch(function () { return null; }),
-      api('GET', '/me/playlists?limit=30').catch(function () { return null; }),
-      api('GET', '/me/following?type=artist&limit=24').catch(function () { return null; })
+      api('GET', '/me/tracks?limit=50').then(function (p) { return fetchAllPages(p, function (x) { return normTrack(x && (x.track || x.item)); }, 2000, 40); }).catch(function () { return null; }),
+      api('GET', '/me/albums?limit=50').then(function (p) { return fetchAllPages(p, function (x) { return normAlbum(x && x.album); }, 500, 10); }).catch(function () { return null; }),
+      api('GET', '/me/playlists?limit=50').then(function (p) { return fetchAllPages(p, normPlaylist, 500, 10); }).catch(function () { return null; }),
+      api('GET', '/me/following?type=artist&limit=50').then(function (p) { return fetchAllPages(p, normArtist, 500, 10); }).catch(function () { return null; })
     ]).then(function (r) {
       var myId = profile && profile.id;
-      var liked = ((r[0] && r[0].items) || []).map(function (x) { return normTrack(x.track || x.item); }).filter(Boolean);
-      var albums = ((r[1] && r[1].items) || []).map(function (x) { return normAlbum(x.album); }).filter(Boolean);
-      var playlists = ((r[2] && r[2].items) || []).map(normPlaylist).filter(function (p) {
+      var liked = r[0] || [];
+      var albums = r[1] || [];
+      var playlists = (r[2] || []).filter(function (p) {
         return p && (!myId || p.ownerId === myId || p.collaborative);
       });
-      var artists = ((r[3] && r[3].artists && r[3].artists.items) || []).map(normArtist).filter(Boolean);
+      var artists = r[3] || [];
       if (!r[0] && !r[1] && !r[2] && !r[3] && diskLib) return diskLib;
       var out = { liked: liked, albums: albums, playlists: playlists, artists: artists };
       if (liked.length || albums.length || playlists.length || artists.length) writeDisk('library', out);
@@ -647,12 +732,15 @@
       var al = normAlbum(a);
       if (!al) return null;
       var art = al ? al.art : '';
-      var rawTracks = (a && a.tracks && a.tracks.items) || [];
-      al.tracks = rawTracks.map(function (t) {
+      var mapAlbumTrack = function (t) {
+        if (!t) return null;
         t.album = { id: a.id, name: a.name, images: a.images };
         return normTrack(t, art);
-      }).filter(Boolean);
-      return al;
+      };
+      return fetchAllPages(a && a.tracks, mapAlbumTrack, 500, 12).then(function (trs) {
+        al.tracks = trs;
+        return al;
+      });
     });
   }
 
@@ -667,21 +755,27 @@
   function getPlaylist(plId) {
     var raw = stripSpPrefix(plId);
     if (!raw) return Promise.resolve(null);
+    var mapPlTrack = function (it) { return it ? normTrack(it.item || it.track || it) : null; };
     return api('GET', '/playlists/' + encodeURIComponent(raw)).then(function (p) {
       var pl = normPlaylist(p);
       if (!pl) return null;
-      var embedded = (p && p.items && p.items.items) || (p && p.tracks && p.tracks.items) || [];
-      pl.tracks = parsePlaylistTrackItems(embedded);
-      if (pl.tracks.length) {
-        if (!pl.count) pl.count = pl.tracks.length;
-        return pl;
+      var pageObj = (p && p.items && Array.isArray(p.items.items)) ? p.items
+        : ((p && p.tracks && Array.isArray(p.tracks.items)) ? p.tracks : null);
+      if (pageObj && pageObj.items.length) {
+        return fetchAllPages(pageObj, mapPlTrack, 2000, 40).then(function (trs) {
+          pl.tracks = trs;
+          if (!pl.count || trs.length > pl.count) pl.count = trs.length;
+          return pl;
+        });
       }
       return api('GET', '/playlists/' + encodeURIComponent(raw) + '/items?limit=50')
         .catch(function () { return api('GET', '/playlists/' + encodeURIComponent(raw) + '/tracks?limit=50').catch(function () { return null; }); })
         .then(function (sub) {
-          pl.tracks = parsePlaylistTrackItems(sub && sub.items);
-          if (!pl.count) pl.count = pl.tracks.length;
-          return pl;
+          return fetchAllPages(sub, mapPlTrack, 2000, 40).then(function (trs) {
+            pl.tracks = trs;
+            if (!pl.count || trs.length > pl.count) pl.count = trs.length;
+            return pl;
+          });
         });
     });
   }
@@ -939,8 +1033,16 @@
     }).then(function () {
       var dev = activeDeviceId || sdkDeviceId;
       var q = dev ? ('?device_id=' + encodeURIComponent(dev)) : '';
-      var body = { uris: uris };
-      if (offsetIndex > 0) body.offset = { position: offsetIndex };
+      // Spotify PUT /me/player/play caps uris at ~100: window around offsetIndex so playlists > 100 tracks play cleanly!
+      var sendUris = Array.isArray(uris) ? uris : [];
+      var sendOffset = Math.max(0, Number(offsetIndex || 0));
+      if (sendUris.length > 80) {
+        var winStart = Math.max(0, Math.min(sendUris.length - 80, sendOffset - 15));
+        sendUris = sendUris.slice(winStart, winStart + 80);
+        sendOffset = Math.max(0, sendOffset - winStart);
+      }
+      var body = { uris: sendUris };
+      if (sendOffset > 0) body.offset = { position: sendOffset };
       if (positionMs > 800) body.position_ms = Math.round(positionMs);
       return api('PUT', '/me/player/play' + q, body, { play: true }).catch(function (e) {
         if (String(e && e.message || '').indexOf('404') < 0) throw e;

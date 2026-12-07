@@ -600,6 +600,67 @@ final class Pages {
         return wrap;
     }
 
+    static void tidalHome(Page p) {
+        MainActivity m = p.main;
+        LinearLayout content = p.content;
+        int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        int greet = h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening);
+        content.addView(greetingHeader(m, m.getString(greet)));
+        if (!Tidal.loggedIn()) {
+            content.addView(Widgets.messageCard(m, Icons.TIDAL,
+                    m.getString(R.string.tidal_client_id_help),
+                    m.getString(R.string.connect_tidal),
+                    v -> {
+                        if (Tidal.configured()) Tidal.login(m);
+                        else m.push(new Settings.TidalAccountPage(m));
+                    }));
+            return;
+        }
+        LinearLayout slot = new LinearLayout(m);
+        slot.setOrientation(LinearLayout.VERTICAL);
+        content.addView(slot, Widgets.MW);
+        slot.addView(Widgets.spinner(m, 220));
+        Tidal.fetchHome(sections -> {
+            slot.removeAllViews();
+            if (sections == null || sections.isEmpty()) {
+                slot.addView(Widgets.messageCard(m, Icons.TIDAL, m.getString(R.string.load_failed),
+                        m.getString(R.string.retry), v -> p.rebuild()));
+                return;
+            }
+            List<Widgets.Item> tracks = sections.get("tracks");
+            if (tracks != null && !tracks.isEmpty()) {
+                slot.addView(Widgets.section(m, m.getString(R.string.home_for_you)));
+                Widgets.trackColumns(slot, tracks, i -> m.playList(tracks, i, "TIDAL"));
+            }
+            List<Widgets.Item> albums = sections.get("albums");
+            if (albums != null && !albums.isEmpty()) {
+                slot.addView(Widgets.section(m, m.getString(R.string.lib_albums)));
+                LinearLayout row = Widgets.rail(slot, 8);
+                for (Widgets.Item x : albums) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+            }
+            List<Widgets.Item> pls = sections.get("playlists");
+            if (pls != null && !pls.isEmpty()) {
+                slot.addView(Widgets.section(m, m.getString(R.string.home_playlists)));
+                LinearLayout row = Widgets.rail(slot, 8);
+                for (Widgets.Item x : pls) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+            }
+            List<Widgets.Item> artists = sections.get("artists");
+            if (artists != null && !artists.isEmpty()) {
+                slot.addView(Widgets.section(m, m.getString(R.string.home_artists)));
+                LinearLayout row = Widgets.rail(slot, 8);
+                for (Widgets.Item x : artists) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+            }
+            for (Map.Entry<String, List<Widgets.Item>> en : sections.entrySet()) {
+                String k = en.getKey();
+                if ("tracks".equals(k) || "albums".equals(k) || "playlists".equals(k) || "artists".equals(k)) continue;
+                List<Widgets.Item> l = en.getValue();
+                if (l == null || l.isEmpty()) continue;
+                slot.addView(Widgets.section(m, k));
+                Widgets.trackColumns(slot, l, i -> m.playList(l, i, k));
+            }
+        });
+    }
+
     static final class HomePage extends Page {
         /** E style: the greeting is the headline, so the page title stays small at the top. */
         @Override boolean compactRoot() { return (Ui.eStyle && !back) || super.compactRoot(); }
@@ -609,7 +670,7 @@ final class Pages {
             onPullRefresh = () -> {
                 if (main.isLocalSource()) LocalMusic.load(main, this::rebuild);
                 else {
-                    if (!main.isYtmSource()) Spotify.invalidateUserCache();
+                    if (!main.isYtmSource() && !main.isTidalSource()) Spotify.invalidateUserCache();
                     rebuild();
                 }
             };
@@ -619,6 +680,7 @@ final class Pages {
             MainActivity m = main;
             if (m.isLocalSource()) { localHome(this); return; }
             if (m.isYtmSource()) { ytmHome(this); return; }
+            if (m.isTidalSource()) { tidalHome(this); return; }
             if (!Spotify.loggedIn()) { connectPrompt(this, content); return; }
             int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
             int greet = h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening);
@@ -716,6 +778,7 @@ final class Pages {
             MainActivity m = main;
             if (m.isLocalSource()) { buildLocal(); return; }
             if (m.isYtmSource()) { buildYtm(); return; }
+            if (m.isTidalSource()) { buildTidal(); return; }
             if (!Spotify.loggedIn()) { connectPrompt(this, content); return; }
 
             // Replace first genre chip with dynamic personalized "For you" feed
@@ -825,6 +888,58 @@ final class Pages {
                 if (!bundle.tracks.isEmpty()) {
                     body.addView(Widgets.section(m, m.getString(R.string.exp_fresh_tracks)));
                     addTrackCard(body, bundle.tracks, Math.min(10, bundle.tracks.size()));
+                }
+                if (collections.size() > 1) {
+                    body.addView(Widgets.section(m, m.getString(R.string.exp_discover_albums)));
+                    addGrid(body, collections, 1);
+                }
+                animateBodyIn();
+            });
+        }
+
+        private void buildTidal() {
+            MainActivity m = main;
+            if (!Tidal.loggedIn()) {
+                content.addView(Widgets.messageCard(m, Icons.TIDAL,
+                        m.getString(R.string.tidal_client_id_help),
+                        m.getString(R.string.connect_tidal),
+                        v -> {
+                            if (Tidal.configured()) Tidal.login(m);
+                            else m.push(new Settings.TidalAccountPage(m));
+                        }));
+                return;
+            }
+            String[] labels = m.getResources().getStringArray(R.array.genres);
+            Widgets.Chips chips = new Widgets.Chips(m, labels, this::loadTidalGenre);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.topMargin = Ui.dp(10);
+            clp.bottomMargin = Ui.dp(10);
+            content.addView(chips, clp);
+            body = slot();
+            loadTidalGenre(0);
+        }
+
+        private void loadTidalGenre(int idx) {
+            final int my = ++req;
+            MainActivity m = main;
+            body.removeAllViews();
+            body.addView(Widgets.spinner(m, 240));
+            String q = QUERIES[idx % QUERIES.length];
+            Tidal.search(q, bundle -> {
+                if (my != req) return;
+                body.removeAllViews();
+                if (bundle == null || bundle.isEmpty()) {
+                    body.addView(Widgets.caption(m, m.getString(R.string.load_failed)));
+                    return;
+                }
+                List<Widgets.Item> collections = new ArrayList<>(bundle.albums);
+                collections.addAll(bundle.playlists);
+                Widgets.Item heroItem = !collections.isEmpty() ? collections.get(0)
+                        : (!bundle.tracks.isEmpty() ? bundle.tracks.get(0) : null);
+                if (heroItem != null) body.addView(hero(heroItem));
+                if (!bundle.tracks.isEmpty()) {
+                    body.addView(Widgets.section(m, m.getString(R.string.exp_fresh_tracks)));
+                    addTrackCard(body, bundle.tracks, Math.min(12, bundle.tracks.size()));
                 }
                 if (collections.size() > 1) {
                     body.addView(Widgets.section(m, m.getString(R.string.exp_discover_albums)));
@@ -1364,6 +1479,42 @@ final class Pages {
                 };
                 if (authed) YouTubeMusic.fetchBrowseList("FEmusic_history", renderList);
                 else YouTubeMusic.fetchExploreCharts(renderList);
+                return;
+            }
+            if (m.isTidalSource()) {
+                Widgets.Group tg = new Widgets.Group(m, m.getString(R.string.source_tidal));
+                tg.row(Icons.LIST, Ui.ACCENT, m.getString(R.string.upl_title), uplBadge, true, v -> m.push(new UnifiedPlaylistsPage(m)));
+                tg.row(Icons.HEART, Ui.ACCENT, m.getString(R.string.lib_liked), null, true, v -> m.push(new TidalListPage(m, m.getString(R.string.lib_liked), "tracks")));
+                tg.row(Icons.QUEUE, Ui.ACCENT, m.getString(R.string.lib_playlists), null, true, v -> m.push(new TidalListPage(m, m.getString(R.string.lib_playlists), "playlists")));
+                tg.row(Icons.ALBUM, Ui.ACCENT, m.getString(R.string.lib_albums), null, true, v -> m.push(new TidalListPage(m, m.getString(R.string.lib_albums), "albums")));
+                tg.row(Icons.ARTIST, Ui.ACCENT, m.getString(R.string.lib_artists), null, true, v -> m.push(new TidalListPage(m, m.getString(R.string.lib_artists), "artists")));
+                String accVal = Tidal.loggedIn() ? Tidal.accountLabel(m) : m.getString(R.string.not_connected);
+                tg.row(Icons.TIDAL, UnifiedPlaylist.COLOR_TIDAL, m.getString(R.string.tidal_account), accVal, true, v -> m.push(new Settings.TidalAccountPage(m)));
+                content.addView(tg, Widgets.MW);
+                if (!Tidal.loggedIn()) {
+                    content.addView(Widgets.messageCard(m, Icons.TIDAL, m.getString(R.string.tidal_client_id_help),
+                            m.getString(R.string.connect_tidal),
+                            v -> { if (Tidal.configured()) Tidal.login(m); else m.push(new Settings.TidalAccountPage(m)); }));
+                    return;
+                }
+                content.addView(Widgets.section(m, m.getString(R.string.lib_recently_saved)));
+                LinearLayout list = slot();
+                list.addView(Widgets.spinner(m, 120));
+                Tidal.fetchCollection("tracks", items -> {
+                    list.removeAllViews();
+                    if (items == null || items.isEmpty()) { list.addView(Widgets.caption(m, m.getString(R.string.empty))); return; }
+                    LinearLayout card = new LinearLayout(m);
+                    card.setOrientation(LinearLayout.VERTICAL);
+                    card.setBackground(Ui.round(Ui.card(), Ui.gStyle ? 26 : 13));
+                    card.setClipToOutline(true);
+                    for (int i = 0; i < Math.min(20, items.size()); i++) {
+                        final int idx = i;
+                        card.addView(Widgets.trackRow(m, items.get(i), 0, v -> m.playList(items, idx, "TIDAL"), v -> m.trackMenu(items.get(idx), v)), Widgets.MW);
+                    }
+                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    clp.leftMargin = clp.rightMargin = Ui.dp(16);
+                    list.addView(card, clp);
+                });
                 return;
             }
             Widgets.Group g = new Widgets.Group(m, null);
@@ -2201,23 +2352,64 @@ final class Pages {
             return "album".equals(item.type) || (item.uri != null && item.uri.startsWith("spotify:album:"));
         }
 
+        private TextView countCaption;
+        private int loadGen;
+
         private void showTracks(List<Widgets.Item> l, boolean numbered) {
             list.removeAllViews();
             tracks.clear();
-            tracks.addAll(l);
+            countCaption = null;
             if (l.isEmpty()) { list.addView(Widgets.caption(main, main.getString(R.string.empty))); return; }
+            appendTracks(l, numbered);
+        }
+
+        private void appendTracks(List<Widgets.Item> more, boolean numbered) {
+            if (more == null || more.isEmpty()) return;
+            if (countCaption != null) { list.removeView(countCaption); countCaption = null; }
             boolean isPl = "playlist".equals(item.type);
-            for (int i = 0; i < l.size(); i++) {
-                final int idx = i;
-                Widgets.Item it = l.get(i);
+            int base = tracks.size();
+            for (int i = 0; i < more.size(); i++) {
+                final int idx = base + i;
+                Widgets.Item it = more.get(i);
+                tracks.add(it);
                 View.OnClickListener moreClick = isPl
                         ? (v -> playlistTrackMenu(it, idx, v))
                         : (v -> main.trackMenu(it, v));
-                list.addView(Widgets.trackRow(main, it, numbered ? i + 1 : 0, v -> playAt(idx, false), moreClick), Widgets.MW);
+                list.addView(Widgets.trackRow(main, it, numbered ? idx + 1 : 0, v -> playAt(idx, false), moreClick), Widgets.MW);
             }
             long total = 0;
-            for (Widgets.Item it : l) if (it.raw != null) total += it.raw.optLong("duration_ms");
-            list.addView(Widgets.caption(main, main.getString(R.string.n_tracks, l.size()) + " · " + main.getString(R.string.n_minutes, total / 60000)));
+            for (Widgets.Item it : tracks) if (it.raw != null) total += it.raw.optLong("duration_ms");
+            countCaption = Widgets.caption(main, main.getString(R.string.n_tracks, tracks.size()) + " · " + main.getString(R.string.n_minutes, total / 60000));
+            list.addView(countCaption);
+        }
+
+        private void loadNextPages(String firstNext, boolean numbered, JSONObject albumSrc) {
+            if (firstNext == null || firstNext.isEmpty() || "null".equals(firstNext)) return;
+            final int gen = loadGen;
+            Spotify.IO.execute(() -> {
+                String nextUrl = firstNext;
+                for (int page = 0; page < 40 && nextUrl != null && !nextUrl.isEmpty() && !"null".equals(nextUrl); page++) {
+                    if (gen != loadGen || Spotify.isRateLimited()) break;
+                    try {
+                        // Spotify Feb 2026 Dev Mode enforces limit <= 50 on /playlists/{id}/items
+                        String reqUrl = nextUrl.replace("limit=100", "limit=50");
+                        JSONObject o = Spotify.callCached(reqUrl);
+                        if (gen != loadGen || o == null) break;
+                        List<Widgets.Item> more = items(o.optJSONArray("items"));
+                        if (more.isEmpty()) break;
+                        if (albumSrc != null) decorateAlbumTracks(more, albumSrc);
+                        final List<Widgets.Item> batch = more;
+                        Spotify.MAIN.post(() -> {
+                            if (gen == loadGen && isAttachedToWindow()) appendTracks(batch, numbered);
+                        });
+                        String n = o.optString("next", "");
+                        if (n.equals(nextUrl) || tracks.size() + batch.size() >= 2000) break;
+                        nextUrl = n;
+                    } catch (Throwable ignored) {
+                        break;
+                    }
+                }
+            });
         }
 
         /** Track menu inside a Spotify playlist: includes remove & reorder actions for owned/editable playlists. */
@@ -2307,15 +2499,19 @@ final class Pages {
         }
 
         private void loadPlaylist() {
+            final int gen = ++loadGen;
             Spotify.get("/playlists/" + item.id, new Spotify.Cb() {
                 @Override public void ok(JSONObject o) {
+                    if (gen != loadGen) return;
                     JSONObject t = o.optJSONObject("items");
                     if (t == null) t = o.optJSONObject("tracks");
                     JSONArray a = t == null ? null : t.optJSONArray("items");
                     if (a == null) { fallbackPlaylist(0, ""); return; }
                     showTracks(items(a), false);
+                    loadNextPages(t.optString("next", null), false, null);
                 }
                 @Override public void err(int c, String e) {
+                    if (gen != loadGen) return;
                     if (c == 429) { failed(429, e); return; }
                     fallbackPlaylist(c, e);
                 }
@@ -2324,24 +2520,33 @@ final class Pages {
 
         private void fallbackPlaylist(int prevCode, String prevErr) {
             if (prevCode == 429 || Spotify.isRateLimited()) { failed(429, prevErr); return; }
+            final int gen = loadGen;
             // Feb 2026 Spotify Web API enforces max limit=50 on GET /playlists/{id}/items (limit=100 fails with 400!)
             Spotify.getFirst(new Spotify.Cb() {
-                @Override public void ok(JSONObject o) { showTracks(items(o.optJSONArray("items")), false); }
+                @Override public void ok(JSONObject o) {
+                    if (gen != loadGen) return;
+                    showTracks(items(o.optJSONArray("items")), false);
+                    loadNextPages(o.optString("next", null), false, null);
+                }
                 @Override public void err(int c, String e) { failed(c != 0 ? c : prevCode, e != null && !e.isEmpty() ? e : prevErr); }
             }, "/playlists/" + item.id + "/items?limit=50", "/playlists/" + item.id + "/tracks?limit=50");
         }
 
         private void loadAlbum() {
+            final int gen = ++loadGen;
             Spotify.get("/albums/" + item.id, new Spotify.Cb() {
                 @Override public void ok(JSONObject o) {
+                    if (gen != loadGen) return;
                     JSONObject t = o.optJSONObject("tracks");
                     JSONArray a = t == null ? null : t.optJSONArray("items");
                     List<Widgets.Item> l = items(a);
                     if (l.isEmpty()) { loadAlbumTracksFallback(o, 0, ""); return; }
                     decorateAlbumTracks(l, o);
                     showTracks(l, true);
+                    loadNextPages(t.optString("next", null), true, o);
                 }
                 @Override public void err(int c, String e) {
+                    if (gen != loadGen) return;
                     if (c == 429) { failed(429, e); return; }
                     loadAlbumTracksFallback(item.raw, c, e);
                 }
@@ -2370,8 +2575,10 @@ final class Pages {
                 @Override public void ok(JSONObject o) {
                     List<Widgets.Item> l = items(o.optJSONArray("items"));
                     if (l.isEmpty()) { loadAlbumSearchFallback(albumObj, prevCode, prevErr); return; }
-                    decorateAlbumTracks(l, albumObj != null ? albumObj : item.raw);
+                    JSONObject src = albumObj != null ? albumObj : item.raw;
+                    decorateAlbumTracks(l, src);
                     showTracks(l, true);
+                    loadNextPages(o.optString("next", null), true, src);
                 }
                 @Override public void err(int c, String e) {
                     if (c == 429) { failed(429, e); return; }
@@ -4004,6 +4211,45 @@ final class Pages {
                 });
                 return;
             }
+            if (m.isTidalSource()) {
+                if (!Tidal.loggedIn()) {
+                    results.addView(Widgets.messageCard(m, Icons.TIDAL, m.getString(R.string.tidal_client_id_help),
+                            m.getString(R.string.connect_tidal), v -> m.push(new Settings.TidalAccountPage(m))));
+                    return;
+                }
+                results.addView(Widgets.spinner(m, 160));
+                Tidal.search(q, bundle -> {
+                    if (my != req) return;
+                    results.removeAllViews();
+                    if (bundle == null || bundle.isEmpty()) {
+                        results.addView(Widgets.caption(m, m.getString(R.string.no_results)));
+                        return;
+                    }
+                    if (bundle.topResult != null) {
+                        results.addView(Widgets.section(m, m.getString(R.string.ytm_top_result)));
+                        final Widgets.Item top = bundle.topResult;
+                        if (top.track != null) {
+                            List<Widgets.Item> single = new ArrayList<>();
+                            single.add(top);
+                            results.addView(Widgets.trackRow(m, top, 0, v -> m.playList(single, 0, q), v -> m.trackMenu(top, v)), Widgets.MW);
+                        } else {
+                            results.addView(entityRow(m, top), Widgets.MW);
+                        }
+                    }
+                    if (!bundle.tracks.isEmpty()) {
+                        results.addView(Widgets.section(m, m.getString(R.string.songs)));
+                        for (int i = 0; i < Math.min(15, bundle.tracks.size()); i++) {
+                            final int idx = i;
+                            Widgets.Item it = bundle.tracks.get(i);
+                            results.addView(Widgets.trackRow(m, it, 0, v -> m.playList(bundle.tracks, idx, q), v -> m.trackMenu(it, v)), Widgets.MW);
+                        }
+                    }
+                    rail(R.string.artists, bundle.artists);
+                    rail(R.string.albums, bundle.albums);
+                    rail(R.string.playlists, bundle.playlists);
+                });
+                return;
+            }
             results.addView(Widgets.spinner(m, 160));
             Spotify.get("/search?type=track,artist,album,playlist&limit=8&q=" + Spotify.enc(q), new Spotify.Cb() {
                 @Override public void ok(JSONObject o) {
@@ -4046,6 +4292,125 @@ final class Pages {
             results.addView(Widgets.section(main, main.getString(title)));
             LinearLayout row = Widgets.rail(results, 10);
             for (Widgets.Item x : l) Widgets.addToRail(row, Widgets.squareCard(main, x, 120, v -> main.openItem(x)), Ui.dp(120));
+        }
+    }
+
+    // ------------------------------------------------------------------ TIDAL Collection List & Detail
+    static final class TidalListPage extends Page {
+        final String kind;
+
+        TidalListPage(MainActivity m, String title, String kind) {
+            super(m, title, true);
+            this.kind = kind;
+            back = true;
+            headerIcons = new int[0];
+        }
+
+        @Override void build() {
+            MainActivity m = main;
+            if (!Tidal.loggedIn()) {
+                content.addView(Widgets.messageCard(m, Icons.TIDAL, m.getString(R.string.tidal_client_id_help),
+                        m.getString(R.string.connect_tidal), v -> m.push(new Settings.TidalAccountPage(m))));
+                return;
+            }
+            LinearLayout list = slot();
+            list.addView(Widgets.spinner(m, 180));
+            Tidal.fetchCollection(kind, items -> {
+                list.removeAllViews();
+                if (items == null || items.isEmpty()) {
+                    list.addView(Widgets.caption(m, m.getString(R.string.empty)));
+                    return;
+                }
+                if ("tracks".equals(kind)) {
+                    for (int i = 0; i < items.size(); i++) {
+                        final int idx = i;
+                        Widgets.Item it = items.get(i);
+                        list.addView(Widgets.trackRow(m, it, 0, v -> m.playList(items, idx, title), v -> m.trackMenu(it, v)), Widgets.MW);
+                    }
+                } else {
+                    for (Widgets.Item it : items) list.addView(entityRow(m, it), Widgets.MW);
+                }
+            });
+        }
+    }
+
+    static final class TidalDetailPage extends Page {
+        final Widgets.Item item;
+
+        TidalDetailPage(MainActivity m, Widgets.Item item) {
+            super(m, item == null ? "TIDAL" : Widgets.nonEmpty(item.title, "TIDAL"), false);
+            this.item = item;
+            back = true;
+            headerIcons = new int[0];
+        }
+
+        @Override void build() {
+            MainActivity m = main;
+            LinearLayout heroSlot = slot();
+            heroSlot.addView(Widgets.spinner(m, 220));
+            String type = item != null && item.type != null ? item.type : "tidal_album";
+            String id = item != null && item.id != null ? item.id : "";
+            Tidal.fetchDetail(type, id, d -> {
+                heroSlot.removeAllViews();
+                String showTitle = Widgets.nonEmpty(d.title, title);
+                Img.ArtView art = new Img.ArtView(m, 20);
+                art.placeholderIcon = "tidal_artist".equals(type) ? Icons.ARTIST : Icons.ALBUM;
+                if (d.image != null && !d.image.isEmpty()) art.setUrl(d.image);
+                else if (item != null && item.image != null && !item.image.isEmpty()) art.setUrl(item.image);
+                LinearLayout top = new LinearLayout(m);
+                top.setOrientation(LinearLayout.VERTICAL);
+                top.setGravity(Gravity.CENTER_HORIZONTAL);
+                top.setPadding(Ui.dp(24), Ui.dp(10), Ui.dp(24), Ui.dp(16));
+                top.addView(art, new LinearLayout.LayoutParams(Ui.dp(210), Ui.dp(210)));
+                TextView tv = Ui.text(m, showTitle, 22, Ui.bold, Ui.text());
+                tv.setGravity(Gravity.CENTER);
+                tv.setSingleLine(false);
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                tlp.topMargin = Ui.dp(14);
+                top.addView(tv, tlp);
+                String sub = Widgets.nonEmpty(d.subtitle, d.meta);
+                if (!sub.isEmpty()) {
+                    TextView sv = Ui.text(m, sub, 14, Ui.medium, Ui.text2());
+                    sv.setGravity(Gravity.CENTER);
+                    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    slp.topMargin = Ui.dp(4);
+                    top.addView(sv, slp);
+                }
+                if (!d.tracks.isEmpty()) {
+                    LinearLayout btns = new LinearLayout(m);
+                    btns.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    blp.topMargin = Ui.dp(14);
+                    View playBtn = DetailPage.pillButton(m, Icons.PLAY_SMALL, m.getString(R.string.play), true, v -> m.playList(d.tracks, 0, item != null ? item.uri : null));
+                    View shufBtn = DetailPage.pillButton(m, Icons.SHUFFLE, m.getString(R.string.shuffle), false, v -> {
+                        List<Widgets.Item> sh = new ArrayList<>(d.tracks);
+                        java.util.Collections.shuffle(sh, new java.util.Random());
+                        m.playList(sh, 0, item != null ? item.uri : null);
+                    });
+                    LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, Ui.dp(46), 1f);
+                    b1.rightMargin = Ui.dp(10);
+                    btns.addView(playBtn, b1);
+                    btns.addView(shufBtn, new LinearLayout.LayoutParams(0, Ui.dp(46), 1f));
+                    top.addView(btns, blp);
+                }
+                heroSlot.addView(top, Widgets.MW);
+                if (!d.tracks.isEmpty()) {
+                    for (int i = 0; i < d.tracks.size(); i++) {
+                        final int idx = i;
+                        Widgets.Item tr = d.tracks.get(i);
+                        heroSlot.addView(Widgets.trackRow(m, tr, "tidal_album".equals(type) ? (i + 1) : 0,
+                                v -> m.playList(d.tracks, idx, item != null ? item.uri : null),
+                                v -> m.trackMenu(tr, v)), Widgets.MW);
+                    }
+                }
+                for (Map.Entry<String, List<Widgets.Item>> en : d.shelves.entrySet()) {
+                    List<Widgets.Item> l = en.getValue();
+                    if (l == null || l.isEmpty()) continue;
+                    heroSlot.addView(Widgets.section(m, en.getKey()));
+                    LinearLayout row = Widgets.rail(heroSlot, 8);
+                    for (Widgets.Item x : l) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+                }
+            });
         }
     }
 }

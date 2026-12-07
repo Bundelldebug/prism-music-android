@@ -56,7 +56,9 @@ final class LocalMusic {
         a.requestPermissions(p.toArray(new String[0]), 41);
     }
 
-    static boolean isLocal(Player.Track t) { return t != null && t.uri != null && t.uri.startsWith("content://"); }
+    static boolean isLocal(Player.Track t) {
+        return t != null && t.uri != null && (t.uri.startsWith("content://") || LocalShare.isSharedUri(t.uri));
+    }
 
     private static boolean loading;
     private static final List<Runnable> afterLoad = new ArrayList<>();
@@ -328,16 +330,21 @@ final class LocalMusic {
     static MediaSession session;
 
     static void play(List<Player.Track> list, int idx) {
-        play(list, idx, null, null);
+        play(list, idx, null, null, 0L);
     }
 
     static void play(List<Player.Track> list, int idx, String sourceUri, String sourceTitle) {
+        play(list, idx, sourceUri, sourceTitle, 0L);
+    }
+
+    static void play(List<Player.Track> list, int idx, String sourceUri, String sourceTitle, long seekMs) {
         if (list.isEmpty()) return;
         UnifiedPlaylist.clearActive();
         Player.clearOverrideRemote();
-        // switching from Spotify / YouTube Music: pause them so two engines never play together
-        if (!Player.local() && !Player.ytm() && Player.playing && Spotify.loggedIn()) Spotify.send("PUT", "/me/player/pause", null, null);
+        // switching from Spotify / YouTube Music / TIDAL: pause them so two engines never play together
+        if (!Player.local() && !Player.ytm() && !Player.tidal() && Player.playing && Spotify.loggedIn()) Spotify.send("PUT", "/me/player/pause", null, null);
         YouTubeMusic.stopForOther();
+        Tidal.stopForOther();
         Player.playingSourceUri = sourceUri;
         Player.playingSourceTitle = sourceTitle;
         Player.repeat = Spotify.prefs.getString("repeat", "off");
@@ -347,7 +354,7 @@ final class LocalMusic {
         queue.addAll(list);
         index = Math.max(0, Math.min(idx, list.size() - 1));
         if (Player.shuffle) shuffleRest();
-        start(0);
+        start(Math.max(0L, seekMs));
     }
 
     private static void shuffleRest() {
@@ -368,13 +375,71 @@ final class LocalMusic {
         else { queue.clear(); queue.addAll(original); index = Math.max(0, queue.indexOf(cur)); }
     }
 
+    private static int startGen;
+
     private static void start(long seekTo) {
+        final int gen = ++startGen;
         Player.Track t = queue.get(index);
         release();
+        boolean shared = LocalShare.isSharedTrack(t);
+        boolean changed = Player.track == null || !t.id.equals(Player.track.id);
+        Player.track = t;
+        Player.playing = true;
+        Player.progress = seekTo;
+        Player.stamp = SystemClock.elapsedRealtime();
+        String shPeer = shared ? LocalShare.sharePeerName(t) : "";
+        Player.deviceName = !shPeer.isEmpty() ? app.getString(R.string.local_share_badge, shPeer) : app.getString(R.string.this_device);
+        Player.liked = false;
+        if (shared && (t.art == null || t.art.isEmpty())) {
+            LocalShare.fetchArtAsync(app, t);
+        }
+        if (changed) {
+            Recap.recordPlay(app, t);
+            for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
+        }
+        Player.notifyAll0();
+        PlaybackService.update(app);
+
+        if (shared) {
+            final LocalShare.RemoteMediaDataSource ds;
+            try {
+                ds = new LocalShare.RemoteMediaDataSource(t);
+            } catch (Exception e) {
+                Player.playing = false;
+                Player.notifyAll0();
+                Player.toast(R.string.playback_failed);
+                return;
+            }
+            Spotify.IO.execute(() -> {
+                try {
+                    ds.prefetchInitial();
+                } catch (Throwable err) {
+                    try { ds.close(); } catch (Throwable ignored) {}
+                    Spotify.MAIN.post(() -> {
+                        if (gen != startGen) return;
+                        Player.playing = false;
+                        Player.notifyAll0();
+                        Player.toast(R.string.playback_failed);
+                    });
+                    return;
+                }
+                Spotify.MAIN.post(() -> {
+                    if (gen != startGen) { try { ds.close(); } catch (Throwable ignored) {} return; }
+                    attachAndPrepareMediaPlayer(ds, null, true, seekTo);
+                });
+            });
+            return;
+        }
+        attachAndPrepareMediaPlayer(null, Uri.parse(t.uri), false, seekTo);
+    }
+
+    private static void attachAndPrepareMediaPlayer(LocalShare.RemoteMediaDataSource remoteDs, Uri localUri, boolean shared, long seekTo) {
         // bit-perfect / direct USB output must be set before the player opens its stream
-        try { BitPerfect.prepare(app, Uri.parse(t.uri)); } catch (Exception ignored) {}
+        if (!shared && localUri != null) {
+            try { BitPerfect.prepare(app, localUri); } catch (Exception ignored) {}
+        }
         mp = new MediaPlayer();
-        boolean bpBypass = BitPerfect.enabled(app) && BitPerfect.isActive();
+        boolean bpBypass = !shared && BitPerfect.enabled(app) && BitPerfect.isActive();
         if (bpBypass) {
             // Attaching AudioEffect (EQ/NPU) forces AudioFlinger out of BIT_PERFECT / direct USB into 48kHz mixer!
             try { Eq.release(); } catch (Throwable ignored) {}
@@ -390,8 +455,17 @@ final class LocalMusic {
         mp.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
         try {
-            mp.setDataSource(app, Uri.parse(t.uri));
+            if (shared && remoteDs != null) {
+                mp.setDataSource(remoteDs);
+            } else if (localUri != null) {
+                mp.setDataSource(app, localUri);
+            } else {
+                throw new IllegalStateException("No audio source");
+            }
         } catch (Exception e) {
+            if (remoteDs != null) try { remoteDs.close(); } catch (Throwable ignored) {}
+            Player.playing = false;
+            Player.notifyAll0();
             Player.toast(R.string.playback_failed);
             return;
         }
@@ -401,21 +475,13 @@ final class LocalMusic {
             sync();
         });
         mp.setOnCompletionListener(p -> onComplete());
-        mp.setOnErrorListener((p, w, x) -> { Player.toast(R.string.playback_failed); return true; });
+        mp.setOnErrorListener((p, w, x) -> {
+            Player.playing = false;
+            Player.notifyAll0();
+            Player.toast(R.string.playback_failed);
+            return true;
+        });
         mp.prepareAsync();
-        boolean changed = Player.track == null || !t.id.equals(Player.track.id);
-        Player.track = t;
-        Player.playing = true;
-        Player.progress = seekTo;
-        Player.stamp = SystemClock.elapsedRealtime();
-        Player.deviceName = app.getString(R.string.this_device);
-        Player.liked = false;
-        if (changed) {
-            Recap.recordPlay(app, t);
-            for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
-        }
-        Player.notifyAll0();
-        PlaybackService.update(app);
     }
 
     static void applyChannelBalance() {
@@ -459,6 +525,7 @@ final class LocalMusic {
     /** Copies MediaPlayer state into the shared Player fields and refreshes UI + notification. */
     /** Hand-off to Spotify: stop the device player completely and give up audio focus. */
     static void stopForOther() {
+        startGen++;
         if (mp == null) return;
         release();
         if (am != null && focus != null) am.abandonAudioFocusRequest(focus);
@@ -563,7 +630,7 @@ final class LocalMusic {
         private android.os.PowerManager.WakeLock wake;
 
         static void update(Context c) {
-            if (c == null || Player.track == null || !(isLocal(Player.track) || YouTubeMusic.isYtm(Player.track) || inApp())) return;
+            if (c == null || Player.track == null || !(isLocal(Player.track) || YouTubeMusic.isYtm(Player.track) || Tidal.isTidal(Player.track) || inApp())) return;
             Intent i = new Intent(c, PlaybackService.class);
             try {
                 if (running == null) c.startForegroundService(i); else running.post();
@@ -576,12 +643,12 @@ final class LocalMusic {
          * cannot hijack background media / hardware volume controls.
          */
         static void claimControl(Context c) {
-            if (c == null || Player.track == null || !(isLocal(Player.track) || YouTubeMusic.isYtm(Player.track) || inApp())) return;
+            if (c == null || Player.track == null || !(isLocal(Player.track) || YouTubeMusic.isYtm(Player.track) || Tidal.isTidal(Player.track) || inApp())) return;
             update(c);
             Spotify.MAIN.postDelayed(() -> {
                 PlaybackService s = running;
                 if (s == null || session == null || Player.track == null) return;
-                if (!(isLocal(Player.track) || YouTubeMusic.isYtm(Player.track) || inApp())) return;
+                if (!(isLocal(Player.track) || YouTubeMusic.isYtm(Player.track) || Tidal.isTidal(Player.track) || inApp())) return;
                 try {
                     session.setPlaybackToLocal(new AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -644,12 +711,12 @@ final class LocalMusic {
 
         static final String A_SHUFFLE = "prism.shuffle", A_REPEAT = "prism.repeat";
         static final String PREF_NOTIF_SOURCE_ICON = "media_notif_source_icon";
-        private static final int[] SRC_BMP_KEYS = new int[3];
-        private static final Bitmap[] SRC_BMPS = new Bitmap[3];
+        private static final int[] SRC_BMP_KEYS = new int[4];
+        private static final Bitmap[] SRC_BMPS = new Bitmap[4];
 
         static android.graphics.drawable.Icon smallSourceIcon(Context c, String src) {
-            int key = "spotify".equals(src) ? 1 : ("ytm".equals(src) ? 2 : 0);
-            int iconId = key == 1 ? Icons.SPOTIFY : (key == 2 ? Icons.YTM : Icons.NOTE);
+            int key = "spotify".equals(src) ? 1 : ("ytm".equals(src) ? 2 : ("tidal".equals(src) ? 3 : 0));
+            int iconId = key == 1 ? Icons.SPOTIFY : (key == 2 ? Icons.YTM : (key == 3 ? Icons.TIDAL : Icons.NOTE));
             if (SRC_BMPS[key] == null || SRC_BMP_KEYS[key] != iconId) {
                 Bitmap b = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888);
                 android.graphics.Canvas cv = new android.graphics.Canvas(b);
@@ -675,7 +742,7 @@ final class LocalMusic {
             if (t == null) return;
             Bitmap art = Img.cached(t.art);
             if (art == null && t.art != null) Img.load(t.art, b -> { if (b != null && Player.track == t) post(); });
-            holdWake(Player.playing && (inApp() || YouTubeMusic.isYtm(Player.track)));
+            holdWake(Player.playing && (inApp() || YouTubeMusic.isYtm(Player.track) || Tidal.isTidal(Player.track)));
             // keep local STREAM_MUSIC volume routing active when backgrounded during in-app Spotify playback
             session.setPlaybackToLocal(new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -762,8 +829,10 @@ final class LocalMusic {
         static void shutDown() {
             try { if (isLocal(Player.track)) { stopForOther(); Player.playing = false; } } catch (Exception ignored) {}
             try { if (YouTubeMusic.isYtm(Player.track)) { YouTubeMusic.stopForOther(); Player.playing = false; } } catch (Exception ignored) {}
+            try { if (Tidal.isTidal(Player.track)) { Tidal.stopForOther(); Player.playing = false; } } catch (Exception ignored) {}
             if (SpotifyWeb.web != null && !uiOpen()) SpotifyWeb.stop();
             if (YouTubeMusic.web != null && !uiOpen()) YouTubeMusic.stopWeb();
+            if (TidalWeb.web != null && !uiOpen()) TidalWeb.stop();
             stopNow();
         }
 

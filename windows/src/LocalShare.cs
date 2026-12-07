@@ -1,0 +1,486 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+
+namespace PrismPC
+{
+    /// <summary>
+    /// Local Music Share (AirPlay / Samsung Music Share style) over Prism's encrypted Override TCP transport.
+    /// - Host side: issues a 128-bit ephemeral shareToken allowlisting ONLY tracks in the active shared queue,
+    ///   serving random-access audio byte ranges (local_open / local_chunk) and album art (local_art) encrypted end-to-end.
+    /// - Client side: backs MediaServer's authenticated loopback /share-audio/ and /share-art/ endpoints with
+    ///   a 128 KB LRU block cache and background read-ahead prefetch for smooth lossless playback & seeking.
+    /// </summary>
+    public static class LocalShare
+    {
+        public const int BlockSize = 131072; // 128 KB raw chunk
+        const int MaxChunkLen = 196608; // 192 KB safety cap
+        const long SessionTtlMs = 2L * 60L * 60L * 1000L; // 2 hours
+        const int MaxHostSessions = 4;
+        const int MaxRemoteSessions = 6;
+        const int MaxCachedBlocks = 24; // ~3 MB
+
+        sealed class HostSession
+        {
+            public string Token;
+            public readonly Dictionary<string, string> AllowedPaths = new Dictionary<string, string>(StringComparer.Ordinal);
+            public readonly Dictionary<string, string> RawIds = new Dictionary<string, string>(StringComparer.Ordinal);
+            public long LastAccessMs;
+        }
+
+        sealed class RemoteSession
+        {
+            public string Id;
+            public string Host;
+            public int Port;
+            public string AcctTag;
+            public string ShareToken;
+            public string PeerId;
+            public string PeerName;
+            public readonly Dictionary<string, RemoteTrackMeta> MetaCache = new Dictionary<string, RemoteTrackMeta>(StringComparer.Ordinal);
+            public readonly Dictionary<string, byte[]> ArtCache = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            public readonly Dictionary<string, byte[]> BlockCache = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            public readonly LinkedList<string> BlockOrder = new LinkedList<string>();
+            public readonly HashSet<string> InFlight = new HashSet<string>(StringComparer.Ordinal);
+            public long LastAccessMs;
+        }
+
+        public sealed class RemoteTrackMeta
+        {
+            public long Size;
+            public string Mime = "audio/mpeg";
+        }
+
+        static readonly object HostLock = new object();
+        static readonly Dictionary<string, HostSession> HostSessions = new Dictionary<string, HostSession>(StringComparer.Ordinal);
+        static readonly LinkedList<string> HostOrder = new LinkedList<string>();
+
+        static readonly object RemoteLock = new object();
+        static readonly Dictionary<string, RemoteSession> RemoteSessions = new Dictionary<string, RemoteSession>(StringComparer.Ordinal);
+        static readonly LinkedList<string> RemoteOrder = new LinkedList<string>();
+
+        static long NowMs()
+        {
+            return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+        }
+
+        static string NewHexToken(int bytes)
+        {
+            byte[] b = new byte[bytes];
+            using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider()) rng.GetBytes(b);
+            return BitConverter.ToString(b).Replace("-", "").ToLowerInvariant();
+        }
+
+        static string StripLocalPrefix(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return "";
+            return id.StartsWith("local:", StringComparison.OrdinalIgnoreCase) ? id.Substring(6) : id;
+        }
+
+        // ================================================================ Host (Sender) Side
+
+        public static Dictionary<string, object> RegisterHostSession(ArrayList trackIds)
+        {
+            string tok = NewHexToken(16);
+            HostSession ses = new HostSession { Token = tok, LastAccessMs = NowMs() };
+            if (trackIds != null)
+            {
+                int added = 0;
+                foreach (object item in trackIds)
+                {
+                    if (added >= 40) break;
+                    string tid = Convert.ToString(item);
+                    if (string.IsNullOrEmpty(tid)) continue;
+                    string raw = StripLocalPrefix(tid);
+                    string file = Library.GetPathById(raw);
+                    if (string.IsNullOrEmpty(file) || !File.Exists(file)) continue;
+                    ses.AllowedPaths[tid] = file;
+                    ses.RawIds[tid] = raw;
+                    if (!ses.AllowedPaths.ContainsKey(raw)) { ses.AllowedPaths[raw] = file; ses.RawIds[raw] = raw; }
+                    string prefixed = "local:" + raw;
+                    if (!ses.AllowedPaths.ContainsKey(prefixed)) { ses.AllowedPaths[prefixed] = file; ses.RawIds[prefixed] = raw; }
+                    added++;
+                }
+            }
+            lock (HostLock)
+            {
+                PruneHostLocked();
+                HostSessions[tok] = ses;
+                HostOrder.AddLast(tok);
+                while (HostOrder.Count > MaxHostSessions)
+                {
+                    string drop = HostOrder.First.Value;
+                    HostOrder.RemoveFirst();
+                    HostSessions.Remove(drop);
+                }
+            }
+            return new Dictionary<string, object>
+            {
+                { "token", tok },
+                { "peerId", OverrideService.MyDeviceId() },
+                { "peerName", OverrideService.MyDeviceName() },
+                { "port", OverrideService.CurrentTcpPort() }
+            };
+        }
+
+        static void PruneHostLocked()
+        {
+            long cutoff = NowMs() - SessionTtlMs;
+            LinkedListNode<string> n = HostOrder.First;
+            while (n != null)
+            {
+                LinkedListNode<string> next = n.Next;
+                HostSession s;
+                if (!HostSessions.TryGetValue(n.Value, out s) || s.LastAccessMs < cutoff)
+                {
+                    HostSessions.Remove(n.Value);
+                    HostOrder.Remove(n);
+                }
+                n = next;
+            }
+        }
+
+        static bool TryResolveAllowed(string token, string trackId, out string filePath, out string rawId)
+        {
+            filePath = null; rawId = null;
+            if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(trackId)) return false;
+            lock (HostLock)
+            {
+                PruneHostLocked();
+                HostSession ses;
+                if (!HostSessions.TryGetValue(token, out ses)) return false;
+                ses.LastAccessMs = NowMs();
+                if (!ses.AllowedPaths.TryGetValue(trackId, out filePath)) return false;
+                ses.RawIds.TryGetValue(trackId, out rawId);
+                return !string.IsNullOrEmpty(filePath) && File.Exists(filePath);
+            }
+        }
+
+        public static Dictionary<string, object> HandleLocalOpen(Dictionary<string, object> msg)
+        {
+            string tok = Json.Str(msg, "shareToken");
+            string tid = Json.Str(msg, "trackId");
+            string file, raw;
+            if (!TryResolveAllowed(tok, tid, out file, out raw))
+                return new Dictionary<string, object> { { "ok", false }, { "error", "Not authorized" } };
+            try
+            {
+                FileInfo fi = new FileInfo(file);
+                if (!fi.Exists || fi.Length <= 0)
+                    return new Dictionary<string, object> { { "ok", false }, { "error", "Unavailable" } };
+                string artPath = Library.TrackArtPath(raw);
+                return new Dictionary<string, object>
+                {
+                    { "ok", true },
+                    { "size", fi.Length },
+                    { "mime", MimeForPath(file) },
+                    { "hasArt", !string.IsNullOrEmpty(artPath) && File.Exists(artPath) }
+                };
+            }
+            catch (Exception ex)
+            {
+                return new Dictionary<string, object> { { "ok", false }, { "error", ex.Message } };
+            }
+        }
+
+        public static Dictionary<string, object> HandleLocalChunk(Dictionary<string, object> msg)
+        {
+            string tok = Json.Str(msg, "shareToken");
+            string tid = Json.Str(msg, "trackId");
+            long offset = Math.Max(0L, Json.Long(msg, "offset"));
+            int reqLen = Math.Max(1, Math.Min(MaxChunkLen, Json.Int(msg, "length", BlockSize)));
+            string file, raw;
+            if (!TryResolveAllowed(tok, tid, out file, out raw))
+                return new Dictionary<string, object> { { "ok", false }, { "error", "Not authorized" } };
+            try
+            {
+                using (FileStream fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    long total = fs.Length;
+                    if (offset >= total)
+                    {
+                        return new Dictionary<string, object>
+                        {
+                            { "ok", true }, { "offset", offset }, { "total", total }, { "eof", true }, { "data", "" }
+                        };
+                    }
+                    int toRead = (int)Math.Min(reqLen, total - offset);
+                    byte[] buf = new byte[toRead];
+                    fs.Seek(offset, SeekOrigin.Begin);
+                    int got = 0;
+                    while (got < toRead)
+                    {
+                        int n = fs.Read(buf, got, toRead - got);
+                        if (n <= 0) break;
+                        got += n;
+                    }
+                    string b64 = got == toRead ? Convert.ToBase64String(buf) : Convert.ToBase64String(buf, 0, got);
+                    return new Dictionary<string, object>
+                    {
+                        { "ok", true },
+                        { "offset", offset },
+                        { "total", total },
+                        { "eof", (offset + got) >= total },
+                        { "data", b64 }
+                    };
+                }
+            }
+            catch (Exception ex)
+            {
+                return new Dictionary<string, object> { { "ok", false }, { "error", ex.Message } };
+            }
+        }
+
+        public static Dictionary<string, object> HandleLocalArt(Dictionary<string, object> msg)
+        {
+            string tok = Json.Str(msg, "shareToken");
+            string tid = Json.Str(msg, "trackId");
+            string file, raw;
+            if (!TryResolveAllowed(tok, tid, out file, out raw))
+                return new Dictionary<string, object> { { "ok", false }, { "error", "Not authorized" } };
+            try
+            {
+                string artPath = Library.ResolveArtPathForShare(raw, file);
+                if (string.IsNullOrEmpty(artPath) || !File.Exists(artPath))
+                    return new Dictionary<string, object> { { "ok", false }, { "error", "No artwork" } };
+                FileInfo fi = new FileInfo(artPath);
+                string ext = Path.GetExtension(artPath).ToLowerInvariant();
+                bool isJpg = (ext == ".jpg" || ext == ".jpeg");
+                if (!isJpg || fi.Length <= 0 || fi.Length > 220000)
+                {
+                    string b64Small = Library.EncodeJpegBase64(artPath);
+                    if (string.IsNullOrEmpty(b64Small))
+                        return new Dictionary<string, object> { { "ok", false }, { "error", "Art too large" } };
+                    return new Dictionary<string, object> { { "ok", true }, { "mime", "image/jpeg" }, { "data", b64Small } };
+                }
+                byte[] bytes = File.ReadAllBytes(artPath);
+                return new Dictionary<string, object>
+                {
+                    { "ok", true },
+                    { "mime", "image/jpeg" },
+                    { "data", Convert.ToBase64String(bytes) }
+                };
+            }
+            catch
+            {
+                return new Dictionary<string, object> { { "ok", false }, { "error", "Art failed" } };
+            }
+        }
+
+        static string MimeForPath(string path)
+        {
+            switch (Path.GetExtension(path ?? "").ToLowerInvariant())
+            {
+                case ".mp3": return "audio/mpeg";
+                case ".flac": return "audio/flac";
+                case ".m4a":
+                case ".aac": return "audio/mp4";
+                case ".wav": return "audio/wav";
+                case ".ogg": return "audio/ogg";
+                case ".opus": return "audio/opus";
+                default: return "application/octet-stream";
+            }
+        }
+
+        // ================================================================ Client (Receiver) Side
+
+        public static string RegisterRemoteSession(string host, int port, string acctTag, string shareToken, string peerId, string peerName)
+        {
+            if (string.IsNullOrEmpty(host) || string.IsNullOrEmpty(shareToken)) return "";
+            string sid = NewHexToken(12);
+            RemoteSession rs = new RemoteSession
+            {
+                Id = sid,
+                Host = host,
+                Port = port > 0 ? port : OverrideService.DefaultTcpPort,
+                AcctTag = acctTag ?? "",
+                ShareToken = shareToken,
+                PeerId = peerId ?? "",
+                PeerName = string.IsNullOrEmpty(peerName) ? "Prism" : peerName,
+                LastAccessMs = NowMs()
+            };
+            lock (RemoteLock)
+            {
+                RemoteSessions[sid] = rs;
+                RemoteOrder.AddLast(sid);
+                while (RemoteOrder.Count > MaxRemoteSessions)
+                {
+                    string drop = RemoteOrder.First.Value;
+                    RemoteOrder.RemoveFirst();
+                    RemoteSessions.Remove(drop);
+                }
+            }
+            return sid;
+        }
+
+        static RemoteSession GetRemote(string sessionId)
+        {
+            if (string.IsNullOrEmpty(sessionId)) return null;
+            lock (RemoteLock)
+            {
+                RemoteSession rs;
+                if (!RemoteSessions.TryGetValue(sessionId, out rs)) return null;
+                rs.LastAccessMs = NowMs();
+                return rs;
+            }
+        }
+
+        public static RemoteTrackMeta OpenRemote(string sessionId, string trackId)
+        {
+            RemoteSession rs = GetRemote(sessionId);
+            if (rs == null || string.IsNullOrEmpty(trackId)) return null;
+            lock (rs)
+            {
+                RemoteTrackMeta hit;
+                if (rs.MetaCache.TryGetValue(trackId, out hit)) return hit;
+            }
+            try
+            {
+                Dictionary<string, object> resp = OverrideService.SendPayload(rs.Host, rs.Port, rs.AcctTag, new Dictionary<string, object>
+                {
+                    { "cmd", "local_open" },
+                    { "shareToken", rs.ShareToken },
+                    { "trackId", trackId }
+                });
+                if (resp == null || !Json.Bool(resp, "ok")) return null;
+                string rh = Json.Str(resp, "_resolvedHost");
+                if (!string.IsNullOrEmpty(rh) && rh != rs.Host) rs.Host = rh;
+                long sz = Json.Long(resp, "size");
+                if (sz <= 0) return null;
+                RemoteTrackMeta meta = new RemoteTrackMeta
+                {
+                    Size = sz,
+                    Mime = Json.Str(resp, "mime", "audio/mpeg")
+                };
+                lock (rs) { rs.MetaCache[trackId] = meta; }
+                return meta;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        static byte[] FetchRemoteBlock(RemoteSession rs, string trackId, long blockIdx)
+        {
+            string key = trackId + "|" + blockIdx;
+            lock (rs)
+            {
+                byte[] hit;
+                if (rs.BlockCache.TryGetValue(key, out hit)) return hit;
+            }
+            long offset = blockIdx * (long)BlockSize;
+            Dictionary<string, object> resp = OverrideService.SendPayload(rs.Host, rs.Port, rs.AcctTag, new Dictionary<string, object>
+            {
+                { "cmd", "local_chunk" },
+                { "shareToken", rs.ShareToken },
+                { "trackId", trackId },
+                { "offset", offset },
+                { "length", BlockSize }
+            });
+            if (resp == null || !Json.Bool(resp, "ok")) return null;
+            string rh = Json.Str(resp, "_resolvedHost");
+            if (!string.IsNullOrEmpty(rh) && rh != rs.Host) rs.Host = rh;
+            string b64 = Json.Str(resp, "data");
+            byte[] bytes = string.IsNullOrEmpty(b64) ? new byte[0] : Convert.FromBase64String(b64);
+            lock (rs)
+            {
+                if (!rs.BlockCache.ContainsKey(key))
+                {
+                    rs.BlockCache[key] = bytes;
+                    rs.BlockOrder.AddLast(key);
+                    while (rs.BlockOrder.Count > MaxCachedBlocks)
+                    {
+                        string drop = rs.BlockOrder.First.Value;
+                        rs.BlockOrder.RemoveFirst();
+                        rs.BlockCache.Remove(drop);
+                    }
+                }
+            }
+            return bytes;
+        }
+
+        static void SchedulePrefetch(RemoteSession rs, string trackId, long nextBlock, long totalSize)
+        {
+            if (nextBlock * (long)BlockSize >= totalSize) return;
+            string key = trackId + "|" + nextBlock;
+            lock (rs)
+            {
+                if (rs.BlockCache.ContainsKey(key) || !rs.InFlight.Add(key)) return;
+            }
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try { FetchRemoteBlock(rs, trackId, nextBlock); }
+                catch { }
+                finally { lock (rs) { rs.InFlight.Remove(key); } }
+            });
+        }
+
+        public static byte[] ReadRemoteRange(string sessionId, string trackId, long start, int count, long totalSize)
+        {
+            RemoteSession rs = GetRemote(sessionId);
+            if (rs == null || count <= 0 || start < 0 || start >= totalSize) return null;
+            int want = (int)Math.Min(count, totalSize - start);
+            byte[] outBuf = new byte[want];
+            int copied = 0;
+            long pos = start;
+            while (copied < want)
+            {
+                long blkIdx = pos / BlockSize;
+                int blkOff = (int)(pos % BlockSize);
+                byte[] blk = FetchRemoteBlock(rs, trackId, blkIdx);
+                if (blk == null || blk.Length <= blkOff) break;
+                int take = Math.Min(want - copied, blk.Length - blkOff);
+                Buffer.BlockCopy(blk, blkOff, outBuf, copied, take);
+                copied += take;
+                pos += take;
+                SchedulePrefetch(rs, trackId, blkIdx + 1, totalSize);
+            }
+            if (copied == want) return outBuf;
+            byte[] trimmed = new byte[copied];
+            Buffer.BlockCopy(outBuf, 0, trimmed, 0, copied);
+            return trimmed;
+        }
+
+        public static byte[] ReadRemoteArt(string sessionId, string trackId)
+        {
+            RemoteSession rs = GetRemote(sessionId);
+            if (rs == null || string.IsNullOrEmpty(trackId)) return null;
+            lock (rs)
+            {
+                byte[] hit;
+                if (rs.ArtCache.TryGetValue(trackId, out hit)) return hit;
+            }
+            try
+            {
+                Dictionary<string, object> resp = OverrideService.SendPayload(rs.Host, rs.Port, rs.AcctTag, new Dictionary<string, object>
+                {
+                    { "cmd", "local_art" },
+                    { "shareToken", rs.ShareToken },
+                    { "trackId", trackId }
+                });
+                if (resp == null || !Json.Bool(resp, "ok")) return null;
+                string rh = Json.Str(resp, "_resolvedHost");
+                if (!string.IsNullOrEmpty(rh) && rh != rs.Host) rs.Host = rh;
+                string b64 = Json.Str(resp, "data");
+                if (string.IsNullOrEmpty(b64)) return null;
+                byte[] jpeg = Convert.FromBase64String(b64);
+                if (jpeg.Length > 300000) return null;
+                lock (rs)
+                {
+                    if (rs.ArtCache.Count > 24) rs.ArtCache.Clear();
+                    rs.ArtCache[trackId] = jpeg;
+                }
+                return jpeg;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+    }
+}

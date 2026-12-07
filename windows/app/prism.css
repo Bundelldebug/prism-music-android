@@ -838,6 +838,7 @@ body.np-is-open .win-controls .win-btn.win-close:hover {
 .src-dot svg { width: 16px; height: 16px; }
 .src-dot.src-spotify { background: rgba(29, 185, 84, 0.16); color: #1db954; border: 1px solid rgba(29, 185, 84, 0.35); }
 .src-dot.src-ytm     { background: rgba(255, 45, 85, 0.16); color: #ff2d55; border: 1px solid rgba(255, 45, 85, 0.35); }
+.src-dot.src-tidal   { background: rgba(0, 196, 204, 0.16); color: #00c4cc; border: 1px solid rgba(0, 196, 204, 0.36); }
 .src-dot.src-local   { background: rgba(var(--accent-rgb), 0.15); color: var(--accent); border: 1px solid rgba(var(--accent-rgb), 0.35); }
 
 .ad-chip {

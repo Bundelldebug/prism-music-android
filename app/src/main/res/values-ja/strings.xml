@@ -572,4 +572,17 @@
     <string name="override_passkey_generate">自動生成</string>
     <string name="override_passkey_copy">コピー</string>
     <string name="override_passkey_short">キーは6文字以上にしてください。</string>
+    <string name="source_tidal">TIDAL</string>
+    <string name="tidal_account">TIDAL アカウント</string>
+    <string name="connect_tidal">TIDAL を接続</string>
+    <string name="tidal_client_id_help">developer.tidal.com でアプリを作成し、Client ID を入力してください。</string>
+    <string name="tidal_setup_steps">1. developer.tidal.com でアプリを作成\n2. Redirect URI に %1$s を登録\n3. Client ID を入力して TIDAL を接続</string>
+    <string name="tidal_playback_error">TIDAL の再生を開始できませんでした。サブスクリプションと playback 権限を確認してください。</string>
+    <string name="open_in_tidal">TIDAL で開く</string>
+    <string name="open_tidal_dashboard">TIDAL 開発者ダッシュボード</string>
+    <string name="recap_tidal">TIDAL リキャップ</string>
+    <string name="local_share_badge">Music Share · %1$s</string>
+    <string name="local_share_sent">%1$s へローカル音楽を共有中 (Music Share)</string>
+    <string name="local_share_receiving">%1$s のローカル音楽をストリーミング中</string>
+    <string name="local_share_hosting">Music Share 配信中 · %1$s</string>
 </resources>

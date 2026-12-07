@@ -69,7 +69,7 @@ final class OverrideService {
     static final int DISCOVERY_PORT = 48392;
     static final int DEFAULT_TCP_PORT = 48393;
     private static final String MULTICAST_ADDR = "239.255.77.83";
-    private static final int MAX_FRAME_BYTES = 262_144;
+    private static final int MAX_FRAME_BYTES = 524_288;
     private static final long MAX_SKEW_MS = 180_000L;
 
     static final class DerivedKey {
@@ -421,7 +421,7 @@ final class OverrideService {
     }
 
     private static final String[] ART_HOST_SUFFIXES = {".scdn.co", ".spotifycdn.com", ".ytimg.com", ".ggpht.com",
-            ".googleusercontent.com", ".mzstatic.com"};
+            ".googleusercontent.com", ".mzstatic.com", ".tidal.com"};
 
     /** Remote artwork must be a short https URL on a known music/artwork CDN; everything else becomes "". */
     static String sanitizeRemoteArtUrl(String url) {
@@ -441,6 +441,10 @@ final class OverrideService {
             return "";
         }
     }
+
+    static String myDeviceId() { return deviceId; }
+    static int currentTcpPort() { return tcpPort > 0 ? tcpPort : DEFAULT_TCP_PORT; }
+    static String myDeviceName() { return deviceName; }
 
     private static String ensureDeviceId(Context c) {
         if (!deviceId.isEmpty()) return deviceId;
@@ -603,6 +607,13 @@ final class OverrideService {
                 if (!keys.contains(yk)) keys.add(yk);
             }
         }
+        if (Tidal.loggedIn()) {
+            String tuid = Tidal.userId();
+            if (tuid != null && !tuid.trim().isEmpty()) {
+                String tk = "tidal:" + tuid.trim().toLowerCase(Locale.US);
+                if (!keys.contains(tk)) keys.add(tk);
+            }
+        }
         if (c != null && hasValidPasskey(c)) {
             keys.add("prism:shared");
         }
@@ -694,7 +705,7 @@ final class OverrideService {
         try {
             JSONObject tr = snap.optJSONObject("track");
             String src = snap.optString("source", "");
-            boolean stream = "spotify".equals(src) || "ytm".equals(src);
+            boolean stream = "spotify".equals(src) || "ytm".equals(src) || "tidal".equals(src) || "local".equals(src);
             dst.put("st", stream);
             if (tr != null && stream) {
                 dst.put("tid", trunc(tr.optString("id", tr.optString("uri", "")), 64));
@@ -719,7 +730,8 @@ final class OverrideService {
         Peer best = null;
         for (Peer p : getPeers()) {
             boolean stream = p != null && p.online && p.playing && p.streamable
-                    && ((p.trackId != null && !p.trackId.isEmpty()) || "spotify".equals(p.source) || "ytm".equals(p.source));
+                    && ((p.trackId != null && !p.trackId.isEmpty())
+                    || "spotify".equals(p.source) || "ytm".equals(p.source) || "tidal".equals(p.source) || "local".equals(p.source));
             if (stream) {
                 if (best == null || p.lastSeenMs > best.lastSeenMs) best = p;
             }
@@ -1389,7 +1401,8 @@ final class OverrideService {
         String tArt = OverrideService.sanitizeRemoteArtUrl(meta == null ? "" : meta.optString("art", ""));
         long posMs = meta == null ? 0L : Math.max(0L, meta.optLong("posMs", 0L));
         long durMs = meta == null ? 0L : Math.max(0L, meta.optLong("durMs", 0L));
-        boolean streamable = meta != null && meta.optBoolean("st", "spotify".equals(src) || "ytm".equals(src));
+        boolean streamable = meta != null && meta.optBoolean("st",
+                "spotify".equals(src) || "ytm".equals(src) || "tidal".equals(src) || "local".equals(src));
 
         boolean changed = false;
         boolean persist = false;
@@ -1573,7 +1586,7 @@ final class OverrideService {
             msg.put("rxMs", System.currentTimeMillis());
             if ("override".equals(cmd)) {
                 String src = msg.optString("source");
-                if (!"spotify".equals(src) && !"ytm".equals(src)) return null;
+                if (!"spotify".equals(src) && !"ytm".equals(src) && !"tidal".equals(src) && !"local".equals(src)) return null;
                 msg.put("senderHost", safeHost);
                 msg.put("acctTag", used[0].tag);
                 if (MainActivity.isForeground && l != null) {
@@ -1585,6 +1598,12 @@ final class OverrideService {
                         if (bgOpenEnabled(appCtx)) launchAppForIncomingOverride(appCtx, msg);
                     }
                 }
+            } else if ("local_open".equals(cmd)) {
+                copyInto(resp, LocalShare.handleLocalOpen(appCtx, msg));
+            } else if ("local_chunk".equals(cmd)) {
+                copyInto(resp, LocalShare.handleLocalChunk(appCtx, msg));
+            } else if ("local_art".equals(cmd)) {
+                copyInto(resp, LocalShare.handleLocalArt(appCtx, msg));
             } else if ("pull_override".equals(cmd)) {
                 msg.put("senderHost", safeHost);
                 msg.put("acctTag", used[0].tag);
@@ -1739,6 +1758,75 @@ final class OverrideService {
         void done(boolean ok, JSONObject resp, String err);
     }
 
+    /** Synchronous encrypted TCP request/reply for high-throughput Local Music Share chunks & art. */
+    static JSONObject sendPayloadBlocking(String host, int port, String acctTag, JSONObject payload, int timeoutMs) throws Exception {
+        DerivedKey dk;
+        synchronized (LOCK) {
+            if (!enabled) throw new IllegalStateException("Override disabled");
+            dk = acctTag != null ? KEYS_BY_TAG.get(acctTag) : null;
+            if (dk == null && host != null) {
+                for (Peer p : PEERS.values()) {
+                    if ((host.equals(p.host) || p.hosts.contains(host)) && p.acctTag != null && KEYS_BY_TAG.containsKey(p.acctTag)) {
+                        dk = KEYS_BY_TAG.get(p.acctTag);
+                        break;
+                    }
+                }
+            }
+            if (dk == null && !KEYS_BY_TAG.isEmpty()) {
+                String pref = primaryBleTagLocked();
+                dk = pref.isEmpty() ? KEYS_BY_TAG.values().iterator().next() : KEYS_BY_TAG.get(pref);
+            }
+            if (dk == null) throw new IllegalStateException("Key mismatch");
+        }
+        JSONObject body = new JSONObject(payload.toString());
+        body.put("v", 1);
+        body.put("ts", System.currentTimeMillis());
+        body.put("nonce", hexNonce(12));
+        body.put("senderId", deviceId);
+        body.put("senderName", deviceName);
+        body.put("senderPlatform", "android");
+        if (tcpPort > 0) body.put("senderPort", tcpPort);
+
+        String env = encryptEnvelope(dk, body);
+        List<String> tryHosts = new ArrayList<>();
+        if (host != null && !host.isEmpty()) tryHosts.add(host);
+        synchronized (LOCK) {
+            for (Peer p : PEERS.values()) {
+                if (host != null && (host.equals(p.host) || p.hosts.contains(host))) {
+                    for (String h : p.hosts) if (h != null && !h.isEmpty() && !tryHosts.contains(h)) tryHosts.add(h);
+                }
+            }
+        }
+        int[] portsToTry = (port == DEFAULT_TCP_PORT) ? new int[]{port} : new int[]{port, DEFAULT_TCP_PORT};
+        List<InetSocketAddress> candidates = new ArrayList<>();
+        for (int tp : portsToTry) {
+            for (String h : tryHosts) {
+                if (tp > 0 && tp <= 65535) candidates.add(InetSocketAddress.createUnresolved(h, tp));
+            }
+        }
+        Throwable lastErr = null;
+        while (!candidates.isEmpty()) {
+            Link link = race(candidates);
+            if (link == null) break;
+            try (Socket s = link.socket) {
+                s.setSoTimeout(Math.max(2000, timeoutMs));
+                writeFrame(s.getOutputStream(), env);
+                String rawResp = readFrame(s.getInputStream());
+                JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
+                if (dec != null) {
+                    try { dec.put("_resolvedHost", link.host); } catch (Throwable ignored) {}
+                    return dec;
+                }
+                lastErr = new IllegalStateException("Verify failed");
+            } catch (Throwable err) {
+                lastErr = err;
+            }
+            final String bad = link.host;
+            candidates.removeIf(a -> a.getHostString().equals(bad));
+        }
+        throw lastErr != null ? (lastErr instanceof Exception ? (Exception) lastErr : new Exception(lastErr)) : new IllegalStateException("Unreachable");
+    }
+
     static void sendPayload(String host, int port, String acctTag, JSONObject payload, SendCb cb) {
         SEND_IO.execute(() -> {
             try {
@@ -1800,6 +1888,7 @@ final class OverrideService {
                         String rawResp = readFrame(s.getInputStream());
                         JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
                         if (dec != null) {
+                            try { dec.put("_resolvedHost", link.host); } catch (Throwable ignored) {}
                             boolean ok = dec.optBoolean("ok", false);
                             String err = ok ? null : dec.optString("error", "Failed");
                             if (ok) rememberHost(link.host);

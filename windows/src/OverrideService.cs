@@ -22,7 +22,7 @@ namespace PrismPC
         public const int DiscoveryPort = 48392;
         public const int DefaultTcpPort = 48393;
         const string MulticastAddr = "239.255.77.83";
-        const int MaxFrameBytes = 262144;
+        const int MaxFrameBytes = 524288;
         const long MaxSkewMs = 180000;
         const long PeerOfflineCutoffMs = 35000;
         const long PeerExpireMs = 30L * 86400000L;
@@ -127,6 +127,10 @@ namespace PrismPC
         {
             return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
         }
+
+        public static string MyDeviceId() { EnsureDeviceId(); return deviceId; }
+        public static string MyDeviceName() { return deviceName; }
+        public static int CurrentTcpPort() { lock (Sync) { return tcpPort > 0 ? tcpPort : DefaultTcpPort; } }
 
         static void EnsureDeviceId()
         {
@@ -307,7 +311,7 @@ namespace PrismPC
             catch { return false; }
         }
 
-        static readonly string[] ArtHostSuffixes = { ".scdn.co", ".spotifycdn.com", ".ytimg.com", ".ggpht.com", ".googleusercontent.com", ".mzstatic.com" };
+        static readonly string[] ArtHostSuffixes = { ".scdn.co", ".spotifycdn.com", ".ytimg.com", ".ggpht.com", ".googleusercontent.com", ".mzstatic.com", ".tidal.com" };
 
         // Remote artwork must be a short https URL on a known music/artwork CDN; everything else becomes "".
         public static string SanitizeRemoteArtUrl(string url)
@@ -521,7 +525,7 @@ namespace PrismPC
         {
             if (dst == null || snap == null) return;
             string src = Json.Str(snap, "source");
-            bool stream = (src == "spotify" || src == "ytm");
+            bool stream = (src == "spotify" || src == "ytm" || src == "tidal" || src == "local");
             dst["st"] = stream;
             Dictionary<string, object> tr = Json.Obj(snap, "track");
             if (tr != null && stream)
@@ -1156,7 +1160,7 @@ namespace PrismPC
             string tArt = SanitizeRemoteArtUrl(meta != null ? Json.Str(meta, "art") : "");
             long posMs = meta != null ? Math.Max(0L, Json.Long(meta, "posMs")) : 0L;
             long durMs = meta != null ? Math.Max(0L, Json.Long(meta, "durMs")) : 0L;
-            bool streamable = meta != null && Json.Bool(meta, "st", src == "spotify" || src == "ytm");
+            bool streamable = meta != null && Json.Bool(meta, "st", src == "spotify" || src == "ytm" || src == "tidal" || src == "local");
 
             bool changed = false;
             bool persist = false;
@@ -1298,6 +1302,7 @@ namespace PrismPC
                                         { "ts", NowMs() },
                                         { "nonce", NewHexNonce(12) }
                                     };
+                                    lock (Sync) { AppendTrackSummary(body, lastSnapshot); }
                                     string env = EncryptEnvelope(dk, body);
                                     using (TcpClient cl = new TcpClient())
                                     {
@@ -1575,16 +1580,28 @@ namespace PrismPC
                     if (cmd == "override")
                     {
                         string src = Json.Str(msg, "source");
-                        if (src != "spotify" && src != "ytm") return;
+                        if (src != "spotify" && src != "ytm" && src != "tidal" && src != "local") return;
                         Dictionary<string, object> fwd = new Dictionary<string, object>(msg);
-                        fwd["senderHost"] = ((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString();
+                        fwd["senderHost"] = CleanIpv4(((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString());
                         fwd["acctTag"] = dk.Tag;
                         Action<Dictionary<string, object>> cb = OnIncomingOverride;
                         if (cb != null) cb(fwd);
                     }
+                    else if (cmd == "local_open")
+                    {
+                        foreach (KeyValuePair<string, object> kv in LocalShare.HandleLocalOpen(msg)) resp[kv.Key] = kv.Value;
+                    }
+                    else if (cmd == "local_chunk")
+                    {
+                        foreach (KeyValuePair<string, object> kv in LocalShare.HandleLocalChunk(msg)) resp[kv.Key] = kv.Value;
+                    }
+                    else if (cmd == "local_art")
+                    {
+                        foreach (KeyValuePair<string, object> kv in LocalShare.HandleLocalArt(msg)) resp[kv.Key] = kv.Value;
+                    }
                     else if (cmd == "pull_override")
                     {
-                        string sh = ((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString();
+                        string sh = CleanIpv4(((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString());
                         Dictionary<string, object> fwd = new Dictionary<string, object>(msg);
                         fwd["senderHost"] = sh;
                         fwd["acctTag"] = dk.Tag;
@@ -1663,14 +1680,67 @@ namespace PrismPC
         /// <summary>Puts the current song into a reply, with the position moved up to this moment.</summary>
         static bool CopyLiveSnapshot(Dictionary<string, object> resp)
         {
+            Dictionary<string, object> snapCopy = null;
+            long deltaMs = 0;
             lock (Sync)
             {
                 if (Json.Obj(lastSnapshot, "track") == null) return false;
-                foreach (KeyValuePair<string, object> kv in lastSnapshot) resp[kv.Key] = kv.Value;
+                snapCopy = new Dictionary<string, object>(lastSnapshot);
                 if (Json.Bool(lastSnapshot, "playing"))
-                    resp["positionMs"] = (long)Json.Int(lastSnapshot, "positionMs", 0) + Math.Max(0L, Math.Min(600000L, NowMs() - lastSnapshotAtMs));
-                return true;
+                    deltaMs = Math.Max(0L, Math.Min(600000L, NowMs() - lastSnapshotAtMs));
             }
+            foreach (KeyValuePair<string, object> kv in snapCopy) resp[kv.Key] = kv.Value;
+            if (deltaMs > 0)
+                resp["positionMs"] = Json.Long(snapCopy, "positionMs") + deltaMs;
+            if (Json.Str(snapCopy, "source") == "local" && Json.Obj(snapCopy, "share") == null)
+            {
+                ArrayList tids = new ArrayList();
+                ArrayList q = Json.Arr(snapCopy, "queue");
+                ArrayList normQ = new ArrayList();
+                if (q != null)
+                {
+                    foreach (object item in q)
+                    {
+                        Dictionary<string, object> t = item as Dictionary<string, object>;
+                        if (t != null)
+                        {
+                            string id = Json.Str(t, "rawId", Json.Str(t, "id"));
+                            if (!string.IsNullOrEmpty(id)) tids.Add(id);
+                            Dictionary<string, object> tc = new Dictionary<string, object>(t);
+                            tc["art"] = "";
+                            string rawClean = id.StartsWith("local:", StringComparison.OrdinalIgnoreCase) ? id.Substring(6) : id;
+                            string fp = Library.GetPathById(rawClean);
+                            if (!string.IsNullOrEmpty(fp) && File.Exists(fp))
+                            {
+                                try { tc["fileSize"] = new FileInfo(fp).Length; } catch { }
+                            }
+                            if (string.IsNullOrEmpty(Json.Str(tc, "originDeviceId"))) tc["originDeviceId"] = deviceId;
+                            if (string.IsNullOrEmpty(Json.Str(tc, "originTrackId"))) tc["originTrackId"] = rawClean;
+                            normQ.Add(tc);
+                        }
+                    }
+                }
+                Dictionary<string, object> curT = Json.Obj(snapCopy, "track");
+                if (curT != null)
+                {
+                    string cid = Json.Str(curT, "rawId", Json.Str(curT, "id"));
+                    if (!string.IsNullOrEmpty(cid) && !tids.Contains(cid)) tids.Add(cid);
+                    Dictionary<string, object> cc = new Dictionary<string, object>(curT);
+                    cc["art"] = "";
+                    string rawClean = cid.StartsWith("local:", StringComparison.OrdinalIgnoreCase) ? cid.Substring(6) : cid;
+                    string fp = Library.GetPathById(rawClean);
+                    if (!string.IsNullOrEmpty(fp) && File.Exists(fp))
+                    {
+                        try { cc["fileSize"] = new FileInfo(fp).Length; } catch { }
+                    }
+                    if (string.IsNullOrEmpty(Json.Str(cc, "originDeviceId"))) cc["originDeviceId"] = deviceId;
+                    if (string.IsNullOrEmpty(Json.Str(cc, "originTrackId"))) cc["originTrackId"] = rawClean;
+                    resp["track"] = cc;
+                }
+                if (normQ.Count > 0) resp["queue"] = normQ;
+                if (tids.Count > 0) resp["share"] = LocalShare.RegisterHostSession(tids);
+            }
+            return true;
         }
 
         sealed class Link
@@ -1807,7 +1877,7 @@ namespace PrismPC
                         string rawResp = ReadFrame(ns);
                         DerivedKey rdk;
                         Dictionary<string, object> dec = string.IsNullOrEmpty(rawResp) ? null : DecryptEnvelope(rawResp, out rdk);
-                        if (dec != null) { RememberHost(link.Host); return dec; }
+                        if (dec != null) { dec["_resolvedHost"] = link.Host; RememberHost(link.Host); return dec; }
                         lastErr = new ApiException("응답 서명 검증 실패");
                     }
                 }
@@ -1823,17 +1893,21 @@ namespace PrismPC
                 string bad = link.Host;
                 candidates.RemoveAll(delegate(KeyValuePair<string, int> c) { return c.Key == bad; });
             }
-            // Cross-Wi-Fi / Sleeping Android Peer Fallback: BLE Wake burst + BLE GATT encrypted transfer
-            BleOverride.EmitWakeBurst(acctTag, deviceId);
-            ulong resolvedBle = BleOverride.FindBleAddress(acctTag, peerBleAddr);
-            if (resolvedBle != 0)
+            // Cross-Wi-Fi / Sleeping Android Peer Fallback: BLE Wake burst + BLE GATT encrypted transfer (skip for high-bandwidth local_* streams)
+            string cmdName = Json.Str(body, "cmd");
+            if (!cmdName.StartsWith("local_", StringComparison.Ordinal))
             {
-                string bleRespRaw = BleOverride.SendGattEnvelopeBlocking(resolvedBle, env);
-                if (!string.IsNullOrEmpty(bleRespRaw))
+                BleOverride.EmitWakeBurst(acctTag, deviceId);
+                ulong resolvedBle = BleOverride.FindBleAddress(acctTag, peerBleAddr);
+                if (resolvedBle != 0)
                 {
-                    DerivedKey rdk;
-                    Dictionary<string, object> bleDec = DecryptEnvelope(bleRespRaw, out rdk);
-                    if (bleDec != null) return bleDec;
+                    string bleRespRaw = BleOverride.SendGattEnvelopeBlocking(resolvedBle, env);
+                    if (!string.IsNullOrEmpty(bleRespRaw))
+                    {
+                        DerivedKey rdk;
+                        Dictionary<string, object> bleDec = DecryptEnvelope(bleRespRaw, out rdk);
+                        if (bleDec != null) return bleDec;
+                    }
                 }
             }
             throw new ApiException(lastErr != null ? lastErr.Message : "대상 기기에 연결하지 못했어요");

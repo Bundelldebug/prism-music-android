@@ -445,6 +445,7 @@
   function findContinuationToken(node) {
     if (!node || typeof node !== 'object') return '';
     if (node.nextContinuationData && node.nextContinuationData.continuation) return node.nextContinuationData.continuation;
+    if (node.continuationCommand && node.continuationCommand.token) return node.continuationCommand.token;
     if (Array.isArray(node)) {
       for (var i = 0; i < node.length; i++) {
         var c = findContinuationToken(node[i]);
@@ -459,6 +460,45 @@
       if (c2) return c2;
     }
     return '';
+  }
+
+  function fetchAllBrowsePages(browseId, cacheKey, maxPages, maxItems, filterKind) {
+    var out = [];
+    var seen = new Set();
+    var seenCont = new Set();
+    function collect(doc) {
+      var before = out.length;
+      if (!doc) return 0;
+      extractShelves(doc).forEach(function (s) {
+        s.items.forEach(function (it) {
+          if (it && it.id && (!filterKind || it.kind === filterKind) && !seen.has(it.id) && out.length < maxItems) {
+            seen.add(it.id); out.push(it);
+          }
+        });
+      });
+      if (out.length === before) {
+        extractAnyItems(doc, maxItems).forEach(function (it) {
+          if (it && it.id && (!filterKind || it.kind === filterKind) && !seen.has(it.id) && out.length < maxItems) {
+            seen.add(it.id); out.push(it);
+          }
+        });
+      }
+      return out.length - before;
+    }
+    function step(doc, pageIdx) {
+      var cont = doc ? findContinuationToken(doc) : '';
+      if (!cont || pageIdx >= maxPages || out.length >= maxItems || seenCont.has(cont)) return Promise.resolve(out);
+      seenCont.add(cont);
+      return post('browse', {}, cacheKey + '_p' + (pageIdx + 1), cont).then(function (cj) {
+        var added = collect(cj);
+        if (added <= 0) return out;
+        return step(cj, pageIdx + 1);
+      }).catch(function () { return out; });
+    }
+    return post('browse', { browseId: browseId }, cacheKey).then(function (j) {
+      collect(j);
+      return step(j, 0);
+    }).catch(function () { return null; });
   }
 
   function mergeShelves(dst, add) {
@@ -541,25 +581,18 @@
   function getLibrary() {
     var cachedLib = readDisk('library');
     return Promise.all([
-      post('browse', { browseId: 'FEmusic_liked_videos' }, 'lib_liked').catch(function () { return null; }),
-      post('browse', { browseId: 'FEmusic_liked_playlists' }, 'lib_pl').catch(function () { return null; }),
-      post('browse', { browseId: 'FEmusic_liked_albums' }, 'lib_al').catch(function () { return null; }),
-      post('browse', { browseId: 'FEmusic_history' }, 'lib_hist').catch(function () { return null; }),
-      post('browse', { browseId: 'FEmusic_library_corpus_artists' }, 'lib_ar')
-        .catch(function () { return post('browse', { browseId: 'FEmusic_library_corpus_track_artists' }, 'lib_ar2').catch(function () { return null; }); })
+      fetchAllBrowsePages('FEmusic_liked_videos', 'lib_liked', 20, 2000, 'track'),
+      fetchAllBrowsePages('FEmusic_liked_playlists', 'lib_pl', 8, 400, 'playlist'),
+      fetchAllBrowsePages('FEmusic_liked_albums', 'lib_al', 8, 400, 'album'),
+      fetchAllBrowsePages('FEmusic_history', 'lib_hist', 4, 400, 'track'),
+      fetchAllBrowsePages('FEmusic_library_corpus_artists', 'lib_ar', 6, 400, 'artist')
+        .then(function (a) { return (a && a.length) ? a : fetchAllBrowsePages('FEmusic_library_corpus_track_artists', 'lib_ar2', 6, 400, 'artist'); })
     ]).then(function (r) {
-      function flat(obj, kind) {
-        var out = [];
-        extractShelves(obj).forEach(function (s) {
-          s.items.forEach(function (it) { if (!kind || it.kind === kind) out.push(it); });
-        });
-        return out;
-      }
-      var liked = flat(r[0], 'track');
-      var playlists = flat(r[1], 'playlist');
-      var albums = flat(r[2], 'album');
-      var history = flat(r[3], 'track');
-      var artists = r[4] ? extractAnyItems(r[4], 60).filter(function (x) { return x.kind === 'artist'; }) : [];
+      var liked = r[0] || [];
+      var playlists = r[1] || [];
+      var albums = r[2] || [];
+      var history = r[3] || [];
+      var artists = r[4] || [];
       if (!artists.length) {
         var seenAr = new Set();
         liked.concat(history).forEach(function (t) {
@@ -670,6 +703,22 @@
       return { hdr: hdr, title: title, sub: sub, desc: textOf(hdr && hdr.description), art: art, tracks: tracks, addRows: addRows, j: j };
     };
 
+    function followDetailConts(parsed, firstDoc, cachePrefix) {
+      var seenCont = new Set();
+      function nextStep(doc, pageIdx) {
+        var cont = doc ? findContinuationToken(doc) : '';
+        if (!cont || pageIdx >= 25 || parsed.tracks.length >= 2500 || seenCont.has(cont)) return Promise.resolve(parsed);
+        seenCont.add(cont);
+        var before = parsed.tracks.length;
+        return post('browse', {}, cachePrefix + '_c' + (pageIdx + 1), cont).then(function (cj) {
+          parsed.addRows(cj);
+          if (parsed.tracks.length <= before) return parsed;
+          return nextStep(cj, pageIdx + 1);
+        }).catch(function () { return parsed; });
+      }
+      return nextStep(firstDoc, 0);
+    }
+
     return post('browse', { browseId: bid }, 'col_' + bid).then(function (j) {
       var parsed = parseDoc(j);
       if (parsed.tracks.length === 0 && bid === 'VLLM') {
@@ -679,19 +728,12 @@
             if (!textOf(p2.hdr && p2.hdr.title)) {
               p2.title = textOf(parsed.hdr && parsed.hdr.title) || (fallbackMeta && (fallbackMeta.title || fallbackMeta.name)) || '좋아요 표시한 음악';
             }
-            return p2;
+            return followDetailConts(p2, lj, 'lib_liked');
           }
           return parsed;
         }).catch(function () { return parsed; });
       }
-      var cont = parsed.tracks.length > 0 ? findContinuationToken(j) : '';
-      if (cont && parsed.tracks.length < 100) {
-        return post('browse', {}, 'col_' + bid + '_c1', cont).then(function (cj) {
-          parsed.addRows(cj);
-          return parsed;
-        }).catch(function () { return parsed; });
-      }
-      return parsed;
+      return followDetailConts(parsed, j, 'col_' + bid);
     }).then(function (parsed) {
       if (!parsed.tracks.length && !parsed.hdr) cache.delete('col_' + bid);
       return {

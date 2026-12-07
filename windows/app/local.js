@@ -14,6 +14,7 @@
   var audioEl = null;
   var onEndedCb = null;
   var onStateCb = null;
+  var pendingSeekSec = 0;
   var coverVer = Date.now();
 
   function stripDiscSuffix(album) {
@@ -127,7 +128,14 @@
       audioEl.addEventListener('timeupdate', emitState);
       audioEl.addEventListener('play', emitState);
       audioEl.addEventListener('pause', emitState);
-      audioEl.addEventListener('loadedmetadata', emitState);
+      audioEl.addEventListener('loadedmetadata', function () {
+        if (pendingSeekSec > 0 && isFinite(audioEl.duration) && audioEl.duration > 0) {
+          var target = Math.max(0, Math.min(audioEl.duration - 0.25, pendingSeekSec));
+          pendingSeekSec = 0;
+          try { audioEl.currentTime = target; } catch (_) {}
+        }
+        emitState();
+      });
       audioEl.addEventListener('ended', function () {
         if (onEndedCb) onEndedCb();
       });
@@ -180,11 +188,12 @@
     });
   }
 
-  function playTrack(track) {
+  function playTrack(track, seekMs) {
     if (!audioEl || !track) return;
     window.DSP.attachAudio(audioEl);
+    pendingSeekSec = (seekMs && Number(seekMs) > 800) ? (Number(seekMs) / 1000) : 0;
     var tok = (window.Bridge.info && window.Bridge.info.token) ? ('?t=' + encodeURIComponent(window.Bridge.info.token)) : '';
-    var url = window.Bridge.mediaBase() + '/audio/' + encodeURIComponent(track.rawId || track.id.replace(/^local:/, '')) + tok;
+    var url = track.shareUrl || (window.Bridge.mediaBase() + '/audio/' + encodeURIComponent(track.rawId || track.id.replace(/^local:/, '')) + tok);
     audioEl.src = url;
     audioEl.volume = Math.max(0, Math.min(1, Number(window.Bridge.prefs.volume || 0.85)));
     audioEl.play().catch(function (e) {

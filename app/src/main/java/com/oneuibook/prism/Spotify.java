@@ -114,6 +114,52 @@ final class Spotify {
         return MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * Maps the user's Spotify account country (e.g. "KR", "JP", "TW") to the matching Accept-Language header
+     * so Spotify Web API returns native localized artist/track/album names instead of English romanization.
+     */
+    static String acceptLanguageForCountry(String cc) {
+        String code = cc == null ? "" : cc.trim().toUpperCase(java.util.Locale.US);
+        switch (code) {
+            case "KR": return "ko-KR,ko;q=0.9,en-US;q=0.3";
+            case "JP": return "ja-JP,ja;q=0.9,en-US;q=0.3";
+            case "TW": return "zh-TW,zh-Hant;q=0.9,en-US;q=0.3";
+            case "HK": return "zh-HK,zh-Hant;q=0.9,en-US;q=0.3";
+            case "CN": return "zh-CN,zh-Hans;q=0.9,en-US;q=0.3";
+            case "TH": return "th-TH,th;q=0.9,en-US;q=0.3";
+            case "VN": return "vi-VN,vi;q=0.9,en-US;q=0.3";
+            case "DE": case "AT": case "CH": return "de-DE,de;q=0.9,en-US;q=0.3";
+            case "FR": return "fr-FR,fr;q=0.9,en-US;q=0.3";
+            case "ES": case "MX": case "AR": case "CO": case "CL": case "PE": return "es-ES,es;q=0.9,en-US;q=0.3";
+            case "BR": case "PT": return "pt-BR,pt;q=0.9,en-US;q=0.3";
+            case "IT": return "it-IT,it;q=0.9,en-US;q=0.3";
+            case "RU": return "ru-RU,ru;q=0.9,en-US;q=0.3";
+            case "ID": return "id-ID,id;q=0.9,en-US;q=0.3";
+            case "TR": return "tr-TR,tr;q=0.9,en-US;q=0.3";
+            case "PL": return "pl-PL,pl;q=0.9,en-US;q=0.3";
+            case "NL": return "nl-NL,nl;q=0.9,en-US;q=0.3";
+            case "SE": return "sv-SE,sv;q=0.9,en-US;q=0.3";
+            case "US": case "GB": case "CA": case "AU": case "NZ": case "IE": case "SG": return "en-US,en;q=0.9";
+            default: {
+                java.util.Locale def = java.util.Locale.getDefault();
+                String tag = def != null ? def.toLanguageTag() : "";
+                if (tag != null && !tag.isEmpty() && !"und".equals(tag)) {
+                    String lang = def.getLanguage();
+                    return lang != null && !lang.isEmpty() && !tag.equalsIgnoreCase(lang)
+                            ? (tag + "," + lang + ";q=0.9,en-US;q=0.3")
+                            : (tag + ",en-US;q=0.3");
+                }
+                return "en-US,en;q=0.9";
+            }
+        }
+    }
+
+    static String acceptLanguage() {
+        String cc = country;
+        if ((cc == null || cc.isEmpty()) && prefs != null) cc = prefs.getString("user_country", null);
+        return acceptLanguageForCountry(cc);
+    }
+
     static boolean isAllowedApiUrl(String url) {
         return url != null && url.startsWith("https://api.spotify.com/");
     }
@@ -269,6 +315,7 @@ final class Spotify {
                 c.setReadTimeout(12000);
                 c.setRequestProperty("Authorization", "Bearer " + token());
                 c.setRequestProperty("Accept", "application/json");
+                c.setRequestProperty("Accept-Language", acceptLanguage());
                 if (jsonBody != null || "PUT".equals(method) || "POST".equals(method)) {
                     c.setDoOutput(true);
                     c.setRequestProperty("Content-Type", "application/json");
@@ -417,7 +464,7 @@ final class Spotify {
 
     private static File diskCacheDir() {
         if (Img.appContext == null) return null;
-        File d = new File(Img.appContext.getCacheDir(), "spotify_http_v1");
+        File d = new File(Img.appContext.getCacheDir(), "spotify_http_v2");
         if (!d.exists()) d.mkdirs();
         return d;
     }
@@ -684,6 +731,7 @@ final class Spotify {
 
     static void loadProfileSync() throws Exception {
         JSONObject me = call("GET", "/me", null);
+        String prevCountry = country;
         userName = me.optString("display_name", me.optString("id"));
         JSONArray imgs = me.optJSONArray("images");
         userImage = imgs != null && imgs.length() > 0 ? imgs.optJSONObject(0).optString("url") : null;
@@ -692,6 +740,9 @@ final class Spotify {
         prefs.edit().putString("user_id", me.optString("id")).apply();
         prefs.edit().putString("user_name", userName).putString("user_image", userImage)
                 .putString("user_product", product).putString("user_country", country).apply();
+        if (country != null && !country.isEmpty() && !country.equalsIgnoreCase(prevCountry)) {
+            clearAllCache();
+        }
     }
 
     static void loadProfile(Runnable done) {

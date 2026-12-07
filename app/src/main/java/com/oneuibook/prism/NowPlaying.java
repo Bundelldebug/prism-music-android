@@ -399,7 +399,14 @@ final class NowPlaying extends FrameLayout {
         if (t.artistUri != null) e.add(new GlassMenu.Entry(c.getString(R.string.go_artist), Icons.ARTIST, false, () -> main.openUri(t.artistUri, t.artist)));
         if (!Player.local() && !Player.ytm()) {
             e.add(new GlassMenu.Entry(c.getString(Player.liked ? R.string.unlike : R.string.like), Player.liked ? Icons.HEART_FILL : Icons.HEART, false, Player::toggleLike));
-            e.add(new GlassMenu.Entry(c.getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(t.uri)));
+            if (Player.tidal()) {
+                String tid = Tidal.trackIdOf(t.uri);
+                if (!tid.isEmpty()) e.add(new GlassMenu.Entry(c.getString(R.string.open_in_tidal), Icons.LINK, false, () -> {
+                    try { c.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://tidal.com/browse/track/" + tid))); } catch (Exception ignored) {}
+                }));
+            } else {
+                e.add(new GlassMenu.Entry(c.getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(t.uri)));
+            }
         }
         e.add(new GlassMenu.Entry(c.getString(R.string.up_next), Icons.LIST, false, () -> openPanel(2)));
         e.add(new GlassMenu.Entry(c.getString(R.string.set_lyrics), Icons.LYRICS, false, () -> openPanel(1)));
@@ -2296,6 +2303,25 @@ final class NowPlaying extends FrameLayout {
             }
             return;
         }
+        if (Player.tidal()) {
+            List<Player.Track> all = Tidal.fullQueue();
+            int curIdx = Tidal.currentIndex();
+            if (all.isEmpty()) {
+                queueList.addView(Ui.text(c, c.getString(R.string.queue_empty), 14, Ui.regular, 0x99FFFFFF));
+                return;
+            }
+            int from = Math.max(0, curIdx - 15);
+            int to = Math.min(all.size(), from + 60);
+            for (int i = from; i < to; i++) {
+                Player.Track tr = all.get(i);
+                final int absIdx = i;
+                boolean isCur = (i == curIdx);
+                View row = queueRow(c, tr.name, tr.artist, tr.artSmall != null ? tr.artSmall : tr.art, isCur);
+                tapToPlay(row, isCur, () -> { Tidal.jumpTo(absIdx); Spotify.MAIN.postDelayed(this::loadQueue, 80); });
+                queueList.addView(row);
+            }
+            return;
+        }
         // Spotify: render immediately from preserved Player.activeQueue if populated so upcoming tracks NEVER disappear on tap!
         if (!Player.activeQueue.isEmpty()) {
             boolean curInActive = false;
@@ -2398,11 +2424,18 @@ final class NowPlaying extends FrameLayout {
         if (!Player.local() && !Player.ytm()) {
             e.add(new GlassMenu.Entry(c.getString(Player.liked ? R.string.unlike : R.string.like), Player.liked ? Icons.HEART_FILL : Icons.HEART, false, Player::toggleLike));
         }
-        if (!Player.local() && !Player.ytm() && t.uri != null && t.uri.startsWith("spotify:track:")) {
+        if (!Player.local() && !Player.ytm() && !Player.tidal() && t.uri != null && t.uri.startsWith("spotify:track:")) {
             e.add(new GlassMenu.Entry(c.getString(R.string.pl_add_track), Icons.QUEUE, false, () -> main.addToPlaylistDialog(t.uri)));
         }
         e.add(new GlassMenu.Entry(c.getString(R.string.upl_add_track), Icons.LIST, false, () -> main.addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromTrack(t))));
-        if (!Player.local() && !Player.ytm()) e.add(new GlassMenu.Entry(c.getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(t.uri)));
+        if (Player.tidal()) {
+            String tid = Tidal.trackIdOf(t.uri);
+            if (!tid.isEmpty()) e.add(new GlassMenu.Entry(c.getString(R.string.open_in_tidal), Icons.LINK, false, () -> {
+                try { c.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://tidal.com/browse/track/" + tid))); } catch (Exception ignored) {}
+            }));
+        } else if (!Player.local() && !Player.ytm()) {
+            e.add(new GlassMenu.Entry(c.getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(t.uri)));
+        }
         e.add(new GlassMenu.Entry(c.getString(R.string.up_next), Icons.LIST, false, () -> setPanel(2)));
         e.add(new GlassMenu.Entry(c.getString(R.string.set_lyrics), Icons.LYRICS, false, () -> setPanel(1)));
         e.add(new GlassMenu.Entry(c.getString(R.string.lyrics_local_edit), Icons.APPEARANCE, false, () -> showLocalLyricsEditor(t, false)));
@@ -2440,7 +2473,7 @@ final class NowPlaying extends FrameLayout {
     void deviceMenu(View v) {
         Context c = getContext();
         boolean ovOn = OverrideService.enabled(c);
-        if (Player.local() || (!ovOn && Player.ytm())) { Player.toast(R.string.this_device); return; }
+        if (!ovOn && (Player.local() || Player.ytm() || Player.tidal())) { Player.toast(R.string.this_device); return; }
         RectF a = anchorOf(v);
         if (ovOn) OverrideService.probe();
 
@@ -2492,7 +2525,7 @@ final class NowPlaying extends FrameLayout {
                     e.add(en);
                 }
             }
-            if (Player.overrideRemote == null && !Player.ytm() && Spotify.loggedIn()) {
+            if (Player.overrideRemote == null && !Player.ytm() && !Player.tidal() && !Player.local() && Spotify.loggedIn()) {
                 e.add(new GlassMenu.Entry(c.getString(R.string.open_spotify_app), Icons.LINK, false, () -> Player.openInSpotify("spotify:")));
             }
             if (e.isEmpty()) {
@@ -2501,7 +2534,7 @@ final class NowPlaying extends FrameLayout {
             GlassMenu.sheet(main, a, c.getString(R.string.choose_device), e, v);
         };
 
-        if (Player.ytm() || !Spotify.loggedIn()) {
+        if (Player.local() || Player.ytm() || Player.tidal() || !Spotify.loggedIn()) {
             // Brief wait if probing just fired so newly discovered peers can appear immediately
             Spotify.MAIN.postDelayed(() -> openSheetWithDevices.accept(null), 220);
             return;
@@ -2698,11 +2731,12 @@ final class NowPlaying extends FrameLayout {
             String disp = DeviceNames.resolve(c, pr.name, "");
             t.label = disp.isEmpty() ? (pr.name == null || pr.name.isEmpty() ? "Prism" : pr.name) : disp;
             String platLbl = "windows".equals(pr.platform) ? "Windows PC" : ("wearos".equals(pr.platform) || "watch".equals(pr.formFactor) ? "Wear OS" : "Android");
-            t.sub = !pr.online ? (platLbl + " · " + c.getString(R.string.override_offline_sub)) : (platLbl + " · " + c.getString(R.string.override_title));
+            String modeLbl = Player.local() ? "Music Share" : c.getString(R.string.override_title);
+            t.sub = !pr.online ? (platLbl + " · " + c.getString(R.string.override_offline_sub)) : (platLbl + " · " + modeLbl);
             t.icon = AudioInfo.connectDeviceIcon(t.label, pr.platform, pr.formFactor);
             ovTargets.add(t);
         }
-        if (!Player.ytm() && Spotify.loggedIn()) {
+        if (!Player.local() && !Player.ytm() && !Player.tidal() && Spotify.loggedIn()) {
             Player.devices(new Spotify.Cb() {
                 @Override public void ok(JSONObject o) {
                     if (!ovDragActive) return;
@@ -2817,7 +2851,7 @@ final class NowPlaying extends FrameLayout {
     }
 
     private void beginCoverOverrideDrag() {
-        if (dragging || (!wide && panel != 0) || openP < 0.95f || Player.local() || !OverrideService.enabled(getContext())) return;
+        if (dragging || (!wide && panel != 0) || openP < 0.95f || !OverrideService.enabled(getContext())) return;
         ovDragActive = true;
         ovEatActive = false;
         ovEatP = 0f;
@@ -3037,7 +3071,7 @@ final class NowPlaying extends FrameLayout {
                 if (vt != null) vt.recycle();
                 vt = VelocityTracker.obtain();
                 vt.addMovement(e);
-                if (openP > 0.95f && (panel == 0 || wide) && art.contains(downX, downY) && OverrideService.enabled(getContext()) && !Player.local()) {
+                if (openP > 0.95f && (panel == 0 || wide) && art.contains(downX, downY) && OverrideService.enabled(getContext())) {
                     postDelayed(ovLongPressRun, 320L);
                 }
                 return false;

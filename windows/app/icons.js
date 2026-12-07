@@ -137,6 +137,12 @@
     note: '<line x1="14.6" y1="3.6" x2="14.6" y2="16.4" ' + S + ' stroke-width="2.6"/><line x1="14.6" y1="3.6" x2="19.4" y2="5.6" ' + S + ' stroke-width="2.6"/><circle cx="11.4" cy="16.8" r="3.4" fill="currentColor"/>',
     music: '<line x1="14.6" y1="3.6" x2="14.6" y2="16.4" ' + S + ' stroke-width="2.6"/><line x1="14.6" y1="3.6" x2="19.4" y2="5.6" ' + S + ' stroke-width="2.6"/><circle cx="11.4" cy="16.8" r="3.4" fill="currentColor"/>',
 
+    // 64. PRISM / TIDAL
+    tidal: '<polygon points="6,6.25 8.75,9 6,11.75 3.25,9" fill="currentColor"/>'
+      + '<polygon points="12,6.25 14.75,9 12,11.75 9.25,9" fill="currentColor"/>'
+      + '<polygon points="18,6.25 20.75,9 18,11.75 15.25,9" fill="currentColor"/>'
+      + '<polygon points="12,12.25 14.75,15 12,17.75 9.25,15" fill="currentColor"/>',
+
     // 24. CLOCK (Icons.java:309)
     clock: '<circle cx="12" cy="12" r="9.2" ' + S + ' stroke-width="1.8"/><path d="M12 6.8V12L15.6 14.2" ' + S + ' stroke-width="1.8"/>',
 

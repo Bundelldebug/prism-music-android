@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1C6";
+    static final String VERSION = "9.5 A1C7";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -65,6 +65,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         SharedPreferences p = prefs(this);
         Ui.init(this, p);
         Spotify.init(p);
+        Tidal.init(this, p);
         AudioInfo.init(this);
         if (android.os.Build.VERSION.SDK_INT >= 31
                 && (checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -191,8 +192,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         // on-device library is read once in the background even while Spotify is the source, so switching is instant
         if (!LocalMusic.loaded && LocalMusic.hasPermission(this)) LocalMusic.load(this, () -> { if (isLocalSource()) reloadAll(); });
         root.postDelayed(this::startSpotifyPlayer, 220);
-        // If YouTube Music WebView is already playing across rotation / fold re-creation, re-attach it cleanly
+        // If YouTube Music / TIDAL WebView is already playing across rotation / fold re-creation, re-attach it cleanly
         YouTubeMusic.attachWeb(this, root);
+        TidalWeb.attach(this, root);
         // keep the media session / foreground service in step with every playback change
         LocalMusic.app = getApplicationContext();
         YouTubeMusic.app = getApplicationContext();
@@ -338,6 +340,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         isForeground = true;
         YouTubeMusic.setBackground(false);
         SpotifyWeb.setBackground(false);
+        TidalWeb.setBackground(false);
         Player.activity = this;
         Player.start(this);
         root.post(() -> {
@@ -433,10 +436,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         super.onStop();
         YouTubeMusic.setBackground(true);
         SpotifyWeb.setBackground(true);
+        TidalWeb.setBackground(true);
         if (!Player.playing) {
             try {
                 if (YouTubeMusic.web != null) YouTubeMusic.web.pauseTimers();
                 else if (SpotifyWeb.web != null) SpotifyWeb.web.pauseTimers();
+                else if (TidalWeb.web != null) TidalWeb.web.pauseTimers();
             } catch (Throwable ignored) {}
         }
     }
@@ -511,6 +516,14 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         }
         Uri d = i.getData();
         if (d == null || !"prismmusic".equals(d.getScheme())) return;
+        if ("tidal-callback".equalsIgnoreCase(d.getHost())) {
+            Tidal.handleRedirect(d, () -> {
+                Toast.makeText(this, getString(R.string.connected_as, Tidal.accountLabel(this)), Toast.LENGTH_SHORT).show();
+                syncOverride();
+                reloadAll();
+            }, err -> Toast.makeText(this, getString(R.string.login_failed, err), Toast.LENGTH_LONG).show());
+            return;
+        }
         Spotify.handleRedirect(d, () -> {
             Toast.makeText(this, getString(R.string.connected_as, Widgets.nonEmpty(Spotify.userName, "Spotify")), Toast.LENGTH_SHORT).show();
             reloadAll();
@@ -674,10 +687,11 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     int bottomPadding() { return dock == null ? Ui.dp(200) : dock.chromeHeight() + Ui.dp(12); }
 
-    /** Monochrome header source icon matching the currently active music source (Local=Prism, Spotify, YouTube Music). */
+    /** Monochrome header source icon matching the currently active music source (Local=Prism, Spotify, YouTube Music, TIDAL). */
     int sourceIcon() {
         if (isLocalSource()) return Icons.PRISM;
         if (isYtmSource()) return Icons.YTM;
+        if (isTidalSource()) return Icons.TIDAL;
         return Icons.SPOTIFY;
     }
 
@@ -919,18 +933,31 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     // ------------------------------------------------------------------ Header.Listener
     @Override public void onHeaderButton(int icon, RectF anchor) {
-        if (icon == Icons.QUEUE || icon == Icons.SPOTIFY || icon == Icons.YTM || icon == Icons.PRISM) {
-            // music source picker: Local / Spotify / YouTube Music
+        if (icon == Icons.QUEUE || icon == Icons.SPOTIFY || icon == Icons.YTM || icon == Icons.PRISM || icon == Icons.TIDAL) {
+            // music source picker: Local / Spotify / YouTube Music / TIDAL
             List<GlassMenu.Entry> e = new ArrayList<>();
             e.add(new GlassMenu.Entry(getString(R.string.source_local), Icons.PRISM, isLocalSource(), () -> setSource("local")));
             e.add(new GlassMenu.Entry("Spotify", Icons.SPOTIFY, isSpotifySource(), () -> setSource("spotify")));
             e.add(new GlassMenu.Entry(getString(R.string.source_ytm), Icons.YTM, isYtmSource(), () -> setSource("ytm")));
+            e.add(new GlassMenu.Entry(getString(R.string.source_tidal), Icons.TIDAL, isTidalSource(), () -> setSource("tidal")));
             if (isSpotifySource() && Spotify.loggedIn())
                 e.add(new GlassMenu.Entry(getString(R.string.choose_device), Icons.DEVICE, false, () -> np.deviceMenuAt(anchor)));
             GlassMenu.show(this, anchor, e);
         } else if (icon == Icons.PROFILE) {
             List<GlassMenu.Entry> e = new ArrayList<>();
-            if (isYtmSource()) {
+            if (isTidalSource()) {
+                if (Tidal.loggedIn()) {
+                    e.add(new GlassMenu.Entry(Tidal.accountLabel(this), Icons.TIDAL, false, () -> push(new Settings.TidalAccountPage(this))));
+                    e.add(new GlassMenu.Entry(getString(R.string.logout), Icons.LOGOUT, false, () -> {
+                        Tidal.logout();
+                        reloadAll();
+                    }));
+                } else {
+                    e.add(new GlassMenu.Entry(getString(R.string.connect_tidal), Icons.TIDAL, false, () -> {
+                        if (Tidal.configured()) Tidal.login(this); else push(new Settings.TidalAccountPage(this));
+                    }));
+                }
+            } else if (isYtmSource()) {
                 if (YouTubeMusic.signedIn(this)) {
                     e.add(new GlassMenu.Entry(YouTubeMusic.accountLabel(this), Icons.YTM, false, () -> push(new Settings.YouTubeMusicAccountPage(this))));
                     e.add(new GlassMenu.Entry(getString(R.string.logout), Icons.LOGOUT, false, () -> {
@@ -974,6 +1001,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             SpotifyWeb.wakeForBackground();
         } else if ("ytm".equals(peer.source)) {
             YouTubeMusic.wakeForBackground();
+        } else if ("tidal".equals(peer.source)) {
+            TidalWeb.wakeForBackground();
         }
         if (pulling) return;
         pulling = true;
@@ -984,7 +1013,13 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             // current peers answer with the song itself; older ones send it back as a normal handoff
             if (resp != null && resp.optJSONObject("track") != null) {
                 try {
+                    String resolvedHost = resp.optString("_resolvedHost", "");
+                    String effHost = !resolvedHost.isEmpty() ? resolvedHost : (peer.host == null ? "" : peer.host);
                     resp.put("senderName", from).put("senderPlatform", peer.platform).put("ff", peer.formFactor)
+                            .put("senderHost", effHost)
+                            .put("senderPort", peer.port > 0 ? peer.port : OverrideService.DEFAULT_TCP_PORT)
+                            .put("acctTag", peer.acctTag == null ? "" : peer.acctTag)
+                            .put("senderId", peer.id == null ? "" : peer.id)
                             .put("playing", true).put("rxMs", System.currentTimeMillis());
                 } catch (Throwable ignored) {}
                 Player.handleIncomingOverride(this, resp);
@@ -1021,13 +1056,15 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (isFinishing() && !Player.playing) NpuAudio.release();
         // closing the app (Recents swipe / back) while Spotify plays in-app: the player keeps running in this process
         // under the media service, like any music app. Paused, or a re-creation: just let go of this window.
-        if (isFinishing() && !(Player.playing && (LocalMusic.PlaybackService.inApp() || Player.ytm()))) {
+        if (isFinishing() && !(Player.playing && (LocalMusic.PlaybackService.inApp() || Player.ytm() || Player.tidal()))) {
             SpotifyWeb.stop();
             YouTubeMusic.stopWeb();
+            TidalWeb.stop();
             if (!Player.playing) LocalMusic.PlaybackService.stopNow();
         } else {
             SpotifyWeb.detach(this);
             YouTubeMusic.detachWeb(this);
+            TidalWeb.detach(this);
         }
         super.onDestroy();
     }
@@ -1040,10 +1077,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     /** On-device music is the default until a Spotify account is connected. */
     static boolean isLocalSource(Context c) { return "local".equals(source(c)); }
     static boolean isYtmSource(Context c) { return "ytm".equals(source(c)); }
+    static boolean isTidalSource(Context c) { return "tidal".equals(source(c)); }
 
     boolean isLocalSource() { return isLocalSource(this); }
     boolean isYtmSource() { return isYtmSource(this); }
-    boolean isSpotifySource() { return !isLocalSource() && !isYtmSource(); }
+    boolean isTidalSource() { return isTidalSource(this); }
+    boolean isSpotifySource() { return !isLocalSource() && !isYtmSource() && !isTidalSource(); }
 
     // ------------------------------------------------------------------ custom album & playlist covers
     private String coverAlbum;
@@ -1366,7 +1405,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             push(new Pages.YtmDetailPage(this, it));
             return;
         }
-        if ("track".equals(it.type) || "ltrack".equals(it.type) || "ytm_track".equals(it.type)) {
+        if ("tidal_album".equals(it.type) || "tidal_playlist".equals(it.type) || "tidal_artist".equals(it.type)
+                || (it.uri != null && (it.uri.startsWith("tidal:album:") || it.uri.startsWith("tidal:artist:") || it.uri.startsWith("tidal:playlist:")))) {
+            push(new Pages.TidalDetailPage(this, it));
+            return;
+        }
+        if ("track".equals(it.type) || "ltrack".equals(it.type) || "ytm_track".equals(it.type) || "tidal_track".equals(it.type)) {
             List<Widgets.Item> one = new ArrayList<>();
             one.add(it);
             playList(one, 0, null);
@@ -1414,6 +1458,20 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             tabs[0].popToRoot();
             return;
         }
+        if (Player.tidal()) {
+            if (src != null && (src.startsWith("tidal:album:") || src.startsWith("tidal:playlist:") || src.startsWith("tidal:artist:"))) {
+                openUri(src, Widgets.nonEmpty(Player.playingSourceTitle, t.album));
+                return;
+            }
+            if (t.albumUri != null && t.albumUri.startsWith("tidal:album:")) {
+                openUri(t.albumUri, Widgets.nonEmpty(t.album, t.name));
+                return;
+            }
+            if (!isTidalSource()) setSource("tidal");
+            if (tab != 0) { dock.select(0, true); switchTab(0); }
+            tabs[0].popToRoot();
+            return;
+        }
         if ("liked".equals(src)) {
             openLibrarySection("liked");
             return;
@@ -1447,6 +1505,18 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             it.type = (bid.startsWith("MPREb_") || bid.startsWith("OLAK")) ? "ytm_album"
                     : (isAr ? "ytm_artist" : "ytm_playlist");
             push(new Pages.YtmDetailPage(this, it));
+            return;
+        }
+        if (uri.startsWith("tidal:")) {
+            String[] tp = uri.split(":");
+            if (tp.length >= 3) {
+                Widgets.Item it = new Widgets.Item();
+                it.type = "tidal_" + tp[1];
+                it.id = tp[2];
+                it.uri = uri;
+                it.title = Widgets.nonEmpty(name, "TIDAL");
+                push(new Pages.TidalDetailPage(this, it));
+            }
             return;
         }
         String[] p = uri.split(":");
@@ -1495,6 +1565,19 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (tapped != null && tapped.track != null) {
             if (YouTubeMusic.isYtm(tapped.track)) {
                 playYtmList(items, idx, null, ctx);
+                return;
+            }
+            if (Tidal.isTidal(tapped.track)) {
+                List<Player.Track> tl = new ArrayList<>();
+                int target = 0;
+                for (int i = 0; i < items.size(); i++) {
+                    Widgets.Item it = items.get(i);
+                    if (it != null && it.track != null && Tidal.isTidal(it.track)) {
+                        if (i == idx) target = tl.size();
+                        tl.add(it.track);
+                    }
+                }
+                if (!tl.isEmpty()) Tidal.play(tl, target, ctx, tl.get(target).album);
                 return;
             }
             List<Player.Track> l = new ArrayList<>();
@@ -1565,6 +1648,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         RectF a = new RectF(o[0], o[1], o[0] + anchor.getWidth(), o[1] + anchor.getHeight());
         List<GlassMenu.Entry> e = new ArrayList<>();
         boolean isYtm = "ytm_track".equals(it.type) || YouTubeMusic.isYtm(it.track);
+        boolean isTidal = "tidal_track".equals(it.type) || Tidal.isTidal(it.track);
         boolean isLoc = "ltrack".equals(it.type) || LocalMusic.isLocal(it.track);
         e.add(new GlassMenu.Entry(getString(R.string.play), Icons.PLAY_SMALL, false, () -> {
             List<Widgets.Item> one = new ArrayList<>();
@@ -1591,6 +1675,26 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 if (!vid.isEmpty()) {
                     e.add(new GlassMenu.Entry(getString(R.string.open_in_ytm), Icons.LINK, false, () -> {
                         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/watch?v=" + vid))); } catch (Exception ignored) {}
+                    }));
+                }
+            }
+            GlassMenu.show(this, a, e);
+            return;
+        }
+        if (isTidal) {
+            Player.Track tr = it.track;
+            if (tr != null) {
+                e.add(new GlassMenu.Entry(getString(R.string.upl_add_track), Icons.QUEUE, false, () -> addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromTrack(tr))));
+                if (tr.albumUri != null && tr.albumUri.startsWith("tidal:album:")) {
+                    e.add(new GlassMenu.Entry(getString(R.string.go_album), Icons.ALBUM, false, () -> openUri(tr.albumUri, tr.album)));
+                }
+                if (tr.artistUri != null && tr.artistUri.startsWith("tidal:artist:")) {
+                    e.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openUri(tr.artistUri, tr.artist)));
+                }
+                String tid = Tidal.trackIdOf(tr.uri);
+                if (!tid.isEmpty()) {
+                    e.add(new GlassMenu.Entry(getString(R.string.open_in_tidal), Icons.LINK, false, () -> {
+                        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://tidal.com/browse/track/" + tid))); } catch (Exception ignored) {}
                     }));
                 }
             }
