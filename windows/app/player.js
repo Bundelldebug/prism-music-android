@@ -906,8 +906,7 @@
         var list = Array.isArray(resp.queue) && resp.queue.length ? resp.queue : [resp.track];
         var idx = Math.max(0, Math.min(list.length - 1, Number(resp.queueIndex || 0)));
         var seekMs = Math.max(0, Number(resp.positionMs || 0));
-        playQueue(list, idx, '오버라이드');
-        if (seekMs > 800) setTimeout(function () { seek(seekMs); }, 350);
+        playQueue(list, idx, '오버라이드', null, seekMs);
         triggerOverrideAnim('receive', targetName, resp.track.art || '');
       } else {
         resume();
@@ -950,6 +949,13 @@
       };
     }
     var raw = String(o.rawId || o.id || o.uri || '').replace(/^(ytm:track:|ytm:|tidal:track:|tidal:|spotify:track:|sp:)/, '');
+    if (src === 'ytm' && raw.indexOf('http') === 0) {
+      try {
+        var yu = new URL(raw);
+        var yv = yu.searchParams.get('v') || (yu.hostname === 'youtu.be' ? yu.pathname.replace(/^\/+/, '').split('/')[0] : '');
+        if (yv) raw = yv;
+      } catch (_) {}
+    }
     if (!raw) return null;
     return {
       id: o.id || (src === 'ytm' ? ('ytm:' + raw) : (src === 'tidal' ? ('tidal:' + raw) : ('sp:' + raw))),
@@ -1215,7 +1221,7 @@
       if (currentTrack) { seek(0); resume(); return; }
     }
     if (autoplayOn || rep === 1 || queueIdx + 1 < queue.length) next(true);
-    else { playing = false; syncTransportUI(); }
+    else { playing = false; syncTransportUI(); if (currentTrack && currentTrack.source === 'ytm') window.YouTubeMusic.stop(); }
   }
 
   function togglePlay() {
