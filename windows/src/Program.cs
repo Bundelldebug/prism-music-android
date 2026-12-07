@@ -251,6 +251,7 @@ namespace PrismPC
         int ytmGen = 0;
         bool ytmWantPlay = false;
         double ytmPendingSeek = 0;
+        double ytmVol = 1.0;
         string spotifyBridgeNonce = "";
         string ytmBridgeNonce = "";
         string tidalBridgeNonce = "";
@@ -1179,10 +1180,14 @@ function preferHighAudio(p){
     }
   } catch(e){}
 }
-window.__pSync = function(vid, seekSec, gen, want, adBlock){
-  window.__pTarget = vid || ''; window.__pSeek = seekSec || 0;
-  window.__pGen = gen || 0; window.__pWant = !!want; window.__pAdBlock = !!adBlock;
-  window.__pEndedGen = -1; window.__pQualGen = -1; window.__pFbGen = -1; window.__pNavAt = Date.now();
+window.__pSync = function(vid, seekSec, gen, want, adBlock, vol){
+  var sameTrack = !!(vid && window.__pTarget === vid && window.__pGen === gen);
+  window.__pTarget = vid || '';
+  if (typeof vol === 'number' && isFinite(vol)) window.__pVol = Math.max(0, Math.min(1, vol));
+  if (!sameTrack) {
+    window.__pSeek = seekSec || 0;
+    window.__pEndedGen = -1; window.__pQualGen = -1; window.__pFbGen = -1; window.__pNavAt = Date.now();
+  }
   window.__pVid = vid || ''; window.__pSyncAt = Date.now();
   var curV = ''; try { var __su = new URL(location.href); if (__su.pathname === '/watch' || __su.pathname === '/embed/') curV = __su.searchParams.get('v') || ''; } catch (eStale) {}
   var staleDoc = !!(curV && vid && curV !== vid); // 아직 이전 영상이 떠 있는 문서 — 구영상 재개 금지
@@ -1339,19 +1344,26 @@ function __pTick(){
       if(p && window.__pVol > 0 && p.isMuted && p.isMuted()){ if(p.unMute) p.unMute(); if(p.setVolume) p.setVolume(Math.round(window.__pVol * 100)); }
     } catch(e){}
     if(window.__pSeek > 0 && isFinite(v.duration) && v.duration > window.__pSeek){
-      try{ v.currentTime = window.__pSeek; window.__pSeek = 0; }catch(e){}
+      try{
+        if(p && p.seekTo) p.seekTo(window.__pSeek, true);
+        v.currentTime = window.__pSeek;
+        window.__pSeek = 0;
+      }catch(e){}
     }
     if(window.__pWant && !pendingSwitch && v.paused && !v.ended && v.readyState >= 2){
       try{ if(p && p.playVideo) p.playVideo(); v.play().catch(function(){}); }catch(e){}
-      try{
-        var pbs = document.querySelectorAll('ytmusic-player-bar #play-pause-button,.ytp-large-play-button,.ytp-play-button');
-        for(var bi = 0; bi < pbs.length; bi++){
-          var b = pbs[bi]; if(!isVisEl(b)) continue;
-          var lbl = (b.getAttribute('aria-label') || b.getAttribute('title') || '').toLowerCase();
-          if(lbl.indexOf('pause') >= 0 || lbl.indexOf('일시') >= 0) continue;
-          b.click(); break;
-        }
-      }catch(e){}
+      if(Date.now() - (window.__pSyncAt || 0) > 800 && Date.now() - (window.__pLastPlayClick || 0) > 1500){
+        try{
+          var pbs = document.querySelectorAll('ytmusic-player-bar #play-pause-button,.ytp-large-play-button,.ytp-play-button');
+          for(var bi = 0; bi < pbs.length; bi++){
+            var b = pbs[bi]; if(!isVisEl(b)) continue;
+            var lbl = (b.getAttribute('aria-label') || b.getAttribute('title') || '').toLowerCase();
+            if(lbl.indexOf('pause') >= 0 || lbl.indexOf('일시') >= 0) continue;
+            window.__pLastPlayClick = Date.now();
+            b.click(); break;
+          }
+        }catch(e){}
+      }
     }
     if(window.__pWant && !v.paused && v.currentTime > 0.15) preferHighAudio(p);
   }
@@ -1361,13 +1373,19 @@ function __pTick(){
       if(dlg && dlg.offsetParent !== null) dlg.click();
     } catch(e){}
   }
-  if(window.__pWant && !adShowing && window.__pTarget && Date.now() - window.__pNavAt > 6000 && v.currentTime < 0.2 && v.readyState < 2){
-    window.__pNavAt = Date.now() + 999999;
-    __post({type:'needNav', videoId:window.__pTarget, gen:window.__pGen});
+  if(window.__pWant && !adShowing && window.__pTarget){
+    var stalledMs = Date.now() - Math.max(window.__pNavAt || 0, window.__pBootAt || 0);
+    if(location.hostname === 'music.youtube.com' && window.__pFbGen !== window.__pGen && (isUnsupportedYtm() || (stalledMs > 4000 && v.currentTime < 0.2 && (v.paused || v.readyState < 2)))){
+      window.__pFbGen = window.__pGen;
+      __post({type:'fallback', videoId:window.__pTarget, gen:window.__pGen});
+    } else if(Date.now() - window.__pNavAt > 6000 && v.currentTime < 0.2 && v.readyState < 2){
+      window.__pNavAt = Date.now() + 999999;
+      __post({type:'needNav', videoId:window.__pTarget, gen:window.__pGen});
+    }
   }
   var posMs = isFinite(v.currentTime) ? Math.round(v.currentTime * 1000) : 0;
   var durMs = isFinite(v.duration) && v.duration > 0 ? Math.round(v.duration * 1000) : 0;
-  var vidOk = !curVid || curVid === window.__pVid;
+  var vidOk = (!curVid && Date.now() - (window.__pSyncAt || 0) > 1500) || curVid === window.__pVid;
   var ended = !adShowing && vidOk && (v.ended || (window.__pWant && durMs > 5000 && posMs >= durMs - 350 && v.paused));
   if(ended && window.__pEndedGen !== window.__pGen && window.__pGen > 0){
     window.__pEndedGen = window.__pGen;
@@ -1424,8 +1442,8 @@ __pSchedule();
             await core.ExecuteScriptAsync(BuildYtmBridgeScript());
             string safeVid = IsValidVideoId(ytmTargetVid) ? ytmTargetVid : "";
             await core.ExecuteScriptAsync(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                "window.__pSync && window.__pSync({0},{1},{2},{3},{4});",
-                Json.Stringify(safeVid), ytmPendingSeek, ytmGen, ytmWantPlay ? "true" : "false", ytmAdBlock ? "true" : "false"));
+                "window.__pSync && window.__pSync({0},{1},{2},{3},{4},{5});",
+                Json.Stringify(safeVid), ytmPendingSeek, ytmGen, ytmWantPlay ? "true" : "false", ytmAdBlock ? "true" : "false", ytmVol));
         }
 
         static bool IsYtmAdUrl(string rawUrl)
@@ -1561,6 +1579,7 @@ __pSchedule();
                     if (mType == "state")
                     {
                         bool adNow = Json.Bool(msg, "adShowing", false);
+                        if (!adNow && Json.Num(msg, "posMs") > 500) ytmPendingSeek = 0;
                         try { core.IsMuted = ytmAdBlock && adNow; } catch { }
                     }
                     EmitEvent("ytm.sdk", msg);
@@ -2155,6 +2174,7 @@ __pSchedule();
                         string cmd = Json.Str(a, "cmd");
                         double arg = Json.Num(a, "arg");
                         if (cmd == "adblock") ytmAdBlock = arg > 0.5;
+                        if (cmd == "vol") ytmVol = Math.Max(0.0, Math.Min(1.0, arg));
                         if (cmd == "pause") ytmWantPlay = false;
                         if (cmd == "play") ytmWantPlay = true;
                         if (!IsDisposed) BeginInvoke((Action)async delegate
