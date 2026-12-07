@@ -43,12 +43,13 @@ Output: `dist/PrismMusic_Android.apk` (a `keystore.jks` is generated locally on 
 ## Running tests
 
 ```powershell
+powershell -ExecutionPolicy Bypass -File tests\ui\bootstrap-deps.ps1
 powershell -ExecutionPolicy Bypass -File tests\ui\run.ps1
 ```
 
-This compiles and runs `tests/ui/PrismUiTest.java` (Robolectric). It requires `build.ps1` to have run first (it reuses the staged classes and resource APK). Screenshots land in `tests/ui/output/` (git-ignored).
+`bootstrap-deps.ps1` is a one-time setup: it downloads the test classpath (JUnit 4 + Robolectric 4.14.1 and their transitive dependencies, plus an API-34 `android-all` jar used for test compilation) from Maven Central into `tests/ui/.cache` (git-ignored). `run.ps1` then compiles and runs `tests/ui/PrismUiTest.java` (Robolectric). It requires `build.ps1` to have run first (it reuses the staged classes and resource APK). Screenshots land in `tests/ui/output/` (git-ignored).
 
-> Note: the test harness currently reuses a dependency cache from a sibling project (`../OneUI_Viewer_Android/tests/ui/.cache`). Contributions that make the harness self-bootstrapping (downloading its own deps from Maven Central) are very welcome.
+> Note: on first run Robolectric also fetches its `android-all-instrumented` framework jar and native runtime for the configured SDK from Maven Central — expect the first test run to be slower; subsequent runs use the local Maven cache under `tests/ui/.cache/m2`.
 
 ## Development setup (Windows PC)
 
