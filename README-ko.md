@@ -197,10 +197,11 @@ Gradle 없이 JDK 21 및 Android SDK Build-Tools 35(`aapt2`, `d8`, `zipalign`, `
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
+powershell -ExecutionPolicy Bypass -File tests\ui\bootstrap-deps.ps1
 powershell -ExecutionPolicy Bypass -File tests\ui\run.ps1
 ```
 
-빌드 후 `dist/PrismMusic_Android.apk`가 생성되며, 23개 Robolectric 테스트가 실행됩니다.
+빌드 후 `dist/PrismMusic_Android.apk`가 생성되며, 23개 Robolectric 테스트가 실행됩니다. `bootstrap-deps.ps1`는 테스트 클래스패스(JUnit + Robolectric)를 Maven Central에서 `tests/ui/.cache`로 한 번만 내려받고 이후 캐시를 재사용합니다.
 
 ### Windows PC
 Windows 기본 .NET Framework 4.8(`csc.exe`) 및 PowerShell 5.1 이상이 필요합니다.

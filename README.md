@@ -201,10 +201,11 @@ Requires JDK 21 and Android SDK Build-Tools 35 (`aapt2`, `d8`, `zipalign`, `apks
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
+powershell -ExecutionPolicy Bypass -File tests\ui\bootstrap-deps.ps1
 powershell -ExecutionPolicy Bypass -File tests\ui\run.ps1
 ```
 
-Outputs `dist/PrismMusic_Android.apk` and executes 23 Robolectric UI/unit checks.
+Outputs `dist/PrismMusic_Android.apk` and executes 23 Robolectric UI/unit checks. `bootstrap-deps.ps1` downloads the test classpath (JUnit + Robolectric) from Maven Central into `tests/ui/.cache` — one-time, then cached.
 
 ### Windows PC
 Requires Windows .NET Framework 4.8 (`csc.exe` bundled with Windows) and PowerShell 5.1+:
