@@ -378,7 +378,7 @@ final class Lyrics {
                 sb.append(line).append('\n');
             }
             Result r = parse("", sb.toString().trim());
-            if (r != null) r.source = partial ? "Musixmatch (일부)" : "Musixmatch";
+            if (r != null) r.source = partial ? c.getString(R.string.mxm_partial_source) : "Musixmatch";
             return r;
         } catch (Exception ignored) {}
         return null;
@@ -1803,7 +1803,7 @@ final class Lyrics {
             try {
                 JSONObject o = new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
                 String raw = o.optString("raw", "");
-                String src = o.optString("src", "로컬 가사");
+                String src = o.optString("src", "");
                 Result r = parseCustomText(raw, src);
                 if (r != null && !r.lines.isEmpty()) return finalizeEndTimes(r, t == null ? 0L : t.duration);
             } catch (Throwable ignored) {}
@@ -1819,7 +1819,7 @@ final class Lyrics {
         if (parsed == null || parsed.lines.isEmpty()) return false;
         List<String> keys = localTrackKeys(t);
         if (keys.isEmpty()) return false;
-        String src = (sourceLabel == null || sourceLabel.trim().isEmpty()) ? "로컬 가사" : sourceLabel.trim();
+        String src = (sourceLabel == null || sourceLabel.trim().isEmpty()) ? ctx.getString(R.string.lyrics_local_default) : sourceLabel.trim();
         try {
             File f = localLyricsFile(ctx, keys.get(0));
             if (f == null) return false;
@@ -1864,7 +1864,9 @@ final class Lyrics {
         if (raw == null || raw.trim().isEmpty()) return null;
         String normRaw = raw.replace("\r\n", "\n");
         Result r = new Result();
-        r.source = (sourceLabel == null || sourceLabel.trim().isEmpty()) ? "로컬 가사" : sourceLabel.trim();
+        r.source = (sourceLabel == null || sourceLabel.trim().isEmpty())
+                ? (Img.appContext != null ? Img.appContext.getString(R.string.lyrics_local_default) : "Local lyrics")
+                : sourceLabel.trim();
 
         boolean hasTimestamp = false;
         for (String line : normRaw.split("\n")) {
@@ -1961,6 +1963,8 @@ final class Lyrics {
     static void fetchTemplate(Context ctx, String providerId, String title, String artist, String customUrl,
                               Player.Track curTrack, Consumer<TemplateResult> cb) {
         final Context c = ctx != null ? ctx.getApplicationContext() : Img.appContext;
+        final String curLbl = c != null ? c.getString(R.string.lyrics_src_current) : "Current lyrics";
+        final String namuLbl = c != null ? c.getString(R.string.lyrics_src_namu) : "Namuwiki";
         final String pid = providerId == null ? SRC_NAMU : providerId;
         final String tStr = title == null ? "" : title.trim();
         final String aStr = artist == null ? "" : artist.trim();
@@ -1972,8 +1976,8 @@ final class Lyrics {
                     Result cur = curTrack == null ? null : CACHE.get(curTrack.id);
                     if (cur == null && curTrack != null) cur = readDisk(curTrack.id);
                     String txt = serializeEditable(cur);
-                    if (txt.isEmpty()) out = new TemplateResult(false, "", "현재 가사", 0, false, false, "empty");
-                    else out = new TemplateResult(true, txt, cur.source == null || cur.source.isEmpty() ? "현재 가사" : cur.source,
+                    if (txt.isEmpty()) out = new TemplateResult(false, "", curLbl, 0, false, false, "empty");
+                    else out = new TemplateResult(true, txt, cur.source == null || cur.source.isEmpty() ? curLbl : cur.source,
                             cur.lines.size(), cur.synced, hasTranslations(cur), "");
                 } else if (SRC_NAMU.equals(pid)) {
                     NamuMatch nm = null;
@@ -1997,9 +2001,9 @@ final class Lyrics {
                     if (nm != null && nm.hasLyrics()) {
                         String rawTxt = formatNamuMatch(nm);
                         int lc = nm.pairs.size() >= 3 ? nm.pairs.size() : nm.plain.size();
-                        out = new TemplateResult(true, rawTxt, "나무위키", lc, false, nm.pairs.size() >= 3, "");
+                        out = new TemplateResult(true, rawTxt, namuLbl, lc, false, nm.pairs.size() >= 3, "");
                     } else {
-                        out = new TemplateResult(false, "", "나무위키", 0, false, false, "not_found");
+                        out = new TemplateResult(false, "", namuLbl, 0, false, false, "not_found");
                     }
                 } else {
                     String artName = primaryArtist(aStr.isEmpty() && curTrack != null ? curTrack.artist : aStr);

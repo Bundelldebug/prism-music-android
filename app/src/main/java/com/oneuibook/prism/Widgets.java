@@ -81,6 +81,13 @@ final class Widgets {
         }
     }
 
+    /** Localizes shelf map keys (provider-specific: "Albums"/"앨범", "Playlists"/"재생목록") for section headers. */
+    static String shelfLabel(Context c, String key) {
+        if ("Albums".equals(key) || "앨범".equals(key)) return c.getString(R.string.shelf_albums);
+        if ("Playlists".equals(key) || "재생목록".equals(key)) return c.getString(R.string.shelf_playlists);
+        return key;
+    }
+
     static TextView section(Context c, String title) {
         TextView t = Ui.text(c, title, 20.5f, Ui.bold, Ui.text());
         t.setLetterSpacing(-0.022f);

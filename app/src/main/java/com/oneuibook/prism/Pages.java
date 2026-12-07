@@ -2012,7 +2012,7 @@ final class Pages {
                 for (Map.Entry<String, List<Widgets.Item>> se : d.shelves.entrySet()) {
                     List<Widgets.Item> sItems = se.getValue();
                     if (sItems == null || sItems.isEmpty()) continue;
-                    shelvesSlot.addView(Widgets.section(m, se.getKey() + "  " + sItems.size()));
+                    shelvesSlot.addView(Widgets.section(m, Widgets.shelfLabel(m, se.getKey()) + "  " + sItems.size()));
                     LinearLayout railRow = Widgets.rail(shelvesSlot, 10);
                     int sz = Widgets.squareDp();
                     List<Widgets.Item> shelfPlayable = new ArrayList<>();
@@ -4406,7 +4406,7 @@ final class Pages {
                 for (Map.Entry<String, List<Widgets.Item>> en : d.shelves.entrySet()) {
                     List<Widgets.Item> l = en.getValue();
                     if (l == null || l.isEmpty()) continue;
-                    heroSlot.addView(Widgets.section(m, en.getKey()));
+                    heroSlot.addView(Widgets.section(m, Widgets.shelfLabel(m, en.getKey())));
                     LinearLayout row = Widgets.rail(heroSlot, 8);
                     for (Widgets.Item x : l) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
                 }

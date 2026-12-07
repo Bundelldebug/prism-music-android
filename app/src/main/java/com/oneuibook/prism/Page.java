@@ -84,7 +84,7 @@ abstract class Page extends FrameLayout {
 
     private void ensurePullBadge() {
         if (pullBadge != null) return;
-        pullBadge = Ui.text(getContext(), "당겨서 새로고침", 12.5f, Ui.semibold, Ui.ACCENT);
+        pullBadge = Ui.text(getContext(), getContext().getString(R.string.pull_refresh_hint), 12.5f, Ui.semibold, Ui.ACCENT);
         pullBadge.setGravity(android.view.Gravity.CENTER);
         pullBadge.setPadding(Ui.dp(16), Ui.dp(8), Ui.dp(16), Ui.dp(8));
         android.graphics.drawable.GradientDrawable bg = Ui.round(Ui.card(), 100);
@@ -106,14 +106,14 @@ abstract class Page extends FrameLayout {
         pullBadge.setVisibility(frac > 0.05f ? VISIBLE : GONE);
         pullBadge.setAlpha(frac);
         pullBadge.setTranslationY(dist * 0.45f - Ui.dpf(12) * (1f - frac));
-        pullBadge.setText(frac >= 1f ? "놓으면 새로고침" : "당겨서 새로고침");
+        pullBadge.setText(frac >= 1f ? getContext().getString(R.string.pull_release_refresh) : getContext().getString(R.string.pull_refresh_hint));
     }
 
     private void showRefreshingVisual() {
         ensurePullBadge();
         pullBadge.setVisibility(VISIBLE);
         pullBadge.setAlpha(1f);
-        pullBadge.setText("새로고침 중...");
+        pullBadge.setText(getContext().getString(R.string.pull_refreshing));
         content.animate().translationY(Ui.dpf(36)).setDuration(180).setInterpolator(Ui.EMPHASIZED).start();
         pullBadge.postDelayed(this::resetPullVisual, 550);
     }

@@ -87,9 +87,9 @@ final class BitPerfect {
         int maxB = maxBits(am, d);
         int bpN = bitPerfectModes(am, d);
         StringBuilder sb = new StringBuilder(name(d));
-        if (maxR > 0) sb.append(" · 최대 ").append(khz(maxR));
+        if (maxR > 0) sb.append(" · ").append(c.getString(R.string.bp_max_label, khz(maxR)));
         if (maxB > 0) sb.append(" / ").append(maxB).append("-bit");
-        if (bpN > 0) sb.append(" · BP ").append(bpN).append("모드");
+        if (bpN > 0) sb.append(" · ").append(c.getString(R.string.bp_modes_label, bpN));
         else sb.append(" · UAC2 Direct");
         return sb.toString();
     }

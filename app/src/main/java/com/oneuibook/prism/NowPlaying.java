@@ -1901,12 +1901,12 @@ final class NowPlaying extends FrameLayout {
         box.addView(provScroll, Widgets.MW);
 
         final String[][] provs = {
-                {Lyrics.SRC_NAMU, "나무위키"},
+                {Lyrics.SRC_NAMU, c.getString(R.string.lyrics_src_namu)},
                 {Lyrics.SRC_LRCLIB, "LRCLIB"},
                 {Lyrics.SRC_NETEASE, "NetEase"},
                 {Lyrics.SRC_QQ, "QQ Music"},
                 {Lyrics.SRC_KUGOU, "Kugou"},
-                {"current", "현재 가사"}
+                {"current", c.getString(R.string.lyrics_src_current)}
         };
         final String[] selProv = {Lyrics.SRC_NAMU};
         final List<TextView> provPills = new ArrayList<>();
@@ -1976,7 +1976,7 @@ final class NowPlaying extends FrameLayout {
         bodyEd.setText(initialRaw);
         box.addView(bodyEd, Widgets.MW);
 
-        final String[] lastSrcLabel = {Lyrics.hasLocalLyrics(c, t) ? "로컬 가사" : "로컬 가사"};
+        final String[] lastSrcLabel = {c.getString(R.string.lyrics_local_default)};
         Runnable updateCheck = () -> {
             String raw = bodyEd.getText().toString();
             Lyrics.Result parsed = Lyrics.parseCustomText(raw, lastSrcLabel[0]);
@@ -1987,7 +1987,7 @@ final class NowPlaying extends FrameLayout {
             }
             int transCnt = 0;
             for (Lyrics.Line ln : parsed.lines) if (ln.trans != null && !ln.trans.isEmpty()) transCnt++;
-            String extra = transCnt > 0 ? (" · 번역 " + transCnt + "줄") : "";
+            String extra = transCnt > 0 ? (" · " + c.getString(R.string.np_trans_lines, transCnt)) : "";
             checkTv.setText(c.getString(parsed.synced ? R.string.lyrics_check_synced : R.string.lyrics_check_plain,
                     parsed.lines.size(), extra));
             checkTv.setTextColor(Ui.ACCENT);
@@ -2004,17 +2004,17 @@ final class NowPlaying extends FrameLayout {
             String a = artistEd.getText().toString().trim();
             String customUrl = q.startsWith("http://") || q.startsWith("https://") ? q : "";
             String qTitle = customUrl.isEmpty() ? q : (t.name == null ? "" : t.name);
-            String provLbl = "current".equals(selProv[0]) ? "현재 가사" : Lyrics.providerName(selProv[0]);
+            String provLbl = "current".equals(selProv[0]) ? c.getString(R.string.lyrics_src_current) : Lyrics.providerName(selProv[0]);
             checkTv.setText(c.getString(R.string.lyrics_template_loading, provLbl));
             checkTv.setTextColor(Ui.text2());
             fetchBtn.setEnabled(false);
             Lyrics.fetchTemplate(c, selProv[0], qTitle, a, customUrl, t, tr -> {
                 fetchBtn.setEnabled(true);
                 if (tr != null && tr.ok) {
-                    lastSrcLabel[0] = "로컬 (" + tr.providerLabel + ")";
+                    lastSrcLabel[0] = c.getString(R.string.np_local_src, tr.providerLabel);
                     bodyEd.setText(tr.rawText);
-                    String extra = tr.synced ? " · 싱크" : "";
-                    if (tr.hasTrans) extra += " · 번역";
+                    String extra = tr.synced ? " · " + c.getString(R.string.np_synced) : "";
+                    if (tr.hasTrans) extra += " · " + c.getString(R.string.np_translated);
                     checkTv.setText(c.getString(R.string.lyrics_template_ok, tr.providerLabel, tr.lineCount, extra));
                     checkTv.setTextColor(Ui.ACCENT);
                 } else {
@@ -2029,7 +2029,7 @@ final class NowPlaying extends FrameLayout {
             if (main == null) return;
             main.pickLyricsFile(txt -> {
                 if (txt != null && !txt.trim().isEmpty()) {
-                    lastSrcLabel[0] = "로컬 (파일)";
+                    lastSrcLabel[0] = c.getString(R.string.np_local_file);
                     bodyEd.setText(txt);
                 }
             });

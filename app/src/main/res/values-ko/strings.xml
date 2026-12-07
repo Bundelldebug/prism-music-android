@@ -592,4 +592,28 @@
     <string name="local_share_sent">%1$s로 로컬 음악 공유 시작 (Music Share)</string>
     <string name="local_share_receiving">%1$s의 로컬 음악 스트리밍 중</string>
     <string name="local_share_hosting">Music Share 송출 중 · %1$s</string>
+    <!-- i18n 3단계: 하드코딩 UI 문자열 추출 -->
+    <string name="pull_refresh_hint">당겨서 새로고침</string>
+    <string name="pull_release_refresh">놓으면 새로고침</string>
+    <string name="pull_refreshing">새로고침 중...</string>
+    <string name="bp_max_label">최대 %1$s</string>
+    <string name="bp_modes_label">BP %1$d모드</string>
+    <string name="updater_verify_failed">업데이트 APK 다운로드 또는 서명 검증에 실패해 설치를 중단했습니다.</string>
+    <string name="lyrics_src_namu">나무위키</string>
+    <string name="lyrics_src_current">현재 가사</string>
+    <string name="lyrics_local_default">로컬 가사</string>
+    <string name="mxm_partial_source">Musixmatch (일부)</string>
+    <string name="np_trans_lines">번역 %1$d줄</string>
+    <string name="np_local_src">로컬 (%1$s)</string>
+    <string name="np_synced">싱크</string>
+    <string name="np_translated">번역</string>
+    <string name="np_local_file">로컬 (파일)</string>
+    <string name="ytm_recap_title">YouTube Music 리캡</string>
+    <string name="ytm_recap_all_time">전체 기간</string>
+    <string name="ytm_recap_official">YouTube Music 공식 리캡</string>
+    <string name="ytm_recap_official_history">YouTube Music 공식 감상 기록</string>
+    <string name="ytm_recap_stat_official">%1$d곡 · 공식 기록</string>
+    <string name="ytm_recap_stat_popular">%1$d곡 · 인기 YouTube Music</string>
+    <string name="shelf_albums">앨범</string>
+    <string name="shelf_playlists">재생목록</string>
 </resources>

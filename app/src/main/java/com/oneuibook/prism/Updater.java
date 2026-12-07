@@ -438,7 +438,7 @@ final class Updater {
             new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
                 if (!good) {
                     try { dest.delete(); } catch (Exception ignored) {}
-                    Toast.makeText(app, "업데이트 APK 다운로드 또는 서명 검증에 실패해 설치를 중단했습니다.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(app, app.getString(R.string.updater_verify_failed), Toast.LENGTH_LONG).show();
                     return;
                 }
                 Intent in = new Intent(Intent.ACTION_VIEW)

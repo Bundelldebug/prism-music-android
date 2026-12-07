@@ -78,13 +78,18 @@ final class YouTubeMusic {
     static final ExecutorService IO = Executors.newFixedThreadPool(4);
     static Context app;
 
+    /** Localized string via the app context (used for Recap labels); null only if called before app init. */
+    static String rs(int resId, Object... args) {
+        return app != null ? app.getString(resId, args) : null;
+    }
+
     /** Test seam for Robolectric UI tests (returns mock shelves/tracks without network). */
     static java.util.function.Function<String, List<Widgets.Item>> testFixtures;
 
     static final class OfficialRecap {
         boolean fromOfficial;
-        String headline = "YouTube Music 리캡";
-        String periodLabel = "전체 기간";
+        String headline = rs(R.string.ytm_recap_title);
+        String periodLabel = rs(R.string.ytm_recap_all_time);
         String statSummary = "";
         final List<Widgets.Item> topTracks = new ArrayList<>();
         final List<Widgets.Item> topArtists = new ArrayList<>();
@@ -623,8 +628,8 @@ final class YouTubeMusic {
             List<Widgets.Item> fix = testFixtures.apply("recap_official");
             if (fix != null && !fix.isEmpty()) {
                 r.fromOfficial = true;
-                r.headline = "YouTube Music 공식 리캡";
-                r.statSummary = fix.size() + "곡 · 공식 기록";
+                r.headline = rs(R.string.ytm_recap_official);
+                r.statSummary = rs(R.string.ytm_recap_stat_official, fix.size());
                 r.topTracks.addAll(fix);
             }
             Spotify.MAIN.post(() -> cb.accept(r));
@@ -659,7 +664,7 @@ final class YouTubeMusic {
                     }
                     if (!out.topTracks.isEmpty() || !out.topArtists.isEmpty() || !out.playlists.isEmpty()) {
                         out.fromOfficial = true;
-                        out.headline = "YouTube Music 공식 리캡";
+                        out.headline = rs(R.string.ytm_recap_official);
                     }
                 }
             } catch (Exception ignored) {}
@@ -697,7 +702,7 @@ final class YouTubeMusic {
                     }
                     if (!out.topTracks.isEmpty()) {
                         out.fromOfficial = true;
-                        out.headline = "YouTube Music 공식 감상 기록";
+                        out.headline = rs(R.string.ytm_recap_official_history);
                     }
                 } catch (Exception ignored) {}
             }
@@ -722,7 +727,7 @@ final class YouTubeMusic {
                 out.topArtists.addAll(arMap.values());
             }
             if (out.fromOfficial) {
-                out.statSummary = out.topTracks.size() + "곡 · 공식 YouTube Music";
+                out.statSummary = rs(R.string.ytm_recap_stat_popular, out.topTracks.size());
             }
             Spotify.MAIN.post(() -> cb.accept(out));
         });

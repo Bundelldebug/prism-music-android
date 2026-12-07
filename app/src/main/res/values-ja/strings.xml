@@ -585,4 +585,36 @@
     <string name="local_share_sent">%1$s へローカル音楽を共有中 (Music Share)</string>
     <string name="local_share_receiving">%1$s のローカル音楽をストリーミング中</string>
     <string name="local_share_hosting">Music Share 配信中 · %1$s</string>
+    <!-- i18n phase 3a: extracted from hardcoded UI strings -->
+    <string name="pull_refresh_hint">引っ張って更新</string>
+    <string name="pull_release_refresh">離して更新</string>
+    <string name="pull_refreshing">更新中...</string>
+    <string name="bp_max_label">最大 %1$s</string>
+    <string name="bp_modes_label">BP %1$dモード</string>
+    <string name="updater_verify_failed">アップデート APK のダウンロードまたは署名検証に失敗したため、インストールを中止しました。</string>
+    <string name="lyrics_src_namu">Namuwiki</string>
+    <string name="lyrics_src_current">現在の歌詞</string>
+    <string name="lyrics_local_default">ローカル歌詞</string>
+    <string name="mxm_partial_source">Musixmatch (一部)</string>
+    <string name="np_trans_lines">翻訳 %1$d行</string>
+    <string name="np_local_src">ローカル (%1$s)</string>
+    <string name="np_synced">シンク</string>
+    <string name="np_translated">翻訳</string>
+    <string name="np_local_file">ローカル (ファイル)</string>
+    <string name="ytm_recap_title">YouTube Music リキャップ</string>
+    <string name="ytm_recap_all_time">全期間</string>
+    <string name="ytm_recap_official">YouTube Music 公式リキャップ</string>
+    <string name="ytm_recap_official_history">YouTube Music 公式の鑑賞記録</string>
+    <string name="ytm_recap_stat_official">%1$d曲 · 公式記録</string>
+    <string name="ytm_recap_stat_popular">%1$d曲 · YouTube Music で人気</string>
+    <string name="shelf_albums">アルバム</string>
+    <string name="shelf_playlists">プレイリスト</string>
+    <!-- Backfill: keys that were missing from values-ja -->
+    <string name="upl_title">共有プレイリスト</string>
+    <string name="upl_subtitle">Spotify · YouTube Music ·ローカル曲をまとめる</string>
+    <string name="upl_create">新しい共有プレイリスト</string>
+    <string name="upl_add_track">共有プレイリストに追加</string>
+    <string name="upl_added">共有プレイリストに追加しました</string>
+    <string name="upl_delete">共有プレイリストを削除</string>
+    <string name="upl_empty">Spotify と YouTube Music の曲をまとめる共有プレイリストを作成してみましょう。</string>
 </resources>

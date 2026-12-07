@@ -592,4 +592,28 @@
     <string name="local_share_sent">Sharing local music to %1$s (Music Share)</string>
     <string name="local_share_receiving">Streaming local music from %1$s</string>
     <string name="local_share_hosting">Music Share active · %1$s</string>
+    <!-- i18n phase 3a: extracted from hardcoded UI strings -->
+    <string name="pull_refresh_hint">Pull to refresh</string>
+    <string name="pull_release_refresh">Release to refresh</string>
+    <string name="pull_refreshing">Refreshing...</string>
+    <string name="bp_max_label">Max %1$s</string>
+    <string name="bp_modes_label">BP %1$d modes</string>
+    <string name="updater_verify_failed">Update install aborted: APK download or signature verification failed.</string>
+    <string name="lyrics_src_namu">Namuwiki</string>
+    <string name="lyrics_src_current">Current lyrics</string>
+    <string name="lyrics_local_default">Local lyrics</string>
+    <string name="mxm_partial_source">Musixmatch (partial)</string>
+    <string name="np_trans_lines">%1$d translated lines</string>
+    <string name="np_local_src">Local (%1$s)</string>
+    <string name="np_synced">Synced</string>
+    <string name="np_translated">Translated</string>
+    <string name="np_local_file">Local (file)</string>
+    <string name="ytm_recap_title">YouTube Music Recap</string>
+    <string name="ytm_recap_all_time">All time</string>
+    <string name="ytm_recap_official">YouTube Music Official Recap</string>
+    <string name="ytm_recap_official_history">YouTube Music Official Listening History</string>
+    <string name="ytm_recap_stat_official">%1$d songs · Official records</string>
+    <string name="ytm_recap_stat_popular">%1$d songs · Popular on YouTube Music</string>
+    <string name="shelf_albums">Albums</string>
+    <string name="shelf_playlists">Playlists</string>
 </resources>
