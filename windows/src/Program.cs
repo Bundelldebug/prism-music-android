@@ -35,7 +35,7 @@ namespace PrismPC
                 }
             }
             catch { }
-            return "9.5 A1D2";
+            return "9.5 A1D3";
         }
     }
 
@@ -1071,7 +1071,7 @@ try {
 } catch (e) {}
 window.__pNonce = '__PRISM_YTM_NONCE__';
 function __post(o){ try{ o.nonce=window.__pNonce; window.chrome.webview.postMessage(JSON.stringify(o)); }catch(e){} }
-window.__pTarget = ''; window.__pGen = 0; window.__pWant = false; window.__pSeek = 0;
+window.__pTarget = ''; window.__pGen = 0; window.__pWant = false; window.__pSeek = 0; window.__pVid = ''; window.__pSyncAt = 0;
 window.__pAdBlock = __PRISM_YTM_ADBLOCK__; window.__pVol = 1.0; window.__pEndedGen = -1; window.__pNavAt = 0; window.__pQualGen = -1; window.__pBootAt = Date.now(); window.__pFbGen = -1;
 function getP(){ return document.getElementById('movie_player') || document.querySelector('.html5-video-player'); }
 function getV(){ return document.querySelector('video.html5-main-video') || document.querySelector('video'); }
@@ -1183,6 +1183,9 @@ window.__pSync = function(vid, seekSec, gen, want, adBlock){
   window.__pTarget = vid || ''; window.__pSeek = seekSec || 0;
   window.__pGen = gen || 0; window.__pWant = !!want; window.__pAdBlock = !!adBlock;
   window.__pEndedGen = -1; window.__pQualGen = -1; window.__pFbGen = -1; window.__pNavAt = Date.now();
+  window.__pVid = vid || ''; window.__pSyncAt = Date.now();
+  var curV = ''; try { var __su = new URL(location.href); if (__su.pathname === '/watch' || __su.pathname === '/embed/') curV = __su.searchParams.get('v') || ''; } catch (eStale) {}
+  var staleDoc = !!(curV && vid && curV !== vid); // 아직 이전 영상이 떠 있는 문서 — 구영상 재개 금지
   ensureObs();
   var p = getP(), v = getV();
   if(v) hookV(v);
@@ -1191,15 +1194,15 @@ window.__pSync = function(vid, seekSec, gen, want, adBlock){
     if(!adMuted){
       try { if(p.setVolume) p.setVolume(Math.round(window.__pVol * 100)); if(window.__pVol > 0 && p.unMute) p.unMute(); } catch(e){}
     }
-    if(want){ try{ if(p.playVideo) p.playVideo(); if(!adMuted) preferHighAudio(p); }catch(e){} }
+    if(want && !staleDoc){ try{ if(p.playVideo) p.playVideo(); if(!adMuted) preferHighAudio(p); }catch(e){} }
     else { try{ if(p.pauseVideo) p.pauseVideo(); }catch(e){} }
   }
   if(v){
     if(!adMuted){
       try { v.volume = window.__pVol; v.muted = (window.__pVol === 0); } catch(e){}
-      if(seekSec > 0 && isFinite(v.duration) && v.duration > seekSec) { try{ v.currentTime = seekSec; window.__pSeek = 0; }catch(e){} }
+      if(seekSec > 0 && !staleDoc && isFinite(v.duration) && v.duration > seekSec) { try{ v.currentTime = seekSec; window.__pSeek = 0; }catch(e){} }
     }
-    if(want) { try{ v.play().catch(function(){}); }catch(e){} if(window.__pSchedule) window.__pSchedule(60); }
+    if(want && !staleDoc) { try{ v.play().catch(function(){}); }catch(e){} if(window.__pSchedule) window.__pSchedule(60); }
     else { try{ v.pause(); }catch(e){} }
   }
 };
@@ -1302,13 +1305,19 @@ function __pTick(){
   var adShowing = isAd();
   var curVid = '';
   try { var __pu = new URL(location.href); if (__pu.pathname === '/watch' || __pu.pathname === '/embed/') curVid = __pu.searchParams.get('v') || ''; } catch (eVid) {}
-  if (curVid && window.__pVid && curVid !== window.__pVid && !adShowing && window.__pGen > 0 && window.__pEndedGen !== window.__pGen) {
-    window.__pEndedGen = window.__pGen;
-    window.__pVid = curVid;
-    __post({ type: 'ended', gen: window.__pGen });
-    return;
+  if (curVid && window.__pVid && curVid !== window.__pVid) {
+    if (curVid === window.__pTarget) {
+      window.__pVid = curVid; // host가 요청한 영상으로의 전환(loadVideoById/pushState) — 종료 아님
+    } else if (!adShowing && window.__pGen > 0 && window.__pEndedGen !== window.__pGen && Date.now() - (window.__pSyncAt || 0) > 6000) {
+      // 호스트가 요청하지 않은 영상으로 URL이 스스로 바뀜(유튜브 자동 재생/업 넥스트) → 현재 트랙 종료로 간주
+      window.__pEndedGen = window.__pGen;
+      window.__pVid = curVid;
+      __post({ type: 'ended', gen: window.__pGen });
+      return;
+    }
+    // 그 외: 호스트 sync 직후 전환 구간 — __pVid를 유지해 오발생 방지
   }
-  if (curVid) window.__pVid = curVid;
+  var pendingSwitch = !!(curVid && window.__pVid && curVid !== window.__pVid);
   var skipBtn = document.querySelector('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button');
   var adSkippable = !!(skipBtn && skipBtn.offsetParent !== null);
   var adRemain = 0;
@@ -1332,7 +1341,7 @@ function __pTick(){
     if(window.__pSeek > 0 && isFinite(v.duration) && v.duration > window.__pSeek){
       try{ v.currentTime = window.__pSeek; window.__pSeek = 0; }catch(e){}
     }
-    if(window.__pWant && v.paused && !v.ended && v.readyState >= 2){
+    if(window.__pWant && !pendingSwitch && v.paused && !v.ended && v.readyState >= 2){
       try{ if(p && p.playVideo) p.playVideo(); v.play().catch(function(){}); }catch(e){}
       try{
         var pbs = document.querySelectorAll('ytmusic-player-bar #play-pause-button,.ytp-large-play-button,.ytp-play-button');
@@ -1358,7 +1367,8 @@ function __pTick(){
   }
   var posMs = isFinite(v.currentTime) ? Math.round(v.currentTime * 1000) : 0;
   var durMs = isFinite(v.duration) && v.duration > 0 ? Math.round(v.duration * 1000) : 0;
-  var ended = !adShowing && (v.ended || (window.__pWant && durMs > 5000 && posMs >= durMs - 350 && v.paused));
+  var vidOk = !curVid || curVid === window.__pVid;
+  var ended = !adShowing && vidOk && (v.ended || (window.__pWant && durMs > 5000 && posMs >= durMs - 350 && v.paused));
   if(ended && window.__pEndedGen !== window.__pGen && window.__pGen > 0){
     window.__pEndedGen = window.__pGen;
     __post({type:'ended', gen:window.__pGen});
