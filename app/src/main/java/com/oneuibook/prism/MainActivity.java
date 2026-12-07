@@ -103,7 +103,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         root.addView(header, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, headerHeight()));
         // the header's height depends on the screen shape (upright pill beside the foldable rail): keep it right
         // whenever the window changes size, not only when the status bar inset changes
-        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitHeader());
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            fitHeader();
+            // a real size change (rotation / fold) re-checks the sidebar against the new shape, once the
+            // window has actually landed there — root.getWidth() is still the old one inside onConfigurationChanged
+            if (r - l != or - ol || b - t != ob - ot) reflowSidebar();
+        });
 
         dock = new Dock(this, backdrop, new String[]{getString(R.string.tab_home), getString(R.string.tab_explore),
                 getString(R.string.tab_library), getString(R.string.tab_settings)});
@@ -297,6 +302,26 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             header.animate().alpha(1f).setStartDelay(140).setDuration(380).setInterpolator(Ui.DECEL).start();
         }
         dock.morphFrom(g);
+    }
+
+    /**
+     * Fold / unfold and rotation no longer destroy this activity (manifest configChanges), so the in-app
+     * playback WebView keeps playing. Only the UI is reflowed here: cached display metrics, page insets,
+     * width-dependent grids, and the sidebar. The dock and header self-heal from their size/inset listeners.
+     */
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (dock == null) return;
+        Ui.metrics(this);
+        for (NavStack s : tabs) {
+            if (s == null) continue;
+            for (Page p : s.stack) p.applyInsets();
+            // pages that size their grids from the content width reflow for the new width
+            for (Page p : s.stack) if (p instanceof Pages.ExplorePage) p.rebuild();
+        }
+        if (searchPage != null) searchPage.applyInsets();
+        // the sidebar is re-checked by the root layout listener once the new window size lands:
+        // root.getWidth() is still the old one here, so deciding from it would mis-shape the sidebar
     }
 
     private boolean autoAodRxRegistered;
@@ -824,6 +849,36 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         sidebarWanted = false;
         if (sidebar == null || sideP <= 0f) return;
         animateSidebar(0f, true);
+    }
+
+    /**
+     * The window just changed size (rotation / fold): re-check the sidebar against the new shape. Hidden on
+     * shapes that cannot host it — the user's intent stays in sidebarWanted, so it comes back on its own when
+     * the fold unfolds — and opened / resized where they can. Same hand-over onCreate does after a re-creation.
+     */
+    private void reflowSidebar() {
+        if (sidebar == null && !sidebarWanted) return;
+        if (!tabletUi()) {
+            if (sidebar != null && sidebar.getVisibility() != View.GONE) {
+                if (sideAnim != null) { sideAnim.cancel(); sideAnim = null; }
+                sideP = 0f;
+                sidebar.setVisibility(View.GONE);
+                setContentInset(0);
+                pageHost.setTranslationX(0);
+                header.setTranslationX(0);
+                dock.setSidebar(0, 0);
+            }
+            return;
+        }
+        if (!sidebarWanted) return;
+        if (sidebar == null || sidebar.getVisibility() != View.VISIBLE) { openSidebar(false); return; }
+        int w = root.getWidth();
+        int sw = (int) Sidebar.widthFor(w > 0 ? w : Ui.screenW);
+        if ((int) sidebar.getLayoutParams().width != sw) {
+            sidebar.getLayoutParams().width = sw;
+            setContentInset(sw);
+            applySidebar(1f);
+        }
     }
 
     private void animateSidebar(float to, boolean animate) {

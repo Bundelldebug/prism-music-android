@@ -26,8 +26,10 @@ import java.lang.reflect.Method;
 import java.time.Duration;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
@@ -429,6 +431,99 @@ public class PrismUiTest {
         Eq.setPreset(a, 0);
         MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().remove("unfold_ui").commit();
         Ui.unfoldTablet = false;
+    }
+
+    /** Fold / rotation must not destroy the activity (manifest configChanges): the in-app player WebView survives. */
+    private static android.content.res.Configuration rotate(android.app.Activity a, int wDp, int hDp, int densityDpi) {
+        android.content.res.Configuration nc = new android.content.res.Configuration(a.getResources().getConfiguration());
+        nc.orientation = wDp > hDp ? android.content.res.Configuration.ORIENTATION_LANDSCAPE : android.content.res.Configuration.ORIENTATION_PORTRAIT;
+        nc.screenWidthDp = wDp;
+        nc.screenHeightDp = hDp;
+        nc.densityDpi = densityDpi;
+        android.util.DisplayMetrics dm = a.getResources().getDisplayMetrics();
+        int wPx = wDp * densityDpi / 160;
+        int hPx = hDp * densityDpi / 160;
+        float density = densityDpi / 160f;
+        dm.widthPixels = wPx;
+        dm.heightPixels = hPx;
+        dm.densityDpi = densityDpi;
+        dm.density = density;
+        dm.scaledDensity = density;
+        // ResourcesImpl.updateConfiguration() ends with CompatibilityInfo.applyToDisplayMetrics(),
+        // which copies the noncompat* fields back over width/height/density — a simulated display
+        // change has to move those too, or the controller silently reverts the metrics it was given
+        dm.noncompatWidthPixels = wPx;
+        dm.noncompatHeightPixels = hPx;
+        dm.noncompatDensityDpi = densityDpi;
+        dm.noncompatDensity = density;
+        dm.noncompatScaledDensity = density;
+        return nc;
+    }
+
+    /** What the framework traversal does after a configuration change: re-measure the window at the new size. */
+    private static void relayout(MainActivity a, int wPx, int hPx) {
+        View d = a.getWindow().getDecorView();
+        // Robolectric's window traversal keeps re-laying the decor out at the launch-time surface size,
+        // so force the new size and re-force once if a stray pass snapped the window back
+        for (int i = 0; i < 2; i++) {
+            d.measure(View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY),
+                      View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY));
+            d.layout(0, 0, wPx, hPx);
+            idle(200);
+            if (d.getWidth() == wPx && d.getHeight() == hPx) return;
+        }
+    }
+
+    @Test public void rotationKeepsActivityAndReflows() throws Exception {
+        fakeTrack();
+        ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
+        MainActivity a = c.get();
+        fakeTrack(); idle(700);
+        shot(a, "100_before_rotation");
+        // the framework updates resources and delivers the new config; the activity declares configChanges,
+        // so Robolectric keeps the same instance instead of destroying and re-creating it
+        android.content.res.Configuration nc = rotate(a, 852, 393, 480);
+        c.configurationChange(nc);
+        relayout(a, 852 * 3, 393 * 3);
+        assertSame("rotation must not re-create the activity", a, c.get());
+        assertEquals("Ui screen metrics refreshed", 852 * 3, Ui.screenW);
+        assertEquals("Ui screen metrics refreshed", 393 * 3, Ui.screenH);
+        shot(a, "101_after_rotation");
+    }
+
+    @Test public void foldHidesSidebarKeepsIntent() throws Exception {
+        MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().putString("unfold_ui", "tablet").commit();
+        try {
+            fakeTrack();
+            ActivityController<MainActivity> c = launch("ko-w690dp-h841dp-xhdpi");   // unfolded foldable: tablet UI
+            MainActivity a = c.get();
+            fakeTrack(); idle(700);
+            assertTrue("unfolded screen uses the tablet UI", a.tabletUi());
+            a.openSidebar(false); idle(600);
+            shot(a, "102_inner_sidebar_open");
+            Sidebar sb = null;
+            for (int i = 0; i < a.root.getChildCount(); i++) if (a.root.getChildAt(i) instanceof Sidebar) sb = (Sidebar) a.root.getChildAt(i);
+            // fold to the cover screen: same activity survives, the sidebar cannot fit and hides
+            c.configurationChange(rotate(a, 393, 852, 480));
+            relayout(a, 393 * 3, 852 * 3);
+            assertSame("folding must not re-create the activity", a, c.get());
+            assertFalse("cover screen is not the tablet UI", a.tabletUi());
+            assertEquals("content got its full width back", 0, a.contentInsetPx());
+            assertNotNull("sidebar view still exists", sb);
+            assertEquals("sidebar hidden on the cover screen", View.GONE, sb.getVisibility());
+            shot(a, "103_cover_sidebar_hidden");
+            // unfold again: the user never dismissed the sidebar, so it comes back on its own
+            c.configurationChange(rotate(a, 690, 841, 320));
+            relayout(a, 690 * 2, 841 * 2);
+            assertSame("unfolding must not re-create the activity", a, c.get());
+            assertTrue("tablet UI back", a.tabletUi());
+            assertEquals("sidebar re-opened from the kept intent", View.VISIBLE, sb.getVisibility());
+            assertTrue("content inset re-applied", a.contentInsetPx() > 0);
+            shot(a, "104_inner_sidebar_restored");
+        } finally {
+            MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().remove("unfold_ui").commit();
+            Ui.unfoldTablet = false;
+        }
     }
 
     @Test public void screensCover() throws Exception {

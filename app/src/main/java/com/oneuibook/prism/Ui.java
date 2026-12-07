@@ -105,10 +105,7 @@ final class Ui {
     }
 
     static void init(Context c, SharedPreferences p) {
-        density = c.getResources().getDisplayMetrics().density;
-        fontScale = Math.min(1.3f, c.getResources().getConfiguration().fontScale);
-        screenW = c.getResources().getDisplayMetrics().widthPixels;
-        screenH = c.getResources().getDisplayMetrics().heightPixels;
+        metrics(c);
         String style = p.getString("player_style", "prism");
         eStyle = "google".equals(style);
         gStyle = "oneui".equals(style) || eStyle;
@@ -133,6 +130,17 @@ final class Ui {
         semibold = Typeface.create(base, 600, false);
         bold = Typeface.create(base, 700, false);
         heavy = Typeface.create(base, 800, false);
+    }
+
+    /**
+     * Re-reads display metrics (density / font scale / screen size) after a configuration change.
+     * The activity survives fold/rotation via configChanges, so these cached values would be stale.
+     */
+    static void metrics(Context c) {
+        density = c.getResources().getDisplayMetrics().density;
+        fontScale = Math.min(1.3f, c.getResources().getConfiguration().fontScale);
+        screenW = c.getResources().getDisplayMetrics().widthPixels;
+        screenH = c.getResources().getDisplayMetrics().heightPixels;
     }
 
     static int dp(float v) { return Math.round(v * density); }
