@@ -12,6 +12,9 @@
 
   var signedIn = false;
   var gen = 0;
+  var wantPlaying = false;
+  var everStartedGen = -1;
+  var loadStampMs = 0;
   var cache = new Map();
   var initPromise = null;
   var listenersBound = false;
@@ -48,15 +51,27 @@
 
       window.Bridge.on('ytm.sdk', function (msg) {
         if (!msg) return;
-        if (msg.gen && msg.gen !== gen) return;
+        if (Number(msg.gen || 0) !== gen) return;
         if (msg.type === 'ended') {
+          wantPlaying = false;
           if (onEndedCb) onEndedCb();
         } else if (msg.type === 'state' && onStateCb) {
+          var adNow = !!msg.adShowing;
+          var rawPlaying = !!msg.playing;
+          var pMs = Number(msg.posMs || 0);
+          if (!adNow && rawPlaying && pMs > 100) {
+            everStartedGen = gen;
+          }
+          var allowPauseSync = adNow || (everStartedGen === gen) || !wantPlaying || (Date.now() - loadStampMs > 12000);
+          var effPlaying = rawPlaying || (!allowPauseSync && wantPlaying);
+          if (!adNow && !rawPlaying && allowPauseSync) {
+            wantPlaying = false;
+          }
           onStateCb({
-            playing: !!msg.playing,
-            posMs: Number(msg.posMs || 0),
+            playing: effPlaying,
+            posMs: pMs,
             durMs: Number(msg.durMs || 0),
-            adShowing: !!msg.adShowing,
+            adShowing: adNow,
             adRemainSec: Number(msg.adRemainSec || 0),
             adSkippable: !!msg.adSkippable
           });
@@ -938,17 +953,23 @@
   function playTrack(track, startSec) {
     if (!track || !track.rawId) return;
     gen++;
+    wantPlaying = true;
+    everStartedGen = -1;
+    loadStampMs = Date.now();
+    var vol = (window.Bridge && window.Bridge.prefs && typeof window.Bridge.prefs.volume === 'number')
+      ? window.Bridge.prefs.volume : 0.85;
     window.Bridge.invoke('ytm.play', {
       videoId: track.rawId,
       gen: gen,
       seekSec: Math.max(0, Number(startSec || 0)),
-      adBlock: window.Bridge.prefs.ytmAdBlock !== false
+      adBlock: window.Bridge.prefs.ytmAdBlock !== false,
+      volume: vol
     }).catch(function () {});
   }
 
-  function pause()  { window.Bridge.invoke('ytm.cmd', { cmd: 'pause', arg: 0 }).catch(function () {}); }
-  function resume() { window.Bridge.invoke('ytm.cmd', { cmd: 'play', arg: 0 }).catch(function () {}); }
-  function stop()   { gen++; window.Bridge.invoke('ytm.cmd', { cmd: 'stop', arg: 0 }).catch(function () {}); }
+  function pause()  { wantPlaying = false; window.Bridge.invoke('ytm.cmd', { cmd: 'pause', arg: 0 }).catch(function () {}); }
+  function resume() { wantPlaying = true; window.Bridge.invoke('ytm.cmd', { cmd: 'play', arg: 0 }).catch(function () {}); }
+  function stop()   { wantPlaying = false; gen++; window.Bridge.invoke('ytm.cmd', { cmd: 'stop', arg: 0 }).catch(function () {}); }
   function seek(ms) { window.Bridge.invoke('ytm.cmd', { cmd: 'seek', arg: ms }).catch(function () {}); }
   function setVolume(v) { window.Bridge.invoke('ytm.cmd', { cmd: 'vol', arg: v }).catch(function () {}); }
   function skipAd() { window.Bridge.invoke('ytm.cmd', { cmd: 'skipAd', arg: 0 }).catch(function () {}); }

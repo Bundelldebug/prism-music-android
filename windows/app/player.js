@@ -165,13 +165,15 @@
     window.YouTubeMusic.init({
       onState: function (st) {
         if (!currentTrack || currentTrack.source !== 'ytm') return;
-        playing = st.playing;
-        posMs = st.posMs;
-        if (st.durMs > 0) durMs = st.durMs;
-        lastTickTs = performance.now();
-        adShowing = st.adShowing;
+        adShowing = !!st.adShowing;
         adRemainSec = st.adRemainSec;
         adSkippable = st.adSkippable;
+        if (!adShowing) {
+          playing = st.playing;
+          posMs = st.posMs;
+          if (st.durMs > 0) durMs = st.durMs;
+          lastTickTs = performance.now();
+        }
         syncTransportUI();
       },
       onEnded: handleTrackEnded
@@ -219,6 +221,9 @@
     });
 
     syncOverrideConfig();
+    if (window.Bridge && window.Bridge.prefs && typeof window.Bridge.prefs.volume === 'number') {
+      window.YouTubeMusic.setVolume(window.Bridge.prefs.volume);
+    }
     syncVolumeUI();
     syncTransportUI();
   }
