@@ -99,7 +99,7 @@ final class NowPlaying extends FrameLayout {
     private boolean oneui;
     private final FrameLayout panelHost;
     private final LinearLayout lyricsPage;
-    private TextView lyricsEditChip, lyricsTplChip, lyricsOffChip;
+    private TextView lyricsEditChip, lyricsTplChip, lyricsOffChip, lyricsMinusChip, lyricsPlusChip;
     private final LyricsView lyrics;
     private final ScrollView queueScroll;
     private final LinearLayout queueList;
@@ -1404,6 +1404,9 @@ final class NowPlaying extends FrameLayout {
 
     private static boolean eLight() { return Ui.eStyle && !Ui.dark; }
 
+    /** Lyrics text colour: the given white tint, or the same opacity in dark ink on the Android-style light stage. */
+    private static int lyricInk(int whiteArgb) { return eLight() ? (whiteArgb & 0xFF000000) | 0x1F1F1F : whiteArgb; }
+
     /** Foreground colour on the liquid-glass device chip, keeping contrast across light/dark and glassT. */
     private int chipFg() {
         if (eLight()) return 0xFF1F1F1F;
@@ -1501,6 +1504,8 @@ final class NowPlaying extends FrameLayout {
         chipText.setTextColor(cfg);
         chip.invalidate();
         star.setColor(Player.liked ? Ui.ACCENT : (eLight() ? 0xFF1F1F1F : 0xFFFFFFFF));
+        tintLyricsTools();
+        if (lyrics != null) lyrics.invalidate();
         syncActionButtons(getVisibility() == VISIBLE && openP > 0.5f);
         seek.invalidate();
         if (vol != null) vol.invalidate();
@@ -1803,15 +1808,16 @@ final class NowPlaying extends FrameLayout {
         lyricsTplChip = toolPill(c, c.getString(R.string.lyrics_template_fetch), false, v -> showLocalLyricsEditor(Player.track, true));
         bar.addView(lyricsTplChip, toolLp(Ui.dp(8)));
 
-        TextView minus = toolPill(c, "-0.1s", false, v -> nudgeSync(-100L));
+        TextView minus = lyricsMinusChip = toolPill(c, "-0.1s", false, v -> nudgeSync(-100L));
         bar.addView(minus, toolLp(Ui.dp(10)));
 
         lyricsOffChip = Ui.text(c, "0.0s", 11.5f, Ui.semibold, 0xCCFFFFFF);
         lyricsOffChip.setPadding(Ui.dp(6), 0, Ui.dp(6), 0);
         bar.addView(lyricsOffChip, toolLp(Ui.dp(2)));
 
-        TextView plus = toolPill(c, "+0.1s", false, v -> nudgeSync(100L));
+        TextView plus = lyricsPlusChip = toolPill(c, "+0.1s", false, v -> nudgeSync(100L));
         bar.addView(plus, toolLp(Ui.dp(2)));
+        tintLyricsTools();
 
         hs.addView(bar);
         return hs;
@@ -1827,6 +1833,19 @@ final class NowPlaying extends FrameLayout {
         tv.setOnClickListener(click);
         Ui.press(tv, 0.92f);
         return tv;
+    }
+
+    /** Android style on a light theme puts the lyrics toolbar on a white stage: switch the plain pills to dark ink. */
+    private void tintLyricsTools() {
+        boolean el = eLight();
+        for (TextView tv : new TextView[]{lyricsTplChip, lyricsMinusChip, lyricsPlusChip}) {
+            if (tv == null) continue;
+            tv.setTextColor(el ? 0xFF1F1F1F : 0xFFFFFFFF);
+            android.graphics.drawable.GradientDrawable bg = Ui.round(el ? 0x141F1F1F : 0x26FFFFFF, 100);
+            bg.setStroke(Math.max(1, Ui.dp(0.8f)), el ? 0x261F1F1F : 0x33FFFFFF);
+            tv.setBackground(bg);
+        }
+        if (lyricsOffChip != null) lyricsOffChip.setTextColor(el ? 0xCC1F1F1F : 0xCCFFFFFF);
     }
 
     private static LinearLayout.LayoutParams toolLp(int leftMargin) {
@@ -3907,7 +3926,7 @@ final class NowPlaying extends FrameLayout {
             if (res == null) {
                 tp.setShader(null);
                 tp.setTextSize(Ui.sp(18));
-                tp.setColor(0x99FFFFFF);
+                tp.setColor(lyricInk(0x99FFFFFF));
                 c.drawText(message, Ui.dpf(28), Ui.dpf(40), tp);
                 tp.setTextSize(Ui.sp(26));
                 return;
@@ -3933,7 +3952,7 @@ final class NowPlaying extends FrameLayout {
                     c.translate(Ui.dpf(28), y);
                     if (!res.synced) {
                         tp.setShader(null);
-                        tp.setColor(0xE6FFFFFF);
+                        tp.setColor(lyricInk(0xE6FFFFFF));
                         l.draw(c);
                     } else if (i == current) {
                         Lyrics.Line curLine = res.lines.get(i);
@@ -3944,7 +3963,7 @@ final class NowPlaying extends FrameLayout {
                         if (inInterlude) {
                             // Vocal line already finished on tempo; settle to soft past tint while showing interlude dots below!
                             tp.setShader(null);
-                            tp.setColor(0x78FFFFFF);
+                            tp.setColor(lyricInk(0x78FFFFFF));
                             l.draw(c);
                         } else {
                             c.scale(1.03f, 1.03f, 0f, l.getHeight() * 0.5f);
@@ -3952,12 +3971,12 @@ final class NowPlaying extends FrameLayout {
                         }
                     } else {
                         tp.setShader(null);
-                        tp.setColor(i < current ? 0x45FFFFFF : 0x5CFFFFFF);
+                        tp.setColor(lyricInk(i < current ? 0x45FFFFFF : 0x5CFFFFFF));
                         l.draw(c);
                     }
                     if (tl != null) {
                         c.translate(0, l.getHeight() + transGap);
-                        transTp.setColor(!res.synced ? 0x99FFFFFF : (i == current ? 0xCCFFFFFF : (i < current ? 0x36FFFFFF : 0x4AFFFFFF)));
+                        transTp.setColor(lyricInk(!res.synced ? 0x99FFFFFF : (i == current ? 0xCCFFFFFF : (i < current ? 0x36FFFFFF : 0x4AFFFFFF))));
                         tl.draw(c);
                     }
                     c.restore();
@@ -3978,7 +3997,7 @@ final class NowPlaying extends FrameLayout {
                             float breathe = 0.85f + 0.15f * (float) Math.sin(tSec * 3.2 - d * 0.9);
                             float rad = Ui.dpf(3.6f + 1.6f * seg) * breathe;
                             int alpha = Math.round(Ui.lerp(72f, 240f, seg));
-                            tp.setColor((alpha << 24) | 0xFFFFFF);
+                            tp.setColor(lyricInk((alpha << 24) | 0xFFFFFF));
                             c.drawCircle(Ui.dpf(34 + d * 15), dotY, rad, tp);
                         }
                     }
