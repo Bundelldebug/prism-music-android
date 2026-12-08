@@ -102,6 +102,8 @@ html[data-accent="teal"]   { --accent: #0fb59d; --accent-rgb: 15, 181, 157; }
 html[data-accent="green"]  { --accent: #28b457; --accent-rgb: 40, 180, 87; }
 html[data-accent="orange"] { --accent: #f26d21; --accent-rgb: 242, 109, 33; }
 html[data-accent="pink"]   { --accent: #e84593; --accent-rgb: 232, 69, 147; }
+html[data-accent="gold"]   { --accent: #c9971c; --accent-rgb: 201, 151, 28; }
+html[data-accent="gold"][data-theme="dark"] { --accent: #e5b84b; --accent-rgb: 229, 184, 75; }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body {

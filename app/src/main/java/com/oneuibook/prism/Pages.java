@@ -632,6 +632,18 @@ final class Pages {
                 slot.addView(Widgets.section(m, m.getString(R.string.home_for_you)));
                 Widgets.trackColumns(slot, tracks, i -> m.playList(tracks, i, "TIDAL"));
             }
+            List<Widgets.Item> recAlbums = sections.get("albums_love");
+            if (recAlbums != null && !recAlbums.isEmpty()) {
+                slot.addView(Widgets.section(m, m.getString(R.string.tidal_albums_love)));
+                LinearLayout row = Widgets.rail(slot, 8);
+                for (Widgets.Item x : recAlbums) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+            }
+            List<Widgets.Item> recPls = sections.get("playlists_love");
+            if (recPls != null && !recPls.isEmpty()) {
+                slot.addView(Widgets.section(m, m.getString(R.string.tidal_playlists_love)));
+                LinearLayout row = Widgets.rail(slot, 8);
+                for (Widgets.Item x : recPls) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+            }
             List<Widgets.Item> albums = sections.get("albums");
             if (albums != null && !albums.isEmpty()) {
                 slot.addView(Widgets.section(m, m.getString(R.string.lib_albums)));
@@ -652,7 +664,8 @@ final class Pages {
             }
             for (Map.Entry<String, List<Widgets.Item>> en : sections.entrySet()) {
                 String k = en.getKey();
-                if ("tracks".equals(k) || "albums".equals(k) || "playlists".equals(k) || "artists".equals(k)) continue;
+                if ("tracks".equals(k) || "albums_love".equals(k) || "playlists_love".equals(k)
+                        || "albums".equals(k) || "playlists".equals(k) || "artists".equals(k)) continue;
                 List<Widgets.Item> l = en.getValue();
                 if (l == null || l.isEmpty()) continue;
                 slot.addView(Widgets.section(m, k));
@@ -1489,7 +1502,7 @@ final class Pages {
                 tg.row(Icons.ALBUM, Ui.ACCENT, m.getString(R.string.lib_albums), null, true, v -> m.push(new TidalListPage(m, m.getString(R.string.lib_albums), "albums")));
                 tg.row(Icons.ARTIST, Ui.ACCENT, m.getString(R.string.lib_artists), null, true, v -> m.push(new TidalListPage(m, m.getString(R.string.lib_artists), "artists")));
                 String accVal = Tidal.loggedIn() ? Tidal.accountLabel(m) : m.getString(R.string.not_connected);
-                tg.row(Icons.TIDAL, UnifiedPlaylist.COLOR_TIDAL, m.getString(R.string.tidal_account), accVal, true, v -> m.push(new Settings.TidalAccountPage(m)));
+                tg.row(Icons.TIDAL, Tidal.brandColor(), m.getString(R.string.tidal_account), accVal, true, v -> m.push(new Settings.TidalAccountPage(m)));
                 content.addView(tg, Widgets.MW);
                 if (!Tidal.loggedIn()) {
                     content.addView(Widgets.messageCard(m, Icons.TIDAL, m.getString(R.string.tidal_client_id_help),

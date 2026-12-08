@@ -69,7 +69,7 @@ final class Settings {
             String ytmWho = YouTubeMusic.signedIn(m) ? YouTubeMusic.accountLabel(m) : m.getString(R.string.not_connected);
             acc.row(Icons.YTM, 0xFFFF2D55, m.getString(R.string.source_ytm), ytmWho, true, v -> m.push(new YouTubeMusicAccountPage(m)));
             String tidalWho = Tidal.loggedIn() ? Tidal.accountLabel(m) : m.getString(R.string.not_connected);
-            acc.row(Icons.TIDAL, UnifiedPlaylist.COLOR_TIDAL, m.getString(R.string.source_tidal), tidalWho, true, v -> m.push(new TidalAccountPage(m)));
+            acc.row(Icons.TIDAL, Tidal.brandColor(), m.getString(R.string.source_tidal), tidalWho, true, v -> m.push(new TidalAccountPage(m)));
             content.addView(acc, Widgets.MW);
 
             Widgets.Group app = new Widgets.Group(m, m.getString(R.string.set_application));
@@ -281,43 +281,106 @@ final class Settings {
 
         @Override void build() {
             MainActivity m = main;
+            boolean apiOn = Tidal.loggedIn();
+            boolean webOn = Tidal.webSignedIn();
+
+            // 1) Current status & playback quality only
             Widgets.Group st = new Widgets.Group(m, m.getString(R.string.set_status));
-            if (Tidal.loggedIn()) {
-                st.row(Icons.TIDAL, UnifiedPlaylist.COLOR_TIDAL, Tidal.accountLabel(m), Tidal.country, false, null);
-                st.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.reconnect), null, true, v -> {
-                    if (!Tidal.configured()) { editClientId(); return; }
-                    Tidal.login(m);
-                });
+            String statusSub = apiOn
+                    ? (Tidal.country + " · " + m.getString(webOn ? R.string.tidal_web_connected : R.string.tidal_web_connect_hint))
+                    : (webOn ? m.getString(R.string.tidal_web_connected) : null);
+            st.row(Icons.TIDAL, Tidal.brandColor(),
+                    apiOn ? Tidal.accountLabel(m) : m.getString(R.string.not_connected),
+                    statusSub, false, null);
+            String webQual = Tidal.detectedWebQuality();
+            String qualSub;
+            if (webOn) {
+                qualSub = !webQual.isEmpty()
+                        ? (Tidal.audioQualityShortLabel(webQual) + " · " + m.getString(R.string.tidal_quality_web_hint))
+                        : m.getString(R.string.tidal_quality_web_hint);
+            } else {
+                qualSub = Tidal.audioQualityLabel(m, Tidal.audioQuality());
+            }
+            st.row(Icons.WAVE, Ui.ACCENT,
+                    m.getString(R.string.tidal_audio_quality), qualSub, true, v -> {
+                        if (Tidal.webSignedIn()) Tidal.showWebSettingsDialog(m, this::rebuild);
+                        else pickQuality();
+                    });
+            if (apiOn || webOn) {
                 st.row(Icons.LOGOUT, Ui.ACCENT, m.getString(R.string.logout), null, false, v -> {
                     Tidal.logout();
+                    Tidal.signOutWeb(m);
                     if (Player.tidal()) { Player.track = null; Player.notifyAll0(); }
                     m.syncOverride();
                     m.reloadAll();
                     rebuild();
                 });
-            } else {
-                st.row(Icons.TIDAL, UnifiedPlaylist.COLOR_TIDAL, m.getString(R.string.not_connected), null, false, null);
-                st.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.connect_tidal), null, true, v -> {
-                    if (!Tidal.configured()) { editClientId(); return; }
-                    Tidal.login(m);
-                });
             }
             content.addView(st, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(webOn ? R.string.tidal_quality_web_note : R.string.tidal_quality_note)));
 
-            Widgets.Group dev = new Widgets.Group(m, m.getString(R.string.set_developer));
-            String id = Tidal.clientId();
-            String masked = id.length() <= 8 ? id : (id.substring(0, 4) + "…" + id.substring(id.length() - 4));
-            dev.row(Icons.KEY, Ui.ACCENT, "Client ID", id.isEmpty() ? m.getString(R.string.not_set) : masked, true, v -> editClientId());
-            dev.row(Icons.LINK, Ui.ACCENT, "Redirect URI", Tidal.REDIRECT, false, v -> {
+            // 2) Ordered account connection & developer setup flow (all in-app)
+            Widgets.Group dev = new Widgets.Group(m, m.getString(R.string.tidal_connect_group));
+            dev.row(Icons.GLOBE, Ui.ACCENT,
+                    m.getString(R.string.tidal_step_web_login),
+                    m.getString(webOn ? R.string.tidal_web_connected : R.string.tidal_web_connect_hint),
+                    true, v -> {
+                        if (!Tidal.webSignedIn()) {
+                            Tidal.showWebSignInDialog(m, this::rebuild);
+                        } else {
+                            new AlertDialog.Builder(m)
+                                    .setTitle(R.string.tidal_web_player)
+                                    .setItems(new String[]{
+                                            m.getString(R.string.tidal_web_open),
+                                            m.getString(R.string.tidal_web_disconnect)
+                                    }, (d, w) -> {
+                                        if (w == 0) Tidal.showWebSettingsDialog(m, this::rebuild);
+                                        else { Tidal.signOutWeb(m); rebuild(); }
+                                    })
+                                    .setNegativeButton(R.string.cancel, null)
+                                    .show();
+                        }
+                    });
+            dev.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.tidal_step_redirect), Tidal.REDIRECT, false, v -> {
                 ClipboardManager cm = (ClipboardManager) m.getSystemService(Context.CLIPBOARD_SERVICE);
                 cm.setPrimaryClip(ClipData.newPlainText("Redirect URI", Tidal.REDIRECT));
                 Toast.makeText(m, R.string.copied, Toast.LENGTH_SHORT).show();
             });
-            dev.row(Icons.GLOBE, Ui.ACCENT, m.getString(R.string.open_tidal_dashboard), "developer.tidal.com", true, v -> {
-                try { m.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://developer.tidal.com/dashboard"))); } catch (Exception ignored) {}
-            });
+            dev.row(Icons.GLOBE, Ui.ACCENT, m.getString(R.string.tidal_step_dashboard), "developer.tidal.com", true,
+                    v -> Tidal.showDeveloperDashboardDialog(m));
+            String id = Tidal.clientId();
+            String masked = id.length() <= 8 ? id : (id.substring(0, 4) + "…" + id.substring(id.length() - 4));
+            dev.row(Icons.KEY, Ui.ACCENT, m.getString(R.string.tidal_step_client_id),
+                    id.isEmpty() ? m.getString(R.string.not_set) : masked, true, v -> editClientId());
+            dev.row(Icons.LINK, Ui.ACCENT,
+                    apiOn ? m.getString(R.string.reconnect) : m.getString(R.string.tidal_step_api_connect),
+                    apiOn ? Tidal.accountLabel(m) : null, true, v -> {
+                        if (!Tidal.configured()) { editClientId(); return; }
+                        Tidal.login(m, this::rebuild);
+                    });
             content.addView(dev, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.tidal_setup_steps, Tidal.REDIRECT)));
+        }
+
+        private void pickQuality() {
+            MainActivity m = main;
+            String cur = Tidal.audioQuality();
+            String[] labels = new String[Tidal.AUDIO_QUALITIES.length];
+            int checked = 1;
+            for (int i = 0; i < Tidal.AUDIO_QUALITIES.length; i++) {
+                String q = Tidal.AUDIO_QUALITIES[i];
+                labels[i] = Tidal.audioQualityLabel(m, q);
+                if (q.equals(cur)) checked = i;
+            }
+            new AlertDialog.Builder(m)
+                    .setTitle(R.string.tidal_audio_quality)
+                    .setSingleChoiceItems(labels, checked, (d, w) -> {
+                        Tidal.setAudioQuality(m, Tidal.AUDIO_QUALITIES[w]);
+                        d.dismiss();
+                        rebuild();
+                    })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
         }
 
         private void editClientId() {

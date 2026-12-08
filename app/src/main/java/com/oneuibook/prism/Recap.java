@@ -91,10 +91,12 @@ final class Recap {
     private static boolean matchesSource(Entry e, String source) {
         if (source == null || source.isEmpty() || "all".equals(source)) return true;
         boolean isYtm = (e.uri != null && e.uri.startsWith("ytm:")) || (e.id != null && e.id.startsWith("ytm:"));
+        boolean isTidal = (e.uri != null && e.uri.startsWith("tidal:")) || (e.id != null && e.id.startsWith("tidal:"));
         boolean isSp = (e.uri != null && e.uri.startsWith("spotify:")) || (e.id != null && e.id.startsWith("sp:"));
         if ("ytm".equals(source)) return isYtm;
+        if ("tidal".equals(source)) return isTidal;
         if ("spotify".equals(source)) return isSp;
-        if ("local".equals(source)) return !isYtm && !isSp;
+        if ("local".equals(source)) return !isYtm && !isTidal && !isSp;
         return true;
     }
 
@@ -238,6 +240,11 @@ final class Recap {
     /** Computes Spotify on-device Recap summary. */
     static Summary spotifySummary(Context c, String period) {
         return summaryForSource(c, period, "spotify");
+    }
+
+    /** Computes TIDAL on-device Recap summary. */
+    static Summary tidalSummary(Context c, String period) {
+        return summaryForSource(c, period, "tidal");
     }
 
     private static boolean matchesPeriod(Entry e, String period, String curYm, String curQ, String curY) {

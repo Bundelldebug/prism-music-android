@@ -185,7 +185,7 @@
           if (!currentTrack || currentTrack.source !== 'tidal') return;
           playing = st.playing;
           posMs = st.posMs;
-          if (st.durMs > 0) durMs = st.durMs;
+          if (st.durMs > 15000 && !(st.durMs <= 35000 && durMs > 60000)) durMs = st.durMs;
           lastTickTs = performance.now();
           adShowing = false;
           syncTransportUI();

@@ -831,6 +831,8 @@
       if (window.Bridge.prefs.source === 'ytm') scheduleSourceRender();
     });
     window.Bridge.on('tidal.authChanged', function () {
+      if (window.Bridge.applyThemeAndAppearance) window.Bridge.applyThemeAndAppearance();
+      updateSourceBtnIcon();
       updateProfileBar();
       if (window.Player && window.Player.syncOverrideConfig) window.Player.syncOverrideConfig();
       refreshSourcePlaylistCache(true);

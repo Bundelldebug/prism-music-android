@@ -1,12 +1,28 @@
 package com.oneuibook.prism;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
-import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Insets;
 import android.net.Uri;
+import android.os.Build;
 import android.os.SystemClock;
+import android.text.TextUtils;
 import android.util.Base64;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -35,10 +51,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Official TIDAL Developer Platform integration (OAuth 2.1 + PKCE + OpenAPI v2 JSON:API).
- * - User registers a free app at developer.tidal.com and enters its Client ID in Settings.
- * - Tokens are encrypted via Android Keystore (SecureVault), identical to Spotify.java.
- * - Playback is powered by TIDAL's official Web Player SDK inside a hidden WebView (TidalWeb).
+ * TIDAL integration (OAuth 2.1 PKCE + OpenAPI v2 JSON:API + dual-mode hidden WebView playback).
+ * - Catalog, search, library, and personalized home recommendations use TIDAL OpenAPI v2 with a
+ *   user-supplied Client ID from developer.tidal.com; tokens are encrypted via SecureVault.
+ * - Full-track playback runs through the user's tidal.com Web Player session inside TidalWeb, with
+ *   the official @tidal-music/player Web SDK kept as fallback for Partner-tier keys.
  */
 final class Tidal {
     private Tidal() {}
@@ -59,6 +76,14 @@ final class Tidal {
     private static final String PREF_USER_ID = "tidal_user_id";
     private static final String PREF_USER_NAME = "tidal_user_name";
     private static final String PREF_COUNTRY = "tidal_country";
+    private static final String PREF_AUDIO_QUALITY = "tidal_audio_quality";
+    private static final String PREF_WEB_SIGNED_IN = "tidal_web_signed_in";
+    private static final String PREF_WEB_QUALITY = "tidal_web_quality";
+
+    static final int COLOR_TIDAL_MAX = 0xFFE5B84B;
+    static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+    static final String[] AUDIO_QUALITIES = { "HI_RES_LOSSLESS", "LOSSLESS", "HIGH", "LOW" };
 
     static final ExecutorService IO = Executors.newFixedThreadPool(4);
     static Context app;
@@ -132,7 +157,316 @@ final class Tidal {
         p.edit().putString(PREF_CLIENT_ID, clean).apply();
     }
 
+    static String audioQuality() {
+        SharedPreferences p = prefs();
+        String q = p == null ? "LOSSLESS" : p.getString(PREF_AUDIO_QUALITY, "LOSSLESS");
+        for (String allowed : AUDIO_QUALITIES) {
+            if (allowed.equals(q)) return allowed;
+        }
+        return "LOSSLESS";
+    }
+
+    static void setAudioQuality(Context c, String q) {
+        String clean = "LOSSLESS";
+        if (q != null) {
+            for (String allowed : AUDIO_QUALITIES) {
+                if (allowed.equals(q)) { clean = allowed; break; }
+            }
+        }
+        SharedPreferences p = c != null ? MainActivity.prefs(c) : prefs();
+        if (p != null) p.edit().putString(PREF_AUDIO_QUALITY, clean).apply();
+        TidalWeb.setAudioQuality(clean);
+    }
+
+    static String audioQualityLabel(Context c, String q) {
+        if ("HI_RES_LOSSLESS".equals(q)) return c != null ? c.getString(R.string.tidal_quality_max) : "Max (Hi-Res FLAC)";
+        if ("HIGH".equals(q)) return c != null ? c.getString(R.string.tidal_quality_high) : "Normal (AAC 320 kbps)";
+        if ("LOW".equals(q)) return c != null ? c.getString(R.string.tidal_quality_low) : "Low (AAC 96 kbps)";
+        return c != null ? c.getString(R.string.tidal_quality_lossless) : "High (FLAC 16-bit)";
+    }
+
+    static String audioQualityShortLabel(String q) {
+        if ("HI_RES_LOSSLESS".equals(q) || "HI_RES".equals(q)) return "Max";
+        if ("LOSSLESS".equals(q)) return "High";
+        if ("HIGH".equals(q)) return "Normal";
+        if ("LOW".equals(q)) return "Low";
+        return "";
+    }
+
+    static String detectedWebQuality() {
+        SharedPreferences p = prefs();
+        return p == null ? "" : p.getString(PREF_WEB_QUALITY, "");
+    }
+
+    static void setDetectedWebQuality(Context c, String q) {
+        if (q == null || q.isEmpty()) return;
+        String norm = q.trim().toUpperCase(Locale.US);
+        if ("HI_RES".equals(norm)) norm = "HI_RES_LOSSLESS";
+        if (!"HI_RES_LOSSLESS".equals(norm) && !"LOSSLESS".equals(norm)
+                && !"HIGH".equals(norm) && !"LOW".equals(norm)) return;
+        SharedPreferences p = c != null ? MainActivity.prefs(c) : prefs();
+        if (p != null) p.edit().putString(PREF_WEB_QUALITY, norm).apply();
+    }
+
+    static boolean isMaxQuality() {
+        if (webSignedIn()) {
+            String wq = detectedWebQuality();
+            if (!wq.isEmpty()) return "HI_RES_LOSSLESS".equals(wq) || "HI_RES".equals(wq);
+        }
+        return "HI_RES_LOSSLESS".equals(audioQuality());
+    }
+
+    static int brandColor() {
+        return isMaxQuality() ? COLOR_TIDAL_MAX : UnifiedPlaylist.COLOR_TIDAL;
+    }
+
     static boolean configured() { return clientId().length() >= 4; }
+
+    static boolean webSignedIn() {
+        SharedPreferences p = prefs();
+        return p != null && p.getBoolean(PREF_WEB_SIGNED_IN, false);
+    }
+
+    static void setWebSignedIn(Context c, boolean on) {
+        SharedPreferences p = c != null ? MainActivity.prefs(c) : prefs();
+        if (p != null) p.edit().putBoolean(PREF_WEB_SIGNED_IN, on).apply();
+        TidalWeb.stop();
+    }
+
+    static void signOutWeb(Context c) {
+        setWebSignedIn(c, false);
+        SharedPreferences p = c != null ? MainActivity.prefs(c) : prefs();
+        if (p != null) p.edit().remove(PREF_WEB_QUALITY).apply();
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.setCookie("https://tidal.com", "sessionId=; Max-Age=0; Path=/");
+            cm.setCookie("https://listen.tidal.com", "sessionId=; Max-Age=0; Path=/");
+            cm.flush();
+        } catch (Throwable ignored) {}
+    }
+
+    private static final String DETECT_WEB_QUALITY_JS = "(function(){\n"
+            + "try {\n"
+            + "  const norm = (s) => {\n"
+            + "    const u = String(s || '').toUpperCase();\n"
+            + "    if (u.includes('HI_RES') || u.includes('HIRES') || u.includes('24-BIT') || u.includes('MAX')) return 'HI_RES_LOSSLESS';\n"
+            + "    if (u.includes('LOSSLESS') || u.includes('16-BIT') || u.includes('FLAC')) return 'LOSSLESS';\n"
+            + "    if (u.includes('LOW') || u.includes('96')) return 'LOW';\n"
+            + "    if (u.includes('HIGH') || u.includes('320')) return 'HIGH';\n"
+            + "    return '';\n"
+            + "  };\n"
+            + "  try {\n"
+            + "    const els = document.body ? document.body.querySelectorAll('*') : [];\n"
+            + "    for (let i = 0; i < els.length && i < 400; i++) {\n"
+            + "      const fk = Object.keys(els[i]).find(k => k.startsWith('__reactFiber'));\n"
+            + "      if (!fk) continue;\n"
+            + "      let f = els[i][fk];\n"
+            + "      while (f) {\n"
+            + "        const st = f.memoizedProps && f.memoizedProps.store;\n"
+            + "        if (st && typeof st.getState === 'function') {\n"
+            + "          const s = st.getState();\n"
+            + "          const cand = JSON.stringify(s.settings || s.userSettings || s.playbackControls || '');\n"
+            + "          if (/HI_RES_LOSSLESS|HI_RES/i.test(cand)) return 'HI_RES_LOSSLESS';\n"
+            + "          if (/\"LOSSLESS\"/i.test(cand)) return 'LOSSLESS';\n"
+            + "          if (/\"HIGH\"/i.test(cand)) return 'HIGH';\n"
+            + "          if (/\"LOW\"/i.test(cand)) return 'LOW';\n"
+            + "          break;\n"
+            + "        }\n"
+            + "        f = f.return;\n"
+            + "      }\n"
+            + "    }\n"
+            + "  } catch(_) {}\n"
+            + "  const checked = document.querySelectorAll('input[type=\"radio\"]:checked, [role=\"radio\"][aria-checked=\"true\"], button[aria-pressed=\"true\"], [data-test*=\"quality\"][aria-checked=\"true\"]');\n"
+            + "  for (let i = 0; i < checked.length; i++) {\n"
+            + "    const el = checked[i];\n"
+            + "    const box = el.closest('label, [role=\"radio\"], li, div') || el;\n"
+            + "    const txt = (el.value || '') + ' ' + (box.innerText || '') + ' ' + (el.getAttribute('data-test') || '');\n"
+            + "    const q = norm(txt);\n"
+            + "    if (q) return q;\n"
+            + "  }\n"
+            + "  for (let i = 0; i < localStorage.length; i++) {\n"
+            + "    const k = localStorage.key(i) || '';\n"
+            + "    if (!/qual|audio|stream/i.test(k)) continue;\n"
+            + "    const v = localStorage.getItem(k) || '';\n"
+            + "    if (/HI_RES_LOSSLESS|HI_RES/i.test(v)) return 'HI_RES_LOSSLESS';\n"
+            + "    if (/LOSSLESS/i.test(v)) return 'LOSSLESS';\n"
+            + "    if (/HIGH/i.test(v)) return 'HIGH';\n"
+            + "    if (/LOW/i.test(v)) return 'LOW';\n"
+            + "  }\n"
+            + "} catch(_) {}\n"
+            + "return '';\n"
+            + "})()";
+
+    /** Opens a full-screen keyboard-safe in-app WebView for tidal.com sign-in, settings, dashboard, or OAuth PKCE. */
+    static void showWebSignInDialog(Activity a, Runnable onDone) {
+        showInAppBrowser(a, "https://tidal.com/", R.string.tidal_web_player, R.string.tidal_web_done,
+                true, false, null, onDone);
+    }
+
+    static void showWebSettingsDialog(Activity a, Runnable onDone) {
+        showInAppBrowser(a, "https://tidal.com/settings", R.string.tidal_audio_quality, R.string.save,
+                false, true, null, onDone);
+    }
+
+    static void showDeveloperDashboardDialog(Activity a) {
+        showInAppBrowser(a, "https://developer.tidal.com/dashboard", R.string.open_tidal_dashboard, 0,
+                false, false, null, null);
+    }
+
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private static void showInAppBrowser(Activity a, String startUrl, int titleRes, int positiveRes,
+                                         boolean autoCloseWebLogin, boolean inspectQualityOnSave,
+                                         Consumer<Uri> onOAuthCallback, Runnable onDone) {
+        if (a == null) return;
+        app = a.getApplicationContext();
+        Dialog dlg = new Dialog(a,
+                Ui.dark ? android.R.style.Theme_DeviceDefault_NoActionBar : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+        LinearLayout root = new LinearLayout(a);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Ui.bg());
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
+                Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                v.setPadding(sys.left, sys.top, sys.right, Math.max(sys.bottom, ime.bottom));
+                return WindowInsets.CONSUMED;
+            } else {
+                v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                        insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+                return insets.consumeSystemWindowInsets();
+            }
+        });
+
+        LinearLayout bar = new LinearLayout(a);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(Ui.dp(12), Ui.dp(8), Ui.dp(12), Ui.dp(8));
+
+        TextView closeBtn = new TextView(a);
+        closeBtn.setText(R.string.cancel);
+        closeBtn.setTextSize(15f);
+        closeBtn.setTextColor(Ui.text2());
+        closeBtn.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(8));
+        closeBtn.setOnClickListener(v -> dlg.dismiss());
+        bar.addView(closeBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView titleTv = new TextView(a);
+        titleTv.setText(titleRes);
+        titleTv.setTextSize(16f);
+        titleTv.setTypeface(Ui.semibold);
+        titleTv.setTextColor(Ui.text());
+        titleTv.setSingleLine(true);
+        titleTv.setEllipsize(TextUtils.TruncateAt.END);
+        titleTv.setGravity(Gravity.CENTER);
+        bar.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final WebView wv = new WebView(a);
+        final boolean[] completed = {false};
+        final Runnable completeWebSession = () -> {
+            if (completed[0]) return;
+            completed[0] = true;
+            try { CookieManager.getInstance().flush(); } catch (Throwable ignored) {}
+            if (inspectQualityOnSave) {
+                wv.evaluateJavascript(DETECT_WEB_QUALITY_JS, raw -> {
+                    String q = raw == null ? "" : raw.replace("\"", "").trim();
+                    if (!q.isEmpty()) setDetectedWebQuality(a, q);
+                    setWebSignedIn(a, true);
+                    if (dlg.isShowing()) dlg.dismiss();
+                    if (onDone != null) a.runOnUiThread(onDone);
+                });
+            } else {
+                setWebSignedIn(a, true);
+                if (dlg.isShowing()) dlg.dismiss();
+                if (autoCloseWebLogin) Toast.makeText(a, R.string.tidal_web_connected, Toast.LENGTH_SHORT).show();
+                if (onDone != null) a.runOnUiThread(onDone);
+            }
+        };
+
+        if (positiveRes != 0) {
+            TextView okBtn = new TextView(a);
+            okBtn.setText(positiveRes);
+            okBtn.setTextSize(15f);
+            okBtn.setTypeface(Ui.semibold);
+            okBtn.setTextColor(Ui.ACCENT);
+            okBtn.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(8));
+            okBtn.setOnClickListener(v -> completeWebSession.run());
+            bar.addView(okBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else {
+            View spacer = new View(a);
+            bar.addView(spacer, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(1)));
+        }
+        root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(52)));
+
+        View sep = new View(a);
+        sep.setBackgroundColor(Ui.separator());
+        root.addView(sep, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(0.6f))));
+
+        WebSettings ws = wv.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setDatabaseEnabled(true);
+        ws.setUseWideViewPort(true);
+        ws.setLoadWithOverviewMode(true);
+        if (onOAuthCallback == null && !startUrl.contains("developer.tidal.com")) {
+            ws.setUserAgentString(DESKTOP_UA);
+        }
+        ws.setMediaPlaybackRequiresUserGesture(false);
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true);
+        root.addView(wv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        wv.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest req) {
+                Uri u = req == null ? null : req.getUrl();
+                if (u == null) return true;
+                String sch = u.getScheme();
+                if (onOAuthCallback != null && "prismmusic".equalsIgnoreCase(sch)
+                        && "tidal-callback".equalsIgnoreCase(u.getHost())) {
+                    if (!completed[0]) {
+                        completed[0] = true;
+                        try { CookieManager.getInstance().flush(); } catch (Throwable ignored) {}
+                        if (dlg.isShowing()) dlg.dismiss();
+                        onOAuthCallback.accept(u);
+                    }
+                    return true;
+                }
+                return !"https".equalsIgnoreCase(sch);
+            }
+
+            @Override public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (!autoCloseWebLogin || completed[0] || url == null) return;
+                if (url.startsWith("https://tidal.com/") || url.startsWith("https://listen.tidal.com/")) {
+                    view.evaluateJavascript(
+                            "(function(){try{return !!(document.querySelector('[data-test^=\"profile-image-button\"],[data-test^=\"header-profile-menu-button\"],#footerPlayer')&&!document.querySelector('a[href*=\"login.tidal.com\"]'));}catch(e){return false;}})()",
+                            val -> {
+                                if ("true".equals(val)) completeWebSession.run();
+                            });
+                }
+            }
+        });
+        wv.setFocusable(true);
+        wv.setFocusableInTouchMode(true);
+        wv.setOnTouchListener((v, ev) -> {
+            if (!v.hasFocus()) v.requestFocus();
+            return false;
+        });
+
+        dlg.setContentView(root);
+        dlg.setOnDismissListener(d -> {
+            try { wv.destroy(); } catch (Throwable ignored) {}
+        });
+        Window dw = dlg.getWindow();
+        if (dw != null) {
+            dw.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            dw.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            dw.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+        }
+        dlg.show();
+        wv.loadUrl(startUrl);
+    }
 
     static boolean loggedIn() {
         SharedPreferences p = prefs();
@@ -181,6 +515,10 @@ final class Tidal {
     }
 
     static void login(Activity a) {
+        login(a, null);
+    }
+
+    static void login(Activity a, Runnable onDone) {
         if (a == null || !configured()) return;
         SharedPreferences p = MainActivity.prefs(a);
         prefs = p;
@@ -189,9 +527,16 @@ final class Tidal {
         SecureVault.put(p, PREF_PKCE_VER, verifier);
         p.edit().putString(PREF_PKCE_STATE, state).apply();
         String url = buildAuthorizeUrl(clientId(), state, verifier);
-        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        a.startActivity(i);
+        showInAppBrowser(a, url, R.string.connect_tidal, 0, false, false, callbackUri -> {
+            handleRedirect(callbackUri, () -> {
+                Toast.makeText(a, a.getString(R.string.connected_as, accountLabel(a)), Toast.LENGTH_SHORT).show();
+                if (a instanceof MainActivity) {
+                    ((MainActivity) a).syncOverride();
+                    ((MainActivity) a).reloadAll();
+                }
+                if (onDone != null) onDone.run();
+            }, err -> Toast.makeText(a, a.getString(R.string.login_failed, err), Toast.LENGTH_LONG).show());
+        }, null);
     }
 
     static void logout() {
@@ -201,7 +546,8 @@ final class Tidal {
             SecureVault.remove(p, PREF_REFRESH);
             SecureVault.remove(p, PREF_PKCE_VER);
             p.edit().remove(PREF_EXPIRES).remove(PREF_PKCE_STATE)
-                    .remove(PREF_USER_ID).remove(PREF_USER_NAME).remove(PREF_COUNTRY).apply();
+                    .remove(PREF_USER_ID).remove(PREF_USER_NAME).remove(PREF_COUNTRY)
+                    .remove(PREF_WEB_SIGNED_IN).apply();
         }
         userId = "";
         userName = "";
@@ -543,6 +889,17 @@ final class Tidal {
             art = resolveArtwork(al, inc, 640);
             artSm = resolveArtwork(al, inc, 160);
         }
+        if (albumId.isEmpty()) {
+            JSONObject rels = tr.optJSONObject("relationships");
+            JSONObject alRel = rels == null ? null : rels.optJSONObject("albums");
+            Object d = alRel == null ? null : alRel.opt("data");
+            if (d instanceof JSONObject) {
+                albumId = ((JSONObject) d).optString("id", "");
+            } else if (d instanceof JSONArray && ((JSONArray) d).length() > 0) {
+                JSONObject first = ((JSONArray) d).optJSONObject(0);
+                if (first != null) albumId = first.optString("id", "");
+            }
+        }
         if (art.isEmpty()) {
             art = resolveArtwork(tr, inc, 640);
             artSm = resolveArtwork(tr, inc, 160);
@@ -643,6 +1000,10 @@ final class Tidal {
         if (res == null) return b;
         Map<String, JSONObject> inc = indexIncluded(res);
         JSONObject data = res.optJSONObject("data");
+        if (data == null) {
+            JSONArray arr = res.optJSONArray("data");
+            if (arr != null && arr.length() > 0) data = arr.optJSONObject(0);
+        }
         if (data != null) {
             for (JSONObject tr : relatedResources(data, "tracks", inc)) {
                 Widgets.Item it = parseTrackItem(tr, inc);
@@ -670,7 +1031,28 @@ final class Tidal {
                 else if ("playlists".equals(t)) b.topResult = parsePlaylistItem(h, inc);
             }
         }
+        if (b.tracks.isEmpty() && b.albums.isEmpty() && b.artists.isEmpty() && b.playlists.isEmpty()) {
+            JSONArray included = res.optJSONArray("included");
+            if (included != null) {
+                for (int i = 0; i < included.length(); i++) {
+                    JSONObject obj = included.optJSONObject(i);
+                    if (obj == null) continue;
+                    String t = obj.optString("type");
+                    if ("tracks".equals(t)) { Widgets.Item it = parseTrackItem(obj, inc); if (it != null) b.tracks.add(it); }
+                    else if ("albums".equals(t)) { Widgets.Item it = parseAlbumItem(obj, inc); if (it != null) b.albums.add(it); }
+                    else if ("artists".equals(t)) { Widgets.Item it = parseArtistItem(obj, inc); if (it != null) b.artists.add(it); }
+                    else if ("playlists".equals(t)) { Widgets.Item it = parsePlaylistItem(obj, inc); if (it != null) b.playlists.add(it); }
+                }
+            }
+        }
         return b;
+    }
+
+    private static JSONObject searchApiSync(String query, String include) throws Exception {
+        String path = "/searchResults?filter[query]=" + encPath(query)
+                + "&countryCode=" + enc(country)
+                + "&include=" + include;
+        return apiSync("GET", path, null);
     }
 
     static void search(String query, Consumer<SearchBundle> cb) {
@@ -687,81 +1069,447 @@ final class Tidal {
         }
         IO.execute(() -> {
             SearchBundle b = new SearchBundle();
+            String q = query.trim();
             try {
-                String path = "/searchResults/" + encPath(query.trim())
-                        + "?countryCode=" + enc(country)
-                        + "&include=topHits,tracks,albums,artists,playlists";
-                JSONObject res = apiSync("GET", path, null);
+                JSONObject res;
+                try {
+                    res = searchApiSync(q, "topHits,tracks,albums,artists,playlists");
+                } catch (Throwable firstErr) {
+                    res = searchApiSync(q, "tracks,albums,artists,playlists");
+                }
                 b = parseSearchResponse(res);
                 hydrateTrackArtworkSync(b.tracks);
                 hydrateAlbumArtworkSync(b.albums);
+                hydrateArtistArtworkSync(b.artists);
+                hydratePlaylistArtworkSync(b.playlists);
+                if (b.topResult != null && (b.topResult.image == null || b.topResult.image.isEmpty())) {
+                    List<Widgets.Item> pool = "tidal_track".equals(b.topResult.type) ? b.tracks
+                            : "tidal_album".equals(b.topResult.type) ? b.albums
+                            : "tidal_artist".equals(b.topResult.type) ? b.artists
+                            : "tidal_playlist".equals(b.topResult.type) ? b.playlists : null;
+                    boolean matched = false;
+                    if (pool != null) {
+                        for (Widgets.Item cand : pool) {
+                            if (cand != null && b.topResult.id != null && b.topResult.id.equals(cand.id)) {
+                                b.topResult = cand;
+                                matched = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!matched) {
+                        List<Widgets.Item> one = new ArrayList<>();
+                        one.add(b.topResult);
+                        if ("tidal_track".equals(b.topResult.type)) hydrateTrackArtworkSync(one);
+                        else if ("tidal_album".equals(b.topResult.type)) hydrateAlbumArtworkSync(one);
+                        else if ("tidal_artist".equals(b.topResult.type)) hydrateArtistArtworkSync(one);
+                        else if ("tidal_playlist".equals(b.topResult.type)) hydratePlaylistArtworkSync(one);
+                        b.topResult = one.get(0);
+                    }
+                }
             } catch (Throwable ignored) {}
             final SearchBundle out = b;
             Spotify.MAIN.post(() -> cb.accept(out));
         });
     }
 
+    private static String buildFilterIds(List<String> ids, int off, int end) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = off; i < end; i++) {
+            if (i > off) sb.append('&');
+            sb.append("filter[id]=").append(enc(ids.get(i)));
+        }
+        return sb.toString();
+    }
+
     private static void hydrateTrackArtworkSync(List<Widgets.Item> tracks) {
         if (tracks == null || tracks.isEmpty()) return;
-        StringBuilder ids = new StringBuilder();
-        int count = 0;
+        // Pass 1: resolve missing artist/albumId via /tracks?filter[id]=...&include=artists,albums
+        List<String> missingTrackIds = new ArrayList<>();
         for (Widgets.Item it : tracks) {
-            if (it == null || (it.image != null && !it.image.isEmpty() && !"TIDAL".equals(it.subtitle))) continue;
+            if (it == null) continue;
+            boolean hasArt = it.image != null && !it.image.isEmpty();
+            boolean hasAlbum = it.track != null && it.track.albumUri != null && it.track.albumUri.startsWith("tidal:album:");
+            boolean hasArtist = it.subtitle != null && !it.subtitle.isEmpty() && !"TIDAL".equals(it.subtitle);
+            if (hasArt && hasArtist) continue;
+            if (hasAlbum && hasArtist) continue;
             String raw = trackIdOf(it.uri != null ? it.uri : it.id);
-            if (raw.isEmpty()) continue;
-            if (count > 0) ids.append(',');
-            ids.append(raw);
-            if (++count >= 20) break;
+            if (!raw.isEmpty() && !missingTrackIds.contains(raw)) missingTrackIds.add(raw);
+            if (missingTrackIds.size() >= 60) break;
         }
-        if (count == 0) return;
-        try {
-            JSONObject res = apiSync("GET", "/tracks?countryCode=" + enc(country)
-                    + "&filter[id]=" + enc(ids.toString()) + "&include=artists,albums,albums.coverArt", null);
-            Map<String, JSONObject> inc = indexIncluded(res);
-            JSONArray data = res.optJSONArray("data");
-            if (data == null) return;
-            Map<String, Widgets.Item> hydrated = new HashMap<>();
-            for (int i = 0; i < data.length(); i++) {
-                Widgets.Item hi = parseTrackItem(data.optJSONObject(i), inc);
-                if (hi != null) hydrated.put(hi.id, hi);
+        for (int off = 0; off < missingTrackIds.size(); off += 20) {
+            int end = Math.min(missingTrackIds.size(), off + 20);
+            try {
+                JSONObject res = apiSync("GET", "/tracks?countryCode=" + enc(country)
+                        + "&" + buildFilterIds(missingTrackIds, off, end) + "&include=artists,albums", null);
+                Map<String, JSONObject> inc = indexIncluded(res);
+                JSONArray data = res.optJSONArray("data");
+                if (data == null) continue;
+                Map<String, Widgets.Item> hydrated = new HashMap<>();
+                for (int i = 0; i < data.length(); i++) {
+                    Widgets.Item hi = parseTrackItem(data.optJSONObject(i), inc);
+                    if (hi != null) hydrated.put(hi.id, hi);
+                }
+                for (int i = 0; i < tracks.size(); i++) {
+                    Widgets.Item orig = tracks.get(i);
+                    Widgets.Item hi = orig == null ? null : hydrated.get(orig.id);
+                    if (hi != null) tracks.set(i, hi);
+                }
+            } catch (Throwable ignored) {}
+        }
+        // Pass 2: batch-fetch /albums?filter[id]=...&include=coverArt for all tracks still missing cover art
+        List<String> missingAlbumIds = new ArrayList<>();
+        for (Widgets.Item it : tracks) {
+            if (it == null || (it.image != null && !it.image.isEmpty())) continue;
+            if (it.track == null || it.track.albumUri == null || !it.track.albumUri.startsWith("tidal:album:")) continue;
+            String alId = it.track.albumUri.substring("tidal:album:".length());
+            if (!alId.isEmpty() && !missingAlbumIds.contains(alId)) missingAlbumIds.add(alId);
+            if (missingAlbumIds.size() >= 60) break;
+        }
+        if (missingAlbumIds.isEmpty()) return;
+        Map<String, String> albumArt = new HashMap<>();
+        Map<String, String> albumArtSm = new HashMap<>();
+        for (int off = 0; off < missingAlbumIds.size(); off += 20) {
+            int end = Math.min(missingAlbumIds.size(), off + 20);
+            try {
+                JSONObject res = apiSync("GET", "/albums?countryCode=" + enc(country)
+                        + "&" + buildFilterIds(missingAlbumIds, off, end) + "&include=coverArt", null);
+                Map<String, JSONObject> inc = indexIncluded(res);
+                JSONArray data = res.optJSONArray("data");
+                if (data == null) continue;
+                for (int i = 0; i < data.length(); i++) {
+                    JSONObject al = data.optJSONObject(i);
+                    if (al == null) continue;
+                    String id = al.optString("id", "");
+                    if (id.isEmpty()) continue;
+                    String big = resolveArtwork(al, inc, 640);
+                    String sm = resolveArtwork(al, inc, 160);
+                    if (!big.isEmpty()) albumArt.put(id, big);
+                    if (!sm.isEmpty()) albumArtSm.put(id, sm);
+                }
+            } catch (Throwable ignored) {}
+        }
+        if (albumArt.isEmpty()) return;
+        for (Widgets.Item it : tracks) {
+            if (it == null || it.track == null || it.track.albumUri == null) continue;
+            if (it.image != null && !it.image.isEmpty()) continue;
+            if (!it.track.albumUri.startsWith("tidal:album:")) continue;
+            String alId = it.track.albumUri.substring("tidal:album:".length());
+            String big = albumArt.get(alId);
+            if (big != null && !big.isEmpty()) {
+                String sm = albumArtSm.get(alId);
+                it.image = big;
+                it.track.art = big;
+                it.track.artSmall = (sm != null && !sm.isEmpty()) ? sm : big;
             }
-            for (int i = 0; i < tracks.size(); i++) {
-                Widgets.Item orig = tracks.get(i);
-                Widgets.Item hi = orig == null ? null : hydrated.get(orig.id);
-                if (hi != null) tracks.set(i, hi);
-            }
-        } catch (Throwable ignored) {}
+        }
     }
 
     private static void hydrateAlbumArtworkSync(List<Widgets.Item> albums) {
         if (albums == null || albums.isEmpty()) return;
-        StringBuilder ids = new StringBuilder();
-        int count = 0;
+        List<String> missingIds = new ArrayList<>();
         for (Widgets.Item it : albums) {
             if (it == null || (it.image != null && !it.image.isEmpty())) continue;
-            if (it.id == null || it.id.isEmpty()) continue;
-            if (count > 0) ids.append(',');
-            ids.append(it.id);
-            if (++count >= 20) break;
+            if (it.id == null || it.id.isEmpty() || missingIds.contains(it.id)) continue;
+            missingIds.add(it.id);
+            if (missingIds.size() >= 40) break;
         }
-        if (count == 0) return;
+        for (int off = 0; off < missingIds.size(); off += 20) {
+            int end = Math.min(missingIds.size(), off + 20);
+            try {
+                JSONObject res = apiSync("GET", "/albums?countryCode=" + enc(country)
+                        + "&" + buildFilterIds(missingIds, off, end) + "&include=artists,coverArt", null);
+                Map<String, JSONObject> inc = indexIncluded(res);
+                JSONArray data = res.optJSONArray("data");
+                if (data == null) continue;
+                Map<String, Widgets.Item> hydrated = new HashMap<>();
+                for (int i = 0; i < data.length(); i++) {
+                    Widgets.Item hi = parseAlbumItem(data.optJSONObject(i), inc);
+                    if (hi != null) hydrated.put(hi.id, hi);
+                }
+                for (int i = 0; i < albums.size(); i++) {
+                    Widgets.Item orig = albums.get(i);
+                    Widgets.Item hi = orig == null ? null : hydrated.get(orig.id);
+                    if (hi != null) albums.set(i, hi);
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void hydrateArtistArtworkSync(List<Widgets.Item> artists) {
+        if (artists == null || artists.isEmpty()) return;
+        List<String> missingIds = new ArrayList<>();
+        for (Widgets.Item it : artists) {
+            if (it == null || (it.image != null && !it.image.isEmpty())) continue;
+            if (it.id == null || it.id.isEmpty() || missingIds.contains(it.id)) continue;
+            missingIds.add(it.id);
+            if (missingIds.size() >= 40) break;
+        }
+        for (int off = 0; off < missingIds.size(); off += 20) {
+            int end = Math.min(missingIds.size(), off + 20);
+            try {
+                JSONObject res = apiSync("GET", "/artists?countryCode=" + enc(country)
+                        + "&" + buildFilterIds(missingIds, off, end) + "&include=profileArt", null);
+                Map<String, JSONObject> inc = indexIncluded(res);
+                JSONArray data = res.optJSONArray("data");
+                if (data == null) continue;
+                Map<String, Widgets.Item> hydrated = new HashMap<>();
+                for (int i = 0; i < data.length(); i++) {
+                    Widgets.Item hi = parseArtistItem(data.optJSONObject(i), inc);
+                    if (hi != null) hydrated.put(hi.id, hi);
+                }
+                for (int i = 0; i < artists.size(); i++) {
+                    Widgets.Item orig = artists.get(i);
+                    Widgets.Item hi = orig == null ? null : hydrated.get(orig.id);
+                    if (hi != null) artists.set(i, hi);
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    /** Resolves an alternate playable track ID when TIDAL marks a catalog track as replaced. */
+    static String resolveReplacementSync(String trackId) {
+        if (trackId == null || trackId.isEmpty() || !loggedIn()) return "";
         try {
-            JSONObject res = apiSync("GET", "/albums?countryCode=" + enc(country)
-                    + "&filter[id]=" + enc(ids.toString()) + "&include=artists,coverArt", null);
-            Map<String, JSONObject> inc = indexIncluded(res);
-            JSONArray data = res.optJSONArray("data");
-            if (data == null) return;
-            Map<String, Widgets.Item> hydrated = new HashMap<>();
-            for (int i = 0; i < data.length(); i++) {
-                Widgets.Item hi = parseAlbumItem(data.optJSONObject(i), inc);
-                if (hi != null) hydrated.put(hi.id, hi);
+            JSONObject res = apiSync("GET", "/tracks/" + encPath(trackId)
+                    + "?countryCode=" + enc(country) + "&include=replacement", null);
+            JSONObject data = res.optJSONObject("data");
+            if (data == null) return "";
+            JSONObject rels = data.optJSONObject("relationships");
+            JSONObject repRel = rels == null ? null : rels.optJSONObject("replacement");
+            Object d = repRel == null ? null : repRel.opt("data");
+            if (d instanceof JSONObject) return ((JSONObject) d).optString("id", "");
+            if (d instanceof JSONArray && ((JSONArray) d).length() > 0) {
+                JSONObject first = ((JSONArray) d).optJSONObject(0);
+                return first == null ? "" : first.optString("id", "");
             }
-            for (int i = 0; i < albums.size(); i++) {
-                Widgets.Item orig = albums.get(i);
-                Widgets.Item hi = orig == null ? null : hydrated.get(orig.id);
-                if (hi != null) albums.set(i, hi);
+            return "";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static void hydratePlaylistArtworkSync(List<Widgets.Item> playlists) {
+        if (playlists == null || playlists.isEmpty()) return;
+        List<String> missingIds = new ArrayList<>();
+        for (Widgets.Item it : playlists) {
+            if (it == null || (it.image != null && !it.image.isEmpty())) continue;
+            if (it.id == null || it.id.isEmpty() || missingIds.contains(it.id)) continue;
+            missingIds.add(it.id);
+            if (missingIds.size() >= 40) break;
+        }
+        for (int off = 0; off < missingIds.size(); off += 20) {
+            int end = Math.min(missingIds.size(), off + 20);
+            try {
+                JSONObject res = apiSync("GET", "/playlists?countryCode=" + enc(country)
+                        + "&" + buildFilterIds(missingIds, off, end) + "&include=coverArt", null);
+                Map<String, JSONObject> inc = indexIncluded(res);
+                JSONArray data = res.optJSONArray("data");
+                if (data == null) continue;
+                Map<String, Widgets.Item> hydrated = new HashMap<>();
+                for (int i = 0; i < data.length(); i++) {
+                    Widgets.Item hi = parsePlaylistItem(data.optJSONObject(i), inc);
+                    if (hi != null) hydrated.put(hi.id, hi);
+                }
+                for (int i = 0; i < playlists.size(); i++) {
+                    Widgets.Item orig = playlists.get(i);
+                    Widgets.Item hi = orig == null ? null : hydrated.get(orig.id);
+                    if (hi != null) playlists.set(i, hi);
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private static List<Widgets.Item> fetchUserMixPlaylistsSync(String endpoint) {
+        List<Widgets.Item> out = new ArrayList<>();
+        String[] paths = { endpoint + "?include=items,items.coverArt", endpoint + "?include=items" };
+        for (String path : paths) {
+            try {
+                JSONObject res = apiSync("GET", path, null);
+                Map<String, JSONObject> inc = indexIncluded(res);
+                JSONObject data = res.optJSONObject("data");
+                JSONObject rels = data == null ? null : data.optJSONObject("relationships");
+                JSONObject itemsRel = rels == null ? null : rels.optJSONObject("items");
+                JSONArray refs = itemsRel == null ? null : itemsRel.optJSONArray("data");
+                if (refs != null) {
+                    for (int i = 0; i < refs.length(); i++) {
+                        JSONObject ref = refs.optJSONObject(i);
+                        if (ref == null) continue;
+                        String id = ref.optString("id", "");
+                        if (id.isEmpty()) continue;
+                        JSONObject obj = inc.get(ref.optString("type") + ":" + id);
+                        Widgets.Item it = parsePlaylistItem(obj, inc);
+                        if (it != null) out.add(it);
+                        else {
+                            Widgets.Item stub = new Widgets.Item();
+                            stub.type = "tidal_playlist";
+                            stub.id = id;
+                            stub.uri = "tidal:playlist:" + id;
+                            stub.title = "TIDAL Mix";
+                            out.add(stub);
+                        }
+                    }
+                }
+                if (!out.isEmpty()) break;
+            } catch (Throwable ignored) {}
+        }
+        hydratePlaylistArtworkSync(out);
+        return out;
+    }
+
+    private static List<Widgets.Item> fetchPlaylistTracksSync(String playlistId, int limit) {
+        List<Widgets.Item> tracks = new ArrayList<>();
+        if (playlistId == null || playlistId.isEmpty()) return tracks;
+        try {
+            JSONObject res = apiSync("GET", "/playlists/" + encPath(playlistId)
+                    + "?countryCode=" + enc(country) + "&include=items", null);
+            Map<String, JSONObject> inc = indexIncluded(res);
+            JSONObject data = res.optJSONObject("data");
+            if (data != null) {
+                for (JSONObject tr : relatedResources(data, "items", inc)) {
+                    Widgets.Item ti = parseTrackItem(tr, inc);
+                    if (ti != null) {
+                        tracks.add(ti);
+                        if (tracks.size() >= limit) break;
+                    }
+                }
             }
         } catch (Throwable ignored) {}
+        if (tracks.isEmpty()) {
+            try {
+                JSONObject res = apiSync("GET", "/playlists/" + encPath(playlistId)
+                        + "/relationships/items?countryCode=" + enc(country) + "&include=items", null);
+                Map<String, JSONObject> inc = indexIncluded(res);
+                JSONArray refs = res.optJSONArray("data");
+                if (refs != null) {
+                    for (int i = 0; i < refs.length() && tracks.size() < limit; i++) {
+                        JSONObject ref = refs.optJSONObject(i);
+                        JSONObject tr = ref == null ? null : inc.get(ref.optString("type") + ":" + ref.optString("id"));
+                        Widgets.Item ti = parseTrackItem(tr, inc);
+                        if (ti != null) tracks.add(ti);
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        hydrateTrackArtworkSync(tracks);
+        return tracks;
+    }
+
+    private static List<Widgets.Item> fetchRecommendedNewTracksSync(List<Widgets.Item> favTracks) {
+        List<Widgets.Item> out = new ArrayList<>();
+        // 1) Official TIDAL Recommended New Tracks (userNewReleaseMixes/me -> playlist tracks)
+        List<Widgets.Item> newRelMixes = fetchUserMixPlaylistsSync("/userNewReleaseMixes/me");
+        for (int i = 0; i < newRelMixes.size() && i < 2 && out.size() < 24; i++) {
+            for (Widgets.Item ti : fetchPlaylistTracksSync(newRelMixes.get(i).id, 24 - out.size())) {
+                out.add(ti);
+            }
+        }
+        // 2) Fallback: Discovery Mix tracks
+        if (out.isEmpty()) {
+            List<Widgets.Item> discMixes = fetchUserMixPlaylistsSync("/userDiscoveryMixes/me");
+            if (!discMixes.isEmpty()) out.addAll(fetchPlaylistTracksSync(discMixes.get(0).id, 24));
+        }
+        // 3) Fallback: similar tracks from user's favorite tracks
+        if (out.isEmpty() && favTracks != null) {
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (int s = 0; s < favTracks.size() && s < 2 && out.size() < 20; s++) {
+                String tid = trackIdOf(favTracks.get(s).uri != null ? favTracks.get(s).uri : favTracks.get(s).id);
+                if (tid.isEmpty()) continue;
+                try {
+                    JSONObject res = apiSync("GET", "/tracks/" + encPath(tid)
+                            + "/relationships/similarTracks?countryCode=" + enc(country) + "&include=similarTracks", null);
+                    Map<String, JSONObject> inc = indexIncluded(res);
+                    JSONArray refs = res.optJSONArray("data");
+                    if (refs != null) {
+                        for (int i = 0; i < refs.length() && out.size() < 20; i++) {
+                            JSONObject ref = refs.optJSONObject(i);
+                            JSONObject tr = ref == null ? null : inc.get(ref.optString("type") + ":" + ref.optString("id"));
+                            Widgets.Item ti = parseTrackItem(tr, inc);
+                            if (ti != null && seen.add(ti.id)) out.add(ti);
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+            hydrateTrackArtworkSync(out);
+        }
+        return out;
+    }
+
+    private static List<Widgets.Item> fetchAlbumsYoullLoveSync(List<Widgets.Item> favAlbums, List<Widgets.Item> seedTracks) {
+        List<Widgets.Item> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        List<String> seeds = new ArrayList<>();
+        if (favAlbums != null) {
+            for (Widgets.Item al : favAlbums) {
+                if (al == null || al.id == null || al.id.isEmpty()) continue;
+                seen.add(al.id);
+                if (seeds.size() < 3) seeds.add(al.id);
+            }
+        }
+        if (seeds.size() < 3 && seedTracks != null) {
+            for (Widgets.Item tr : seedTracks) {
+                if (tr == null || tr.track == null || tr.track.albumUri == null) continue;
+                if (!tr.track.albumUri.startsWith("tidal:album:")) continue;
+                String alId = tr.track.albumUri.substring("tidal:album:".length());
+                if (!alId.isEmpty() && !seeds.contains(alId)) {
+                    seeds.add(alId);
+                    if (seeds.size() >= 3) break;
+                }
+            }
+        }
+        for (String seedId : seeds) {
+            if (out.size() >= 16) break;
+            try {
+                JSONObject res = apiSync("GET", "/albums/" + encPath(seedId)
+                        + "/relationships/similarAlbums?countryCode=" + enc(country) + "&include=similarAlbums", null);
+                Map<String, JSONObject> inc = indexIncluded(res);
+                JSONArray refs = res.optJSONArray("data");
+                if (refs != null) {
+                    for (int i = 0; i < refs.length() && out.size() < 16; i++) {
+                        JSONObject ref = refs.optJSONObject(i);
+                        JSONObject alObj = ref == null ? null : inc.get(ref.optString("type") + ":" + ref.optString("id"));
+                        Widgets.Item ai = parseAlbumItem(alObj, inc);
+                        if (ai != null && seen.add(ai.id)) out.add(ai);
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        hydrateAlbumArtworkSync(out);
+        return out;
+    }
+
+    private static List<Widgets.Item> fetchPlaylistsYoullLoveSync(List<Widgets.Item> myPls, List<Widgets.Item> favArtists) {
+        List<Widgets.Item> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        if (myPls != null) {
+            for (Widgets.Item p : myPls) if (p != null && p.id != null) seen.add(p.id);
+        }
+        // 1) Personalized TIDAL Daily Mixes & Discovery Mixes
+        for (Widgets.Item p : fetchUserMixPlaylistsSync("/userDailyMixes/me")) {
+            if (p != null && seen.add(p.id)) out.add(p);
+        }
+        for (Widgets.Item p : fetchUserMixPlaylistsSync("/userDiscoveryMixes/me")) {
+            if (p != null && seen.add(p.id)) out.add(p);
+        }
+        // 2) User / community playlists matching user's favorite artists
+        if (favArtists != null) {
+            for (int a = 0; a < favArtists.size() && a < 2 && out.size() < 16; a++) {
+                String name = favArtists.get(a) == null ? "" : favArtists.get(a).title;
+                if (name == null || name.trim().isEmpty()) continue;
+                try {
+                    JSONObject res = searchApiSync(name.trim(), "playlists");
+                    SearchBundle sb = parseSearchResponse(res);
+                    for (Widgets.Item pl : sb.playlists) {
+                        if (pl != null && seen.add(pl.id)) {
+                            out.add(pl);
+                            if (out.size() >= 16) break;
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
+        hydratePlaylistArtworkSync(out);
+        return out;
     }
 
     static void fetchHome(Consumer<Map<String, List<Widgets.Item>>> cb) {
@@ -782,22 +1530,32 @@ final class Tidal {
             String uid = userId();
             if (!uid.isEmpty()) {
                 List<Widgets.Item> favTracks = fetchCollectionSync(uid, "tracks");
-                if (!favTracks.isEmpty()) out.put("tracks", favTracks);
                 List<Widgets.Item> favAlbums = fetchCollectionSync(uid, "albums");
-                if (!favAlbums.isEmpty()) out.put("albums", favAlbums);
                 List<Widgets.Item> myPls = fetchUserPlaylistsSync(uid);
-                if (!myPls.isEmpty()) out.put("playlists", myPls);
                 List<Widgets.Item> favArtists = fetchCollectionSync(uid, "artists");
+
+                List<Widgets.Item> recTracks = fetchRecommendedNewTracksSync(favTracks);
+                List<Widgets.Item> homeTracks = !recTracks.isEmpty() ? recTracks : favTracks;
+                if (!homeTracks.isEmpty()) out.put("tracks", homeTracks);
+
+                List<Widgets.Item> albumsLove = fetchAlbumsYoullLoveSync(favAlbums, !recTracks.isEmpty() ? recTracks : favTracks);
+                if (!albumsLove.isEmpty()) out.put("albums_love", albumsLove);
+
+                List<Widgets.Item> plsLove = fetchPlaylistsYoullLoveSync(myPls, favArtists);
+                if (!plsLove.isEmpty()) out.put("playlists_love", plsLove);
+
+                if (!favAlbums.isEmpty()) out.put("albums", favAlbums);
+                if (!myPls.isEmpty()) out.put("playlists", myPls);
                 if (!favArtists.isEmpty()) out.put("artists", favArtists);
             }
             if (out.isEmpty()) {
                 // Graceful fallback to popular catalog tracks/albums when user collection scopes are restricted
                 try {
-                    JSONObject res = apiSync("GET", "/searchResults/" + encPath("top hits")
-                            + "?countryCode=" + enc(country) + "&include=tracks,albums,playlists", null);
+                    JSONObject res = searchApiSync("top hits", "tracks,albums,playlists");
                     SearchBundle sb = parseSearchResponse(res);
                     hydrateTrackArtworkSync(sb.tracks);
                     hydrateAlbumArtworkSync(sb.albums);
+                    hydratePlaylistArtworkSync(sb.playlists);
                     if (!sb.tracks.isEmpty()) out.put("tracks", sb.tracks);
                     if (!sb.albums.isEmpty()) out.put("albums", sb.albums);
                     if (!sb.playlists.isEmpty()) out.put("playlists", sb.playlists);
@@ -810,22 +1568,37 @@ final class Tidal {
     static List<Widgets.Item> fetchCollectionSync(String uid, String kind) {
         List<Widgets.Item> list = new ArrayList<>();
         if (uid == null || uid.isEmpty()) return list;
-        try {
-            String incParam = "tracks".equals(kind) ? "tracks,tracks.artists,tracks.albums,tracks.albums.coverArt"
-                    : "albums".equals(kind) ? "albums,albums.artists,albums.coverArt"
-                    : "artists".equals(kind) ? "artists,artists.profileArt"
-                    : "playlists,playlists.coverArt";
-            String nextPath = "/userCollections/" + encPath(uid) + "/relationships/" + kind
-                    + "?countryCode=" + enc(country) + "&include=" + enc(incParam);
-            java.util.Set<String> seenNext = new java.util.HashSet<>();
-            for (int page = 0; page < 20 && nextPath != null && !nextPath.isEmpty() && list.size() < 1500 && seenNext.add(nextPath); page++) {
-                JSONObject res = apiSync("GET", nextPath, null);
+        // 1) Current TIDAL Open API v2 resource-specific collection endpoints (/userCollection*/me)
+        String[] candidates;
+        if ("tracks".equals(kind)) {
+            candidates = new String[] {
+                    "/userCollectionTracks/me?include=items,items.artists,items.albums,items.albums.coverArt",
+                    "/userCollectionTracks/me?include=items,items.artists,items.albums"
+            };
+        } else if ("albums".equals(kind)) {
+            candidates = new String[] {
+                    "/userCollectionAlbums/me?include=items,items.artists,items.coverArt"
+            };
+        } else if ("artists".equals(kind)) {
+            candidates = new String[] {
+                    "/userCollectionArtists/me?include=items,items.profileArt"
+            };
+        } else {
+            candidates = new String[] {
+                    "/userCollectionPlaylists/me?include=items,items.coverArt"
+            };
+        }
+        for (String path : candidates) {
+            try {
+                JSONObject res = apiSync("GET", path, null);
                 Map<String, JSONObject> inc = indexIncluded(res);
-                JSONArray data = res.optJSONArray("data");
-                int before = list.size();
-                if (data != null) {
-                    for (int i = 0; i < data.length(); i++) {
-                        JSONObject ref = data.optJSONObject(i);
+                JSONObject data = res.optJSONObject("data");
+                JSONObject rels = data == null ? null : data.optJSONObject("relationships");
+                JSONObject itemsRel = rels == null ? null : rels.optJSONObject("items");
+                JSONArray refs = itemsRel == null ? null : itemsRel.optJSONArray("data");
+                if (refs != null) {
+                    for (int i = 0; i < refs.length(); i++) {
+                        JSONObject ref = refs.optJSONObject(i);
                         if (ref == null) continue;
                         JSONObject obj = inc.get(ref.optString("type") + ":" + ref.optString("id"));
                         if (obj == null) continue;
@@ -836,12 +1609,11 @@ final class Tidal {
                         if (it != null) list.add(it);
                     }
                 }
-                if (list.size() == before) break;
-                JSONObject links = res.optJSONObject("links");
-                String nxt = links == null ? "" : links.optString("next", "");
-                nextPath = nxt.isEmpty() || "null".equals(nxt) ? null : (nxt.startsWith("http") || nxt.startsWith("/") ? nxt : ("/" + nxt));
-            }
-        } catch (Throwable ignored) {}
+                if (!list.isEmpty()) break;
+            } catch (Throwable ignored) {}
+        }
+        if ("tracks".equals(kind)) hydrateTrackArtworkSync(list);
+        else if ("albums".equals(kind)) hydrateAlbumArtworkSync(list);
         return list;
     }
 
@@ -1012,7 +1784,7 @@ final class Tidal {
                     JSONObject body = new JSONObject().put("data", new JSONArray()
                             .put(new JSONObject().put("type", "tracks").put("id", raw)));
                     apiSync(save ? "POST" : "DELETE",
-                            "/userCollections/" + encPath(uid) + "/relationships/tracks?countryCode=" + enc(country),
+                            "/userCollectionTracks/me/relationships/items?countryCode=" + enc(country),
                             body.toString());
                     ok = true;
                 }
@@ -1053,9 +1825,32 @@ final class Tidal {
         if (t == null) return;
         boolean changed = Player.track == null || !t.id.equals(Player.track.id);
         Player.track = t;
-        Player.playing = true;
+        // Wait for TidalWeb SDK PLAYING confirmation so the seekbar never advances when playback hasn't started
+        Player.playing = false;
         Player.progress = seekMs;
         Player.stamp = SystemClock.elapsedRealtime();
+        if ((t.art == null || t.art.isEmpty()) && t.albumUri != null && t.albumUri.startsWith("tidal:album:")) {
+            final String alId = t.albumUri.substring("tidal:album:".length());
+            IO.execute(() -> {
+                try {
+                    JSONObject res = apiSync("GET", "/albums/" + encPath(alId) + "?countryCode=" + enc(country) + "&include=coverArt", null);
+                    Map<String, JSONObject> inc = indexIncluded(res);
+                    String big = resolveArtwork(res.optJSONObject("data"), inc, 640);
+                    String sm = resolveArtwork(res.optJSONObject("data"), inc, 160);
+                    if (!big.isEmpty()) {
+                        t.art = big;
+                        t.artSmall = sm.isEmpty() ? big : sm;
+                        Spotify.MAIN.post(() -> {
+                            if (Player.track == t) {
+                                for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
+                                Player.notifyAll0();
+                                if (app != null) LocalMusic.PlaybackService.update(app);
+                            }
+                        });
+                    }
+                } catch (Throwable ignored) {}
+            });
+        }
         Player.hasDevice = true;
         Player.deviceName = "TIDAL";
         Player.deviceType = "Smartphone";
@@ -1073,7 +1868,9 @@ final class Tidal {
         Activity act = Player.activity;
         Context ctx = act != null ? act : app;
         android.view.ViewGroup host = (act instanceof MainActivity) ? ((MainActivity) act).root : null;
-        TidalWeb.playTrack(ctx, host, trackIdOf(t.uri != null ? t.uri : t.id), seekMs);
+        String alId = (t.albumUri != null && t.albumUri.startsWith("tidal:album:"))
+                ? t.albumUri.substring("tidal:album:".length()) : "";
+        TidalWeb.playTrack(ctx, host, trackIdOf(t.uri != null ? t.uri : t.id), alId, seekMs);
     }
 
     static void sync() {
