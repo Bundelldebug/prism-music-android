@@ -89,7 +89,7 @@ final class BleOverride {
         String ff = formFactor == null ? "" : formFactor.toLowerCase(Locale.US);
         if ("foldable".equals(ff)) ffCode = 1;
         else if ("tablet".equals(ff)) ffCode = 2;
-        else if ("pc".equals(ff)) ffCode = 3;
+        else if ("pc".equals(ff) || "googlebook".equals(ff) || "desktop".equals(ff)) ffCode = 3;
         else if ("watch".equals(ff) || "wearos".equals(ff)) ffCode = 4;
         int flags = (playing ? 1 : 0) | (wakeReq ? 2 : 0) | (gattReady ? 4 : 0) | ((ffCode & 0x7) << 3);
         out[12] = (byte) flags;

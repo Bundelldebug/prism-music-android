@@ -843,7 +843,12 @@ final class OverrideService {
         });
     }
 
+    static String localPlatform(Context c) {
+        return Ui.detectGoogleBook(c) ? "googlebook" : "android";
+    }
+
     static String detectFormFactor(Context c) {
+        if (Ui.detectGoogleBook(c)) return "pc";
         if (c != null && Settings.isFoldable(c)) return "foldable";
         String model = ((Build.MODEL == null ? "" : Build.MODEL) + " " + (Build.DEVICE == null ? "" : Build.DEVICE)).toLowerCase(Locale.US);
         if (model.contains("fold") || model.contains("flip") || model.contains("sm-f9") || model.contains("sm-f7") || model.contains("sm-w9")) {
@@ -1265,7 +1270,7 @@ final class OverrideService {
                                         .put("cmd", "hello")
                                         .put("senderId", deviceId)
                                         .put("senderName", nm)
-                                        .put("senderPlatform", "android")
+                                        .put("senderPlatform", localPlatform(appCtx))
                                         .put("ff", myFf)
                                         .put("senderPort", port)
                                         .put("src", src)
@@ -1334,7 +1339,7 @@ final class OverrideService {
                 JSONObject inner = new JSONObject()
                         .put("id", deviceId)
                         .put("name", nm)
-                        .put("plat", "android")
+                        .put("plat", localPlatform(appCtx))
                         .put("ff", detectFormFactor(appCtx))
                         .put("port", tcpPort)
                         .put("ips", ips)
@@ -1586,7 +1591,7 @@ final class OverrideService {
                     .put("nonce", hexNonce(12))
                     .put("deviceName", deviceName)
                     .put("deviceId", deviceId)
-                    .put("platform", "android");
+                    .put("platform", localPlatform(appCtx));
 
             Listener l;
             synchronized (LOCK) { l = listener; }
@@ -1793,7 +1798,7 @@ final class OverrideService {
         body.put("nonce", hexNonce(12));
         body.put("senderId", deviceId);
         body.put("senderName", deviceName);
-        body.put("senderPlatform", "android");
+        body.put("senderPlatform", localPlatform(appCtx));
         if (tcpPort > 0) body.put("senderPort", tcpPort);
 
         String env = encryptEnvelope(dk, body);
@@ -1867,7 +1872,7 @@ final class OverrideService {
                 body.put("nonce", hexNonce(12));
                 body.put("senderId", deviceId);
                 body.put("senderName", deviceName);
-                body.put("senderPlatform", "android");
+                body.put("senderPlatform", localPlatform(appCtx));
                 if (tcpPort > 0) body.put("senderPort", tcpPort);
 
                 String env = encryptEnvelope(dk, body);

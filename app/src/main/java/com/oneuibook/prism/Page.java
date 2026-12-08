@@ -140,7 +140,8 @@ abstract class Page extends FrameLayout {
     }
 
     void applyInsets() {
-        int top = Ui.statusInset + Ui.dp(largeTop() ? 64 : 60);
+        int topSafe = Math.max(Ui.statusInset, Ui.captionInset);
+        int top = Ui.desktopUi ? (topSafe + Ui.dp(62)) : (topSafe + Ui.dp(largeTop() ? 64 : 60));
         content.setPadding(0, top, main.sideInset(), main.bottomPadding());
     }
 
@@ -168,8 +169,8 @@ abstract class Page extends FrameLayout {
         c.drawRect(0, 0, getWidth(), h, scrim);
     }
 
-    /** Root pages on a wide foldable's unfolded screen: small title at the top instead of the large one. */
-    boolean compactRoot() { return !back && Dock.wideRailFor(Ui.screenW, Ui.screenH); }
+    /** Root pages on a wide foldable's unfolded screen or GoogleBook desktop UI: small title in top bar instead of large one. */
+    boolean compactRoot() { return Ui.desktopUi || (!back && Dock.wideRailFor(Ui.screenW, Ui.screenH)); }
 
     void addBigTitle() {
         // G style sub-pages (except long-title detail lists like LocalListPage) show their title cleanly in the top bar

@@ -185,7 +185,7 @@
           if (!currentTrack || currentTrack.source !== 'tidal') return;
           playing = st.playing;
           posMs = st.posMs;
-          if (st.durMs > 0) durMs = st.durMs;
+          if (st.durMs > 15000 && !(st.durMs <= 35000 && durMs > 60000)) durMs = st.durMs;
           lastTickTs = performance.now();
           adShowing = false;
           syncTransportUI();
@@ -812,9 +812,10 @@
     var ff = (pr && pr.formFactor) || '';
     var plat = (pr && pr.platform) || '';
     var platLabel = (ff === 'watch' || plat === 'wearos') ? 'Wear OS'
+      : (plat === 'googlebook' ? 'Googlebook OS'
       : (ff === 'foldable' ? 'Foldable'
       : (ff === 'tablet' ? 'Tablet'
-      : (plat === 'windows' ? 'Windows PC' : 'Android Phone')));
+      : (plat === 'windows' ? 'Windows PC' : 'Android Phone'))));
     return (pr && pr.online === false) ? (platLabel + ' · 앱 꺼짐 (대기)') : (platLabel + ' · ' + (currentTrack && currentTrack.source === 'local' ? 'Music Share' : '오버라이드'));
   }
 

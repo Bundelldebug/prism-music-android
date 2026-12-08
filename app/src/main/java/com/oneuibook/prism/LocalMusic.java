@@ -843,6 +843,11 @@ final class LocalMusic {
             super.onDestroy();
         }
 
+        @Override public void onTrimMemory(int level) {
+            super.onTrimMemory(level);
+            Img.trimMemory(level);
+        }
+
         @Override public IBinder onBind(Intent intent) { return null; }
     }
 }

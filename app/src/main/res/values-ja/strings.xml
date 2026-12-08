@@ -585,4 +585,14 @@
     <string name="local_share_sent">%1$s へローカル音楽を共有中 (Music Share)</string>
     <string name="local_share_receiving">%1$s のローカル音楽をストリーミング中</string>
     <string name="local_share_hosting">Music Share 配信中 · %1$s</string>
+    <string name="desktop_ui_group">GoogleBook / デスクトップ UI</string>
+    <string name="desktop_ui_auto">自動 (Googlebook OS / キーボード)</string>
+    <string name="desktop_ui_pc">PC風デスクトップレイアウト</string>
+    <string name="desktop_ui_tablet">標準タブレットレイアウト</string>
+    <string name="desktop_ui_note">Googlebook OS や Android デスクトップウィンドウで、フローティングサイドバー・上部ツールバー・ワイド再生バーを使用します。</string>
+    <string name="about_platform">プラットフォーム</string>
+    <string name="desktop_vol_fmt">音量 %1$d%%</string>
+    <string name="desktop_vol_up">音量を上げる</string>
+    <string name="desktop_vol_down">音量を下げる</string>
+    <string name="desktop_vol_mute">ミュート切替</string>
 </resources>

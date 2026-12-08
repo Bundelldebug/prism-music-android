@@ -97,6 +97,9 @@
     // Spotify, TIDAL & Search
     spotifyClientId: '',
     tidalClientId: '',
+    tidalWebSignedIn: false,
+    tidalAudioQuality: 'LOSSLESS',
+    tidalWebQuality: '',
     recentSearches: [],
 
     // Lyrics
@@ -235,7 +238,8 @@
   // 안드로이드 스타일 main colour: the same keys and pairs as GFx.java
   var E_COLORS = {
     blue: ['#3186ff', '#a9a8ff'], indigo: ['#7573ff', '#b9a6ff'], pink: ['#f2478f', '#ffa8d2'], red: ['#fc413d', '#ff63a1'],
-    orange: ['#ff7a14', '#ffbe5c'], yellow: ['#ffc700', '#ffb6e8'], green: ['#00af57', '#78c9ff'], teal: ['#00a39b', '#86e3c4']
+    orange: ['#ff7a14', '#ffbe5c'], yellow: ['#ffc700', '#ffb6e8'], green: ['#00af57', '#78c9ff'], teal: ['#00a39b', '#86e3c4'],
+    gold: ['#e5b84b', '#ffe08a']
   };
   var E_GOOGLE_STOPS = ['#3186ff', '#8e7cff', '#fe61a0'];
   var eStops = E_GOOGLE_STOPS;
@@ -262,12 +266,19 @@
     return E_COLORS[key] || null;
   }
 
+  function isTidalMaxTheme() {
+    return (prefs.source || 'local') === 'tidal'
+      && !!(window.Tidal && typeof window.Tidal.isMaxQuality === 'function' && window.Tidal.isMaxQuality());
+  }
+
   var eProps = [];
-  function applyEColor(root, isE, isDark) {
+  function applyEColor(root, isE, isDark, tidalMax) {
     eProps.forEach(function (n) { root.style.removeProperty(n); });
     eProps = [];
     eStops = E_GOOGLE_STOPS;
-    var pair = isE ? eColorPair(activeEColorKey()) : null;
+    var eKey = activeEColorKey();
+    var useGoldE = tidalMax && !prefs.tidalEColorCustom && (eKey === 'google' || !!prefs.tidalMaxGold);
+    var pair = isE ? eColorPair(useGoldE ? 'gold' : eKey) : null;
     if (!pair) return;
     var b = pair[0], t = pair[1], mid = mixHex(b, t, 0.5), deep = deepOf(b);
     var ink = lumaOf(b) > 168 ? mixHex(b, '#000000', 0.78) : '#ffffff';
@@ -297,7 +308,9 @@
   function applyThemeAndAppearance() {
     var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
     var isDark = prefs.theme === 'dark' || (prefs.theme === 'system' && sysDark);
-    var accKey = activeAccentKey();
+    var tidalMax = isTidalMaxTheme();
+    var baseAccKey = activeAccentKey();
+    var accKey = (tidalMax && !prefs.tidalAccentCustom && (baseAccKey === 'teal' || !!prefs.tidalMaxGold)) ? 'gold' : baseAccKey;
     var root = document.documentElement;
     root.setAttribute('data-theme', isDark ? 'dark' : 'light');
     // 안드로이드 스타일 ('e') keeps the G-style layout and repaints it (android.css)
@@ -320,7 +333,7 @@
       root.style.removeProperty('--accent-rgb');
     }
 
-    applyEColor(root, isE, isDark);
+    applyEColor(root, isE, isDark, tidalMax);
 
     if (window.Glass && typeof window.Glass.tune === 'function') {
       var effStyle = (prefs.glassEnabled === false || isE) ? 'g' : (prefs.style || 'a');

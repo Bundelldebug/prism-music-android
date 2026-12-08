@@ -92,6 +92,7 @@ final class NowPlaying extends FrameLayout {
     private float aodHideControls;
     private final Icons.IconView chipIcon, sourceBadge;
     private final Icons.IconView star, more, aodBtn, prev, play, next, lyricsBtn, shuffleBtn, repeatBtn, queueBtn;
+    private final Icons.IconView desktopCloseBtn;
     private final Seek seek;
     private final Icons.IconView outBtn;
     private final VolumeBar vol;
@@ -99,7 +100,7 @@ final class NowPlaying extends FrameLayout {
     private boolean oneui;
     private final FrameLayout panelHost;
     private final LinearLayout lyricsPage;
-    private TextView lyricsEditChip, lyricsTplChip, lyricsOffChip;
+    private TextView lyricsEditChip, lyricsTplChip, lyricsOffChip, lyricsMinusChip, lyricsPlusChip;
     private final LyricsView lyrics;
     private final ScrollView queueScroll;
     private final LinearLayout queueList;
@@ -176,6 +177,11 @@ final class NowPlaying extends FrameLayout {
         more = icon(Icons.MORE, 24, 0xFFFFFFFF, v -> moreMenu(v));
         aodBtn = icon(Icons.AOD, 22, 0xE6FFFFFF, v -> main.openAod());
         aodBtn.setVisibility(GONE);
+        desktopCloseBtn = icon(Icons.CHEVRON_UP, 18, 0xE6FFFFFF, v -> close());
+        desktopCloseBtn.setRotation(180f);
+        desktopCloseBtn.setBackground(Ui.round(0x28FFFFFF, 100));
+        desktopCloseBtn.setVisibility(GONE);
+        Ui.press(desktopCloseBtn, 0.90f);
 
         seek = new Seek(m);
         content.addView(seek);
@@ -467,7 +473,7 @@ final class NowPlaying extends FrameLayout {
     private int baseTitleW;
 
     private void computeSlots(int W, int H) {
-        float top = Ui.statusInset;
+        float top = Math.max(Ui.statusInset, Ui.captionInset);
         boolean wasWide = wide;
         wide = W / Ui.density >= 600 && H / Ui.density >= 480;
         // shuffle / repeat leave the action pill in the two-pane layout: drop their pill highlights (else a stray ring stays)
@@ -585,6 +591,7 @@ final class NowPlaying extends FrameLayout {
                 exact(next, btnS, btnS);
             }
             exact(outBtn, Ui.dp(40), Ui.dp(40));
+            exact(desktopCloseBtn, Ui.dp(34), Ui.dp(34));
             exact(vol, colWi, Ui.dp(36));
             int smallBtn = wide ? Math.min(Ui.dp(44), Math.max(Ui.dp(36), (int) (colWi * 0.16f))) : Ui.dp(oneui ? 44 : 42);
             for (View v : new View[]{lyricsBtn, shuffleBtn, repeatBtn, queueBtn}) exact(v, smallBtn, smallBtn);
@@ -607,6 +614,7 @@ final class NowPlaying extends FrameLayout {
             computeSlots(W, H);
             outBtn.setVisibility(GONE);
             aodBtn.setVisibility(oneui ? VISIBLE : GONE);
+            desktopCloseBtn.setVisibility(Ui.desktopUi ? VISIBLE : GONE);
             if (wide) { layoutWide(W); applyMode(); return; }
             if (oneui) { layoutOneUi(W); applyMode(); return; }
             int side = Ui.dp(28);
@@ -702,8 +710,12 @@ final class NowPlaying extends FrameLayout {
         /** Unfolded foldable / tablet two-pane layout: cover + controls on left, lyrics/queue on right. */
         private void layoutWide(int W) {
             int x = (int) colX, cw = (int) colW;
+            int topSafe = Math.max(Ui.statusInset, Ui.captionInset);
             // the grabber always sits centred above the cover (it follows the cover as it slides)
-            place(handle, (int) (artBig.centerX() - handle.getMeasuredWidth() / 2f), Ui.statusInset + Ui.dp(14));
+            place(handle, (int) (artBig.centerX() - handle.getMeasuredWidth() / 2f), topSafe + Ui.dp(14));
+            if (Ui.desktopUi) {
+                place(desktopCloseBtn, Ui.dp(20), topSafe + Ui.dp(10));
+            }
             if (oneui) {
                 int devY = (int) (artBig.bottom + Ui.dpf(22));
                 place(chip, x, devY - chip.getMeasuredHeight() / 2);
@@ -1404,6 +1416,9 @@ final class NowPlaying extends FrameLayout {
 
     private static boolean eLight() { return Ui.eStyle && !Ui.dark; }
 
+    /** Lyrics text colour: the given white tint, or the same opacity in dark ink on the Android-style light stage. */
+    private static int lyricInk(int whiteArgb) { return eLight() ? (whiteArgb & 0xFF000000) | 0x1F1F1F : whiteArgb; }
+
     /** Foreground colour on the liquid-glass device chip, keeping contrast across light/dark and glassT. */
     private int chipFg() {
         if (eLight()) return 0xFF1F1F1F;
@@ -1501,6 +1516,8 @@ final class NowPlaying extends FrameLayout {
         chipText.setTextColor(cfg);
         chip.invalidate();
         star.setColor(Player.liked ? Ui.ACCENT : (eLight() ? 0xFF1F1F1F : 0xFFFFFFFF));
+        tintLyricsTools();
+        if (lyrics != null) lyrics.invalidate();
         syncActionButtons(getVisibility() == VISIBLE && openP > 0.5f);
         seek.invalidate();
         if (vol != null) vol.invalidate();
@@ -1634,7 +1651,8 @@ final class NowPlaying extends FrameLayout {
             }
         }
         int devIco = Player.overrideRemote != null
-                ? AudioInfo.connectDeviceIcon(Player.overrideRemote.peerName, "", "windows".equals(Player.overrideRemote.platform) ? "pc" : "")
+                ? AudioInfo.connectDeviceIcon(Player.overrideRemote.peerName, Player.overrideRemote.platform,
+                        ("windows".equals(Player.overrideRemote.platform) || "googlebook".equals(Player.overrideRemote.platform)) ? "pc" : "")
                 : (Player.onThisPhone()
                         ? AudioInfo.deviceIcon(spec)
                         : AudioInfo.connectDeviceIcon(Player.deviceName, Player.deviceType, ""));
@@ -1803,15 +1821,16 @@ final class NowPlaying extends FrameLayout {
         lyricsTplChip = toolPill(c, c.getString(R.string.lyrics_template_fetch), false, v -> showLocalLyricsEditor(Player.track, true));
         bar.addView(lyricsTplChip, toolLp(Ui.dp(8)));
 
-        TextView minus = toolPill(c, "-0.1s", false, v -> nudgeSync(-100L));
+        TextView minus = lyricsMinusChip = toolPill(c, "-0.1s", false, v -> nudgeSync(-100L));
         bar.addView(minus, toolLp(Ui.dp(10)));
 
         lyricsOffChip = Ui.text(c, "0.0s", 11.5f, Ui.semibold, 0xCCFFFFFF);
         lyricsOffChip.setPadding(Ui.dp(6), 0, Ui.dp(6), 0);
         bar.addView(lyricsOffChip, toolLp(Ui.dp(2)));
 
-        TextView plus = toolPill(c, "+0.1s", false, v -> nudgeSync(100L));
+        TextView plus = lyricsPlusChip = toolPill(c, "+0.1s", false, v -> nudgeSync(100L));
         bar.addView(plus, toolLp(Ui.dp(2)));
+        tintLyricsTools();
 
         hs.addView(bar);
         return hs;
@@ -1827,6 +1846,19 @@ final class NowPlaying extends FrameLayout {
         tv.setOnClickListener(click);
         Ui.press(tv, 0.92f);
         return tv;
+    }
+
+    /** Android style on a light theme puts the lyrics toolbar on a white stage: switch the plain pills to dark ink. */
+    private void tintLyricsTools() {
+        boolean el = eLight();
+        for (TextView tv : new TextView[]{lyricsTplChip, lyricsMinusChip, lyricsPlusChip}) {
+            if (tv == null) continue;
+            tv.setTextColor(el ? 0xFF1F1F1F : 0xFFFFFFFF);
+            android.graphics.drawable.GradientDrawable bg = Ui.round(el ? 0x141F1F1F : 0x26FFFFFF, 100);
+            bg.setStroke(Math.max(1, Ui.dp(0.8f)), el ? 0x261F1F1F : 0x33FFFFFF);
+            tv.setBackground(bg);
+        }
+        if (lyricsOffChip != null) lyricsOffChip.setTextColor(el ? 0xCC1F1F1F : 0xCCFFFFFF);
     }
 
     private static LinearLayout.LayoutParams toolLp(int leftMargin) {
@@ -2752,7 +2784,9 @@ final class NowPlaying extends FrameLayout {
             t.peer = pr;
             String disp = DeviceNames.resolve(c, pr.name, "");
             t.label = disp.isEmpty() ? (pr.name == null || pr.name.isEmpty() ? "Prism" : pr.name) : disp;
-            String platLbl = "windows".equals(pr.platform) ? "Windows PC" : ("wearos".equals(pr.platform) || "watch".equals(pr.formFactor) ? "Wear OS" : "Android");
+            String platLbl = "windows".equals(pr.platform) ? "Windows PC"
+                    : ("googlebook".equals(pr.platform) ? "Googlebook OS"
+                    : ("wearos".equals(pr.platform) || "watch".equals(pr.formFactor) ? "Wear OS" : "Android"));
             String modeLbl = Player.local() ? "Music Share" : c.getString(R.string.override_title);
             t.sub = !pr.online ? (platLbl + " · " + c.getString(R.string.override_offline_sub)) : (platLbl + " · " + modeLbl);
             t.icon = AudioInfo.connectDeviceIcon(t.label, pr.platform, pr.formFactor);
@@ -3907,7 +3941,7 @@ final class NowPlaying extends FrameLayout {
             if (res == null) {
                 tp.setShader(null);
                 tp.setTextSize(Ui.sp(18));
-                tp.setColor(0x99FFFFFF);
+                tp.setColor(lyricInk(0x99FFFFFF));
                 c.drawText(message, Ui.dpf(28), Ui.dpf(40), tp);
                 tp.setTextSize(Ui.sp(26));
                 return;
@@ -3933,7 +3967,7 @@ final class NowPlaying extends FrameLayout {
                     c.translate(Ui.dpf(28), y);
                     if (!res.synced) {
                         tp.setShader(null);
-                        tp.setColor(0xE6FFFFFF);
+                        tp.setColor(lyricInk(0xE6FFFFFF));
                         l.draw(c);
                     } else if (i == current) {
                         Lyrics.Line curLine = res.lines.get(i);
@@ -3944,7 +3978,7 @@ final class NowPlaying extends FrameLayout {
                         if (inInterlude) {
                             // Vocal line already finished on tempo; settle to soft past tint while showing interlude dots below!
                             tp.setShader(null);
-                            tp.setColor(0x78FFFFFF);
+                            tp.setColor(lyricInk(0x78FFFFFF));
                             l.draw(c);
                         } else {
                             c.scale(1.03f, 1.03f, 0f, l.getHeight() * 0.5f);
@@ -3952,12 +3986,12 @@ final class NowPlaying extends FrameLayout {
                         }
                     } else {
                         tp.setShader(null);
-                        tp.setColor(i < current ? 0x45FFFFFF : 0x5CFFFFFF);
+                        tp.setColor(lyricInk(i < current ? 0x45FFFFFF : 0x5CFFFFFF));
                         l.draw(c);
                     }
                     if (tl != null) {
                         c.translate(0, l.getHeight() + transGap);
-                        transTp.setColor(!res.synced ? 0x99FFFFFF : (i == current ? 0xCCFFFFFF : (i < current ? 0x36FFFFFF : 0x4AFFFFFF)));
+                        transTp.setColor(lyricInk(!res.synced ? 0x99FFFFFF : (i == current ? 0xCCFFFFFF : (i < current ? 0x36FFFFFF : 0x4AFFFFFF))));
                         tl.draw(c);
                     }
                     c.restore();
@@ -3978,7 +4012,7 @@ final class NowPlaying extends FrameLayout {
                             float breathe = 0.85f + 0.15f * (float) Math.sin(tSec * 3.2 - d * 0.9);
                             float rad = Ui.dpf(3.6f + 1.6f * seg) * breathe;
                             int alpha = Math.round(Ui.lerp(72f, 240f, seg));
-                            tp.setColor((alpha << 24) | 0xFFFFFF);
+                            tp.setColor(lyricInk((alpha << 24) | 0xFFFFFF));
                             c.drawCircle(Ui.dpf(34 + d * 15), dotY, rad, tp);
                         }
                     }

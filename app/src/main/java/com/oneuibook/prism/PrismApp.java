@@ -18,4 +18,9 @@ public final class PrismApp extends Application {
         OverrideService.syncConfig(this);
         BleOverride.registerPassiveWake(this);
     }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        Img.trimMemory(level);
+    }
 }

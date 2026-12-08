@@ -41,13 +41,15 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         void onQuery(String q, boolean submit);
         /** Tablet: the sidebar button at the start of the tab pill. */
         default void onSidebar() {}
-        /** Tablet music bar's right-hand buttons: {@link #MINI_MORE}, {@link #MINI_LYRICS}, {@link #MINI_QUEUE}. */
+        /** Tablet music bar's right-hand buttons: {@link #MINI_MORE}, {@link #MINI_LYRICS}, {@link #MINI_QUEUE}, {@link #MINI_DEVICE}, {@link #MINI_VOLUME}. */
         default void onMiniAction(int which, RectF anchor) {}
+        /** Desktop mini progress bar scrub. */
+        default void onMiniSeek(long posMs) {}
         /** Rotating circular CD pill tapped: pull active Override playback from another Prism device. */
         default void onPullRemoteOverride(OverrideService.Peer peer) {}
     }
 
-    static final int MINI_MORE = 0, MINI_LYRICS = 1, MINI_QUEUE = 2;
+    static final int MINI_MORE = 0, MINI_LYRICS = 1, MINI_QUEUE = 2, MINI_DEVICE = 3, MINI_VOLUME = 4;
 
     // ---- tablet sidebar ----
     /** Width the open sidebar takes from the left, and its 0..1 progress (content area = [sideW·sideP, W]). */
@@ -122,8 +124,10 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     // touch
     private static final int T_NONE = 0, T_TAB = 1, T_SEARCH = 2, T_MINI = 3, T_MINI_PLAY = 4, T_MINI_NEXT = 5, T_HOME_CIRCLE = 6,
             T_MINI_PREV = 7, T_MINI_SHUF = 8, T_MINI_REP = 9, T_SIDE = 10, T_MINI_MORE = 11, T_MINI_LYR = 12, T_MINI_QUEUE = 13,
-            T_REMOTE_CD = 14;
+            T_REMOTE_CD = 14, T_MINI_DEVICE = 15, T_MINI_VOLUME = 16, T_MINI_SEEK = 17;
     private int touch = T_NONE;
+    private int hoverTouch = T_NONE;
+    private float hoverX, hoverY;
     private float downX, downY;
     private boolean dragging;
     private final Energy.Pulse energyPulse = new Energy.Pulse(this::invalidate);
@@ -451,7 +455,10 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     /** Tablet text tab pill at the top centre, wide player bar at the bottom centre. */
     boolean tablet;
 
-    static boolean tabletFor(int wPx, int hPx) { return !railFor(wPx, hPx) && wPx / Ui.density >= 600 && hPx / Ui.density >= 480; }
+    static boolean tabletFor(int wPx, int hPx) {
+        if (Ui.desktopUi) return true;
+        return !railFor(wPx, hPx) && wPx / Ui.density >= 600 && hPx / Ui.density >= 480;
+    }
 
     /**
      * 9.5.31: wide foldables unfolded (landscape 4:3 inner screen), laid out like Apple Music on a wide foldable:
@@ -471,6 +478,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     private boolean wideBar() { return tablet || (wideRail && getWidth() / Ui.density >= 560f); }
 
     static boolean railFor(int wPx, int hPx) {
+        if (Ui.desktopUi) return false;
         if (coverRailFor(wPx, hPx)) return true;
         float wd = wPx / Ui.density, hd = hPx / Ui.density;
         float aspect = Math.max(wd, hd) / Math.max(1f, Math.min(wd, hd));
@@ -538,6 +546,18 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         tablet = tabletFor((int) W, (int) H);
         wideRail = wideRailFor((int) W, (int) H);
         float gap = Ui.dpf(8);
+        if (Ui.desktopUi) {
+            // GoogleBook OS / Desktop: Sidebar + DesktopToolbar handle navigation & search; Dock holds wide bottom mini bar + remote CD pill
+            float cl = contentLeft(), cw = W - cl;
+            pill.setEmpty();
+            circle.setEmpty();
+            float mw = Math.min(cw - Ui.dpf(36), Ui.dpf(920)), bottom = bottomY() - Ui.dpf(4);
+            mini.set(cl + (cw - mw) / 2f, bottom - Ui.dpf(58), cl + (cw + mw) / 2f, bottom);
+            float cds = Ui.dpf(56);
+            float cdR = W - Ui.dpf(20);
+            cdRect.set(cdR - cds, bottom - cds, cdR, bottom);
+            return;
+        }
         if (tablet) {
             // everything centres on the content area, which starts right of the sidebar while it is open
             float cl = contentLeft(), cw = W - cl;
@@ -752,6 +772,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         drawRemoteCd(canvas);
 
         // tablet sidebar open: its own tab list replaces the top pill, which fades out in place
+        if (Ui.desktopUi || pill.isEmpty()) { super.dispatchDraw(canvas); return; }
         float barA = tablet ? 1f - Ui.clamp(sideP * 1.6f, 0f, 1f) : 1f;
         if (barA <= 0.01f) { super.dispatchDraw(canvas); return; }
         int barSave = barA < 0.99f ? canvas.saveLayerAlpha(0, 0, getWidth(), pill.bottom + Ui.dpf(40), (int) (255 * barA)) : -1;
@@ -935,8 +956,11 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     private float tabletBtn(int i) { return mini.left + Ui.dpf(30) + Ui.dpf(44) * i; }
     /** Tablet bar, right end: more · lyrics · queue, centres in px; i = 0 is the queue at the far right. */
     private float tabletRBtn(int i) { return mini.right - Ui.dpf(32) - Ui.dpf(46) * i; }
-    /** Right-hand buttons that fit: all three on a wide bar, only the queue when the bar is narrow (sidebar open on a small screen). */
-    private int rCount() { return mini.width() >= Ui.dpf(600) ? 3 : 1; }
+    /** Right-hand buttons that fit: 5 on wide desktop bar (More, Volume, Device, Queue, Lyrics), 3 on tablet, 1 on narrow. */
+    private int rCount() {
+        if (Ui.desktopUi) return mini.width() >= Ui.dpf(660) ? 5 : (mini.width() >= Ui.dpf(560) ? 3 : 1);
+        return mini.width() >= Ui.dpf(600) ? 3 : 1;
+    }
     /** Left edge of the cover in the music bar — the player opens out of / closes into exactly this square. */
     private float miniArtX() { return wideBar() ? tabletBtn(4) + Ui.dpf(34) : mini.left + Ui.dpf(15); }
 
@@ -1055,6 +1079,23 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         if (wideBar()) {
             int fg = Ui.alpha(Ui.text(), show), dim = Ui.alpha(Ui.text(), show * 0.55f);
             int on = Ui.alpha(e ? 0xFFFFFFFF : Ui.ACCENT, show);
+            if (Ui.desktopUi && hoverTouch != T_NONE) {
+                float hcx = -1f;
+                if (hoverTouch == T_MINI_SHUF) hcx = tabletBtn(0);
+                else if (hoverTouch == T_MINI_PREV) hcx = tabletBtn(1);
+                else if (hoverTouch == T_MINI_PLAY) hcx = tabletBtn(2);
+                else if (hoverTouch == T_MINI_NEXT) hcx = tabletBtn(3);
+                else if (hoverTouch == T_MINI_REP) hcx = tabletBtn(4);
+                else if (hoverTouch == T_MINI_QUEUE) hcx = tabletRBtn(Ui.desktopUi && rCount() >= 5 ? 3 : 0);
+                else if (hoverTouch == T_MINI_LYR) hcx = tabletRBtn(Ui.desktopUi && rCount() >= 5 ? 4 : 1);
+                else if (hoverTouch == T_MINI_DEVICE) hcx = tabletRBtn(2);
+                else if (hoverTouch == T_MINI_VOLUME) hcx = tabletRBtn(1);
+                else if (hoverTouch == T_MINI_MORE) hcx = tabletRBtn(Ui.desktopUi && rCount() >= 5 ? 0 : 2);
+                if (hcx > 0f) {
+                    fill.setColor(Ui.alpha(Ui.dark ? 0xFFFFFFFF : 0xFF000000, show * 0.08f));
+                    c.drawCircle(hcx, mini.centerY(), Ui.dpf(17), fill);
+                }
+            }
             if (e) {
                 if (Player.shuffle) ai().drawToggleChip(c, tabletBtn(0), mini.centerY(), Ui.dpf(34) * taps[B_SHUF].scale(), show);
                 if (!"off".equals(Player.repeat)) ai().drawToggleChip(c, tabletBtn(4), mini.centerY(), Ui.dpf(34) * taps[B_REP].scale(), show);
@@ -1065,9 +1106,19 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             transport(c, B_PLAY, tabletBtn(2), mini.centerY(), Ui.dpf(22), e ? Ui.alpha(0xFFFFFFFF, show) : fg, show);
             transport(c, B_NEXT, tabletBtn(3), mini.centerY(), Ui.dpf(22), fg, show);
             transport(c, B_REP, tabletBtn(4), mini.centerY(), Ui.dpf(20), "off".equals(Player.repeat) ? dim : on, show);
-            if (rCount() > 2) Icons.draw(c, Icons.MORE, tabletRBtn(2), mini.centerY(), Ui.dpf(22), fg);
-            if (rCount() > 1) Icons.draw(c, Icons.LYRICS, tabletRBtn(1), mini.centerY(), Ui.dpf(22), fg);
-            Icons.draw(c, Icons.LIST, tabletRBtn(0), mini.centerY(), Ui.dpf(22), fg);
+            int rc = rCount();
+            if (Ui.desktopUi && rc >= 5) {
+                // PC-parity order from right: More (0), Volume (1), Device (2), Queue (3), Lyrics (4)
+                Icons.draw(c, Icons.LYRICS, tabletRBtn(4), mini.centerY(), Ui.dpf(21), fg);
+                Icons.draw(c, Icons.LIST, tabletRBtn(3), mini.centerY(), Ui.dpf(21), fg);
+                Icons.draw(c, Icons.OUTPUT, tabletRBtn(2), mini.centerY(), Ui.dpf(21), fg);
+                Icons.draw(c, Icons.VOLUME, tabletRBtn(1), mini.centerY(), Ui.dpf(21), fg);
+                Icons.draw(c, Icons.MORE, tabletRBtn(0), mini.centerY(), Ui.dpf(21), fg);
+            } else {
+                if (rc > 2) Icons.draw(c, Icons.MORE, tabletRBtn(2), mini.centerY(), Ui.dpf(22), fg);
+                if (rc > 1) Icons.draw(c, Icons.LYRICS, tabletRBtn(1), mini.centerY(), Ui.dpf(22), fg);
+                Icons.draw(c, Icons.LIST, tabletRBtn(0), mini.centerY(), Ui.dpf(22), fg);
+            }
             ax = miniArtX();
         }
         if (artBmp != null) {
@@ -1216,6 +1267,8 @@ final class Dock extends FrameLayout implements Energy.Quiet {
                     lensX.to(clampLens(axisOf(x, y)));
                     if (vt != null) { vt.computeCurrentVelocity(1000); lensVel = rail ? vt.getYVelocity() : vt.getXVelocity(); }
                     invalidate();
+                } else if (touch == T_MINI_SEEK && Ui.desktopUi && Player.track != null && Player.track.duration > 0) {
+                    seekMiniAt(x);
                 } else if (touch == T_MINI && downY - y > Ui.dpf(24)) {
                     miniPress.to(0f);
                     touch = T_NONE;
@@ -1268,11 +1321,24 @@ final class Dock extends FrameLayout implements Energy.Quiet {
                     Player.toggleShuffle();
                 } else if (t == T_MINI_REP && up) {
                     Player.cycleRepeat();
-                } else if ((t == T_MINI_MORE || t == T_MINI_LYR || t == T_MINI_QUEUE) && up && listener != null) {
-                    int i = t == T_MINI_QUEUE ? 0 : t == T_MINI_LYR ? 1 : 2;
+                } else if ((t == T_MINI_MORE || t == T_MINI_LYR || t == T_MINI_QUEUE || t == T_MINI_DEVICE || t == T_MINI_VOLUME) && up && listener != null) {
+                    int rc = rCount();
+                    int i;
+                    int action;
+                    if (Ui.desktopUi && rc >= 5) {
+                        i = t == T_MINI_MORE ? 0 : (t == T_MINI_VOLUME ? 1 : (t == T_MINI_DEVICE ? 2 : (t == T_MINI_QUEUE ? 3 : 4)));
+                    } else {
+                        i = t == T_MINI_QUEUE ? 0 : t == T_MINI_LYR ? 1 : 2;
+                    }
+                    action = t == T_MINI_MORE ? MINI_MORE
+                            : (t == T_MINI_LYR ? MINI_LYRICS
+                            : (t == T_MINI_DEVICE ? MINI_DEVICE
+                            : (t == T_MINI_VOLUME ? MINI_VOLUME : MINI_QUEUE)));
                     float cx = tabletRBtn(i);
-                    listener.onMiniAction(t == T_MINI_MORE ? MINI_MORE : t == T_MINI_LYR ? MINI_LYRICS : MINI_QUEUE,
+                    listener.onMiniAction(action,
                             new RectF(cx - Ui.dpf(22), mini.top, cx + Ui.dpf(22), mini.bottom));
+                } else if (t == T_MINI_SEEK && up && Ui.desktopUi) {
+                    seekMiniAt(x);
                 } else if (t == T_SIDE && up && listener != null) {
                     listener.onSidebar();
                 } else if (t == T_REMOTE_CD && up && listener != null && remoteCdPeer != null) {
@@ -1306,10 +1372,20 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         }
         if (miniShow > 0.5f && remoteCdShow <= 0.5f && !miniHidden && x >= mini.left - slop && x <= mini.right + slop && y >= mini.top - slop && y <= mini.bottom + slop) {
             if (wideBar()) {
+                if (Ui.desktopUi && y >= mini.bottom - Ui.dpf(10) && Player.track != null && Player.track.duration > 0) {
+                    float px0 = mini.left + mini.height() * 0.45f, px1 = mini.right - mini.height() * 0.45f;
+                    if (x >= px0 && x <= px1) return T_MINI_SEEK;
+                }
                 int[] kinds = {T_MINI_SHUF, T_MINI_PREV, T_MINI_PLAY, T_MINI_NEXT, T_MINI_REP};
                 for (int i = 0; i < 5; i++) if (Math.abs(x - tabletBtn(i)) < Ui.dpf(22)) return kinds[i];
-                int[] right = {T_MINI_QUEUE, T_MINI_LYR, T_MINI_MORE};
-                for (int i = 0; i < rCount(); i++) if (Math.abs(x - tabletRBtn(i)) < Ui.dpf(22)) return right[i];
+                int rc = rCount();
+                if (Ui.desktopUi && rc >= 5) {
+                    int[] right5 = {T_MINI_MORE, T_MINI_VOLUME, T_MINI_DEVICE, T_MINI_QUEUE, T_MINI_LYR};
+                    for (int i = 0; i < 5; i++) if (Math.abs(x - tabletRBtn(i)) < Ui.dpf(22)) return right5[i];
+                } else {
+                    int[] right = {T_MINI_QUEUE, T_MINI_LYR, T_MINI_MORE};
+                    for (int i = 0; i < rc; i++) if (Math.abs(x - tabletRBtn(i)) < Ui.dpf(22)) return right[i];
+                }
                 return T_MINI;
             }
             float btnW = Ui.dpf(40);
@@ -1321,6 +1397,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             return T_MINI;
         }
         // tablet with the sidebar open: the top pill is hidden, so it takes no touches
+        if (Ui.desktopUi || pill.isEmpty()) return T_NONE;
         if (tablet && sideP > 0.5f) return T_NONE;
         if (tablet && !inSearch() && y >= pill.top - slop && y <= pill.bottom + slop && x >= pill.left && x < pill.left + lead() + Ui.dpf(6))
             return T_SIDE;
@@ -1333,6 +1410,47 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             return (rail ? search : Math.max(pillK(), search)) > 0.5f ? T_HOME_CIRCLE : T_TAB;
         }
         return T_NONE;
+    }
+
+    private void seekMiniAt(float x) {
+        if (Player.track == null || Player.track.duration <= 0) return;
+        float px0 = mini.left + mini.height() * 0.45f;
+        float px1 = mini.right - mini.height() * 0.45f;
+        if (px1 <= px0) return;
+        float frac = Ui.clamp((x - px0) / (px1 - px0), 0f, 1f);
+        long target = (long) (Player.track.duration * frac);
+        Player.seek(target);
+        if (listener != null) listener.onMiniSeek(target);
+        invalidate();
+    }
+
+    @Override public boolean onHoverEvent(MotionEvent e) {
+        if (!Ui.desktopUi) return super.onHoverEvent(e);
+        int act = e.getActionMasked();
+        if (act == MotionEvent.ACTION_HOVER_EXIT) {
+            if (hoverTouch != T_NONE) { hoverTouch = T_NONE; invalidate(); }
+            return false;
+        }
+        hoverX = e.getX(); hoverY = e.getY();
+        int next = hit(hoverX, hoverY);
+        if (next != hoverTouch) { hoverTouch = next; invalidate(); }
+        return next != T_NONE;
+    }
+
+    @Override public boolean onGenericMotionEvent(MotionEvent e) {
+        if (Ui.desktopUi && e.getActionMasked() == MotionEvent.ACTION_SCROLL) {
+            float vscroll = e.getAxisValue(MotionEvent.AXIS_VSCROLL);
+            if (vscroll != 0f && hit(e.getX(), e.getY()) == T_MINI_VOLUME) {
+                android.media.AudioManager am = (android.media.AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+                if (am != null) {
+                    am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
+                            vscroll > 0 ? android.media.AudioManager.ADJUST_RAISE : android.media.AudioManager.ADJUST_LOWER,
+                            0);
+                }
+                return true;
+            }
+        }
+        return super.onGenericMotionEvent(e);
     }
 
     @Override protected void onDetachedFromWindow() {

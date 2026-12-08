@@ -552,7 +552,7 @@
     if (t === 'tablet' || /ipad|galaxy tab|갤럭시 탭|tab s|tab a|sm-x|sm-t|xiaomi pad|샤오미 패드|legion tab|y700|magicpad|매직패드|oppo pad|oneplus pad|vivo pad|iqoo pad|matepad|tablet|태블릿/.test(n)) {
       return 'deviceTablet';
     }
-    if (t === 'computer' || t === 'windows' || /prism pc|windows|macbook|imac|desktop|laptop|galaxy book|갤럭시 북|lg gram|lg 그램|thinkpad|spectre|omnibook|zenbook|\brog\b|\bswift\b|\bpc\b|web player/.test(n)) {
+    if (t === 'computer' || t === 'windows' || t === 'googlebook' || /prism pc|windows|googlebook|구글북|macbook|imac|desktop|laptop|galaxy book|갤럭시 북|lg gram|lg 그램|thinkpad|spectre|omnibook|zenbook|\brog\b|\bswift\b|\bpc\b|web player/.test(n)) {
       return 'devicePc';
     }
     if (t === 'smartphone' || t === 'android' || /iphone|galaxy s|갤럭시 s|galaxy a|pixel|xiaomi|샤오미|oneplus|원플러스|oppo|오포|vivo|비보|iqoo|honor|아너|motorola|모토로라|sm-s|sm-a|sm-g|prism android|android|\bphone\b|휴대전화/.test(n)) {

@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.oneuibook.prism"
-    android:versionCode="285"
-    android:versionName="9.5 A1D5">
+    android:versionCode="286"
+    android:versionName="9.5 A1D6">
 
-    <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="35" />
+    <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="38" />
+
+    <uses-feature android:name="android.hardware.type.pc" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -45,6 +49,8 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/AppTheme"
         android:hardwareAccelerated="true"
+        android:resizeableActivity="true"
+        android:enableOnBackInvokedCallback="true"
         android:supportsRtl="true"
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
@@ -55,6 +61,8 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:windowSoftInputMode="adjustResize">
             <!-- Spotify & TIDAL OAuth (Authorization Code + PKCE) redirect -->
             <intent-filter>

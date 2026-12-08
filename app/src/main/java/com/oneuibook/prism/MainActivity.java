@@ -29,12 +29,13 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1D5";
+    static final String VERSION = "9.5 A1D6";
 
     FrameLayout root;
     Glass.Backdrop backdrop;
     private FrameLayout pageHost;
     Header header;
+    DesktopToolbar desktopToolbar;
     Dock dock;
     NowPlaying np;
     AodOverlay aod;
@@ -101,6 +102,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         header = new Header(this, backdrop);
         header.setListener(this);
         root.addView(header, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, headerHeight()));
+        desktopToolbar = new DesktopToolbar(this);
+        desktopToolbar.setVisibility(View.GONE);
+        root.addView(desktopToolbar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, DesktopToolbar.preferredHeight()));
         // the header's height depends on the screen shape (upright pill beside the foldable rail): keep it right
         // whenever the window changes size, not only when the status bar inset changes
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitHeader());
@@ -124,13 +128,20 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         OverrideKeepAliveService.clearLegacyNotifications(this);
 
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            int st = insets.getInsets(WindowInsets.Type.statusBars()).top;
+            int cap = insets.getInsets(WindowInsets.Type.captionBar()).top;
+            int st = Math.max(insets.getInsets(WindowInsets.Type.statusBars()).top, cap);
             int nav = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
             int ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
-            boolean changed = st != Ui.statusInset || nav != Ui.navInset;
+            int sysL = insets.getInsets(WindowInsets.Type.systemBars()).left;
+            int sysR = insets.getInsets(WindowInsets.Type.systemBars()).right;
+            boolean changed = st != Ui.statusInset || nav != Ui.navInset || cap != Ui.captionInset
+                    || sysL != Ui.leftInset || sysR != Ui.rightInset;
+            Ui.captionInset = cap;
             Ui.statusInset = st;
             Ui.navInset = nav;
             Ui.imeInset = ime;
+            Ui.leftInset = sysL;
+            Ui.rightInset = sysR;
             dock.setImeOffset(ime);
             // after a fold / unfold re-creation the inset is often unchanged, but this new screen may need another height
             fitHeader();
@@ -138,6 +149,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 for (NavStack s : tabs) if (s != null) s.applyInsets();
                 if (searchPage != null) searchPage.applyInsets();
                 np.requestLayout();
+                if (Ui.desktopUi && sidebar != null) {
+                    boolean wasOpen = sidebar.getVisibility() == View.VISIBLE && sideP > 0.5f;
+                    root.removeView(sidebar);
+                    sidebar = null;
+                    if (wasOpen) openSidebar(false);
+                }
             }
             return WindowInsets.CONSUMED;
         });
@@ -208,8 +225,19 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         handleIntent(getIntent());
         // new release on GitHub? (at most once a day, can be turned off in Settings → About)
         if (state == null) root.postDelayed(() -> Updater.autoCheck(this), 3000);
-        // tablet: the sidebar stays open across rotation / fold re-creation (only where the tablet UI applies)
-        if (sidebarWanted) root.post(() -> { if (tabletUi()) openSidebar(false); });
+        // tablet & GoogleBook OS desktop: keep sidebar synced with mode
+        syncDesktopChrome();
+        if (Ui.desktopUi && !desktopSidebarUserCollapsed) {
+            root.post(() -> { if (Ui.desktopUi && !desktopSidebarUserCollapsed) openSidebar(false); });
+        } else if (sidebarWanted) {
+            root.post(() -> { if (tabletUi()) openSidebar(false); });
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            try {
+                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
+            } catch (Throwable ignored) {}
+        }
         if (state != null) {
             final Bundle st0 = state;
             root.post(() -> {
@@ -230,9 +258,44 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     private void fitHeader() {
         if (header == null) return;
         int h = headerHeight();
-        if (header.getLayoutParams().height == h) return;
-        header.getLayoutParams().height = h;
-        header.post(header::requestLayout);
+        if (header.getLayoutParams().height != h) {
+            header.getLayoutParams().height = h;
+            header.post(header::requestLayout);
+        }
+        if (desktopToolbar != null) {
+            int dh = DesktopToolbar.preferredHeight();
+            if (desktopToolbar.getLayoutParams().height != dh) {
+                desktopToolbar.getLayoutParams().height = dh;
+                desktopToolbar.post(desktopToolbar::requestLayout);
+            }
+        }
+    }
+
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        int nw = root != null && root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels;
+        int nh = root != null && root.getHeight() > 0 ? root.getHeight() : getResources().getDisplayMetrics().heightPixels;
+        boolean prevDesktop = Ui.desktopUi;
+        Ui.updateWindowMetrics(this, nw, nh);
+        if (prevDesktop != Ui.desktopUi) {
+            if (sidebar != null) {
+                root.removeView(sidebar);
+                sidebar = null;
+            }
+            finishClose();
+            syncDesktopChrome();
+            if (Ui.desktopUi && !desktopSidebarUserCollapsed) {
+                openSidebar(false);
+            }
+            refreshAppearance();
+        } else {
+            fitHeader();
+            for (NavStack s : tabs) if (s != null) s.applyInsets();
+            if (searchPage != null) searchPage.applyInsets();
+            if (dock != null) dock.requestLayout();
+            if (np != null) np.requestLayout();
+            syncHeader();
+        }
     }
 
     private static FrameLayout.LayoutParams match() {
@@ -715,7 +778,53 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             }
         }
         header.configure(p.title, resolved, p.back);
+        if (desktopToolbar != null) {
+            desktopToolbar.configure(p.title, searching || tabs[tab].stack.size() > 1, sourceIcon());
+            desktopToolbar.setSidebarOpen(sideP > 0.5f);
+        }
         updateScrollChrome(p);
+    }
+
+    void syncDesktopChrome() {
+        if (desktopToolbar == null || header == null) return;
+        if (Ui.desktopUi) {
+            header.setVisibility(View.GONE);
+            desktopToolbar.setVisibility(playerP >= 0.999f ? View.INVISIBLE : View.VISIBLE);
+            desktopToolbar.refreshStyle();
+            desktopToolbar.setSidebarOpen(sideP > 0.5f);
+        } else {
+            desktopToolbar.setVisibility(View.GONE);
+            header.setVisibility(playerP >= 0.999f ? View.INVISIBLE : View.VISIBLE);
+        }
+    }
+
+    void refreshCurrentPage() {
+        Page cur = currentPage();
+        if (cur == null) return;
+        if (cur.onPullRefresh != null) cur.onPullRefresh.run();
+        else cur.rebuild();
+        if (sidebar != null) { sidebar.buildLibrary(); sidebar.refreshPlaylists(); sidebar.refreshProfile(); }
+    }
+
+    void onDesktopSearchQuery(String q, boolean submit) {
+        String s = q == null ? "" : q.trim();
+        if (s.isEmpty() && !submit) {
+            if (searching) onExitSearch();
+            return;
+        }
+        if (!searching) {
+            if (searchPage == null) {
+                searchPage = new Pages.SearchPage(this);
+                pageHost.addView(searchPage, match());
+            }
+            searching = true;
+            searchPage.setVisibility(View.VISIBLE);
+            searchPage.show();
+            searchPage.setAlpha(1f);
+            searchPage.setTranslationY(0f);
+            syncHeader();
+        }
+        if (searchPage != null) searchPage.query(q, submit);
     }
 
     private void updateScrollChrome(Page p) {
@@ -786,13 +895,34 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     @Override public void onMiniAction(int which, RectF anchor) {
         if (which == Dock.MINI_MORE) np.trackMenuAt(anchor);
+        else if (which == Dock.MINI_DEVICE) np.deviceMenuAt(anchor);
+        else if (which == Dock.MINI_VOLUME) showMiniVolumeMenu(anchor);
         else np.openPanel(which == Dock.MINI_LYRICS ? 1 : 2);
     }
 
-    // ------------------------------------------------------------------ tablet sidebar
+    private void showMiniVolumeMenu(RectF anchor) {
+        android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) return;
+        int cur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+        int max = Math.max(1, am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC));
+        int pct = Math.round(cur * 100f / max);
+        List<GlassMenu.Entry> e = new ArrayList<>();
+        e.add(new GlassMenu.Entry(getString(R.string.desktop_vol_fmt, pct), Icons.VOLUME, false, null));
+        e.add(new GlassMenu.Entry(getString(R.string.desktop_vol_up), Icons.VOLUME, false, () ->
+                am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_RAISE, 0)));
+        e.add(new GlassMenu.Entry(getString(R.string.desktop_vol_down), Icons.VOLUME_LOW, false, () ->
+                am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_LOWER, 0)));
+        e.add(new GlassMenu.Entry(getString(R.string.desktop_vol_mute), Icons.VOLUME_LOW, cur == 0, () ->
+                am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_TOGGLE_MUTE, 0)));
+        GlassMenu.show(this, anchor, e);
+    }
+
+    // ------------------------------------------------------------------ tablet & desktop sidebar
     private Sidebar sidebar;
     /** Survives fold / rotation re-creation so the sidebar comes back where the user left it. */
     private static boolean sidebarWanted;
+    private static boolean desktopSidebarUserCollapsed;
+    static void resetSidebarStateForTest() { sidebarWanted = false; desktopSidebarUserCollapsed = false; }
     private float sideP;
     private android.animation.ValueAnimator sideAnim;
 
@@ -802,8 +932,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     void openSidebar(boolean animate) {
         if (!tabletUi()) return;
-        if (searching) onExitSearch();
-        sidebarWanted = true;
+        if (searching && !Ui.desktopUi) onExitSearch();
+        if (Ui.desktopUi) desktopSidebarUserCollapsed = false; else sidebarWanted = true;
         int W = root.getWidth() > 0 ? root.getWidth() : Ui.screenW;
         float sw = Sidebar.widthFor(W);
         if (sidebar == null) {
@@ -814,14 +944,17 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         }
         sidebar.getLayoutParams().width = (int) sw;
         sidebar.setSelected(tab);
+        sidebar.refreshProfile();
+        sidebar.refreshPlaylists();
         sidebar.setVisibility(View.VISIBLE);
+        if (desktopToolbar != null) desktopToolbar.setSidebarOpen(true);
         // content re-flows once into the narrower area, then slides over to its new place
         setContentInset((int) sw);
         animateSidebar(1f, animate);
     }
 
     void closeSidebar() {
-        sidebarWanted = false;
+        if (Ui.desktopUi) desktopSidebarUserCollapsed = true; else sidebarWanted = false;
         if (sidebar == null || sideP <= 0f) return;
         animateSidebar(0f, true);
     }
@@ -845,6 +978,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         float dx = -sw * (1f - p);
         pageHost.setTranslationX(dx);
         header.setTranslationX(dx);
+        if (desktopToolbar != null) desktopToolbar.setTranslationX(dx);
         dock.setSidebar(sw, p);
     }
 
@@ -855,6 +989,10 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         setContentInset(0);
         pageHost.setTranslationX(0);
         header.setTranslationX(0);
+        if (desktopToolbar != null) {
+            desktopToolbar.setTranslationX(0);
+            desktopToolbar.setSidebarOpen(false);
+        }
         dock.setSidebar(0, 0);
     }
 
@@ -867,6 +1005,10 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         pageHost.requestLayout();
         ((FrameLayout.LayoutParams) header.getLayoutParams()).leftMargin = px;
         header.requestLayout();
+        if (desktopToolbar != null) {
+            ((FrameLayout.LayoutParams) desktopToolbar.getLayoutParams()).leftMargin = px;
+            desktopToolbar.requestLayout();
+        }
         // pages that size their grids from the content width lay out again for the new width
         for (NavStack s : tabs) for (Page p : s.stack) if (p instanceof Pages.ExplorePage) p.rebuild();
     }
@@ -903,6 +1045,10 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     @Override public void onSearch() {
+        if (Ui.desktopUi && desktopToolbar != null) {
+            desktopToolbar.focusSearch();
+            return;
+        }
         if (searchPage == null) {
             searchPage = new Pages.SearchPage(this);
             pageHost.addView(searchPage, match());
@@ -920,6 +1066,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     @Override public void onExitSearch() {
         searching = false;
         dock.setSearchMode(false);
+        if (desktopToolbar != null) desktopToolbar.clearSearch();
         if (searchPage != null) {
             Pages.SearchPage s = searchPage;
             s.animate().alpha(0f).setDuration(200).withEndAction(() -> s.setVisibility(View.GONE)).start();
@@ -1276,7 +1423,74 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             }
             return handled;
         }
+        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+            boolean ctrl = event.isCtrlPressed() || event.isMetaPressed();
+            boolean alt = event.isAltPressed();
+            boolean editing = getCurrentFocus() instanceof android.widget.EditText;
+
+            if (code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) { Player.toggle(); return true; }
+            if (code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY) { if (!Player.playing) Player.toggle(); return true; }
+            if (code == android.view.KeyEvent.KEYCODE_MEDIA_PAUSE) { if (Player.playing) Player.toggle(); return true; }
+            if (code == android.view.KeyEvent.KEYCODE_MEDIA_NEXT) { Player.next(); return true; }
+            if (code == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS) { Player.prev(); return true; }
+
+            if (ctrl && code == android.view.KeyEvent.KEYCODE_B && tabletUi()) {
+                onSidebar();
+                return true;
+            }
+            if (ctrl && code == android.view.KeyEvent.KEYCODE_F) {
+                onSearch();
+                return true;
+            }
+            if (code == android.view.KeyEvent.KEYCODE_F5 || (ctrl && code == android.view.KeyEvent.KEYCODE_R)) {
+                refreshCurrentPage();
+                return true;
+            }
+            if (alt && code == android.view.KeyEvent.KEYCODE_DPAD_LEFT) {
+                onBackPressed();
+                return true;
+            }
+            if (code == android.view.KeyEvent.KEYCODE_ESCAPE) {
+                onBackPressed();
+                return true;
+            }
+            if (!editing) {
+                if (code == android.view.KeyEvent.KEYCODE_SPACE) { Player.toggle(); return true; }
+                if (code == android.view.KeyEvent.KEYCODE_P) {
+                    if (np.isOpen()) np.close(); else np.open();
+                    return true;
+                }
+                if (code == android.view.KeyEvent.KEYCODE_L && Player.track != null) {
+                    np.openPanel(1);
+                    return true;
+                }
+                if (code == android.view.KeyEvent.KEYCODE_Q && Player.track != null) {
+                    np.openPanel(2);
+                    return true;
+                }
+                if (code == android.view.KeyEvent.KEYCODE_S) { Player.toggleShuffle(); return true; }
+                if (code == android.view.KeyEvent.KEYCODE_R) { Player.cycleRepeat(); return true; }
+                if (code == android.view.KeyEvent.KEYCODE_M) {
+                    android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                    if (am != null) am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
+                            android.media.AudioManager.ADJUST_TOGGLE_MUTE, 0);
+                    return true;
+                }
+                if (code == android.view.KeyEvent.KEYCODE_SLASH) { onSearch(); return true; }
+                if ((ctrl || np.isOpen()) && code == android.view.KeyEvent.KEYCODE_DPAD_LEFT) { Player.prev(); return true; }
+                if ((ctrl || np.isOpen()) && code == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) { Player.next(); return true; }
+            }
+        }
         return super.dispatchKeyEvent(event);
+    }
+
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent ev) {
+        if (Ui.desktopUi && ev != null && ev.getActionButton() == MotionEvent.BUTTON_BACK
+                && ev.getActionMasked() == MotionEvent.ACTION_BUTTON_PRESS) {
+            onBackPressed();
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(ev);
     }
 
     @SuppressWarnings("deprecation")
@@ -1302,7 +1516,16 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         header.invalidate();
         int vis = p >= 0.999f ? View.INVISIBLE : View.VISIBLE;
         if (dock.getVisibility() != vis) dock.setVisibility(vis);
-        if (header.getVisibility() != vis) header.setVisibility(vis);
+        if (Ui.desktopUi) {
+            if (header.getVisibility() != View.GONE) header.setVisibility(View.GONE);
+            if (desktopToolbar != null) {
+                desktopToolbar.setAlpha(Ui.clamp(1f - p * 1.6f, 0f, 1f));
+                if (desktopToolbar.getVisibility() != vis) desktopToolbar.setVisibility(vis);
+            }
+        } else {
+            if (desktopToolbar != null && desktopToolbar.getVisibility() != View.GONE) desktopToolbar.setVisibility(View.GONE);
+            if (header.getVisibility() != vis) header.setVisibility(vis);
+        }
         setLightStatus(p < 0.45f);
     }
 
@@ -1321,6 +1544,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     void invalidateChrome() {
         header.invalidate();
         dock.invalidate();
+        if (desktopToolbar != null) desktopToolbar.refreshStyle();
     }
 
     /** Re-applies style (A / G) or accent color across all chrome, sidebar, player, and pages without losing position. */
@@ -1332,6 +1556,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         dock.select(tab, false);
         dock.requestLayout();
         invalidateChrome();
+        syncDesktopChrome();
         if (sidebar != null) {
             boolean wasOpen = sidebar.getVisibility() == View.VISIBLE && sideP > 0.5f;
             root.removeView(sidebar);
@@ -1368,7 +1593,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             else s.top().markDirty();
         }
         if (searchPage != null && !searching) searchPage.markDirty();
-        if (sidebar != null) sidebar.buildLibrary();
+        if (sidebar != null) { sidebar.buildLibrary(); sidebar.refreshPlaylists(); sidebar.refreshProfile(); }
         syncHeader();
     }
 

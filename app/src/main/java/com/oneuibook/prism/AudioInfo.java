@@ -349,7 +349,7 @@ final class AudioInfo {
                 || n.contains("vivo pad") || n.contains("iqoo pad") || n.contains("matepad") || n.contains("tablet") || n.contains("태블릿")) {
             return Icons.DEVICE_TABLET;
         }
-        if ("computer".equals(t) || "windows".equals(t) || n.contains("prism pc") || n.contains("windows")
+        if ("computer".equals(t) || "windows".equals(t) || "googlebook".equals(t) || n.contains("prism pc") || n.contains("windows") || n.contains("googlebook") || n.contains("구글북")
                 || n.contains("macbook") || n.contains("imac") || n.contains("desktop") || n.contains("laptop")
                 || n.contains("galaxy book") || n.contains("갤럭시 북") || n.contains("lg gram") || n.contains("lg 그램")
                 || n.contains("thinkpad") || n.contains("spectre") || n.contains("omnibook") || n.contains("zenbook")

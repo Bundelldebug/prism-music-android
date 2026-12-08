@@ -632,6 +632,18 @@ final class Pages {
                 slot.addView(Widgets.section(m, m.getString(R.string.home_for_you)));
                 Widgets.trackColumns(slot, tracks, i -> m.playList(tracks, i, "TIDAL"));
             }
+            List<Widgets.Item> recAlbums = sections.get("albums_love");
+            if (recAlbums != null && !recAlbums.isEmpty()) {
+                slot.addView(Widgets.section(m, m.getString(R.string.tidal_albums_love)));
+                LinearLayout row = Widgets.rail(slot, 8);
+                for (Widgets.Item x : recAlbums) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+            }
+            List<Widgets.Item> recPls = sections.get("playlists_love");
+            if (recPls != null && !recPls.isEmpty()) {
+                slot.addView(Widgets.section(m, m.getString(R.string.tidal_playlists_love)));
+                LinearLayout row = Widgets.rail(slot, 8);
+                for (Widgets.Item x : recPls) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+            }
             List<Widgets.Item> albums = sections.get("albums");
             if (albums != null && !albums.isEmpty()) {
                 slot.addView(Widgets.section(m, m.getString(R.string.lib_albums)));
@@ -652,7 +664,8 @@ final class Pages {
             }
             for (Map.Entry<String, List<Widgets.Item>> en : sections.entrySet()) {
                 String k = en.getKey();
-                if ("tracks".equals(k) || "albums".equals(k) || "playlists".equals(k) || "artists".equals(k)) continue;
+                if ("tracks".equals(k) || "albums_love".equals(k) || "playlists_love".equals(k)
+                        || "albums".equals(k) || "playlists".equals(k) || "artists".equals(k)) continue;
                 List<Widgets.Item> l = en.getValue();
                 if (l == null || l.isEmpty()) continue;
                 slot.addView(Widgets.section(m, k));
@@ -1320,10 +1333,12 @@ final class Pages {
             }
         }
 
-        /** Cards after the hero: 2 columns on a phone, more on unfolded / tablet screens (never stretched huge). */
+        /** Cards after the hero: 2 columns on a phone, more on unfolded / tablet / desktop screens (never stretched huge). */
         private void addGrid(LinearLayout parent, List<Widgets.Item> l, int startIdx) {
             int avail = Widgets.contentW(main) - Ui.dp(32);
-            int cols = Math.max(2, Math.min(5, avail / Ui.dp(210)));
+            int maxCols = Ui.desktopUi ? 6 : 5;
+            int minCardDp = Ui.desktopUi ? 195 : 210;
+            int cols = Math.max(2, Math.min(maxCols, avail / Ui.dp(minCardDp)));
             int gap = Ui.dp(12), colW = (avail - gap * (cols - 1)) / cols;
             LinearLayout grid = null;
             for (int i = startIdx; i < l.size(); i++) {
@@ -1489,7 +1504,7 @@ final class Pages {
                 tg.row(Icons.ALBUM, Ui.ACCENT, m.getString(R.string.lib_albums), null, true, v -> m.push(new TidalListPage(m, m.getString(R.string.lib_albums), "albums")));
                 tg.row(Icons.ARTIST, Ui.ACCENT, m.getString(R.string.lib_artists), null, true, v -> m.push(new TidalListPage(m, m.getString(R.string.lib_artists), "artists")));
                 String accVal = Tidal.loggedIn() ? Tidal.accountLabel(m) : m.getString(R.string.not_connected);
-                tg.row(Icons.TIDAL, UnifiedPlaylist.COLOR_TIDAL, m.getString(R.string.tidal_account), accVal, true, v -> m.push(new Settings.TidalAccountPage(m)));
+                tg.row(Icons.TIDAL, Tidal.brandColor(), m.getString(R.string.tidal_account), accVal, true, v -> m.push(new Settings.TidalAccountPage(m)));
                 content.addView(tg, Widgets.MW);
                 if (!Tidal.loggedIn()) {
                     content.addView(Widgets.messageCard(m, Icons.TIDAL, m.getString(R.string.tidal_client_id_help),
@@ -4024,7 +4039,7 @@ final class Pages {
                     {0xFF0A84FF, 0xFF64D2FF}, {0xFFBF5AF2, 0xFFFF375F}, {0xFF8E8E93, 0xFF3A3A3C}, {0xFF34C759, 0xFF30D158},
                     {0xFFAC8E68, 0xFF5E4B3C}, {0xFF1C1C1E, 0xFF5E5CE6}, {0xFFFF6482, 0xFFFFB3C1}, {0xFF00C7BE, 0xFF0A84FF}};
             int avail = Widgets.contentW(m) - Ui.dp(32);
-            int gcols = Math.max(2, Math.min(4, avail / Ui.dp(200)));
+            int gcols = Math.max(2, Math.min(Ui.desktopUi ? 6 : 4, avail / Ui.dp(Ui.desktopUi ? 195 : 200)));
             int colW = (avail - Ui.dp(12) * (gcols - 1)) / gcols;
             LinearLayout grid = null;
             for (int i = 1; i < g.length; i++) {
@@ -4053,8 +4068,12 @@ final class Pages {
 
         private void pickSuggestion(String q) {
             pushHistory(q);
-            main.dock.field.setText(q);
-            main.dock.field.setSelection(q.length());
+            if (Ui.desktopUi && main.desktopToolbar != null) {
+                main.desktopToolbar.setSearchText(q);
+            } else {
+                main.dock.field.setText(q);
+                main.dock.field.setSelection(q.length());
+            }
             query(q, true);
         }
 

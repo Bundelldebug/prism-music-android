@@ -27,6 +27,11 @@ final class Ui {
     static boolean glass = true;
     static int screenW, screenH;
     static int statusInset, navInset, imeInset;
+    static int captionInset, leftInset, rightInset;
+    static boolean isGoogleBook;
+    static boolean desktopUi;
+    static String desktopUiMode = "auto";
+    static Boolean forceGoogleBookForTest;
 
     static final int ACCENT_DEFAULT = 0xFFE92D44;
     static int ACCENT = ACCENT_DEFAULT;
@@ -120,6 +125,9 @@ final class Ui {
         glassT = readGlassT(p);
         unfoldTablet = "tablet".equals(p.getString("unfold_ui", "fold"));
         coverRightRail = p.getBoolean("cover_right_rail", false);
+        desktopUiMode = p.getString("desktop_ui_mode", "auto");
+        isGoogleBook = detectGoogleBook(c);
+        desktopUi = computeDesktopUi(c, screenW, screenH);
         GFx.apply(c);
         ACCENT = resolveAccent(c, accentKey(p));
         Typeface base = Typeface.SANS_SERIF;
@@ -152,6 +160,72 @@ final class Ui {
         float wd = screenW / density, hd = screenH / density;
         float minD = Math.min(wd, hd), maxD = Math.max(wd, hd);
         return minD >= 600 && (maxD / Math.max(1f, minD)) <= 1.45f;
+    }
+
+    /** Detects Googlebook OS / Aluminium OS / Android Desktop PC form factor. */
+    static boolean detectGoogleBook(Context c) {
+        if (forceGoogleBookForTest != null) return forceGoogleBookForTest;
+        if (c != null) {
+            try {
+                android.content.pm.PackageManager pm = c.getPackageManager();
+                if (pm != null && (pm.hasSystemFeature("android.hardware.type.pc")
+                        || pm.hasSystemFeature("org.chromium.arc")
+                        || pm.hasSystemFeature("org.chromium.arc.device_management")
+                        || pm.hasSystemFeature("com.google.android.feature.GOOGLEBOOK")
+                        || pm.hasSystemFeature("com.google.android.feature.DESKTOP"))) {
+                    return true;
+                }
+            } catch (Throwable ignored) {}
+        }
+        String sig = ((android.os.Build.BRAND == null ? "" : android.os.Build.BRAND) + " "
+                + (android.os.Build.PRODUCT == null ? "" : android.os.Build.PRODUCT) + " "
+                + (android.os.Build.MODEL == null ? "" : android.os.Build.MODEL) + " "
+                + (android.os.Build.DEVICE == null ? "" : android.os.Build.DEVICE) + " "
+                + (android.os.Build.DISPLAY == null ? "" : android.os.Build.DISPLAY))
+                .toLowerCase(java.util.Locale.US);
+        return sig.contains("googlebook") || sig.contains("aluminium") || sig.contains("alos");
+    }
+
+    /** True when an actual non-virtual physical QWERTY keyboard or desktop no-touch configuration is attached. */
+    static boolean hasDesktopInput(Context c) {
+        if (c == null) return false;
+        Configuration cfg = c.getResources().getConfiguration();
+        if (cfg.touchscreen == Configuration.TOUCHSCREEN_NOTOUCH
+                || cfg.navigation == Configuration.NAVIGATION_TRACKBALL) {
+            return true;
+        }
+        try {
+            for (int id : android.view.InputDevice.getDeviceIds()) {
+                android.view.InputDevice dev = android.view.InputDevice.getDevice(id);
+                if (dev != null && !dev.isVirtual()
+                        && dev.getKeyboardType() == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC
+                        && (dev.getSources() & android.view.InputDevice.SOURCE_KEYBOARD) == android.view.InputDevice.SOURCE_KEYBOARD) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    /** Computes whether Prism should render the PC-like desktop shell for the current window size. */
+    static boolean computeDesktopUi(Context c, int wPx, int hPx) {
+        float d = Math.max(1f, density);
+        float wd = wPx / d, hd = hPx / d;
+        if ("tablet".equals(desktopUiMode)) return false;
+        if ("desktop".equals(desktopUiMode)) return wd >= 680f && hd >= 440f;
+        return (isGoogleBook || (wd >= 840f && hd >= 520f && hasDesktopInput(c))) && wd >= 680f && hd >= 440f;
+    }
+
+    /** Updates screen metrics & desktop UI mode on freeform resize / fold / configuration changes. */
+    static void updateWindowMetrics(Context c, int wPx, int hPx) {
+        if (c != null) {
+            density = c.getResources().getDisplayMetrics().density;
+            fontScale = Math.min(1.3f, c.getResources().getConfiguration().fontScale);
+            isGoogleBook = detectGoogleBook(c);
+        }
+        if (wPx > 0) screenW = wPx;
+        if (hPx > 0) screenH = hPx;
+        desktopUi = computeDesktopUi(c, screenW, screenH);
     }
     static float dpf(float v) { return v * density; }
     static float sp(float v) { return v * density * fontScale; }

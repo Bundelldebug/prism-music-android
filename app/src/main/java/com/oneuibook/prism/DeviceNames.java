@@ -99,6 +99,9 @@ final class DeviceNames {
         new Rule("SM-X21", "Galaxy Tab A9+", "갤럭시 탭 A9+"),
         new Rule("SM-X11", "Galaxy Tab A9", "갤럭시 탭 A9"),
 
+        // ---- Googlebook / Aluminium OS ----
+        new Rule("GOOGLEBOOK", "Googlebook", "구글북"),
+
         // ---- Samsung Galaxy Book ----
         new Rule("NT960", "Galaxy Book Ultra/Pro 16", "갤럭시 북 울트라/프로 16"),
         new Rule("NP960", "Galaxy Book Ultra/Pro 16", "갤럭시 북 울트라/프로 16"),

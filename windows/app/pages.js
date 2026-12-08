@@ -494,8 +494,43 @@
         }
       });
     }
-    if (data.tracks && data.tracks.length) {
-      descs.push({ title: '내 TIDAL 추천 곡', count: data.tracks.length, canPair: false, makeNodes: function () { return makeGroupedTrackColumns(data.tracks, 'TIDAL'); } });
+    var recTracks = (data.recommendedTracks && data.recommendedTracks.length) ? data.recommendedTracks : data.tracks;
+    if (recTracks && recTracks.length) {
+      descs.push({ title: '내 TIDAL 추천 곡', count: recTracks.length, canPair: false, makeNodes: function () { return makeGroupedTrackColumns(recTracks, 'TIDAL'); } });
+    }
+    if (data.recommendedAlbums && data.recommendedAlbums.length) {
+      descs.push({
+        title: '좋아할 만한 앨범',
+        count: data.recommendedAlbums.length,
+        canPair: data.recommendedAlbums.length <= 5,
+        makeNodes: function () {
+          return data.recommendedAlbums.slice(0, 16).map(function (al) {
+            return makeMediaCard(al, { kind: 'album', sub: al.artist, onOpen: function () { window.App.pushView('album', { source: 'tidal', rawId: al.rawId, item: al }); } });
+          });
+        },
+        makeWideNodes: function () {
+          return data.recommendedAlbums.slice(0, 16).map(function (al) {
+            return makeWideFeatureCard(al, { kind: 'album', sub: al.artist, onOpen: function () { window.App.pushView('album', { source: 'tidal', rawId: al.rawId, item: al }); } });
+          });
+        }
+      });
+    }
+    if (data.recommendedPlaylists && data.recommendedPlaylists.length) {
+      descs.push({
+        title: '좋아할 만한 플레이리스트',
+        count: data.recommendedPlaylists.length,
+        canPair: data.recommendedPlaylists.length <= 5,
+        makeNodes: function () {
+          return data.recommendedPlaylists.slice(0, 16).map(function (pl) {
+            return makeMediaCard(pl, { kind: 'playlist', sub: pl.count ? (pl.count + '곡') : (pl.desc || 'TIDAL'), onOpen: function () { window.App.pushView('playlist', { source: 'tidal', rawId: pl.rawId, item: pl }); } });
+          });
+        },
+        makeWideNodes: function () {
+          return data.recommendedPlaylists.slice(0, 16).map(function (pl) {
+            return makeWideFeatureCard(pl, { kind: 'playlist', sub: pl.count ? (pl.count + '곡') : (pl.desc || 'TIDAL'), onOpen: function () { window.App.pushView('playlist', { source: 'tidal', rawId: pl.rawId, item: pl }); } });
+          });
+        }
+      });
     }
     if (data.albums && data.albums.length) {
       descs.push({
@@ -1969,7 +2004,7 @@
     var tdWho = (window.Tidal && window.Tidal.isConnected()) ? ((window.Tidal.profile && window.Tidal.profile.name) || '연결됨') : '연결 안 됨';
     gAcc.appendChild(makeNavRow('spotify', 'Spotify', spWho, function () { window.App.pushView('settings_sub', { key: 'spotify' }); }));
     gAcc.appendChild(makeNavRow('ytm', 'YouTube Music', window.YouTubeMusic.isSignedIn() ? 'Google 계정 연결됨' : '연결 안 됨', function () { window.App.pushView('settings_sub', { key: 'ytm' }); }, '#ff2d55'));
-    gAcc.appendChild(makeNavRow('tidal', 'TIDAL', tdWho, function () { window.App.pushView('settings_sub', { key: 'tidal' }); }, '#00c4cc'));
+    gAcc.appendChild(makeNavRow('tidal', 'TIDAL', tdWho, function () { window.App.pushView('settings_sub', { key: 'tidal' }); }, (window.Tidal && window.Tidal.brandColor) ? window.Tidal.brandColor() : '#00c4cc'));
     wrap.appendChild(gAcc);
 
     var gApp = makeGroup('애플리케이션');
@@ -2013,7 +2048,7 @@
       var tdWho2 = (window.Tidal && window.Tidal.isConnected()) ? ((window.Tidal.profile && window.Tidal.profile.name) || '연결됨') : '연결 안 됨';
       gAll.appendChild(makeNavRow('spotify', 'Spotify', spWho, function () { window.App.pushView('settings_sub', { key: 'spotify' }); }));
       gAll.appendChild(makeNavRow('ytm', 'YouTube Music', window.YouTubeMusic.isSignedIn() ? 'Google 계정 연결됨' : '연결 안 됨', function () { window.App.pushView('settings_sub', { key: 'ytm' }); }, '#ff2d55'));
-      gAll.appendChild(makeNavRow('tidal', 'TIDAL', tdWho2, function () { window.App.pushView('settings_sub', { key: 'tidal' }); }, '#00c4cc'));
+      gAll.appendChild(makeNavRow('tidal', 'TIDAL', tdWho2, function () { window.App.pushView('settings_sub', { key: 'tidal' }); }, (window.Tidal && window.Tidal.brandColor) ? window.Tidal.brandColor() : '#00c4cc'));
       gAll.appendChild(makeNavRow('folder', '내 기기 음악 폴더', (p.localFolders && p.localFolders.length ? p.localFolders.length + '개 폴더' : '기본 음악 폴더'), function () { window.App.pushView('settings_sub', { key: 'content' }); }));
       wrap.appendChild(gAll);
 
@@ -2072,35 +2107,72 @@
 
     // ------------------------------------------------------------ 2-2. TIDAL 계정
     } else if (key === 'tidal') {
+      var apiOn = !!(window.Tidal && window.Tidal.isConnected());
+      var webOn = !!(window.Tidal && window.Tidal.isWebSignedIn());
+      var tdColor = (window.Tidal && window.Tidal.brandColor) ? window.Tidal.brandColor() : '#00c4cc';
+
+      // 1) 상태
       var stT = makeGroup('상태');
-      if (window.Tidal && window.Tidal.isConnected()) {
-        var tProf = window.Tidal.profile || {};
-        stT.appendChild(makeSimpleRow('tidal', tProf.name || '연결됨', '', tProf.country || 'TIDAL', '#00c4cc'));
-        stT.appendChild(makeNavRow('refresh', '다시 연결', '', function () { window.Tidal.login(p.tidalClientId); }));
+      var tProf = (window.Tidal && window.Tidal.profile) || {};
+      var statusSub = apiOn
+        ? ((tProf.country || 'TIDAL') + ' · ' + (webOn ? '웹 플레이어 연결됨' : '미리듣기 모드'))
+        : (webOn ? '웹 플레이어 연결됨' : '');
+      stT.appendChild(makeSimpleRow('tidal', apiOn ? (tProf.name || '연결됨') : '연결 안 됨', statusSub, '', tdColor));
+      var wq = window.Tidal ? window.Tidal.detectedWebQuality() : '';
+      var qualSub = webOn
+        ? (wq ? (window.Tidal.audioQualityShortLabel(wq) + ' · tidal.com 설정에서 변경') : 'tidal.com 설정에서 변경')
+        : (window.Tidal ? window.Tidal.audioQualityLabel(window.Tidal.audioQuality()) : 'High (FLAC)');
+      stT.appendChild(makeNavRow('wave', '스트리밍 음질', qualSub, function () {
+        if (window.Tidal && window.Tidal.isWebSignedIn()) {
+          window.Tidal.openWebSettings();
+        } else {
+          openTidalQualitySheet(rebuild);
+        }
+      }));
+      if (apiOn || webOn) {
         stT.appendChild(makeClickRow('winClose', '로그아웃', '', function () { window.Tidal.logout().then(rebuild); }));
-      } else {
-        stT.appendChild(makeSimpleRow('tidal', '연결 안 됨', '', '', '#00c4cc'));
-        stT.appendChild(makeNavRow('tidal', 'TIDAL 연결', '', function () {
-          if (!p.tidalClientId) openTidalClientIdSheet(rebuild);
-          else window.Tidal.login(p.tidalClientId);
-        }, '#00c4cc'));
       }
       wrap.appendChild(stT);
+      wrap.appendChild(makeCaption(webOn
+        ? 'TIDAL 웹 플레이어 모드에서는 tidal.com 설정 페이지의 스트리밍 음질이 그대로 적용됩니다.'
+        : '다음 트랙부터 적용됩니다. 실제 재생 음질은 TIDAL 구독 및 음원 지원 여부에 따라 달라질 수 있어요.'));
 
-      var devT = makeGroup('개발자 앱');
+      // 2) 계정 연결 · 개발자 설정 (순서대로)
+      var devT = makeGroup('계정 연결 · 개발자 설정');
       var tcid = p.tidalClientId || '';
       var tmask = !tcid ? '설정 안 됨' : (tcid.length <= 8 ? tcid : tcid.slice(0, 4) + '…' + tcid.slice(-4));
       var tRedir = window.Tidal ? window.Tidal.redirectUri() : ('http://127.0.0.1:' + (window.Bridge.info.port || 43821) + '/tidal-callback');
-      devT.appendChild(makeNavRow('edit', 'Client ID', tmask, function () { openTidalClientIdSheet(rebuild); }));
-      devT.appendChild(makeClickRow('info', 'Redirect URI', tRedir, function () {
+      devT.appendChild(makeNavRow('globe', '1. TIDAL 일반 로그인 (웹 플레이어)',
+        webOn ? '연결됨 · 풀트랙 재생 활성' : '풀트랙 재생을 위해 tidal.com 로그인',
+        function () {
+          if (!webOn) {
+            window.Tidal.openWebSignIn();
+          } else {
+            window.Glass.sheet('TIDAL 웹 플레이어', function (body, close) {
+              var b1 = document.createElement('button'); b1.className = 'btn btn-soft'; b1.style.width = '100%'; b1.style.marginBottom = '8px';
+              b1.textContent = '웹 플레이어 설정 열기'; b1.onclick = function () { close(); window.Tidal.openWebSettings(); };
+              var b2 = document.createElement('button'); b2.className = 'btn btn-soft'; b2.style.width = '100%';
+              b2.textContent = '웹 플레이어 연결 해제'; b2.onclick = function () { close(); window.Tidal.signOutWeb().then(rebuild); };
+              body.appendChild(b1); body.appendChild(b2);
+            });
+          }
+        }));
+      devT.appendChild(makeClickRow('info', '2. Redirect URI 복사', tRedir, function () {
         if (navigator.clipboard) navigator.clipboard.writeText(tRedir).catch(function () {});
         window.Bridge.toast('복사했어요');
       }));
-      devT.appendChild(makeNavRow('explore', 'TIDAL 개발자 대시보드 열기', '', function () {
-        window.Bridge.invoke('sys.openExternal', { url: 'https://developer.tidal.com/dashboard' }).catch(function () {});
+      devT.appendChild(makeNavRow('explore', '3. TIDAL 개발자 대시보드', 'developer.tidal.com', function () {
+        window.Tidal.openDeveloperDashboard();
       }));
+      devT.appendChild(makeNavRow('edit', '4. Client ID 입력', tmask, function () { openTidalClientIdSheet(rebuild); }));
+      devT.appendChild(makeNavRow('refresh', apiOn ? '다시 연결' : '5. TIDAL API 연결 (개발자 로그인)',
+        apiOn ? (tProf.name || '') : '',
+        function () {
+          if (!p.tidalClientId) openTidalClientIdSheet(rebuild);
+          else window.Tidal.login().then(rebuild).catch(function (e) { if (e && e.message) window.Bridge.toast('TIDAL 연결 실패: ' + e.message); });
+        }));
       wrap.appendChild(devT);
-      wrap.appendChild(makeCaption('1. developer.tidal.com/dashboard 에서 앱을 생성하세요.\n2. Redirect URI에 ' + tRedir + ' 를 등록하고 PKCE 권한(user.read, collection.read/write, playlists.read, playback)을 선택하세요.\n3. 위에 Client ID를 붙여 넣고 \'TIDAL 연결\'을 누르세요.'));
+      wrap.appendChild(makeCaption('1. 먼저 TIDAL 일반 로그인(웹 플레이어)을 하면 풀트랙 재생이 활성화되고 개발자 로그인 시 재입력이 생략됩니다.\n2. Redirect URI(' + tRedir + ')를 복사한 뒤 개발자 대시보드에서 앱을 생성하고 등록하세요.\n3. 대시보드 Scopes에서 다음 권한을 모두 허용하세요: collection.read, collection.write, entitlements.read, playback, playlists.read, playlists.write, recommendations.read, search.read, user.read\n4. Client ID를 입력한 뒤 TIDAL API 연결을 누르면 앱 내에서 바로 연동됩니다.'));
 
     // ------------------------------------------------------------ 3. 일반 (GeneralPage)
     } else if (key === 'general') {
@@ -2164,6 +2236,7 @@
           + '<div class="accent-lbl">' + sw[1] + '</div>';
         cell.onclick = function () {
           p.accentBySource[editingAccentSrc] = sw[0];
+          if (editingAccentSrc === 'tidal') { p.tidalAccentCustom = true; p.tidalMaxGold = false; }
           if (editingAccentSrc === (p.source || 'local')) p.accent = sw[0];
           window.Bridge.savePrefs(); window.Bridge.applyThemeAndAppearance(); rebuild();
         };
@@ -2199,6 +2272,7 @@
             + '<div class="accent-lbl">' + sw[1] + '</div>';
           cell.onclick = function () {
             p.eColorBySource[editingAccentSrc] = sw[0];
+            if (editingAccentSrc === 'tidal') { p.tidalEColorCustom = true; p.tidalMaxGold = false; }
             if (editingAccentSrc === (p.source || 'local')) p.eColor = sw[0];
             window.Bridge.savePrefs(); window.Bridge.applyThemeAndAppearance(); rebuild();
           };
@@ -2697,6 +2771,25 @@
       b.textContent = it[1]; b.onclick = function () { onPick(it[0]); }; row.appendChild(b);
     });
     return row;
+  }
+
+  function openTidalQualitySheet(onSaved) {
+    if (!window.Tidal) return;
+    window.Glass.sheet('스트리밍 음질', function (body, close) {
+      var cur = window.Tidal.audioQuality();
+      window.Tidal.AUDIO_QUALITIES.forEach(function (q) {
+        var b = document.createElement('button');
+        b.className = 'btn ' + (cur === q ? 'btn-primary' : 'btn-soft');
+        b.style.width = '100%'; b.style.marginBottom = '8px'; b.style.textAlign = 'left';
+        b.textContent = window.Tidal.audioQualityLabel(q);
+        b.onclick = function () {
+          window.Tidal.setAudioQuality(q);
+          close();
+          if (onSaved) onSaved();
+        };
+        body.appendChild(b);
+      });
+    });
   }
 
   function openTidalClientIdSheet(onSaved) {

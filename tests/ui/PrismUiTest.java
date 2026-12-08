@@ -2154,9 +2154,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1D5", MainActivity.VERSION);
-        assertEquals("9.5 A1D6", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1D6", MainActivity.VERSION));
+        assertEquals("9.5 A1D6", MainActivity.VERSION);
+        assertEquals("9.5 A1D7", Updater.nextVersion(MainActivity.VERSION));
+        assertTrue(Updater.newer("9.5 A1D7", MainActivity.VERSION));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2908,9 +2908,9 @@ public class PrismUiTest {
         MainActivity a = ctrl.get();
         idle(150);
 
-        // 1) Version bumped to 9.5 A1C8
-        assertEquals("9.5 A1D5", MainActivity.VERSION);
-        assertEquals("9.5 A1D5", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        // 1) Version bumped to 9.5 A1D6
+        assertEquals("9.5 A1D6", MainActivity.VERSION);
+        assertEquals("9.5 A1D6", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3096,8 +3096,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1D5", MainActivity.VERSION);
-        assertEquals("9.5 A1D6", Updater.nextVersion(MainActivity.VERSION));
+        assertEquals("9.5 A1D6", MainActivity.VERSION);
+        assertEquals("9.5 A1D7", Updater.nextVersion(MainActivity.VERSION));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -3894,6 +3894,108 @@ public class PrismUiTest {
             c.pause().stop().destroy();
             MainActivity.prefs(app).edit().clear().commit();
             Ui.ACCENT = Ui.ACCENT_DEFAULT;
+        }
+    }
+
+    @Test public void a1d6_googlebookOsAndAndroid18() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        MainActivity.prefs(app).edit().clear().commit();
+        Ui.forceGoogleBookForTest = Boolean.TRUE;
+        ActivityController<MainActivity> ctrl = null;
+        try {
+            RuntimeEnvironment.setQualifiers("ko-w1280dp-h800dp-land-mdpi");
+            android.content.pm.PackageInfo pi = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
+            assertEquals(38, pi.applicationInfo.targetSdkVersion);
+            assertEquals("pc", OverrideService.detectFormFactor(app));
+            assertEquals("googlebook", OverrideService.localPlatform(app));
+
+            fakeTrack();
+            ctrl = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().visible();
+            MainActivity a = ctrl.get();
+            idle(400);
+
+            assertTrue("Googlebook OS enables desktopUi", Ui.desktopUi);
+            assertEquals(View.GONE, a.header.getVisibility());
+            assertNotNull(a.desktopToolbar);
+            assertEquals(View.VISIBLE, a.desktopToolbar.getVisibility());
+            assertTrue("Desktop top dock pill is empty", a.dock.pill.isEmpty());
+            assertTrue("Desktop mini player bar is wide", a.dock.mini.width() > 600f);
+            assertTrue("Sidebar is open by default on Googlebook OS", a.contentInsetPx() >= 220);
+
+            // Seed Unified Playlist so sidebar Playlists section renders
+            UnifiedPlaylist.create(app, "GoogleBook Mix", "Desktop test");
+            a.refreshCurrentPage();
+            idle(120);
+            shot(a, "gb01_home_desktop");
+
+            // Keyboard shortcut: Space toggles playback
+            boolean wasPlaying = Player.playing;
+            a.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_SPACE));
+            assertEquals(!wasPlaying, Player.playing);
+            a.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_SPACE));
+
+            // Keyboard shortcut: P opens NowPlaying, Esc closes it
+            a.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_P));
+            idle(650);
+            assertTrue("P opens NowPlaying", a.np.isOpen());
+            shot(a, "gb02_nowplaying_desktop");
+            a.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ESCAPE));
+            idle(550);
+            assertTrue("Esc closes NowPlaying", !a.np.isOpen());
+
+            // Keyboard shortcut: Ctrl+B collapses sidebar
+            a.dispatchKeyEvent(new android.view.KeyEvent(0L, 0L, android.view.KeyEvent.ACTION_DOWN,
+                    android.view.KeyEvent.KEYCODE_B, 0, android.view.KeyEvent.META_CTRL_ON));
+            idle(520);
+            assertEquals(0, a.contentInsetPx());
+            shot(a, "gb03_sidebar_collapsed");
+
+            // Ctrl+B reopens sidebar
+            a.dispatchKeyEvent(new android.view.KeyEvent(0L, 0L, android.view.KeyEvent.ACTION_DOWN,
+                    android.view.KeyEvent.KEYCODE_B, 0, android.view.KeyEvent.META_CTRL_ON));
+            idle(520);
+            assertTrue(a.contentInsetPx() >= 220);
+
+            // Ctrl+F focuses inline search input in DesktopToolbar
+            a.dispatchKeyEvent(new android.view.KeyEvent(0L, 0L, android.view.KeyEvent.ACTION_DOWN,
+                    android.view.KeyEvent.KEYCODE_F, 0, android.view.KeyEvent.META_CTRL_ON));
+            idle(100);
+            a.desktopToolbar.setSearchText("Supernova");
+            a.onDesktopSearchQuery("Supernova", true);
+            idle(250);
+            assertEquals("Supernova", a.desktopToolbar.searchInput.getText().toString());
+            a.onExitSearch();
+            idle(250);
+
+            // Switch to Android E-style in desktop mode
+            MainActivity.prefs(app).edit().putString("player_style", "google").apply();
+            Ui.init(a, MainActivity.prefs(app));
+            a.refreshAppearance();
+            idle(300);
+            shot(a, "gb04_android_style_desktop");
+
+            // Freeform resize from desktop (1280x800) to narrow phone (412x915) via onConfigurationChanged
+            RuntimeEnvironment.setQualifiers("ko-w412dp-h915dp-port-mdpi");
+            a.root.measure(View.MeasureSpec.makeMeasureSpec(412, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(915, View.MeasureSpec.EXACTLY));
+            a.root.layout(0, 0, 412, 915);
+            a.onConfigurationChanged(a.getResources().getConfiguration());
+            idle(250);
+            assertTrue("Narrow resize leaves desktopUi", !Ui.desktopUi);
+            assertEquals(View.GONE, a.desktopToolbar.getVisibility());
+            assertEquals(View.VISIBLE, a.header.getVisibility());
+        } finally {
+            Ui.forceGoogleBookForTest = null;
+            MainActivity.resetSidebarStateForTest();
+            if (ctrl != null) ctrl.pause().stop().destroy();
+            MainActivity.prefs(app).edit().clear().commit();
+            Ui.ACCENT = Ui.ACCENT_DEFAULT;
+            Ui.eStyle = false;
+            Ui.gStyle = false;
+            Ui.desktopUi = false;
+            Ui.isGoogleBook = false;
+            Player.track = null;
+            Player.playing = false;
         }
     }
 
