@@ -1478,6 +1478,7 @@ final class Settings {
             toggleRow(g, Icons.LYRICS, m.getString(R.string.lyrics_online), "lyrics", true, Lyrics::settingsChanged);
             toggleRow(g, Icons.GLOBE, m.getString(R.string.lyrics_ko_trans), Lyrics.PREF_KO_TRANS, true, () -> Lyrics.clearCache(m));
             content.addView(g, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.lyrics_note)));
             content.addView(Widgets.caption(m, m.getString(R.string.lyrics_ko_trans_note)));
 
             // 9.5.31: "Namuwiki first" became a general "ask this provider first"
@@ -1529,7 +1530,6 @@ final class Settings {
                 Toast.makeText(m, R.string.cleared, Toast.LENGTH_SHORT).show();
             });
             content.addView(cg, Widgets.MW);
-            content.addView(Widgets.caption(m, m.getString(R.string.lyrics_note)));
         }
 
         private String keyState(String key) {
