@@ -546,6 +546,11 @@
     <string name="lyrics_template_ok">%1$s에서 가져옴 (%2$d줄%3$s) — 아래에서 바로 확인·수정 후 저장하세요</string>
     <string name="lyrics_template_empty">%1$s에서 가사 템플릿을 찾지 못했어요. 직접 입력하거나 다른 소스를 선택해 보세요.</string>
     <string name="lyrics_template_loading">%1$s에서 가사 템플릿을 가져오는 중…</string>
+    <string name="lyrics_namu_open">나무위키에서 열기</string>
+    <string name="lyrics_namu_import">이 가사 가져오기</string>
+    <string name="lyrics_namu_picker_title">곡 문서를 연 뒤 \'이 가사 가져오기\'를 누르세요</string>
+    <string name="lyrics_namu_merged">싱크 가사 %2$d줄 중 %1$d줄에 나무위키 번역을 넣었어요. 확인 후 저장하세요.</string>
+    <string name="lyrics_namu_page_empty">이 페이지에서 가사를 찾지 못했어요. 가사 항목이 있는 곡 문서를 열고 다시 눌러 주세요.</string>
     <string name="lyrics_save_local">이 곡에 저장</string>
     <string name="lyrics_delete_local">로컬 가사 삭제</string>
     <string name="lyrics_saved_toast">이 곡의 로컬 가사를 저장했어요</string>

@@ -1905,6 +1905,61 @@ final class NowPlaying extends FrameLayout {
         });
     }
 
+    /** Page grab: title, visible text and HTML of what the user is looking at. */
+    private static final String NAMU_GRAB_JS = "(function(){var d=document;"
+            + "var h=d.documentElement?d.documentElement.outerHTML:'';if(h.length>4000000)h=h.substring(0,4000000);"
+            + "return JSON.stringify([d.title||'',d.body?d.body.innerText:'',h]);})()";
+
+    /**
+     * Namuwiki in an in-app browser, limited to namu.wiki (and Cloudflare's own check page). The user opens the
+     * song's article; "import" hands back {title, visible text, html} of the page as rendered.
+     */
+    private void showNamuPicker(Context c, String startUrl, java.util.function.Consumer<String[]> onPage) {
+        final android.webkit.WebView wv = new android.webkit.WebView(c);
+        android.webkit.WebSettings ws = wv.getSettings();
+        ws.setJavaScriptEnabled(true);          // Namuwiki and its Cloudflare check need scripts
+        ws.setDomStorageEnabled(true);
+        ws.setAllowFileAccess(false);
+        ws.setAllowContentAccess(false);
+        wv.setWebViewClient(new android.webkit.WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(android.webkit.WebView v, android.webkit.WebResourceRequest req) {
+                android.net.Uri u = req.getUrl();
+                String h = u.getHost() == null ? "" : u.getHost().toLowerCase(java.util.Locale.ROOT);
+                boolean ok = "https".equalsIgnoreCase(u.getScheme())
+                        && (h.equals("namu.wiki") || h.endsWith(".namu.wiki") || h.equals("challenges.cloudflare.com"));
+                return !ok;
+            }
+        });
+        int hgt = Math.round(getResources().getDisplayMetrics().heightPixels * 0.7f);
+        FrameLayout frame = new FrameLayout(c);
+        frame.addView(wv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, hgt));
+        final android.app.AlertDialog d = new android.app.AlertDialog.Builder(c)
+                .setTitle(R.string.lyrics_namu_picker_title)
+                .setView(frame)
+                .setPositiveButton(R.string.lyrics_namu_import, null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        d.setOnShowListener(x -> {
+            // AlertDialog blocks the keyboard when its view has no EditText; the page's search box needs it
+            if (d.getWindow() != null) d.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(b ->
+                    wv.evaluateJavascript(NAMU_GRAB_JS, val -> {
+                        String[] page = null;
+                        try {
+                            String json = new org.json.JSONArray("[" + val + "]").getString(0);
+                            org.json.JSONArray arr = new org.json.JSONArray(json);
+                            page = new String[]{arr.optString(0), arr.optString(1), arr.optString(2)};
+                        } catch (Exception ignored) {}
+                        d.dismiss();
+                        if (page != null) onPage.accept(page);
+                    }));
+        });
+        d.setOnDismissListener(x -> { wv.stopLoading(); wv.destroy(); });
+        wv.loadUrl(startUrl);
+        d.show();
+    }
+
     void showLocalLyricsEditor(Player.Track targetTrack, boolean focusTemplate) {
         final Player.Track t = targetTrack != null ? targetTrack : Player.track;
         if (t == null) { Player.toast(R.string.nothing_playing); return; }
@@ -1992,6 +2047,16 @@ final class NowPlaying extends FrameLayout {
         btnRow.addView(fileBtn, flp);
         box.addView(btnRow, Widgets.MW);
 
+        // Namuwiki answers the app's own requests with a Cloudflare check: let the user open the article in an
+        // in-app browser (they pass any check themselves, and can find articles whose title differs from Spotify's)
+        TextView namuBtn = Ui.text(c, c.getString(R.string.lyrics_namu_open), 12.5f, Ui.semibold, Ui.text());
+        namuBtn.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(14), Ui.dp(8));
+        namuBtn.setBackground(Expressive.chip(false));
+        namuBtn.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams nblp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nblp.bottomMargin = Ui.dp(6);
+        box.addView(namuBtn, nblp);
+
         final TextView checkTv = Ui.text(c, "", 12f, Ui.semibold, Ui.ACCENT);
         checkTv.setSingleLine(false);
         checkTv.setPadding(Ui.dp(4), Ui.dp(4), Ui.dp(4), Ui.dp(6));
@@ -2056,6 +2121,38 @@ final class NowPlaying extends FrameLayout {
             });
         };
         fetchBtn.setOnClickListener(v -> runTemplateFetch.run());
+
+        namuBtn.setOnClickListener(v -> {
+            String q = titleOrUrlEd.getText().toString().trim();
+            String start;
+            if (Lyrics.isAllowedCustomNamuUrl(q)) start = q;
+            else {
+                String a = Lyrics.primaryArtist(artistEd.getText().toString().trim());
+                String query = (q + " " + a).trim();
+                start = "https://namu.wiki/Search?q=" + Spotify.enc(query).replace("+", "%20");
+            }
+            showNamuPicker(c, start, page -> {
+                checkTv.setText(c.getString(R.string.lyrics_template_loading, "나무위키"));
+                checkTv.setTextColor(Ui.text2());
+                Lyrics.importNamuPage(page[0], page[1], page[2], bodyEd.getText().toString(), tr -> {
+                    if (tr != null && tr.ok) {
+                        lastSrcLabel[0] = "로컬 (나무위키)";
+                        bodyEd.setText(tr.rawText);
+                        if (tr.error.startsWith("merged:")) {
+                            int matched = Integer.parseInt(tr.error.substring(7));
+                            checkTv.setText(c.getString(R.string.lyrics_namu_merged, matched, tr.lineCount));
+                        } else {
+                            String extra = tr.hasTrans ? " · 번역" : "";
+                            checkTv.setText(c.getString(R.string.lyrics_template_ok, tr.providerLabel, tr.lineCount, extra));
+                        }
+                        checkTv.setTextColor(Ui.ACCENT);
+                    } else {
+                        checkTv.setText(R.string.lyrics_namu_page_empty);
+                        checkTv.setTextColor(0xFFFF453A);
+                    }
+                });
+            });
+        });
 
         fileBtn.setOnClickListener(v -> {
             if (main == null) return;

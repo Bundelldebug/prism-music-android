@@ -546,6 +546,11 @@
     <string name="lyrics_template_ok">Fetched from %1$s (%2$d lines%3$s)</string>
     <string name="lyrics_template_empty">No lyrics template found in %1$s. Edit or paste lyrics manually below.</string>
     <string name="lyrics_template_loading">Fetching template from %1$s…</string>
+    <string name="lyrics_namu_open">Open in Namuwiki</string>
+    <string name="lyrics_namu_import">Import these lyrics</string>
+    <string name="lyrics_namu_picker_title">Open the song\'s article, then tap Import</string>
+    <string name="lyrics_namu_merged">Added Namuwiki translations to %1$d of %2$d synced lines. Check them and save.</string>
+    <string name="lyrics_namu_page_empty">No lyrics found on this page. Open the song\'s own article (with a lyrics section) and try again.</string>
     <string name="lyrics_save_local">Save for this track</string>
     <string name="lyrics_delete_local">Remove local lyrics</string>
     <string name="lyrics_saved_toast">Saved local lyrics for this track</string>

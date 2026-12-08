@@ -486,7 +486,7 @@ final class Lyrics {
         return finalizeEndTimes(r, trackDurationMs);
     }
 
-    private static String primaryArtist(String a) {
+    static String primaryArtist(String a) {
         if (a == null) return "";
         int i = a.indexOf(',');
         if (i > 0) a = a.substring(0, i);
@@ -1940,6 +1940,90 @@ final class Lyrics {
             sb.append('\n');
         }
         return sb.toString().trim();
+    }
+
+    private static final Pattern NAMU_VISIBLE_HEADING = Pattern.compile("^(\\d+(?:\\.\\d+)*)\\.\\s*(.+?)\\s*(?:\\[편집\\])?$");
+
+    /**
+     * Original/Korean pairs from a Namuwiki article's visible text (WebView innerText): the lines of its "가사"
+     * section, up to the next heading of the same or a higher level or the footnotes. Covers lyric tables that
+     * {@link #parseNamuwikiHtml} skips (one cell holding original / reading / translation lines).
+     */
+    static List<String[]> namuPairsFromVisibleText(String text) {
+        List<String[]> best = new ArrayList<>();
+        if (text == null || text.isEmpty()) return best;
+        // headings can come out as "3." and "가사" on separate lines: join a bare number with the next line
+        List<String> rows = new ArrayList<>();
+        String pendingNum = null;
+        for (String raw : text.replace('\u00A0', ' ').split("\\r?\\n")) {
+            String l = raw.trim();
+            if (l.isEmpty() || l.equals("[편집]")) continue;
+            if (l.matches("^\\d+(?:\\.\\d+)*\\.$")) { pendingNum = l; continue; }
+            if (pendingNum != null) { l = pendingNum + " " + l; pendingNum = null; }
+            rows.add(l);
+        }
+        // every "가사" section is a candidate (the table of contents lists one too): keep the one with most pairs
+        List<String> lines = null;
+        int level = 0;
+        for (int i = 0; i <= rows.size(); i++) {
+            String l = i < rows.size() ? rows.get(i) : null;
+            Matcher hm = l == null ? null : NAMU_VISIBLE_HEADING.matcher(l);
+            boolean heading = hm != null && hm.matches() && hm.group(2).length() <= 60;
+            int depth = heading ? hm.group(1).split("\\.").length : 0;
+            boolean footnote = l != null && l.matches("^\\[\\d+\\]\\s.*");
+            if (lines != null && (l == null || footnote || (heading && depth <= level))) {
+                List<String[]> got = new ArrayList<>();
+                extractPairsFromSequentialLines(lines, got);
+                if (got.size() > best.size()) best = got;
+                lines = null;
+            }
+            if (l == null) break;
+            if (heading && isLyricsHeading(hm.group(2))) { lines = new ArrayList<>(); level = depth; continue; }
+            if (lines != null && !footnote) lines.add(l.replaceAll("(?:\\[\\d+\\])+$", "").trim());
+        }
+        return best;
+    }
+
+    /**
+     * Lyrics from a Namuwiki page the user opened in the in-app browser. When the editor already holds synced
+     * lyrics, Namuwiki's Korean lines are put on the matching synced lines (timestamps kept); otherwise the page's
+     * lyrics become the template, like a normal Namuwiki fetch.
+     */
+    static void importNamuPage(String pageTitle, String visibleText, String html, String editorText,
+                               Consumer<TemplateResult> cb) {
+        POOL.execute(() -> {
+            TemplateResult out;
+            try {
+                String title = pageTitle == null ? "" : pageTitle.replaceAll("\\s*-\\s*나무위키\\s*$", "").trim();
+                List<String[]> pairs = parseNamuwikiHtml(html, title);
+                if (pairs.size() < 3) {
+                    List<String[]> vis = namuPairsFromVisibleText(visibleText);
+                    if (vis.size() > pairs.size()) pairs = vis;
+                }
+                Result cur = parseCustomText(editorText == null ? "" : editorText, "로컬");
+                int[] counts = null;
+                String merged = null;
+                if (pairs.size() >= 3 && cur != null && cur.synced && !cur.lines.isEmpty()) {
+                    int matched = applyNamuwikiPairs(cur, pairs);
+                    if (matched > 0) { merged = serializeEditable(cur); counts = new int[]{matched, cur.lines.size()}; }
+                }
+                if (merged != null) {
+                    out = new TemplateResult(true, merged, "나무위키", counts[1], true, true, "merged:" + counts[0]);
+                } else {
+                    NamuMatch nm = new NamuMatch(pairs, parseNamuwikiPlainLines(html, title));
+                    if (nm.hasLyrics()) {
+                        int lc = nm.pairs.size() >= 3 ? nm.pairs.size() : nm.plain.size();
+                        out = new TemplateResult(true, formatNamuMatch(nm), "나무위키", lc, false, nm.pairs.size() >= 3, "");
+                    } else {
+                        out = new TemplateResult(false, "", "나무위키", 0, false, false, "not_found");
+                    }
+                }
+            } catch (Throwable e) {
+                out = new TemplateResult(false, "", "나무위키", 0, false, false, String.valueOf(e.getMessage()));
+            }
+            final TemplateResult fin = out;
+            if (cb != null) Spotify.MAIN.post(() -> cb.accept(fin));
+        });
     }
 
     static String formatNamuMatch(NamuMatch nm) {

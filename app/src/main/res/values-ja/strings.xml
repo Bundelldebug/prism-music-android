@@ -539,6 +539,11 @@
     <string name="lyrics_template_ok">%1$s から取得 (%2$d行%3$s) — 下で確認・編集して保存できます</string>
     <string name="lyrics_template_empty">%1$s に歌詞テンプレートが見つかりませんでした。</string>
     <string name="lyrics_template_loading">%1$s から歌詞テンプレートを取得中…</string>
+    <string name="lyrics_namu_open">ナムウィキで開く</string>
+    <string name="lyrics_namu_import">この歌詞を取り込む</string>
+    <string name="lyrics_namu_picker_title">曲の記事を開いて「この歌詞を取り込む」を押してください</string>
+    <string name="lyrics_namu_merged">同期歌詞 %2$d 行のうち %1$d 行にナムウィキの韓国語訳を入れました。確認して保存してください。</string>
+    <string name="lyrics_namu_page_empty">このページで歌詞が見つかりません。歌詞の項目がある曲の記事を開いて、もう一度押してください。</string>
     <string name="lyrics_save_local">この曲に保存</string>
     <string name="lyrics_delete_local">ローカル歌詞を削除</string>
     <string name="lyrics_saved_toast">この曲のローカル歌詞を保存しました</string>
