@@ -1532,7 +1532,14 @@
           return found ? { name: found.name, art: found.art, source: 'local', topTracks: found.tracks, albums: found.albums, singles: [], videos: [] } : null;
         })())
       : (params.source === 'spotify' ? window.Spotify.getArtist(rid, params.name || (params.item && params.item.name))
-      : (params.source === 'tidal' ? window.Tidal.getArtist(rid).then(function (a) { if (a && !a.topTracks) a.topTracks = a.tracks || []; return a; })
+      : (params.source === 'tidal' ? window.Tidal.getArtist(rid).then(function (a) {
+          if (a) {
+            if (!a.topTracks) a.topTracks = a.tracks || [];
+            if ((!a.name || a.name === 'Artist') && (params.name || (params.item && params.item.name))) a.name = params.name || params.item.name;
+            if (!a.art && params.item && params.item.art) a.art = params.item.art;
+          }
+          return a;
+        })
       : window.YouTubeMusic.getArtist(rid)));
     p.then(function (ar) {
       if (!document.body.contains(container)) return;

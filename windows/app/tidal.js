@@ -1089,17 +1089,35 @@
 
   function getArtist(id) {
     var raw = String(id || '').replace(/^tidal:(?:artist:)?/, '');
-    return api('GET', '/artists/' + encodeURIComponent(raw) + '?countryCode=' + encodeURIComponent(country)
-      + '&include=profileArt,albums,tracks').then(function (doc) {
-      var inc = indexIncluded(doc);
-      var ar = parseArtist(doc.data, inc) || { id: 'tidal:' + raw, rawId: raw, source: 'tidal', name: 'Artist', art: '' };
-      var tracks = related(doc.data, 'tracks', inc).map(function (x) { return parseTrack(x, inc); }).filter(Boolean);
-      var albums = related(doc.data, 'albums', inc).map(function (x) { return parseAlbum(x, inc); }).filter(Boolean);
-      return Promise.all([hydrateTracks(tracks), hydrateAlbums(albums)]).then(function (res) {
-        ar.tracks = res[0];
-        ar.albums = res[1];
-        return ar;
-      });
+    var cc = encodeURIComponent(country);
+    var encId = encodeURIComponent(raw);
+    var infoP = api('GET', '/artists/' + encId + '?countryCode=' + cc + '&include=profileArt')
+      .then(function (doc) {
+        var inc = indexIncluded(doc);
+        return parseArtist(doc.data, inc);
+      }).catch(function () { return null; });
+    var tracksP = api('GET', '/artists/' + encId + '/relationships/tracks?collapseBy=FINGERPRINT&countryCode=' + cc + '&include=tracks')
+      .then(function (doc) {
+        var inc = indexIncluded(doc);
+        var list = (doc.data || []).map(function (ref) {
+          return ref ? parseTrack(inc[ref.type + ':' + ref.id], inc) : null;
+        }).filter(Boolean).slice(0, 20);
+        return hydrateTracks(list);
+      }).catch(function () { return []; });
+    var albumsP = api('GET', '/artists/' + encId + '/relationships/albums?countryCode=' + cc + '&include=albums')
+      .then(function (doc) {
+        var inc = indexIncluded(doc);
+        var list = (doc.data || []).map(function (ref) {
+          return ref ? parseAlbum(inc[ref.type + ':' + ref.id], inc) : null;
+        }).filter(Boolean).slice(0, 24);
+        return hydrateAlbums(list);
+      }).catch(function () { return []; });
+    return Promise.all([infoP, tracksP, albumsP]).then(function (res) {
+      var ar = res[0] || { id: 'tidal:' + raw, rawId: raw, source: 'tidal', name: 'Artist', art: '' };
+      ar.tracks = res[1] || [];
+      ar.topTracks = ar.tracks;
+      ar.albums = res[2] || [];
+      return ar;
     });
   }
 
