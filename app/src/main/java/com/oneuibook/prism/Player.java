@@ -564,7 +564,7 @@ final class Player {
                     .put("cmd", "control")
                     .put("action", action)
                     .put("arg", arg);
-            OverrideService.sendPayload(tgt.host, tgt.port, tgt.acctTag, payload, null);
+            OverrideService.sendPayload(tgt.peerId, tgt.host, tgt.port, tgt.acctTag, payload, null);
         } catch (Throwable ignored) {}
     }
 
@@ -573,7 +573,7 @@ final class Player {
         if (tgt == null) return;
         try {
             JSONObject payload = new JSONObject().put("cmd", "control").put("action", "reclaim");
-            OverrideService.sendPayload(tgt.host, tgt.port, tgt.acctTag, payload, (ok, resp, err) -> {
+            OverrideService.sendPayload(tgt.peerId, tgt.host, tgt.port, tgt.acctTag, payload, (ok, resp, err) -> {
                 String fromName = tgt.peerName;
                 overrideRemote = null;
                 notifyAll0();

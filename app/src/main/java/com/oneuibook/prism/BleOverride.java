@@ -117,7 +117,7 @@ final class BleOverride {
 
     static List<byte[]> splitChunks(byte[] data, int maxPayloadBytes) {
         if (data == null) return Collections.emptyList();
-        int chunkMax = Math.max(20, Math.min(240, maxPayloadBytes));
+        int chunkMax = Math.max(14, Math.min(240, maxPayloadBytes));
         int total = data.length;
         int count = Math.max(1, (total + chunkMax - 1) / chunkMax);
         List<byte[]> out = new ArrayList<>(count);
@@ -180,6 +180,28 @@ final class BleOverride {
     }
 
     private static BluetoothGattServer gattServer;
+    private static final Map<String, Integer> MTUS = new ConcurrentHashMap<>();
+    private static final Map<String, java.util.Queue<byte[]>> OUTBOX = new ConcurrentHashMap<>();
+
+    @SuppressWarnings("deprecation")
+    private static void sendNextNotify(BluetoothDevice device) {
+        java.util.Queue<byte[]> q = OUTBOX.get(device.getAddress());
+        BluetoothGattServer gs = gattServer;
+        if (q == null || gs == null) return;
+        byte[] next = q.poll();
+        if (next == null) { OUTBOX.remove(device.getAddress()); return; }
+        try {
+            BluetoothGattService svc = gs.getService(SERVICE_UUID);
+            BluetoothGattCharacteristic nch = svc == null ? null : svc.getCharacteristic(CHAR_NOTIFY_UUID);
+            if (nch == null) return;
+            if (Build.VERSION.SDK_INT >= 33) {
+                gs.notifyCharacteristicChanged(device, nch, false, next);
+            } else {
+                nch.setValue(next);
+                gs.notifyCharacteristicChanged(device, nch, false);
+            }
+        } catch (Throwable ignored) {}
+    }
     private static BluetoothLeAdvertiser advertiser;
     private static AdvertiseCallback activeAdvCb;
     private static final Map<String, ChunkAssembler> ASSEMBLERS = new ConcurrentHashMap<>();
@@ -266,7 +288,17 @@ final class BleOverride {
                         @Override public void onConnectionStateChange(BluetoothDevice device, int status, int newState) {
                             if (device != null && newState == BluetoothProfile.STATE_DISCONNECTED) {
                                 ASSEMBLERS.remove(device.getAddress());
+                                MTUS.remove(device.getAddress());
+                                OUTBOX.remove(device.getAddress());
                             }
+                        }
+
+                        @Override public void onMtuChanged(BluetoothDevice device, int mtu) {
+                            if (device != null) MTUS.put(device.getAddress(), mtu);
+                        }
+
+                        @Override public void onNotificationSent(BluetoothDevice device, int status) {
+                            if (device != null) sendNextNotify(device);
                         }
 
                         @Override public void onCharacteristicWriteRequest(BluetoothDevice device, int requestId,
@@ -283,14 +315,12 @@ final class BleOverride {
                             if (completed != null) {
                                 String respEnv = OverrideService.handleExternalEnvelope(completed, device.getAddress());
                                 if (respEnv != null && gattServer != null) {
-                                    BluetoothGattService svc = gattServer.getService(SERVICE_UUID);
-                                    BluetoothGattCharacteristic nch = svc == null ? null : svc.getCharacteristic(CHAR_NOTIFY_UUID);
-                                    if (nch != null) {
-                                        for (byte[] chunk : splitChunks(respEnv.getBytes(StandardCharsets.UTF_8), 180)) {
-                                            nch.setValue(chunk);
-                                            gattServer.notifyCharacteristicChanged(device, nch, false);
-                                        }
-                                    }
+                                    Integer mtu = MTUS.get(device.getAddress());
+                                    int room = (mtu == null ? 23 : mtu) - 3 - 6;
+                                    // one notification at a time: the next goes out from onNotificationSent
+                                    OUTBOX.put(device.getAddress(), new java.util.concurrent.ConcurrentLinkedQueue<>(
+                                            splitChunks(respEnv.getBytes(StandardCharsets.UTF_8), room)));
+                                    sendNextNotify(device);
                                 }
                             }
                         }
@@ -323,8 +353,21 @@ final class BleOverride {
         advertiseOnce(app, primaryTagHex, deviceId, playing, false, formFactor);
     }
 
+    // last "always on" advertisement, restored after a short wake burst replaces it
+    private static String advTag, advDev, advFf;
+    private static boolean advPlaying;
+
     static synchronized void advertiseOnce(Context c, String tagHex, String deviceId, boolean playing, boolean wakeReq, String formFactor) {
         if (c == null || "robolectric".equals(Build.FINGERPRINT) || !hasAdvPerm(c) || tagHex == null || tagHex.isEmpty()) return;
+        if (!wakeReq) { advTag = tagHex; advDev = deviceId; advPlaying = playing; advFf = formFactor; }
+        else if (advTag != null) {
+            final Context app = c.getApplicationContext();
+            Spotify.MAIN.postDelayed(() -> {
+                String t, d, f; boolean pl;
+                synchronized (BleOverride.class) { t = advTag; d = advDev; f = advFf; pl = advPlaying; }
+                if (t != null) advertiseOnce(app, t, d, pl, false, f);
+            }, 3200L);
+        }
         BluetoothAdapter ad = adapter(c);
         if (ad == null || !ad.isEnabled()) return;
         BluetoothLeAdvertiser adv = ad.getBluetoothLeAdvertiser();
@@ -336,9 +379,11 @@ final class BleOverride {
             byte[] mfg = encodeMfgPayload(tagHex, deviceId, playing, wakeReq, gattServer != null, formFactor);
             AdvertiseSettings settings = new AdvertiseSettings.Builder()
                     .setAdvertiseMode(wakeReq ? AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY : AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
-                    .setTxPowerLevel(wakeReq ? AdvertiseSettings.ADVERTISE_TX_POWER_HIGH : AdvertiseSettings.ADVERTISE_TX_POWER_LOW)
+                    .setTxPowerLevel(wakeReq ? AdvertiseSettings.ADVERTISE_TX_POWER_HIGH : AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)
                     .setConnectable(true)
-                    .setTimeout(wakeReq ? 2800 : 12000)
+                    // B1A5: stay visible while Override is on (it used to stop after 12 s, so nearby phones on
+                    // another network never saw us). LOW_POWER advertising is about one packet a second.
+                    .setTimeout(wakeReq ? 2800 : 0)
                     .build();
             AdvertiseData data = new AdvertiseData.Builder()
                     .setIncludeDeviceName(false)
@@ -397,7 +442,7 @@ final class BleOverride {
             BluetoothDevice dev = ad.getRemoteDevice(bleAddress);
             byte[] payload = rawEnvJson.getBytes(StandardCharsets.UTF_8);
             gattRef[0] = dev.connectGatt(c.getApplicationContext(), false, new BluetoothGattCallback() {
-                int mtuPayload = 180;
+                int mtuPayload = 14;
                 List<byte[]> chunks;
                 int sendIdx = 0;
 
@@ -410,7 +455,8 @@ final class BleOverride {
                 }
 
                 @Override public void onMtuChanged(BluetoothGatt g, int mtu, int status) {
-                    if (status == BluetoothGatt.GATT_SUCCESS && mtu > 30) mtuPayload = Math.min(220, mtu - 12);
+                    if (status == BluetoothGatt.GATT_SUCCESS && mtu > 30) mtuPayload = Math.min(232, mtu - 3 - 6);
+                    else mtuPayload = 14;
                     g.discoverServices();
                 }
 
@@ -419,16 +465,24 @@ final class BleOverride {
                     BluetoothGattCharacteristic wr = svc == null ? null : svc.getCharacteristic(CHAR_WRITE_UUID);
                     BluetoothGattCharacteristic nt = svc == null ? null : svc.getCharacteristic(CHAR_NOTIFY_UUID);
                     if (wr == null) { latch.countDown(); return; }
+                    chunks = splitChunks(payload, mtuPayload);
+                    writer = wr;
                     if (nt != null) {
                         g.setCharacteristicNotification(nt, true);
                         BluetoothGattDescriptor cccd = nt.getDescriptor(CCCD_UUID);
                         if (cccd != null) {
                             cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
-                            g.writeDescriptor(cccd);
+                            // Android runs one GATT operation at a time: send the data only after this write lands
+                            if (g.writeDescriptor(cccd)) return;
                         }
                     }
-                    chunks = splitChunks(payload, mtuPayload);
                     sendNext(g, wr);
+                }
+
+                BluetoothGattCharacteristic writer;
+
+                @Override public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) {
+                    if (writer != null && sendIdx == 0) sendNext(g, writer);
                 }
 
                 private void sendNext(BluetoothGatt g, BluetoothGattCharacteristic wr) {
@@ -453,10 +507,10 @@ final class BleOverride {
                     }
                 }
             }, BluetoothDevice.TRANSPORT_LE);
-            latch.await(6500, TimeUnit.MILLISECONDS);
+            latch.await(9000, TimeUnit.MILLISECONDS);
         } catch (Throwable ignored) {
         } finally {
-            try { if (gattRef[0] != null) gattRef[0].close(); } catch (Throwable ignored) {}
+            try { if (gattRef[0] != null) { gattRef[0].disconnect(); gattRef[0].close(); } } catch (Throwable ignored) {}
         }
         return respHolder[0];
     }

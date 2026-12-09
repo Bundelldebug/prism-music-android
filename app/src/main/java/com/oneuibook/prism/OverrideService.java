@@ -67,6 +67,7 @@ final class OverrideService {
     private static final String PREF_KNOWN_HOSTS = "override_known_hosts";
     private static final String PREF_KNOWN_PEERS = "override_known_peers";
     private static final long PEER_OFFLINE_CUTOFF_MS = 35_000L;
+    private static final long BLE_OFFLINE_CUTOFF_MS = 200_000L;
     private static final long PEER_EXPIRE_MS = 30L * 86_400_000L;
     static final int DISCOVERY_PORT = 48392;
     static final int DEFAULT_TCP_PORT = 48393;
@@ -95,6 +96,7 @@ final class OverrideService {
     static final class Peer {
         String id, name, platform, formFactor, host, acctTag, source, version;
         String bleAddress = "";
+        long lastBleMs = 0L;
         String trackId, trackTitle, trackArtist, trackArt;
         long posMs, durMs;
         boolean streamable;
@@ -569,13 +571,24 @@ final class OverrideService {
     }
 
     private static String primaryBleTagLocked() {
+        // B1A5: the shared (passkey) tag first - every Prism with the same passkey holds it, whichever Spotify/YTM
+        // account it is signed in to, so a nearby device always recognises our advertisement.
         String fallback = "";
         for (DerivedKey dk : KEYS_BY_TAG.values()) {
             if (dk == null || dk.tag == null || dk.tag.isEmpty()) continue;
-            if (!"prism:shared".equals(dk.rawKey)) return dk.tag;
+            if ("prism:shared".equals(dk.rawKey)) return dk.tag;
             if (fallback.isEmpty()) fallback = dk.tag;
         }
         return fallback;
+    }
+
+    static String bleDevHash(String id) {
+        try {
+            byte[] dh = java.security.MessageDigest.getInstance("SHA-256").digest((id == null ? "" : id).getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(8);
+            for (int i = 0; i < 4; i++) sb.append(String.format(Locale.US, "%02x", dh[i] & 0xff));
+            return sb.toString();
+        } catch (Throwable t) { return ""; }
     }
 
     private static android.net.Network findWifiNetwork(Context c) {
@@ -908,7 +921,7 @@ final class OverrideService {
                 if (p.lastSeenMs < expiryCutoff) {
                     it.remove();
                     changed = true;
-                } else if (p.online && p.lastSeenMs < cutoff) {
+                } else if (p.online && p.lastSeenMs < cutoff && (p.lastBleMs == 0L || p.lastBleMs < now - BLE_OFFLINE_CUTOFF_MS)) {
                     p.online = false;
                     p.playing = false;
                     p.streamable = false;
@@ -1094,6 +1107,13 @@ final class OverrideService {
         sendBeacon();
         if (foreground && screenOn || System.currentTimeMillis() - lastDirectProbeMs >= PROBE_HIDDEN_MS) probeDirectHostsAsync();
         if (screenOn) maybeSweepLan(foreground);
+        long bleEvery = foreground && screenOn ? 20_000L : (screenOn || activePlaying ? 90_000L : 0L);
+        if (bleEvery > 0 && System.currentTimeMillis() - lastBleScanMs >= bleEvery && c != null) {
+            scanBleForPeers(c);
+            String tag;
+            synchronized (LOCK) { tag = primaryBleTagLocked(); }
+            BleOverride.startServerAndAdvertise(c, tag, deviceId, activePlaying, detectFormFactor(c));
+        }
     }
 
     private static void holdMulticast(boolean on) {
@@ -1106,20 +1126,93 @@ final class OverrideService {
         } catch (Throwable ignored) {}
     }
 
+    private static final Map<String, Long> BLE_HELLO_AT = new HashMap<>();
+    private static long lastBleScanMs = 0L;
+
+    /**
+     * B1A5: Bluetooth finds Prism devices nearby on ANY network (different Wi-Fi, mobile data, no Tailscale).
+     * Before this, a scan only attached a Bluetooth address to a device already found over the network, so two
+     * phones on different networks never showed up. Now an unknown advertiser gets an encrypted hello over
+     * BLE GATT; its answer creates the device, and later pulls/pushes go over BLE when no address answers.
+     */
     private static void scanBleForPeers(Context c) {
         Set<String> tags;
         synchronized (LOCK) { tags = new HashSet<>(KEYS_BY_TAG.keySet()); }
         if (c == null || tags.isEmpty()) return;
+        lastBleScanMs = System.currentTimeMillis();
         BleOverride.scanNearby(c, tags, (addr, info) -> {
             if (addr == null || info == null) return;
+            boolean known = false, changed = false;
+            long now = System.currentTimeMillis();
             synchronized (LOCK) {
                 for (Peer p : PEERS.values()) {
-                    if (info.tagHex.equals(p.acctTag) && p.bleAddress.isEmpty()) {
-                        p.bleAddress = addr;
-                    }
+                    if (!info.devHashHex.equals(bleDevHash(p.id))) continue;
+                    known = true;
+                    if (!addr.equals(p.bleAddress)) { p.bleAddress = addr; changed = true; }
+                    if (!p.online) changed = true;
+                    p.online = true;
+                    p.lastBleMs = now;
+                    p.lastSeenMs = Math.max(p.lastSeenMs, now);
+                }
+                if (!known) {
+                    Long at = BLE_HELLO_AT.get(addr);
+                    if (at != null && now - at < 45_000L) return;
+                    BLE_HELLO_AT.put(addr, now);
                 }
             }
+            if (changed) { notifyPeers(); saveKnownPeersAsync(); }
+            if (!known) {
+                final String tag = info.tagHex;
+                PROBE_IO.execute(() -> bleHello(addr, tag));
+            }
         });
+    }
+
+    private static void bleHello(String bleAddr, String tag) {
+        try {
+            DerivedKey dk;
+            String nm, src;
+            boolean pl;
+            int port;
+            synchronized (LOCK) {
+                if (!enabled) return;
+                dk = KEYS_BY_TAG.get(tag);
+                nm = deviceName; src = activeSource; pl = activePlaying; port = tcpPort;
+            }
+            if (dk == null) return;
+            JSONArray ipsArr = new JSONArray();
+            for (String ip : localIpv4List()) ipsArr.put(ip);
+            JSONObject body = new JSONObject()
+                    .put("cmd", "hello")
+                    .put("senderId", deviceId)
+                    .put("senderName", nm)
+                    .put("senderPlatform", localPlatform(appCtx))
+                    .put("ff", detectFormFactor(appCtx))
+                    .put("senderPort", port)
+                    .put("src", src)
+                    .put("playing", pl)
+                    .put("ips", ipsArr)
+                    .put("knownHosts", shareableHosts())
+                    .put("ver", MainActivity.version())
+                    .put("ts", System.currentTimeMillis())
+                    .put("nonce", hexNonce(12));
+            String raw = BleOverride.sendGattEnvelopeBlocking(appCtx, bleAddr, encryptEnvelope(dk, body));
+            if (raw == null) return;
+            JSONObject dec = decryptEnvelope(raw, new DerivedKey[1]);
+            if (dec == null || !dec.optBoolean("ok", false)) return;
+            learnHosts(dec.optJSONArray("knownHosts"));
+            String pid = dec.optString("deviceId");
+            upsertPeer(pid, dec.optString("deviceName", "Prism"), dec.optString("platform", "android"),
+                    dec.optString("ff", ""), "", dec.optInt("port", DEFAULT_TCP_PORT), dk.tag,
+                    dec.optString("src", ""), dec.optBoolean("playing", false), dec.optString("ver", ""),
+                    dec.optJSONArray("ips"), dec);
+            synchronized (LOCK) {
+                Peer p = PEERS.get(pid);
+                if (p != null) { p.bleAddress = bleAddr; p.lastBleMs = System.currentTimeMillis(); }
+            }
+            saveKnownPeersAsync();
+            notifyPeers();
+        } catch (Throwable ignored) {}
     }
 
     static void stop() {
@@ -1601,7 +1694,7 @@ final class OverrideService {
                 changed = true;
                 persist = true;
             }
-            if (!existing.online || !resolvedName.equals(existing.name) || !primaryHost.equals(existing.host) || pPort != existing.port) {
+            if (!existing.online || !resolvedName.equals(existing.name) || (!primaryHost.isEmpty() && !primaryHost.equals(existing.host)) || pPort != existing.port) {
                 persist = true;
             }
             // Preserve account-specific (sp:/ytm:) tag over prism:shared so A1B7 & A1C1 peers stay 100% compatible
@@ -1620,7 +1713,7 @@ final class OverrideService {
             existing.name = resolvedName;
             existing.platform = plat;
             if (ff != null && !ff.isEmpty()) existing.formFactor = ff;
-            existing.host = primaryHost;
+            if (!primaryHost.isEmpty() || existing.host == null) existing.host = primaryHost;
             existing.port = pPort;
             existing.acctTag = effectiveTag;
             existing.source = src;
@@ -2036,6 +2129,17 @@ final class OverrideService {
                             for (String h : exact.hosts) if (h != null && !h.isEmpty() && !tryHosts.contains(h)) tryHosts.add(h);
                             if (exact.bleAddress != null && !exact.bleAddress.isEmpty()) peerBleAddr = exact.bleAddress;
                         }
+                    } else if (host == null || host.isEmpty()) {
+                        Peer best = null;
+                        for (Peer p : PEERS.values()) {
+                            if (p.bleAddress == null || p.bleAddress.isEmpty()) continue;
+                            if (acctTag != null && !acctTag.isEmpty() && !acctTag.equals(p.acctTag)) continue;
+                            if (best == null || p.lastBleMs > best.lastBleMs) best = p;
+                        }
+                        if (best != null) {
+                            peerBleAddr = best.bleAddress;
+                            for (String h : best.hosts) if (h != null && !h.isEmpty() && !tryHosts.contains(h)) tryHosts.add(h);
+                        }
                     } else {
                         for (Peer p : PEERS.values()) {
                             if (host != null && (host.equals(p.host) || p.hosts.contains(host))) {
@@ -2135,7 +2239,7 @@ final class OverrideService {
                     .put("ff", detectFormFactor(appCtx))
                     .put("ips", myIps)
                     .put("ver", MainActivity.version());
-            sendPayload(target.host, target.port, target.acctTag, payload, cb);
+            sendPayload(target.id, target.host, target.port, target.acctTag, payload, cb);
         } catch (Throwable t) {
             if (cb != null) cb.done(false, null, t.getMessage());
         }
