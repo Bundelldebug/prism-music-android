@@ -101,7 +101,8 @@ final class NpuAudio {
 
     /** Supported flagship / upper-flagship SoCs with NPU/DSP headroom, listed by silicon family (model number). */
     static final ChipSpec[] SUPPORTED_CHIPS = {
-            // Qualcomm Snapdragon (10)
+            // Qualcomm Snapdragon (11)
+            new ChipSpec("SM8250",  VENDOR_QUALCOMM, "스냅드래곤 865 / 865+ / 870", "Snapdragon 865 / 865+ / 870", "SNAPDRAGON", "865", "Hexagon 698", false, 0),
             new ChipSpec("SM8550",  VENDOR_QUALCOMM, "스냅드래곤 8 2세대", "Snapdragon 8 Gen 2", "SNAPDRAGON", "8 Gen 2", "Hexagon NPU", false, R.drawable.chip_sm8550),
             new ChipSpec("SM8635",  VENDOR_QUALCOMM, "스냅드래곤 8s 3세대", "Snapdragon 8s Gen 3", "SNAPDRAGON", "8s Gen 3", "Hexagon NPU", false, R.drawable.chip_sm8635),
             new ChipSpec("SM8650",  VENDOR_QUALCOMM, "스냅드래곤 8 3세대", "Snapdragon 8 Gen 3", "SNAPDRAGON", "8 Gen 3", "Hexagon NPU", false, R.drawable.chip_sm8650),
@@ -155,7 +156,7 @@ final class NpuAudio {
 
     static final float[] EQ_CUTOFFS = {45f, 90f, 180f, 360f, 700f, 1400f, 2800f, 4800f, 8000f, 12000f, 16000f, 20000f};
 
-    private static final Pattern QUALCOMM = Pattern.compile("\\bSM(8[5-9]\\d\\d(?:[-A-Z0-9]+)?|9\\d\\d\\d(?:[-A-Z0-9]+)?)\\b");
+    private static final Pattern QUALCOMM = Pattern.compile("\\bSM(8250(?:[-A-Z0-9]+)?|8[5-9]\\d\\d(?:[-A-Z0-9]+)?|9\\d\\d\\d(?:[-A-Z0-9]+)?)\\b");
     private static final Pattern MEDIATEK = Pattern.compile("\\bMT(6899[A-Z]?|6989[A-Z]?|699[1-9][A-Z]?|7\\d\\d\\d[A-Z]?)\\b");
     private static final Pattern EXYNOS = Pattern.compile("\\b(?:S5E|ERD)(99[4-9]\\d)\\b");
     private static final Pattern TENSOR = Pattern.compile("\\b(GS[4-9]0\\d|ZUMAPRO|LAGUNA|TENSOR\\s+G[4-9])\\b");
@@ -186,7 +187,7 @@ final class NpuAudio {
         if (raw == null || raw.trim().isEmpty()) return false;
         String u = raw.toUpperCase(Locale.US);
         if (QUALCOMM.matcher(u).find() || u.contains("SNAPDRAGON 8") || u.contains("8 ELITE")) return true;
-        if (u.equals("SUN") || u.contains(" SUN ") || u.contains("CANOE") || u.contains("PINEAPPLE") || u.contains("KALAMA")) return true;
+        if (u.equals("SUN") || u.contains(" SUN ") || u.contains("CANOE") || u.contains("PINEAPPLE") || u.contains("KALAMA") || u.contains("KONA") || u.contains("SNAPDRAGON 865")) return true;
         if (MEDIATEK.matcher(u).find() || DIMENSITY_NAME.matcher(u).find()) return true;
         if (EXYNOS.matcher(u).find() || EXYNOS_NAME.matcher(u).find()) return true;
         if (TENSOR.matcher(u).find()) return true;
@@ -212,6 +213,7 @@ final class NpuAudio {
         if (u.contains("SM8735") || u.contains("8S GEN 4")) return findChip("SM8735");
         if (u.contains("SM8650") || u.contains("PINEAPPLE") || u.contains("8 GEN 3")) return findChip("SM8650");
         if (u.contains("SM8635") || u.contains("8S GEN 3")) return findChip("SM8635");
+        if (u.contains("SM8250") || u.contains("KONA") || u.contains("SNAPDRAGON 865")) return findChip("SM8250");
         if (u.contains("SM8550") || u.contains("KALAMA") || u.contains("8 GEN 2")) return findChip("SM8550");
         // MediaTek Dimensity (check 9600M MT6993M/W before base MT6993!)
         if (u.contains("MT6995") || u.contains("9600 PRO")) return findChip("MT6995");
