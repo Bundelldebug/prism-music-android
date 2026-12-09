@@ -2154,9 +2154,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1A3", MainActivity.version());
-        assertEquals("9.5 B1A4", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1A2", MainActivity.version()));
+        assertEquals("9.5 B1A4", MainActivity.version());
+        assertEquals("9.5 B1A5", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1A5", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2909,8 +2909,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1A3", MainActivity.version());
-        assertEquals("9.5 B1A3", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1A4", MainActivity.version());
+        assertEquals("9.5 B1A4", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3096,8 +3096,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1A3", MainActivity.version());
-        assertEquals("9.5 B1A4", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1A4", MainActivity.version());
+        assertEquals("9.5 B1A5", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4050,7 +4050,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1A3", MainActivity.version());
+        assertEquals("9.5 B1A4", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4125,6 +4125,6 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1A4", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1A5", MainActivity.version()));
     }
 }

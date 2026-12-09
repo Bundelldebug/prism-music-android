@@ -34,6 +34,7 @@ import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -1092,6 +1093,7 @@ final class OverrideService {
         lastBeaconTickMs = now;
         sendBeacon();
         if (foreground && screenOn || System.currentTimeMillis() - lastDirectProbeMs >= PROBE_HIDDEN_MS) probeDirectHostsAsync();
+        if (screenOn) maybeSweepLan(foreground);
     }
 
     private static void holdMulticast(boolean on) {
@@ -1186,9 +1188,138 @@ final class OverrideService {
         } catch (Throwable ignored) {}
     }
 
+    /**
+     * B1A4: addresses other Prism devices told us about. A phone cannot list the tailnet the way the PC runs
+     * "tailscale status", and on many Wi-Fi networks phones never hear each other's broadcast, so two phones
+     * only learn each other's Tailscale/LAN address when a device that knows both passes it on.
+     */
+    private static final LinkedHashSet<String> GOSSIP_HOSTS = new LinkedHashSet<>();
+
+    private static String hostPart(String h) {
+        if (h == null) return "";
+        int col = h.lastIndexOf(':');
+        return col > 0 ? h.substring(0, col) : h;
+    }
+
+    /** Addresses of every Prism device we know, shared inside encrypted hellos. */
+    private static JSONArray shareableHosts() {
+        JSONArray out = new JSONArray();
+        List<String> mine = localIpv4List();
+        List<String> seen = new ArrayList<>();
+        for (String h : collectDirectProbeHosts()) {
+            String hp = hostPart(h);
+            if (!isAllowedPeerAdvertisedIp(hp) || mine.contains(hp) || seen.contains(h)) continue;
+            seen.add(h);
+            out.put(h);
+            if (seen.size() >= 24) break;
+        }
+        return out;
+    }
+
+    private static void learnHosts(JSONArray arr) {
+        if (arr == null || arr.length() == 0) return;
+        List<String> mine = localIpv4List();
+        boolean added = false;
+        synchronized (LOCK) {
+            for (int i = 0; i < arr.length() && i < 48; i++) {
+                String h = arr.optString(i, "").trim();
+                String hp = hostPart(h);
+                if (h.isEmpty() || h.length() > 64 || !isAllowedPeerAdvertisedIp(hp) || mine.contains(hp) || GOSSIP_HOSTS.contains(h)) continue;
+                GOSSIP_HOSTS.add(h);
+                added = true;
+                while (GOSSIP_HOSTS.size() > 32) GOSSIP_HOSTS.remove(GOSSIP_HOSTS.iterator().next());
+            }
+        }
+        // new addresses: say hello to them right away instead of waiting for the next tick
+        if (added && SCHED != null) SCHED.schedule(OverrideService::probeDirectHostsNow, 300, TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * B1A4: find other Prism devices on the same Wi-Fi without Tailscale or a PC. Many routers drop broadcast and
+     * multicast between Wi-Fi clients (and a phone with screen off releases its multicast lock), so phones never
+     * heard each other's beacon. This knocks on the override TCP port of every address in our own /24 (or smaller)
+     * Wi-Fi subnet; only hosts that accept become hello targets, and the hello itself is still encrypted with the
+     * passkey, so a stranger on the LAN learns nothing.
+     */
+    private static final java.util.concurrent.atomic.AtomicBoolean SWEEPING = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private static long lastSweepMs = 0L;
+    static final long SWEEP_FG_MS = 90_000L, SWEEP_BG_MS = 600_000L;
+
+    static List<String> lanSweepTargets(String ip, int prefix) {
+        List<String> out = new ArrayList<>();
+        if (ip == null || !isPrivateLanIpv4(ip)) return out;
+        String[] p = ip.split("\\.");
+        if (p.length != 4) return out;
+        int a, b, c, d;
+        try { a = Integer.parseInt(p[0]); b = Integer.parseInt(p[1]); c = Integer.parseInt(p[2]); d = Integer.parseInt(p[3]); }
+        catch (Throwable t) { return out; }
+        int pf = Math.max(24, Math.min(30, prefix <= 0 ? 24 : prefix));
+        int size = 1 << (32 - pf);
+        int base = d & ~(size - 1);
+        for (int i = 1; i < size - 1; i++) {
+            int h = base + i;
+            if (h == d) continue;
+            out.add(a + "." + b + "." + c + "." + h);
+        }
+        return out;
+    }
+
+    private static void maybeSweepLan(boolean foreground) {
+        long now = System.currentTimeMillis();
+        if (now - lastSweepMs < (foreground ? SWEEP_FG_MS : SWEEP_BG_MS)) return;
+        if (!SWEEPING.compareAndSet(false, true)) return;
+        lastSweepMs = now;
+        OVERRIDE_IO.execute(() -> {
+            java.util.concurrent.ExecutorService pool = null;
+            try {
+                Context c = appCtx;
+                android.net.Network wifi = c == null ? null : findWifiNetwork(c);
+                if (wifi == null) return;
+                android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+                android.net.LinkProperties lp = cm == null ? null : cm.getLinkProperties(wifi);
+                if (lp == null) return;
+                List<String> targets = new ArrayList<>();
+                for (android.net.LinkAddress la : lp.getLinkAddresses()) {
+                    if (!(la.getAddress() instanceof java.net.Inet4Address)) continue;
+                    targets.addAll(lanSweepTargets(la.getAddress().getHostAddress(), la.getPrefixLength()));
+                }
+                if (targets.isEmpty()) return;
+                final android.net.Network net = wifi;
+                final List<String> found = Collections.synchronizedList(new ArrayList<>());
+                pool = Executors.newFixedThreadPool(32, r -> { Thread t = new Thread(r, "prism-ov-sweep"); t.setDaemon(true); return t; });
+                final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(targets.size());
+                for (String host : targets) {
+                    pool.execute(() -> {
+                        try (Socket s = new Socket()) {
+                            try { net.bindSocket(s); } catch (Throwable ignored) {}
+                            s.connect(new InetSocketAddress(host, DEFAULT_TCP_PORT), 350);
+                            found.add(host);
+                        } catch (Throwable ignored) {
+                        } finally { latch.countDown(); }
+                    });
+                }
+                try { latch.await(6, TimeUnit.SECONDS); } catch (Throwable ignored) {}
+                if (found.isEmpty()) return;
+                boolean added = false;
+                synchronized (LOCK) {
+                    for (String h : found) {
+                        if (GOSSIP_HOSTS.add(h)) added = true;
+                        while (GOSSIP_HOSTS.size() > 32) GOSSIP_HOSTS.remove(GOSSIP_HOSTS.iterator().next());
+                    }
+                }
+                if (added) probeDirectHostsNow();
+            } catch (Throwable ignored) {
+            } finally {
+                if (pool != null) pool.shutdownNow();
+                SWEEPING.set(false);
+            }
+        });
+    }
+
     private static List<String> collectDirectProbeHosts() {
         List<String> out = new ArrayList<>();
         Context c = appCtx;
+        synchronized (LOCK) { for (String h : GOSSIP_HOSTS) if (!out.contains(h)) out.add(h); }
         if (c != null) {
             for (String h : parseHostList(getCustomHosts(c))) if (!out.contains(h)) out.add(h);
             for (String h : parseHostList(MainActivity.prefs(c).getString(PREF_KNOWN_HOSTS, ""))) if (!out.contains(h)) out.add(h);
@@ -1251,6 +1382,7 @@ final class OverrideService {
                 }
                 sendBeacon();
                 probeDirectHostsNow();
+                maybeSweepLan(true);
                 if (appCtx != null && !KEYS_BY_TAG.isEmpty()) {
                     String firstTag;
                     synchronized (LOCK) { firstTag = primaryBleTagLocked(); }
@@ -1285,6 +1417,7 @@ final class OverrideService {
         JSONArray ipsArr = new JSONArray();
         for (String ip : myIps) ipsArr.put(ip);
         final String myFf = detectFormFactor(appCtx);
+        final JSONArray shareHosts = shareableHosts();
         final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(targets.size());
         for (String rawTarget : targets) {
             final String targetStr = rawTarget;
@@ -1312,6 +1445,7 @@ final class OverrideService {
                                         .put("src", src)
                                         .put("playing", pl)
                                         .put("ips", ipsArr)
+                                        .put("knownHosts", shareHosts)
                                         .put("ver", MainActivity.version())
                                         .put("ts", System.currentTimeMillis())
                                         .put("nonce", hexNonce(12));
@@ -1326,6 +1460,8 @@ final class OverrideService {
                                     String rawResp = readFrame(s.getInputStream());
                                     JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
                                     if (dec != null && dec.optBoolean("ok", false)) {
+                                        learnHosts(dec.optJSONArray("knownHosts"));
+                                        rememberHost(targetStr);
                                         upsertPeer(
                                                 dec.optString("deviceId"),
                                                 dec.optString("deviceName", "Prism"),
@@ -1695,7 +1831,9 @@ final class OverrideService {
                 resp.put("port", tcpPort).put("ips", myIps)
                         .put("ff", detectFormFactor(appCtx))
                         .put("src", activeSource).put("playing", activePlaying)
-                        .put("ver", MainActivity.version());
+                        .put("ver", MainActivity.version())
+                        .put("knownHosts", shareableHosts());
+                learnHosts(msg.optJSONArray("knownHosts"));
                 synchronized (LOCK) { appendTrackSummary(resp, lastSnapshot); }
                 if (!safeHost.isEmpty()) {
                     upsertPeer(

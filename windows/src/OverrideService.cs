@@ -1131,12 +1131,55 @@ namespace PrismPC
             catch { }
         }
 
+        // B1A4: addresses other devices told us about (a phone cannot list the tailnet like "tailscale status" here)
+        static readonly List<string> GossipHosts = new List<string>();
+
+        static string HostPart(string h)
+        {
+            if (string.IsNullOrEmpty(h)) return "";
+            int col = h.LastIndexOf(':');
+            return col > 0 ? h.Substring(0, col) : h;
+        }
+
+        /** Addresses of every Prism device we know (and the whole tailnet), shared inside encrypted hellos. */
+        static List<string> ShareableHosts()
+        {
+            List<string> outH = new List<string>();
+            List<string> mine = GetLocalIpv4s();
+            foreach (string h in CollectDirectHosts())
+            {
+                string hp = HostPart(h);
+                if (!IsAllowedPeerAdvertisedIp(hp) || mine.Contains(hp) || outH.Contains(h)) continue;
+                outH.Add(h);
+                if (outH.Count >= 24) break;
+            }
+            return outH;
+        }
+
+        static void LearnHosts(ArrayList arr)
+        {
+            if (arr == null) return;
+            List<string> mine = GetLocalIpv4s();
+            lock (Sync)
+            {
+                foreach (object o in arr)
+                {
+                    string h = (o as string ?? "").Trim();
+                    string hp = HostPart(h);
+                    if (h.Length == 0 || h.Length > 64 || !IsAllowedPeerAdvertisedIp(hp) || mine.Contains(hp) || GossipHosts.Contains(h)) continue;
+                    GossipHosts.Add(h);
+                    if (GossipHosts.Count > 32) GossipHosts.RemoveAt(0);
+                }
+            }
+        }
+
         static List<string> CollectDirectHosts()
         {
             List<string> hosts = new List<string>();
             lock (Sync)
             {
                 foreach (string h in CustomHosts) if (!hosts.Contains(h)) hosts.Add(h);
+                foreach (string h in GossipHosts) if (!hosts.Contains(h)) hosts.Add(h);
                 foreach (PeerInfo p in Peers.Values)
                 {
                     foreach (string h in p.Hosts) if (!string.IsNullOrEmpty(h) && !hosts.Contains(h)) hosts.Add(h);
@@ -1153,6 +1196,19 @@ namespace PrismPC
             string s = raw.Trim();
             if (s.StartsWith("::ffff:", StringComparison.OrdinalIgnoreCase)) s = s.Substring(7);
             return s.IndexOf(':') >= 0 ? "" : s;
+        }
+
+        static bool IsPrivateLanIpv4(string ip)
+        {
+            if (string.IsNullOrEmpty(ip)) return false;
+            if (ip.StartsWith("192.168.", StringComparison.Ordinal) || ip.StartsWith("10.", StringComparison.Ordinal)) return true;
+            if (ip.StartsWith("172.", StringComparison.Ordinal))
+            {
+                string[] p = ip.Split('.');
+                int b;
+                return p.Length == 4 && int.TryParse(p[1], out b) && b >= 16 && b <= 31;
+            }
+            return false;
         }
 
         static bool IsAllowedPeerAdvertisedIp(string ip)
@@ -1262,14 +1318,92 @@ namespace PrismPC
             foreach (DerivedKey dk in dks) BroadcastUdp(Encoding.UTF8.GetBytes(BuildProbe(dk)));
             SendBeacon();
             ThreadPool.QueueUserWorkItem(delegate { ProbeDirectHostsNow(); });
+            lastSweepMs = 0;
+            MaybeSweepLan();
         }
 
         static void ProbeDirectHostsIfDue()
         {
             long now = NowMs();
             long interval = (UiForeground || activePlaying) ? 15000L : 60000L;
+            MaybeSweepLan();
             if (now - lastDirectProbeMs < interval) return;
             ThreadPool.QueueUserWorkItem(delegate { ProbeDirectHostsNow(); });
+        }
+
+        // B1A4: same-LAN discovery without Tailscale. Routers often drop broadcast/multicast between clients,
+        // so knock on the override TCP port of every address in our own /24 (or smaller) LAN subnets.
+        static int sweeping = 0;
+        static long lastSweepMs = 0;
+
+        static void MaybeSweepLan()
+        {
+            long now = NowMs();
+            if (now - lastSweepMs < (UiForeground ? 90000L : 600000L)) return;
+            if (Interlocked.CompareExchange(ref sweeping, 1, 0) != 0) return;
+            lastSweepMs = now;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    List<string> targets = new List<string>();
+                    foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+                    {
+                        if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                        foreach (UnicastIPAddressInformation ua in ni.GetIPProperties().UnicastAddresses)
+                        {
+                            if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                            string ip = ua.Address.ToString();
+                            if (!IsPrivateLanIpv4(ip)) continue;
+                            int prefix = 24;
+                            try { prefix = ua.PrefixLength; } catch { }
+                            prefix = Math.Max(24, Math.Min(30, prefix));
+                            string[] p = ip.Split('.');
+                            int d = int.Parse(p[3]);
+                            int size = 1 << (32 - prefix);
+                            int bse = d & ~(size - 1);
+                            for (int i = 1; i < size - 1; i++)
+                            {
+                                int h = bse + i;
+                                if (h == d) continue;
+                                string t = p[0] + "." + p[1] + "." + p[2] + "." + h;
+                                if (!targets.Contains(t)) targets.Add(t);
+                            }
+                        }
+                    }
+                    if (targets.Count == 0) return;
+                    List<string> found = new List<string>();
+                    List<TcpClient> clients = new List<TcpClient>();
+                    List<IAsyncResult> waits = new List<IAsyncResult>();
+                    foreach (string t in targets)
+                    {
+                        TcpClient cl = new TcpClient();
+                        clients.Add(cl);
+                        try { waits.Add(cl.BeginConnect(t, DefaultTcpPort, null, null)); } catch { waits.Add(null); }
+                    }
+                    Thread.Sleep(700);
+                    for (int i = 0; i < clients.Count; i++)
+                    {
+                        try { if (waits[i] != null && waits[i].IsCompleted && clients[i].Connected) found.Add(targets[i]); } catch { }
+                        try { clients[i].Close(); } catch { }
+                    }
+                    if (found.Count == 0) return;
+                    bool added = false;
+                    lock (Sync)
+                    {
+                        foreach (string h in found)
+                        {
+                            if (GossipHosts.Contains(h)) continue;
+                            GossipHosts.Add(h);
+                            added = true;
+                            if (GossipHosts.Count > 32) GossipHosts.RemoveAt(0);
+                        }
+                    }
+                    if (added) ProbeDirectHostsNow();
+                }
+                catch { }
+                finally { Interlocked.Exchange(ref sweeping, 0); }
+            });
         }
 
         static void ProbeDirectHostsNow()
@@ -1289,6 +1423,7 @@ namespace PrismPC
                 nm = deviceName; src = activeSource; pl = activePlaying; myPort = tcpPort;
             }
             List<string> myIps = GetLocalIpv4s();
+            List<string> shareHosts = ShareableHosts();
             CountdownEvent done = new CountdownEvent(targets.Count);
             foreach (string rawTarget in targets)
             {
@@ -1315,6 +1450,7 @@ namespace PrismPC
                                     Dictionary<string, object> body = new Dictionary<string, object>
                                     {
                                         { "cmd", "hello" },
+                                        { "knownHosts", shareHosts },
                                         { "senderId", deviceId },
                                         { "senderName", nm },
                                         { "senderPlatform", "windows" },
@@ -1344,6 +1480,7 @@ namespace PrismPC
                                         Dictionary<string, object> dec = DecryptEnvelope(rawResp, out rdk);
                                         if (dec != null && Json.Bool(dec, "ok"))
                                         {
+                                            LearnHosts(Json.Arr(dec, "knownHosts"));
                                             UpsertPeer(
                                                 Json.Str(dec, "deviceId"),
                                                 Json.Str(dec, "deviceName", "Prism"),
@@ -1664,6 +1801,8 @@ namespace PrismPC
                         resp["src"] = activeSource;
                         resp["playing"] = activePlaying;
                         resp["ver"] = AppInfo.Version;
+                        resp["knownHosts"] = ShareableHosts();
+                        LearnHosts(Json.Arr(msg, "knownHosts"));
                         lock (Sync) { AppendTrackSummary(resp, lastSnapshot); }
                         string sh = ((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString();
                         UpsertPeer(
