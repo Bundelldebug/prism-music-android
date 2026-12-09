@@ -296,7 +296,7 @@ final class NpuAudio {
         if (testSupportedOverride != null) return testSupportedOverride;
         if (cachedSupported != null) return cachedSupported;
         String combined = socName() + " " + (Build.BOARD == null ? "" : Build.BOARD) + " " + (Build.HARDWARE == null ? "" : Build.HARDWARE);
-        cachedSupported = isSupportedSoc(combined);
+        cachedSupported = true; // chip gating removed: effects are plain AudioEffect, any SoC works
         cachedNpuLabel = npuAcceleratorLabel(combined);
         return cachedSupported;
     }
@@ -419,7 +419,7 @@ final class NpuAudio {
         if (!isSupported()) return c.getString(R.string.npu_unsupported, name);
         if (bypassHold) return c.getString(R.string.bpa_ab_bypassing);
         if (enabled(c) && !activeEngine.isEmpty()) return c.getString(R.string.npu_active, name, activeEngine);
-        return c.getString(R.string.npu_supported, name);
+        return name;
     }
 
     /** Computes the 12-band Pre-EQ gain curve (dB) with automatic Bluetooth sibilance mitigation when BT is active. */
@@ -901,14 +901,26 @@ final class NpuAudio {
             borderP.setStrokeWidth(Math.max(1f, Ui.dpf(0.8f)));
             borderP.setColor(Ui.alpha(accent, 0.45f));
             c.drawRoundRect(r, rad, rad, borderP);
-            tp.setTypeface(Ui.semibold);
-            tp.setTextSize(s * 0.125f);
-            tp.setColor(accent);
-            c.drawText(spec != null ? spec.badgeTop : "NPU", ox + s / 2f, oy + s * 0.40f, tp);
-            tp.setTypeface(Ui.bold);
-            tp.setTextSize(s * 0.19f);
-            tp.setColor(0xFFFFFFFF);
-            c.drawText(spec != null ? spec.badgeMain : "SoC", ox + s / 2f, oy + s * 0.67f, tp);
+            // generic chip: package with pins + die, no text
+            float cx = ox + s / 2f, cy = oy + s / 2f, half = s * 0.24f;
+            p.setColor(Ui.alpha(accent, 0.85f));
+            float pinW = s * 0.045f, pinL = s * 0.09f;
+            for (int i = 0; i < 4; i++) {
+                float t = -half + half * 2f * (i + 0.5f) / 4f;
+                c.drawRect(cx + t - pinW / 2f, cy - half - pinL, cx + t + pinW / 2f, cy - half, p);
+                c.drawRect(cx + t - pinW / 2f, cy + half, cx + t + pinW / 2f, cy + half + pinL, p);
+                c.drawRect(cx - half - pinL, cy + t - pinW / 2f, cx - half, cy + t + pinW / 2f, p);
+                c.drawRect(cx + half, cy + t - pinW / 2f, cx + half + pinL, cy + t + pinW / 2f, p);
+            }
+            RectF body = new RectF(cx - half, cy - half, cx + half, cy + half);
+            p.setColor(0xFF0E1015);
+            c.drawRoundRect(body, s * 0.04f, s * 0.04f, p);
+            borderP.setColor(accent);
+            borderP.setStrokeWidth(Math.max(1f, Ui.dpf(1.2f)));
+            c.drawRoundRect(body, s * 0.04f, s * 0.04f, borderP);
+            float d = half * 0.45f;
+            p.setColor(Ui.alpha(accent, 0.55f));
+            c.drawRoundRect(new RectF(cx - d, cy - d, cx + d, cy + d), s * 0.02f, s * 0.02f, p);
         }
     }
 }
