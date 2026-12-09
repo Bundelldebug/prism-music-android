@@ -39,8 +39,32 @@ namespace PrismPC
             "api.musixmatch.com",
             "namu.wiki",
             "rest.bandsintown.com",
-            "api.github.com"
+            "api.github.com",
+            // B1A1 lyrics sources (BitChord set)
+            "lrc.red",
+            "lyrics-api.binimum.org",
+            "lyrics-api.boidu.dev",
+            "unison.boidu.dev",
+            "lyricsplus.prjktla.my.id",
+            "lyricsplus.atomix.one",
+            "lyricsplus.binimum.org",
+            "lyricsplus.prjktla.workers.dev",
+            "lyricsplus-seven.vercel.app",
+            "lyrics-plus-backend.vercel.app",
+            "genius.com"
         };
+
+        /** BiniLyrics hands back TTML links on its own hosts: any subdomain of these is allowed too. */
+        static readonly string[] AllowedGetSuffixes = { ".binimum.org", ".boidu.dev" };
+
+        static bool IsAllowedGetHost(string host)
+        {
+            if (string.IsNullOrEmpty(host)) return false;
+            if (AllowedGetHosts.Contains(host)) return true;
+            foreach (string suf in AllowedGetSuffixes)
+                if (host.EndsWith(suf, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
 
         static MediaServer()
         {
@@ -483,7 +507,7 @@ namespace PrismPC
             Uri u;
             if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url, UriKind.Absolute, out u) || u.Scheme != "https")
                 throw new ApiException("Disallowed URL");
-            if (!AllowedGetHosts.Contains(u.Host))
+            if (!IsAllowedGetHost(u.Host))
                 throw new ApiException("Host not allowlisted: " + u.Host);
 
             int tout = Math.Max(2000, Math.Min(20000, timeoutMs));
@@ -496,7 +520,7 @@ namespace PrismPC
                 req.Timeout = tout;
                 req.ReadWriteTimeout = tout;
                 req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
-                req.UserAgent = "PrismPC/9.5-A1A5";
+                req.UserAgent = "PrismPC/" + AppInfo.Version.Replace(' ', '-');
                 if (!string.IsNullOrEmpty(referer)) req.Referer = referer;
                 if (cur.Host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase)) req.Accept = "application/vnd.github+json";
 
@@ -509,7 +533,7 @@ namespace PrismPC
                         {
                             string loc = resp.Headers["Location"];
                             Uri next;
-                            if (!string.IsNullOrEmpty(loc) && Uri.TryCreate(cur, loc, out next) && next.Scheme == "https" && AllowedGetHosts.Contains(next.Host))
+                            if (!string.IsNullOrEmpty(loc) && Uri.TryCreate(cur, loc, out next) && next.Scheme == "https" && IsAllowedGetHost(next.Host))
                             {
                                 cur = next;
                                 continue;
@@ -535,7 +559,7 @@ namespace PrismPC
                             {
                                 string loc = er.Headers["Location"];
                                 Uri next;
-                                if (!string.IsNullOrEmpty(loc) && Uri.TryCreate(cur, loc, out next) && next.Scheme == "https" && AllowedGetHosts.Contains(next.Host))
+                                if (!string.IsNullOrEmpty(loc) && Uri.TryCreate(cur, loc, out next) && next.Scheme == "https" && IsAllowedGetHost(next.Host))
                                 {
                                     cur = next;
                                     continue;

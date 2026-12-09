@@ -218,6 +218,7 @@ final class Recap {
                     while (list.size() > 500) list.remove(list.size() - 1);
                 }
                 saveLocked(ctx);
+                logEventLocked(ctx, t, now, dur);
             }
         });
     }
@@ -394,5 +395,169 @@ final class Recap {
         n.album = e.album; n.art = e.art; n.durationMs = e.durationMs;
         n.plays = e.plays; n.listenedMs = e.listenedMs; n.lastPlayedAt = e.lastPlayedAt; n.ym = e.ym;
         return n;
+    }
+
+    // ================================================================ B1A1: play log + year-end "Wrapped"
+    /** One play: when, which song/artist/album, from which service. Kept for the year-end story (hours, days, streaks). */
+    static final class Event {
+        long ts;
+        String id, artist, album, src;
+        long ms;
+    }
+
+    private static List<Event> events;
+    private static final int MAX_EVENTS = 25_000;
+
+    private static File eventsFile(Context c) {
+        Context ctx = c != null ? c : Img.appContext;
+        return ctx == null ? null : new File(ctx.getFilesDir(), "prism_recap_events_v1.json");
+    }
+
+    static String sourceOf(String id, String uri) {
+        Entry e = new Entry();
+        e.id = id;
+        e.uri = uri;
+        if (matchesSource(e, "ytm")) return "ytm";
+        if (matchesSource(e, "tidal")) return "tidal";
+        if (matchesSource(e, "spotify")) return "spotify";
+        return "local";
+    }
+
+    private static List<Event> eventsLocked(Context c) {
+        if (events != null) return events;
+        events = new ArrayList<>();
+        try {
+            File f = eventsFile(c);
+            if (f == null || !f.exists()) return events;
+            JSONArray a = new JSONArray(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            for (int i = 0; i < a.length(); i++) {
+                JSONArray o = a.optJSONArray(i);
+                if (o == null || o.length() < 6) continue;
+                Event e = new Event();
+                e.ts = o.optLong(0);
+                e.id = o.optString(1);
+                e.artist = o.optString(2);
+                e.album = o.optString(3);
+                e.src = o.optString(4);
+                e.ms = o.optLong(5);
+                events.add(e);
+            }
+        } catch (Exception ignored) {}
+        return events;
+    }
+
+    private static void saveEventsLocked(Context c) {
+        try {
+            File f = eventsFile(c);
+            if (f == null || events == null) return;
+            JSONArray a = new JSONArray();
+            for (Event e : events) {
+                a.put(new JSONArray().put(e.ts).put(e.id).put(e.artist == null ? "" : e.artist)
+                        .put(e.album == null ? "" : e.album).put(e.src).put(e.ms));
+            }
+            File tmp = new File(f.getPath() + ".tmp");
+            java.nio.file.Files.write(tmp.toPath(), a.toString().getBytes(StandardCharsets.UTF_8));
+            if (!tmp.renameTo(f)) java.nio.file.Files.write(f.toPath(), a.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {}
+    }
+
+    private static void logEventLocked(Context c, Player.Track t, long now, long dur) {
+        List<Event> l = eventsLocked(c);
+        Event e = new Event();
+        e.ts = now;
+        e.id = t.id;
+        e.artist = t.artist == null ? "" : t.artist;
+        e.album = t.album == null ? "" : t.album;
+        e.src = sourceOf(t.id, t.uri);
+        e.ms = dur;
+        l.add(e);
+        if (l.size() > MAX_EVENTS) l.subList(0, l.size() - MAX_EVENTS).clear();
+        saveEventsLocked(c);
+    }
+
+    /** How many times this song was played (all months, all services). */
+    static int playsOf(Context c, String id) {
+        if (id == null) return 0;
+        int n = 0;
+        synchronized (LOCK) { for (Entry e : loadLocked(c)) if (id.equals(e.id)) n += e.plays; }
+        return n;
+    }
+
+    /** Everything the year-end story shows. */
+    static final class Wrapped {
+        String year, source;
+        Summary sum;
+        long minutes;
+        /** plays per hour of day (0..23) and per weekday (0 = Monday) — from the play log. */
+        final int[] hours = new int[24];
+        final int[] weekdays = new int[7];
+        int peakHour = -1, peakWeekday = -1;
+        int longestStreak, activeDays;
+        String topDay;           // yyyy-MM-dd with the most plays
+        int topDayPlays;
+        int newArtists;          // first heard this year
+        final Map<String, Integer> sources = new LinkedHashMap<>();
+        boolean hasLog;
+    }
+
+    static Wrapped wrapped(Context c, String year, String source) {
+        Wrapped w = new Wrapped();
+        w.year = year == null ? currentYear() : year;
+        w.source = source == null ? "all" : source;
+        w.sum = summaryForSource(c, "year:" + w.year, w.source);
+        w.minutes = w.sum.totalMs / 60_000L;
+        // service split from the monthly buckets (works for history recorded before the play log existed)
+        synchronized (LOCK) {
+            for (Entry e : loadLocked(c)) {
+                if (!w.year.equals(yearOfYm(e.ym)) || !matchesSource(e, w.source)) continue;
+                String s = sourceOf(e.id, e.uri);
+                Integer v = w.sources.get(s);
+                w.sources.put(s, (v == null ? 0 : v) + e.plays);
+            }
+        }
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        Map<String, Integer> perDay = new java.util.TreeMap<>();
+        java.util.Set<String> before = new java.util.HashSet<>(), during = new java.util.HashSet<>();
+        SimpleDateFormat dayFmt = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        synchronized (LOCK) {
+            for (Event e : eventsLocked(c)) {
+                if (!"all".equals(w.source) && !w.source.equals(e.src)) continue;
+                cal.setTimeInMillis(e.ts);
+                String y = String.valueOf(cal.get(java.util.Calendar.YEAR));
+                int cmp = y.compareTo(w.year);
+                if (cmp < 0) { if (e.artist != null && !e.artist.isEmpty()) before.add(e.artist); continue; }
+                if (cmp > 0) continue;
+                w.hasLog = true;
+                w.hours[cal.get(java.util.Calendar.HOUR_OF_DAY)]++;
+                w.weekdays[(cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7]++;
+                String d = dayFmt.format(new Date(e.ts));
+                Integer v = perDay.get(d);
+                perDay.put(d, (v == null ? 0 : v) + 1);
+                if (e.artist != null && !e.artist.isEmpty()) during.add(e.artist);
+            }
+        }
+        int best = 0;
+        for (int i = 0; i < 24; i++) if (w.hours[i] > best) { best = w.hours[i]; w.peakHour = i; }
+        best = 0;
+        for (int i = 0; i < 7; i++) if (w.weekdays[i] > best) { best = w.weekdays[i]; w.peakWeekday = i; }
+        w.activeDays = perDay.size();
+        for (Map.Entry<String, Integer> d : perDay.entrySet()) if (d.getValue() > w.topDayPlays) { w.topDayPlays = d.getValue(); w.topDay = d.getKey(); }
+        // longest run of consecutive listening days
+        int run = 0;
+        long prev = Long.MIN_VALUE;
+        for (String d : perDay.keySet()) {
+            long day;
+            try { day = dayFmt.parse(d).getTime() / 86_400_000L; } catch (Exception ex) { continue; }
+            run = (prev != Long.MIN_VALUE && day - prev == 1) ? run + 1 : 1;
+            prev = day;
+            w.longestStreak = Math.max(w.longestStreak, run);
+        }
+        for (String a : during) if (!before.contains(a)) w.newArtists++;
+        return w;
+    }
+
+    /** Test helper: a play at a given moment (the story's clock / streak slides). */
+    static void seedEventForTest(Context c, Player.Track t, long ts) {
+        synchronized (LOCK) { logEventLocked(c, t, ts, t.duration > 0 ? t.duration : 200_000L); }
     }
 }

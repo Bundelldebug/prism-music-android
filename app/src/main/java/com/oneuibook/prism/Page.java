@@ -1,5 +1,6 @@
 package com.oneuibook.prism;
 
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -19,18 +20,52 @@ abstract class Page extends FrameLayout {
     boolean dirty;
     private boolean started;
     Runnable onPullRefresh;
-    private TextView pullBadge;
+    private PullSpinner pullSpinner;
+    /** B1A1: iOS-style rubber band at both ends (BitChord's IosOverscroll), also carries pull-to-refresh. */
+    private final Ui.Spring band = new Ui.Spring(247f, 1f, 0.5f);
+    private boolean refreshing;
+
+    private static final float RUBBER = 0.55f;
+    private static final float MAX_FLING_V = 10000f;
+
+    /** Apple's rubber band: follows the finger at 0.55× and stiffens towards the viewport size. */
+    private static float rubber(float d, float dim) {
+        if (dim <= 0) return 0f;
+        float s = Math.signum(d), x = Math.abs(d);
+        return s * (1f - 1f / (x * RUBBER / dim + 1f)) * dim;
+    }
+
+    private void applyBand(float y) {
+        content.setTranslationY(y);
+        if (onPullRefresh != null) {
+            ensurePullSpinner();
+            float frac = Ui.clamp(y / Ui.dpf(64), 0f, 1f);
+            pullSpinner.setPull(refreshing ? 1f : frac, refreshing);
+            pullSpinner.setTranslationY(Math.max(0f, y) * 0.5f - Ui.dpf(18) * (1f - frac));
+        }
+    }
 
     final class Scroll extends ScrollView {
-        private float pullStartY = -1f;
-        private float pullDist = 0f;
-        private boolean pulling = false;
+        private float downY, lastY;
+        private float over;          // finger distance past the edge (+ top, - bottom)
+        private float shift;         // part of the finger's travel the scroll view never sees (spent on the band)
+        private boolean dragging;
+        private long lastScrollNs;
+        private float flingV;
+        private final int slop;
 
         Scroll() {
             super(Page.this.getContext());
             setVerticalScrollBarEnabled(false);
-            setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);
+            setOverScrollMode(OVER_SCROLL_NEVER);
             setClipToPadding(false);
+            slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+            band.onUpdate = () -> applyBand(band.value);
+        }
+
+        private int maxScroll() {
+            View c = getChildCount() == 0 ? null : getChildAt(0);
+            return c == null ? 0 : Math.max(0, c.getHeight() + getPaddingTop() + getPaddingBottom() - getHeight());
         }
 
         @Override protected void onScrollChanged(int l, int t, int ol, int ot) {
@@ -38,92 +73,142 @@ abstract class Page extends FrameLayout {
             if (Ui.eStyle) Page.this.invalidate();
             main.onPageScroll(Page.this, t, t - ot);
             Page.this.onScrolled(t);
+            // a fling that runs into an end keeps its speed in the band (spring with that start velocity)
+            long now = System.nanoTime();
+            if (lastScrollNs != 0) {
+                float dt = (now - lastScrollNs) / 1e9f;
+                if (dt > 0 && dt < 0.1f) flingV = (t - ot) / dt;
+            }
+            lastScrollNs = now;
+            if (!dragging && ot != t && (t <= 0 || t >= maxScroll()) && Math.abs(flingV) > 600f && !refreshing) {
+                float v = Ui.clamp(-flingV, -MAX_FLING_V, MAX_FLING_V);   // scrolling up (t falls) pushes content down
+                band.stiffness = Math.abs(v) > 5000f ? 130f : 247f;
+                band.value = content.getTranslationY();
+                band.velocity = v * 0.5f;
+                band.to(0f);
+                flingV = 0f;
+            }
         }
 
         @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
-            if (onPullRefresh != null) {
-                int act = ev.getActionMasked();
-                if (act == android.view.MotionEvent.ACTION_DOWN) {
-                    pullStartY = getScrollY() <= 2 ? ev.getRawY() : -1f;
-                    pulling = false;
-                    pullDist = 0f;
-                } else if (act == android.view.MotionEvent.ACTION_MOVE) {
-                    if (getScrollY() <= 2) {
-                        if (pullStartY < 0f) pullStartY = ev.getRawY();
-                        float dy = ev.getRawY() - pullStartY;
-                        if (dy > Ui.dpf(14)) {
-                            pulling = true;
-                            pullDist = Math.min(Ui.dpf(104), (dy - Ui.dpf(14)) * 0.55f);
-                            updatePullVisual(pullDist);
-                        } else if (pulling) {
-                            pullDist = 0f;
-                            updatePullVisual(0f);
-                        }
-                    } else if (pulling) {
-                        pulling = false;
-                        pullDist = 0f;
-                        updatePullVisual(0f);
+            int act = ev.getActionMasked();
+            float y = ev.getRawY();
+            if (act == android.view.MotionEvent.ACTION_DOWN) {
+                downY = lastY = y;
+                shift = 0f;
+                dragging = false;
+                flingV = 0f;
+                // catching the band mid-spring keeps it where it is
+                if (band.running || content.getTranslationY() != 0f) {
+                    band.snap(content.getTranslationY());
+                    over = inverse(content.getTranslationY());
+                } else over = 0f;
+            } else if (act == android.view.MotionEvent.ACTION_MOVE) {
+                float d = y - lastY;   // + finger going down
+                lastY = y;
+                if (!dragging && Math.abs(y - downY) > slop) dragging = true;
+                if (dragging && !refreshing) {
+                    int sy = getScrollY(), max = maxScroll();
+                    boolean atTop = sy <= 0, atBottom = sy >= max;
+                    float before = over;
+                    if (over > 0f || (atTop && d > 0f && over >= 0f)) over = Math.max(0f, over + d);
+                    else if (over < 0f || (atBottom && d < 0f && over <= 0f)) over = Math.min(0f, over + d);
+                    float spent = over - before;
+                    if (spent != 0f || over != 0f) {
+                        shift += (over != 0f) ? d : spent;
+                        applyBand(rubber(over, getHeight()));
                     }
-                } else if (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) {
-                    if (pulling) {
-                        boolean trigger = act == android.view.MotionEvent.ACTION_UP && pullDist >= Ui.dpf(56);
-                        pulling = false;
-                        pullStartY = -1f;
-                        if (trigger) {
-                            showRefreshingVisual();
-                            onPullRefresh.run();
-                        } else {
-                            resetPullVisual();
-                        }
+                }
+            } else if (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) {
+                boolean wasOver = over != 0f;
+                float shown = content.getTranslationY();
+                over = 0f;
+                dragging = false;
+                if (wasOver) {
+                    band.stiffness = 247f;
+                    band.value = shown;
+                    band.velocity = 0f;
+                    if (onPullRefresh != null && act == android.view.MotionEvent.ACTION_UP && shown >= Ui.dpf(64) && !refreshing) {
+                        refreshing = true;
+                        band.to(Ui.dpf(56));
+                        onPullRefresh.run();
+                        postDelayed(() -> { refreshing = false; band.stiffness = 247f; band.to(0f); }, 900);
+                    } else {
+                        band.to(refreshing ? Ui.dpf(56) : 0f);
                     }
                 }
             }
+            if (shift != 0f) {
+                // the scroll view sees the finger without the part the band used
+                android.view.MotionEvent e = android.view.MotionEvent.obtain(ev);
+                e.offsetLocation(0f, -shift);
+                boolean r = super.dispatchTouchEvent(e);
+                e.recycle();
+                if (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) shift = 0f;
+                return r;
+            }
             return super.dispatchTouchEvent(ev);
         }
-    }
 
-    private void ensurePullBadge() {
-        if (pullBadge != null) return;
-        pullBadge = Ui.text(getContext(), "당겨서 새로고침", 12.5f, Ui.semibold, Ui.ACCENT);
-        pullBadge.setGravity(android.view.Gravity.CENTER);
-        pullBadge.setPadding(Ui.dp(16), Ui.dp(8), Ui.dp(16), Ui.dp(8));
-        android.graphics.drawable.GradientDrawable bg = Ui.round(Ui.card(), 100);
-        bg.setStroke(Math.max(1, Ui.dp(0.8f)), Ui.alpha(Ui.ACCENT, 0.35f));
-        pullBadge.setBackground(bg);
-        pullBadge.setElevation(Ui.dpf(4));
-        pullBadge.setAlpha(0f);
-        pullBadge.setVisibility(GONE);
-        LayoutParams lp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL);
-        lp.topMargin = Ui.statusInset + Ui.dp(56);
-        addView(pullBadge, lp);
-    }
-
-    private void updatePullVisual(float dist) {
-        ensurePullBadge();
-        content.setTranslationY(dist * 0.65f);
-        float frac = Ui.clamp(dist / Ui.dpf(56), 0f, 1f);
-        pullBadge.setVisibility(frac > 0.05f ? VISIBLE : GONE);
-        pullBadge.setAlpha(frac);
-        pullBadge.setTranslationY(dist * 0.45f - Ui.dpf(12) * (1f - frac));
-        pullBadge.setText(frac >= 1f ? "놓으면 새로고침" : "당겨서 새로고침");
-    }
-
-    private void showRefreshingVisual() {
-        ensurePullBadge();
-        pullBadge.setVisibility(VISIBLE);
-        pullBadge.setAlpha(1f);
-        pullBadge.setText("새로고침 중...");
-        content.animate().translationY(Ui.dpf(36)).setDuration(180).setInterpolator(Ui.EMPHASIZED).start();
-        pullBadge.postDelayed(this::resetPullVisual, 550);
-    }
-
-    private void resetPullVisual() {
-        content.animate().translationY(0f).setDuration(240).setInterpolator(Ui.EMPHASIZED).start();
-        if (pullBadge != null) {
-            pullBadge.animate().alpha(0f).translationY(-Ui.dpf(10)).setDuration(200).setInterpolator(Ui.EMPHASIZED)
-                    .withEndAction(() -> pullBadge.setVisibility(GONE)).start();
+        private float inverse(float shown) {
+            float dim = getHeight();
+            float x = Math.min(Math.abs(shown), dim * 0.98f);
+            if (dim <= 0 || x <= 0) return 0f;
+            // shown = (1 - 1/(o*c/dim+1)) * dim  →  o = dim/c * (1/(1 - shown/dim) - 1)
+            return Math.signum(shown) * dim / RUBBER * (1f / (1f - x / dim) - 1f);
         }
+    }
+
+    /** Plain round loading indicator for pull-to-refresh: arc grows with the pull, spins while refreshing. */
+    private static final class PullSpinner extends View {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF r = new android.graphics.RectF();
+        private float pull;
+        private boolean spin;
+
+        PullSpinner(android.content.Context c) {
+            super(c);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+        }
+
+        void setPull(float f, boolean spinning) {
+            pull = f;
+            spin = spinning;
+            setAlpha(Ui.clamp(f * 1.4f, 0f, 1f));
+            setScaleX(0.6f + 0.4f * f);
+            setScaleY(0.6f + 0.4f * f);
+            setRotation(spinning ? getRotation() : f * 270f);
+            invalidate();
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            if (pull <= 0.01f) return;
+            float s = Ui.dpf(22);
+            r.set(getWidth() / 2f - s / 2, getHeight() / 2f - s / 2, getWidth() / 2f + s / 2, getHeight() / 2f + s / 2);
+            p.setStrokeWidth(Ui.dpf(2.6f));
+            p.setColor(Ui.ACCENT);
+            if (spin) {
+                long t = android.os.SystemClock.uptimeMillis();
+                if (Ui.eStyle) {
+                    AiStyle.loader(c, getWidth() / 2f, getHeight() / 2f, Ui.dpf(17), (t % 100000) / 1000f);
+                } else {
+                    c.drawArc(r, (t % 900) / 900f * 360f, 40 + 200 * (float) Math.abs(Math.sin(t / 600.0)), false, p);
+                }
+                postInvalidateOnAnimation();
+            } else {
+                c.drawArc(r, -90f, 300f * pull, false, p);
+            }
+        }
+    }
+
+    private void ensurePullSpinner() {
+        if (pullSpinner != null) return;
+        pullSpinner = new PullSpinner(getContext());
+        pullSpinner.setAlpha(0f);
+        LayoutParams lp = new LayoutParams(Ui.dp(40), Ui.dp(40), android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL);
+        lp.topMargin = Ui.statusInset + Ui.dp(52);
+        addView(pullSpinner, lp);
     }
 
     Page(MainActivity m, String title, boolean largeTitle) {

@@ -787,12 +787,17 @@
           }
         });
       });
+      // B1A2: subscribe button of the artist / channel header
+      var sub = hdr && hdr.subscriptionButton && hdr.subscriptionButton.subscribeButtonRenderer;
       return {
         id: 'ytm_artist:' + raw,
         rawId: raw,
         source: 'ytm',
         name: name,
         desc: desc,
+        channelId: (sub && sub.channelId) || (raw.indexOf('UC') === 0 ? raw : ''),
+        subscribed: !!(sub && sub.subscribed),
+        subscriberText: sub ? (textOf(sub.subscriberCountText) || textOf(sub.shortSubscriberCountText)) : '',
         art: art,
         topTracks: topTracks,
         albums: albums,
@@ -903,6 +908,14 @@
     });
   }
 
+  /** B1A2: subscribe to / unsubscribe from an artist or channel on the signed-in account. */
+  function subscribe(channelId, on) {
+    if (!channelId || !signedIn) return Promise.resolve(false);
+    return post(on ? 'subscription/subscribe' : 'subscription/unsubscribe', { channelIds: [channelId] })
+      .then(function () { cache.clear(); return true; })
+      .catch(function () { return false; });
+  }
+
   function likeTrack(videoId, like) {
     if (!videoId || !signedIn) return Promise.resolve(false);
     return post(like ? 'like/like' : 'like/removelike', { target: { videoId: videoId } })
@@ -977,6 +990,7 @@
 
   window.YouTubeMusic = {
     init: init,
+    subscribe: subscribe,
     login: login,
     logout: logout,
     isSignedIn: function () { return signedIn; },

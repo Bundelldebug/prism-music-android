@@ -111,7 +111,46 @@ final class Player {
         return Math.max(0, p);
     }
 
+    /** B1A1: a song was asked for and hasn't started yet (cover spinner). Cleared once it plays or after 20 s. */
+    private static long loadingSince;
+    private static long loadingProgress, loadingStamp;
+    private static String loadingTrack;
+    static void beginLoading() {
+        loadingHeld = false;
+        loadingSince = SystemClock.elapsedRealtime();
+        loadingProgress = progress;
+        loadingStamp = stamp;
+        loadingTrack = track == null ? null : track.id;
+        for (Runnable r : new ArrayList<>(listeners)) r.run();
+    }
+    /** Engines that know exactly when sound starts (YouTube Music) hold the spinner until {@link #endLoading()}. */
+    private static boolean loadingHeld;
+    static void holdLoading() {
+        beginLoading();
+        loadingHeld = true;
+    }
+    static void endLoading() {
+        if (loadingSince == 0) return;
+        loadingSince = 0;
+        loadingHeld = false;
+        for (Runnable r : new ArrayList<>(listeners)) r.run();
+    }
+    static boolean loading() {
+        if (loadingSince == 0) return false;
+        if (loadingHeld) {
+            if (SystemClock.elapsedRealtime() - loadingSince > 20_000L) { loadingSince = 0; loadingHeld = false; return false; }
+            return true;
+        }
+        long age = SystemClock.elapsedRealtime() - loadingSince;
+        // done once the player reports playing with a fresh position (a new report after the request) for the song
+        boolean fresh = stamp != loadingStamp || progress != loadingProgress;
+        boolean changed = track != null && !java.util.Objects.equals(track.id, loadingTrack);
+        if (age > 20_000L || (age > 350L && playing && fresh && (changed || age > 1500L))) { loadingSince = 0; return false; }
+        return true;
+    }
+
     static void notifyAll0() {
+        if (loadingSince != 0) loading();
         for (Runnable r : new ArrayList<>(listeners)) r.run();
         android.content.Context ctx = activity != null ? activity : LocalMusic.app;
         if (ctx != null) PrismWidget.refreshThrottled(ctx);
@@ -862,6 +901,7 @@ final class Player {
     }
 
     static void next() {
+        beginLoading();
         if (overrideRemote != null) { sendOverrideControl("next", 0); return; }
         if (UnifiedPlaylist.isActive()) { UnifiedPlaylist.next(); return; }
         lastUserSkipMs = SystemClock.elapsedRealtime();
@@ -878,6 +918,7 @@ final class Player {
     }
 
     static void prev() {
+        if (position() < 3000) beginLoading();
         if (overrideRemote != null) { sendOverrideControl("prev", 0); return; }
         if (UnifiedPlaylist.isActive()) { UnifiedPlaylist.prev(); return; }
         lastUserSkipMs = SystemClock.elapsedRealtime();
@@ -1579,7 +1620,25 @@ final class Player {
     }
 
     static void toggleLike() {
-        if (track == null || local() || ytm()) return;
+        if (track == null || local()) return;
+        if (ytm()) {
+            // B1A1: YouTube Music likes go to the signed-in account (the song's thumbs-up)
+            final boolean now = !liked;
+            liked = now;
+            if (track.id != null) LIKED_CACHE.put(track.id, now);
+            notifyAll0();
+            final String id = track.id;
+            final String vid = YouTubeMusic.videoIdOf(track.uri);
+            YouTubeMusic.IO.execute(() -> {
+                boolean ok = YouTubeMusic.rate(vid, now ? "like" : "removelike");
+                if (!ok) Spotify.MAIN.post(() -> {
+                    if (track != null && java.util.Objects.equals(track.id, id)) { liked = !now; notifyAll0(); }
+                    LIKED_CACHE.put(id, !now);
+                    toast(R.string.ytm_rate_failed);
+                });
+            });
+            return;
+        }
         if (tidal()) {
             final boolean now = !liked;
             liked = now;

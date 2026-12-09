@@ -805,7 +805,7 @@ public class PrismUiTest {
 
         // [12] 9.5.8 hotfix regression checks:
         // (a) Dual-language LRC native Korean subtitle split (no machine translation) + 6 selectable lyric providers
-        assertEquals("8 lyric providers (9.5.31: + Musixmatch, Namuwiki)", 8, Lyrics.PROVIDER_IDS.length);
+        assertEquals("16 lyric providers (B1A1: + BitChord sources)", 16, Lyrics.PROVIDER_IDS.length);
         Lyrics.Result dual = Lyrics.parse("[00:10.00]Hello world\n[00:10.05]안녕 세상아", "");
         Lyrics.extractDualKoreanLines(dual);
         assertTrue("dual LRC merged", dual != null && dual.lines.size() == 1);
@@ -2154,9 +2154,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1D6", MainActivity.VERSION);
-        assertEquals("9.5 A1D7", Updater.nextVersion(MainActivity.VERSION));
-        assertTrue(Updater.newer("9.5 A1D7", MainActivity.VERSION));
+        assertEquals("9.5 B1A1", MainActivity.version());
+        assertEquals("9.5 B1A2", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1A2", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2909,8 +2909,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 A1D6", MainActivity.VERSION);
-        assertEquals("9.5 A1D6", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1A1", MainActivity.version());
+        assertEquals("9.5 B1A1", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3096,8 +3096,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 A1D6", MainActivity.VERSION);
-        assertEquals("9.5 A1D7", Updater.nextVersion(MainActivity.VERSION));
+        assertEquals("9.5 B1A1", MainActivity.version());
+        assertEquals("9.5 B1A2", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -3976,6 +3976,7 @@ public class PrismUiTest {
 
             // Freeform resize from desktop (1280x800) to narrow phone (412x915) via onConfigurationChanged
             RuntimeEnvironment.setQualifiers("ko-w412dp-h915dp-port-mdpi");
+            a.getWindow().setLayout(412, 915);   // the window itself shrinks, as a real freeform resize does
             a.root.measure(View.MeasureSpec.makeMeasureSpec(412, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(915, View.MeasureSpec.EXACTLY));
             a.root.layout(0, 0, 412, 915);
@@ -4003,5 +4004,127 @@ public class PrismUiTest {
         android.content.res.Configuration cf = new android.content.res.Configuration(c.getResources().getConfiguration());
         cf.setLocale(java.util.Locale.KOREAN);
         return cf;
+    }
+
+    /** Lays the whole window out at {@code w}×{@code h} px, as a fold / unfold would. */
+    private static void resizeWindow(MainActivity a, int w, int h) {
+        if (a.getWindow().getAttributes().width != w) a.getWindow().setLayout(w, h);
+        View d = a.getWindow().getDecorView();
+        d.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        d.layout(0, 0, w, h);
+    }
+
+    private static void foldTo(MainActivity a, int wDp, int hDp) {
+        RuntimeEnvironment.setQualifiers("ko-w" + wDp + "dp-h" + hDp + "dp-" + (wDp > hDp ? "land" : "port") + "-mdpi");
+        android.content.res.Configuration cfg = new android.content.res.Configuration(a.getResources().getConfiguration());
+        cfg.screenWidthDp = wDp;
+        cfg.screenHeightDp = hDp;
+        cfg.orientation = wDp > hDp ? android.content.res.Configuration.ORIENTATION_LANDSCAPE : android.content.res.Configuration.ORIENTATION_PORTRAIT;
+        // like a real fold: the configuration arrives while the window still has its old size
+        a.onConfigurationChanged(cfg);
+        for (int i = 0; i < 40; i++) { resizeWindow(a, wDp, hDp); idle(30); }
+    }
+
+    /** B1A2: unfold → pages re-laid out for the wide screen; fold with lyrics open → the phone layout shows them. */
+    @Test public void prismB1A2FoldUnfold() throws Exception {
+        ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-mdpi");
+        MainActivity a = c.get();
+        fakeTrack();
+        idle(600);
+        foldTo(a, 841, 701);
+        assertTrue("screen width follows the unfold: " + Ui.screenW, Ui.screenW > 780);
+        shot(a, "b1a2_02_unfolded_home");
+        a.np.openPanel(1);
+        for (int i = 0; i < 40; i++) { resizeWindow(a, 841, 701); idle(30); }
+        shot(a, "b1a2_03_unfolded_lyrics");
+        foldTo(a, 393, 852);
+        for (int i = 0; i < 20; i++) { resizeWindow(a, 393, 852); idle(30); }
+        shot(a, "b1a2_04_folded_lyrics");
+        java.lang.reflect.Field mf = NowPlaying.class.getDeclaredField("mode");
+        mf.setAccessible(true);
+        assertEquals("folded with lyrics open -> lyrics fill the phone player", 1f, mf.getFloat(a.np), 0.01f);
+        a.np.close(); idle(800);
+    }
+
+    @Test public void prismB1A1LyricsMenuWrapped() throws Exception {
+        ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
+        MainActivity a = c.get();
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        assertEquals("9.5 B1A1", MainActivity.version());
+        fakeTrack();
+        Lyrics.saveLocalLyrics(app, Player.track,
+                "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
+                "lrc.red");
+        java.lang.reflect.Method ls = NowPlaying.class.getDeclaredMethod("loadStrip");
+        ls.setAccessible(true);
+        ls.invoke(a.np);
+        idle(300);
+        a.np.open(); idle(1000);
+        shot(a, "b1a1_01_player_strip");
+        a.np.openPanel(1); idle(1000);
+        shot(a, "b1a1_02_lyrics_source");
+        a.np.setImmersive(true); idle(1000);
+        shot(a, "b1a1_03_lyrics_immersive");
+        a.np.setImmersive(false); idle(700);
+        java.lang.reflect.Method more = NowPlaying.class.getDeclaredMethod("moreMenu", View.class);
+        more.setAccessible(true);
+        more.invoke(a.np, a.np);
+        idle(900);
+        shot(a, "b1a1_04_more_menu");
+        GlassMenu.dismissAny(a.root); idle(700);
+        // B1A2: the lyrics-source sheet scrolls instead of running off the top of the screen
+        for (String id : Lyrics.PROVIDER_IDS) MainActivity.prefs(app).edit().putBoolean(Lyrics.providerPrefKey(id), true).commit();
+        java.lang.reflect.Method pick = NowPlaying.class.getDeclaredMethod("showSourcePicker");
+        pick.setAccessible(true);
+        pick.invoke(a.np);
+        idle(900);
+        shot(a, "b1a2_01_source_picker");
+        GlassMenu.dismissAny(a.root); idle(700);
+        // remembered pane: fold the player with the lyrics open, open it again → lyrics still open
+        a.np.close(); idle(900);
+        a.np.open(); idle(1000);
+        shot(a, "b1a1_05_reopen_lyrics_kept");
+        a.np.close(); idle(900);
+
+        // year-end story
+        java.util.List<Player.Track> demo = new java.util.ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            Player.Track dt = new Player.Track();
+            dt.id = "loc_w" + i; dt.uri = "content://media/external/audio/media/" + (300 + i);
+            dt.name = "Wrapped Song " + (i + 1); dt.artist = "Artist " + (char) ('A' + i % 4); dt.album = "Album " + (i % 3 + 1);
+            dt.duration = 200000L;
+            demo.add(dt);
+        }
+        Recap.seedForTest(app, demo);
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        for (int d = 0; d < 9; d++) for (int k = 0; k < demo.size(); k++) {
+            cal.setTimeInMillis(System.currentTimeMillis());
+            cal.add(java.util.Calendar.DAY_OF_YEAR, -d);
+            cal.set(java.util.Calendar.HOUR_OF_DAY, (21 + k + d) % 24);
+            if (cal.get(java.util.Calendar.YEAR) != java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) continue;
+            Recap.seedEventForTest(app, demo.get(k), cal.getTimeInMillis());
+        }
+        Recap.Wrapped w = Recap.wrapped(app, Recap.currentYear(), "all");
+        assertTrue("wrapped has plays", w.sum.totalPlays > 0);
+        assertTrue("wrapped has play log", w.hasLog);
+        assertTrue("streak counted", w.longestStreak >= 1);
+        WrappedStory.open(a, Recap.currentYear(), "all");
+        idle(1200);
+        WrappedStory ws = null;
+        for (int i = 0; i < a.root.getChildCount(); i++) if (a.root.getChildAt(i) instanceof WrappedStory) ws = (WrappedStory) a.root.getChildAt(i);
+        assertNotNull(ws);
+        java.lang.reflect.Method go = WrappedStory.class.getDeclaredMethod("go", int.class);
+        go.setAccessible(true);
+        java.lang.reflect.Field slides = WrappedStory.class.getDeclaredField("slides");
+        slides.setAccessible(true);
+        int n = ((java.util.List<?>) slides.get(ws)).size();
+        for (int i = 0; i < n; i++) {
+            shot(a, String.format("b1a1_w%02d", i));
+            if (i < n - 1) { go.invoke(ws, 1); idle(2200); }
+        }
+        WrappedStory.dismissAny(a.root); idle(500);
+
+        // version string comes from the package, never from code
+        assertTrue(Updater.newer("9.5 B1A2", MainActivity.version()));
     }
 }

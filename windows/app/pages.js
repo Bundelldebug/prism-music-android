@@ -1540,7 +1540,7 @@
       container.innerHTML = '';
       var wrap = document.createElement('div'); wrap.className = 'page-enter';
       var bio = (ar.desc || '').trim();
-      var shortSub = ar.followers ? ('팔로워 ' + ar.followers.toLocaleString() + '명') : '아티스트';
+      var shortSub = ar.followers ? ('팔로워 ' + ar.followers.toLocaleString() + '명') : (ar.subscriberText ? ('구독자 ' + ar.subscriberText) : '아티스트');
       wrap.innerHTML = '<div class="detail-center-hero">'
         + '<div class="detail-center-art is-round">' + (ar.art ? '<img src="' + esc(ar.art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('artist') + '</div>') + '</div>'
         + '<h1 class="detail-center-title">' + esc(ar.name) + '</h1>'
@@ -1551,6 +1551,7 @@
         + '<button id="ar-shuf" class="detail-big-pill is-soft">' + window.Icons.svg('shuffle') + '셔플</button>'
         + '</div>'
         + (ar.source === 'spotify' ? '<button id="ar-follow" class="detail-follow-pill' + (ar.following ? ' is-on' : '') + '">' + window.Icons.svg(ar.following ? 'heartFill' : 'heart') + '<span>' + (ar.following ? '팔로잉' : '팔로우') + '</span></button>' : '')
+        + (ar.source === 'ytm' && ar.channelId ? '<button id="ar-sub" class="detail-follow-pill' + (ar.subscribed ? ' is-on' : '') + '">' + window.Icons.svg('ytm') + '<span>' + (ar.subscribed ? '구독 중' : '구독') + '</span></button>' : '')
         + '</div>';
       if (ar.topTracks && ar.topTracks.length) {
         var s = document.createElement('section'); s.className = 'sec-block';
@@ -1564,6 +1565,23 @@
       container.appendChild(wrap);
       wrap.querySelector('#ar-play').onclick = function () { if (ar.topTracks.length) window.Player.playQueue(ar.topTracks, 0, ar.name); };
       wrap.querySelector('#ar-shuf').onclick = function () { if (ar.topTracks.length) { window.Bridge.prefs.shuffle = true; window.Player.playQueue(ar.topTracks, Math.floor(Math.random() * ar.topTracks.length), ar.name); } };
+      // B1A2: YouTube Music subscribe (was: nothing / open in YouTube Music)
+      var sBtn = wrap.querySelector('#ar-sub');
+      if (sBtn) {
+        sBtn.onclick = function () {
+          if (!window.YouTubeMusic.isSignedIn()) { window.Bridge.toast('먼저 YouTube Music에 로그인해 주세요'); return; }
+          var next = !ar.subscribed;
+          sBtn.disabled = true;
+          window.YouTubeMusic.subscribe(ar.channelId, next).then(function (ok) {
+            sBtn.disabled = false;
+            if (!ok) { window.Bridge.toast('구독 상태를 바꾸지 못했어요'); return; }
+            ar.subscribed = next;
+            sBtn.classList.toggle('is-on', next);
+            sBtn.querySelector('span').textContent = next ? '구독 중' : '구독';
+            window.Bridge.toast(next ? 'YouTube Music에서 구독했어요' : '구독을 취소했어요');
+          });
+        };
+      }
       var fBtn = wrap.querySelector('#ar-follow');
       if (fBtn) {
         fBtn.onclick = function () {
@@ -1722,6 +1740,10 @@
     var subTxt = '총 ' + d.playCount + '회 재생 · ' + hours + ' 청취 · ' + (d.uniqueTracks || trList.length) + '곡 · 아티스트 ' + (d.uniqueArtists || d.topArtists.length) + '명';
     if (aggPeriod.indexOf('year') === 0 && d.peakMonth > 0) subTxt += ' · 가장 많이 들은 달: ' + d.peakMonth + '월';
 
+    var storyBtn = document.createElement('button');
+    storyBtn.className = 'btn btn-primary rcp-story-open';
+    storyBtn.innerHTML = window.Icons.svg('play') + '<span>스토리로 보기</span>';
+    storyBtn.onclick = function () { window.Recap.openStory(aggPeriod, srcKey, srcTitle + ' · ' + pLbl); };
     mountRecapDashboard(body, {
       hero: {
         cls: isYtm ? 'is-ytm' : (isSp ? 'is-spotify' : ''),
@@ -1755,6 +1777,7 @@
         });
       }
     });
+    body.insertBefore(storyBtn, body.firstChild);
   }
 
   function renderRecap(container) {
@@ -2623,20 +2646,24 @@
       gL1.appendChild(makeToggleRow('lyrics', '온라인 싱크 가사', '', p.lyricsOnline !== false, function (v) { p.lyricsOnline = v; window.Bridge.savePrefs(); }));
       gL1.appendChild(makeToggleRow('explore', '한국어 번역 자막 표시', '', p.lyricsKoTrans !== false, function (v) { p.lyricsKoTrans = v; window.Bridge.savePrefs(); window.Lyrics.clearCache(); }));
       gL1.appendChild(makeToggleRow('info', '나무위키 실시간 번역 가사', '', !!lp.namuwiki, function (v) { lp.namuwiki = v; window.Bridge.savePrefs(); window.Lyrics.clearCache(); }));
+      gL1.appendChild(makeToggleRow('download', '가사 저장해 두고 바로 불러오기', '', p.lyricsKeep !== false, function (v) { p.lyricsKeep = v; window.Bridge.savePrefs(); }));
       wrap.appendChild(gL1);
       wrap.appendChild(makeCaption('기계 번역 대신, 자막 소스에 한국어 번역 자막이 함께 포함된 경우에만 원문 아래에 작게 표시해요.'));
+      wrap.appendChild(makeCaption('한 번 불러온 가사는 이 PC에 저장해 두고 다음에는 로딩 없이 바로 보여 줘요. 가사 캐시를 비우면 함께 지워져요.'));
       wrap.appendChild(makeCaption('기본은 꺼짐입니다. 켜면 외국어 가사에 번역 자막이 없을 때 나무위키 문서의 가사·번역을 실시간으로 매칭해 표시해요.'));
 
       var gLp = makeGroup('가사 조회 소스');
       gLp.appendChild(makePillLabel('우선 제공처'));
-      gLp.appendChild(makePillSelector([
-        ['auto', '자동'], ['lrclib', 'LRCLIB'], ['netease', 'NetEase'], ['qq', 'QQ'],
-        ['kugou', 'Kugou'], ['simpmusic', 'SimpMusic'], ['namuwiki', '나무위키'], ['lyricsovh', 'lyrics.ovh']
-      ], p.lyricsPriority || 'auto', function (v) {
+      gLp.appendChild(makePillSelector([['auto', '자동']].concat(window.Lyrics.allProviders().map(function (pv) { return [pv.id, pv.name]; })),
+        p.lyricsPriority || 'auto', function (v) {
         p.lyricsPriority = v; window.Bridge.savePrefs(); window.Lyrics.clearCache(); rebuild();
       }));
-      [['lrclib', 'LRCLIB'], ['netease', 'NetEase Cloud Music'], ['qq', 'QQ Music'], ['kugou', 'Kugou'], ['simpmusic', 'SimpMusic'], ['lyricsovh', 'lyrics.ovh']].forEach(function (it) {
-        gLp.appendChild(makeToggleRow('music', it[1], '', lp[it[0]] !== false, function (v) { lp[it[0]] = v; window.Bridge.savePrefs(); window.Lyrics.clearCache(); }));
+      // B1A1: every source (incl. the word-synced Apple/QQ ones BitChord uses) can be turned on / off
+      window.Lyrics.allProviders().forEach(function (pv) {
+        if (pv.id === 'namuwiki') return;   // its own switch above
+        gLp.appendChild(makeToggleRow('music', pv.name + (pv.word ? ' · 단어 싱크' : ''), '', window.Lyrics.providerOn(pv.id), function (v) {
+          lp[pv.id] = v; window.Bridge.savePrefs(); window.Lyrics.clearCache();
+        }));
       });
       wrap.appendChild(gLp);
 

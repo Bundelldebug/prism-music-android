@@ -83,7 +83,7 @@ final class Settings {
             content.addView(app, Widgets.MW);
 
             Widgets.Group about = new Widgets.Group(m, null);
-            about.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.set_about), MainActivity.VERSION, true, v -> m.push(new AboutPage(m)));
+            about.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.set_about), MainActivity.version(), true, v -> m.push(new AboutPage(m)));
             content.addView(about, Widgets.MW);
         }
     }
@@ -246,8 +246,10 @@ final class Settings {
             content.addView(Widgets.caption(m, m.getString(R.string.ytm_vpn_note)));
 
             Widgets.Group pb = new Widgets.Group(m, m.getString(R.string.set_playback));
+            toggleRow(pb, Icons.YTM, m.getString(R.string.ytm_direct), YtmDirect.PREF, true, null);
             toggleRow(pb, Icons.YTM, m.getString(R.string.ytm_adblock), YouTubeMusic.PREF_ADBLOCK, true, YouTubeMusic::syncAdBlock);
             content.addView(pb, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.ytm_direct_note)));
             content.addView(Widgets.caption(m, m.getString(R.string.ytm_adblock_note)));
             content.addView(Widgets.caption(m, m.getString(R.string.ytm_guest_note)));
         }
@@ -1562,8 +1564,10 @@ final class Settings {
             Widgets.Group g = new Widgets.Group(m, null);
             toggleRow(g, Icons.LYRICS, m.getString(R.string.lyrics_online), "lyrics", true, Lyrics::settingsChanged);
             toggleRow(g, Icons.GLOBE, m.getString(R.string.lyrics_ko_trans), Lyrics.PREF_KO_TRANS, true, () -> Lyrics.clearCache(m));
+            toggleRow(g, Icons.DOWNLOAD, m.getString(R.string.lyrics_keep), Lyrics.PREF_KEEP, true, null);
             content.addView(g, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.lyrics_note)));
+            content.addView(Widgets.caption(m, m.getString(R.string.lyrics_keep_note)));
             content.addView(Widgets.caption(m, m.getString(R.string.lyrics_ko_trans_note)));
 
             // 9.5.31: "Namuwiki first" became a general "ask this provider first"
@@ -1723,7 +1727,7 @@ final class Settings {
         @Override void build() {
             MainActivity m = main;
             Widgets.Group g = new Widgets.Group(m, null);
-            g.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.version), MainActivity.VERSION, false, null);
+            g.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.version), MainActivity.version(), false, null);
             String platInfo = (Ui.isGoogleBook ? "Googlebook OS" : "Android " + android.os.Build.VERSION.RELEASE)
                     + " (API " + android.os.Build.VERSION.SDK_INT + ")";
             g.row(Icons.DEVICE_PC, Ui.ACCENT, m.getString(R.string.about_platform), platInfo, false, null);
@@ -1733,7 +1737,7 @@ final class Settings {
             // updates from the GitHub releases
             Widgets.Group u = new Widgets.Group(m, m.getString(R.string.upd_group));
             View[] holder = new View[1];
-            View checkRow = u.row(Icons.DOWNLOAD, Ui.ACCENT, m.getString(R.string.upd_check), MainActivity.VERSION, true, v -> {
+            View checkRow = u.row(Icons.DOWNLOAD, Ui.ACCENT, m.getString(R.string.upd_check), MainActivity.version(), true, v -> {
                 Object tv = holder[0].getTag();
                 if (tv instanceof TextView) ((TextView) tv).setText(R.string.loading);
                 Updater.check((r, err) -> {

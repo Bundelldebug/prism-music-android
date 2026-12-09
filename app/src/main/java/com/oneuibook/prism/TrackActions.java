@@ -1,0 +1,190 @@
+package com.oneuibook.prism;
+
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+
+import org.json.JSONObject;
+
+import java.util.Locale;
+
+/** B1A1: what the player's "more" menu does that isn't a page of its own (queue, share, sleep timer, song info…). */
+final class TrackActions {
+    private TrackActions() {}
+
+    // ---------------------------------------------------------------- queue
+    /** Puts {@code t} right after the playing song (next) or at the end of the queue, on whichever service plays. */
+    static void enqueue(Player.Track t, boolean next) {
+        if (t == null) return;
+        if (Player.local()) {
+            java.util.List<Player.Track> q = LocalMusic.queue;
+            int at = next ? Math.min(q.size(), LocalMusic.index + 1) : q.size();
+            q.add(at, t);
+            LocalMusic.original.add(t);
+            Player.toast(next ? R.string.queued_next : R.string.added_to_queue);
+            Player.notifyAll0();
+            return;
+        }
+        if (Player.ytm()) {
+            YouTubeMusic.enqueue(t, next);
+            Player.toast(next ? R.string.queued_next : R.string.added_to_queue);
+            Player.notifyAll0();
+            return;
+        }
+        if (t.uri != null && t.uri.startsWith("spotify:")) {
+            // Spotify's queue only appends; the next slot is the same as the end when nothing was queued by hand
+            Spotify.send("POST", "/me/player/queue?uri=" + Spotify.enc(t.uri), null, new Spotify.Cb() {
+                @Override public void ok(JSONObject o) { Player.toast(R.string.added_to_queue); }
+                @Override public void err(int c, String m) { Player.toast(R.string.action_failed); }
+            });
+            return;
+        }
+        Player.toast(R.string.action_failed);
+    }
+
+    // ---------------------------------------------------------------- share / video
+    static String linkOf(Player.Track t) {
+        if (t == null || t.uri == null) return null;
+        if (YouTubeMusic.isYtm(t)) return "https://music.youtube.com/watch?v=" + YouTubeMusic.videoIdOf(t.uri);
+        if (t.uri.startsWith("spotify:track:")) return "https://open.spotify.com/track/" + t.uri.substring("spotify:track:".length());
+        if (Tidal.isTidal(t)) {
+            String id = Tidal.trackIdOf(t.uri);
+            return id.isEmpty() ? null : "https://tidal.com/browse/track/" + id;
+        }
+        return null;
+    }
+
+    static void share(Context c, Player.Track t) {
+        if (t == null) return;
+        String link = linkOf(t);
+        String text = t.name + (t.artist == null || t.artist.isEmpty() ? "" : " - " + t.artist) + (link == null ? "" : "\n" + link);
+        Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+        try { c.startActivity(Intent.createChooser(i, c.getString(R.string.share)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        catch (Exception e) { Player.toast(R.string.action_failed); }
+    }
+
+    /** The song's video in a video app (YouTube, or the Play app when it handles the link). */
+    static void openVideo(Context c, Player.Track t) {
+        if (t == null || !YouTubeMusic.isYtm(t)) return;
+        String vid = YouTubeMusic.videoIdOf(t.uri);
+        if (Player.playing) Player.toggle();
+        try { c.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=" + vid + "&t=" + Player.position() / 1000)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        catch (Exception e) { Player.toast(R.string.action_failed); }
+    }
+
+    // ---------------------------------------------------------------- download / cache
+    static void download(Player.Track t) {
+        if (t == null || !YouTubeMusic.isYtm(t)) { Player.toast(R.string.download_unsupported); return; }
+        final Context c = Img.appContext;
+        final String vid = YouTubeMusic.videoIdOf(t.uri);
+        if (YtmDirect.isDownloaded(c, vid)) { Player.toast(R.string.download_done); return; }
+        Player.toast(R.string.download_started);
+        YouTubeMusic.IO.execute(() -> {
+            boolean ok = YtmDirect.download(c, vid);
+            Spotify.MAIN.post(() -> Player.toast(ok ? R.string.download_done : R.string.download_failed));
+        });
+    }
+
+    static boolean downloaded(Player.Track t) {
+        return t != null && YouTubeMusic.isYtm(t) && YtmDirect.isDownloaded(Img.appContext, YouTubeMusic.videoIdOf(t.uri));
+    }
+
+    /** Forgets this song's saved audio, lyrics and lyric choices. */
+    static void clearCache(Player.Track t) {
+        if (t == null) return;
+        Context c = Img.appContext;
+        if (YouTubeMusic.isYtm(t)) YtmDirect.deleteOffline(c, YouTubeMusic.videoIdOf(t.uri));
+        Lyrics.forget(t.id);
+        Player.toast(R.string.cache_cleared_song);
+    }
+
+    // ---------------------------------------------------------------- sleep timer
+    private static final Handler H = new Handler(Looper.getMainLooper());
+    private static long sleepAt;
+    private static boolean sleepEndOfSong;
+    private static String sleepSongId;
+    private static Runnable sleepTrackListener;
+    private static final Runnable FIRE = TrackActions::fireSleep;
+
+    static boolean sleepOn() { return sleepAt > 0 || sleepEndOfSong; }
+
+    static String sleepLabel(Context c) {
+        if (sleepEndOfSong) return c.getString(R.string.sleep_end_of_song);
+        if (sleepAt <= 0) return null;
+        long left = Math.max(0, sleepAt - SystemClock.elapsedRealtime());
+        long m = (left + 59_999) / 60_000;
+        return c.getString(R.string.sleep_left, m);
+    }
+
+    static void setSleep(int minutes) {
+        cancelSleep();
+        sleepAt = SystemClock.elapsedRealtime() + minutes * 60_000L;
+        H.postDelayed(FIRE, minutes * 60_000L);
+        Player.toast(R.string.sleep_set);
+    }
+
+    static void setSleepEndOfSong() {
+        cancelSleep();
+        sleepEndOfSong = true;
+        sleepSongId = Player.track == null ? null : Player.track.id;
+        sleepTrackListener = () -> {
+            Player.Track t = Player.track;
+            if (sleepEndOfSong && t != null && !java.util.Objects.equals(t.id, sleepSongId)) fireSleep();
+        };
+        Player.trackListeners.add(sleepTrackListener);
+        Player.toast(R.string.sleep_set);
+    }
+
+    static void cancelSleep() {
+        H.removeCallbacks(FIRE);
+        sleepAt = 0;
+        sleepEndOfSong = false;
+        if (sleepTrackListener != null) Player.trackListeners.remove(sleepTrackListener);
+        sleepTrackListener = null;
+    }
+
+    private static void fireSleep() {
+        cancelSleep();
+        if (Player.playing) Player.toggle();
+    }
+
+    // ---------------------------------------------------------------- song info
+    static String songInfo(Context c, Player.Track t, Lyrics.Result lyr) {
+        StringBuilder b = new StringBuilder();
+        line(b, c.getString(R.string.info_title), t.name);
+        line(b, c.getString(R.string.info_artist), t.artist);
+        line(b, c.getString(R.string.info_album), t.album);
+        if (t.duration > 0) line(b, c.getString(R.string.info_length), String.format(Locale.US, "%d:%02d", t.duration / 60000, (t.duration / 1000) % 60));
+        String svc = YouTubeMusic.isYtm(t) ? "YouTube Music" : LocalMusic.isLocal(t) ? c.getString(R.string.src_local) : Tidal.isTidal(t) ? "TIDAL" : "Spotify";
+        line(b, c.getString(R.string.info_service), svc);
+        if (YouTubeMusic.isYtm(t)) {
+            String vid = YouTubeMusic.videoIdOf(t.uri);
+            YtmDirect.Stream s = YtmDirect.current;
+            boolean mine = s != null && vid.equals(s.videoId) && java.util.Objects.equals(Player.track, t);
+            String engine = YtmDirect.isDownloaded(c, vid) ? c.getString(R.string.info_engine_offline)
+                    : mine && YtmDirect.active() ? c.getString(R.string.info_engine_direct) : c.getString(R.string.info_engine_web);
+            line(b, c.getString(R.string.info_engine), engine);
+            if (mine) {
+                line(b, c.getString(R.string.info_codec), s.codecLabel() + (s.sampleRate > 0 ? " · " + (s.sampleRate / 1000f) + "kHz" : ""));
+                if (s.loudnessDb != 0) line(b, c.getString(R.string.info_loudness), String.format(Locale.US, "%+.1f dB", s.loudnessDb));
+                if (s.viewCount != null && !s.viewCount.isEmpty()) line(b, c.getString(R.string.info_views), s.viewCount);
+            }
+            line(b, "Video ID", vid);
+        } else if (t.uri != null) {
+            line(b, "URI", t.uri);
+        }
+        if (lyr != null && lyr.source != null && !lyr.source.isEmpty())
+            line(b, c.getString(R.string.info_lyrics), lyr.source + (lyr.synced ? " · " + c.getString(R.string.info_synced) : ""));
+        int plays = Recap.playsOf(c, t.id);
+        if (plays > 0) line(b, c.getString(R.string.info_plays), String.valueOf(plays));
+        return b.toString().trim();
+    }
+
+    private static void line(StringBuilder b, String k, String v) {
+        if (v == null || v.trim().isEmpty()) return;
+        b.append(k).append(": ").append(v.trim()).append('\n');
+    }
+}

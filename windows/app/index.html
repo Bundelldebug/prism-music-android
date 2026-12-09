@@ -213,6 +213,9 @@
               <span id="np-src-badge" class="np-src-badge is-hidden"></span>
               <button id="np-artist" class="np-artist-link">아티스트</button>
             </div>
+            <button id="np-lyr-strip" class="np-lyr-strip" type="button" title="가사 출처 선택">
+              <span class="np-lyr-line"></span><span class="np-lyr-src"></span>
+            </button>
           </div>
           <div class="np-a-actions">
             <button id="np-like-btn" class="np-flat-icon" title="좋아요"></button>
@@ -261,7 +264,11 @@
         </div>
 
         <div id="np-lyrics-tools" class="np-lyrics-tools is-hidden">
-          <span id="np-lyrics-provider" class="np-prov-badge"></span>
+          <div class="np-lyr-left">
+            <button id="np-lyr-roman" class="np-disc-btn" type="button" title="로마자 표기">Aa</button>
+            <button id="np-lyr-trans" class="np-disc-btn" type="button" title="번역">文A</button>
+            <button id="np-lyrics-provider" class="np-prov-badge" type="button" title="가사 출처 선택"></button>
+          </div>
           <div style="display:flex;align-items:center;gap:6px">
             <button id="np-lyrics-edit" class="np-sync-btn" title="로컬 가사 편집 · 템플릿 가져오기">로컬 가사</button>
             <button id="np-sync-minus" class="np-sync-btn">-0.1s</button>
@@ -330,6 +337,7 @@
   <script src="glass.js"></script>
   <script src="dsp.js"></script>
   <script src="lyrics.js"></script>
+  <script src="lyrics-sources.js"></script>
   <script src="local.js"></script>
   <script src="spotify.js"></script>
   <script src="ytm.js"></script>

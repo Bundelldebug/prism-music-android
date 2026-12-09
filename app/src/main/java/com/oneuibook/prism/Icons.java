@@ -43,7 +43,11 @@ final class Icons {
             FIIO_K11 = 119, FIIO_K7 = 120, IFI_ZEN_DAC = 121, TOPPING_DX3 = 122,
             OVERRIDE = 123,
             DEVICE_PHONE = 124, DEVICE_FOLDABLE = 125, DEVICE_TABLET = 126, DEVICE_PC = 127, DEVICE_WATCH = 128,
-            TIDAL = 129;
+            TIDAL = 129,
+            // B1A1
+            TRANSLATE = 130, ROMANIZE = 131, SHARE = 132, DISLIKE = 133, SPARKLE = 134, RADIO = 135,
+            PLAY_NEXT = 136, ADD_QUEUE = 137, TRASH = 138, MIC = 139, SLEEP = 140, AUTOMIX = 141, PLAYLIST_ADD = 142,
+            ALBUM_STACK = 143, VIDEO_CAM = 144;
 
     private static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final CornerPathEffect ROUND2 = new CornerPathEffect(2.2f);
@@ -993,85 +997,6 @@ final class Icons {
                 p.close();
                 c.drawPath(p, P);
                 p.setFillType(Path.FillType.WINDING);
-                break;
-            }
-            case AIRPODS_CLASSIC: {
-                // AirPods 1 / 2: contoured forward head tapering seamlessly into slender cylindrical stem + acoustic slots
-                for (int s = 0; s < 2; s++) {
-                    c.save();
-                    if (s == 1) c.scale(-1f, 1f, 12f, 12f);
-                    stroke(1.5f);
-                    p.reset();
-                    p.moveTo(7.1f, 5.1f);
-                    p.cubicTo(4.0f, 5.1f, 3.0f, 7.6f, 3.7f, 9.8f);
-                    p.cubicTo(4.2f, 11.2f, 5.7f, 11.4f, 6.8f, 11.2f);
-                    p.lineTo(6.9f, 19.3f);
-                    p.cubicTo(6.9f, 20.5f, 8.9f, 20.5f, 8.9f, 19.3f);
-                    p.lineTo(9.1f, 8.2f);
-                    p.cubicTo(9.2f, 6.1f, 8.3f, 5.1f, 7.1f, 5.1f);
-                    p.close();
-                    c.drawPath(p, P);
-                    fill();
-                    R.set(4.5f, 7.1f, 5.6f, 9.3f);
-                    c.drawRoundRect(R, 0.55f, 0.55f, P);
-                    c.drawCircle(7.0f, 7.7f, 0.7f, P);
-                    c.restore();
-                }
-                break;
-            }
-            case AIRPODS_GEN3: {
-                // AirPods 3 / 4: wider sculpted open bowl tilted inward + short tapered stem + force-sensor groove
-                for (int s = 0; s < 2; s++) {
-                    c.save();
-                    if (s == 1) c.scale(-1f, 1f, 12f, 12f);
-                    stroke(1.5f);
-                    p.reset();
-                    p.moveTo(6.8f, 5.1f);
-                    p.cubicTo(3.9f, 5.3f, 3.0f, 7.9f, 3.8f, 10.2f);
-                    p.cubicTo(4.4f, 11.7f, 6.1f, 11.7f, 7.2f, 11.4f);
-                    p.lineTo(7.9f, 17.8f);
-                    p.cubicTo(8.1f, 19.0f, 9.9f, 18.8f, 9.8f, 17.5f);
-                    p.lineTo(9.4f, 10.6f);
-                    p.cubicTo(9.5f, 7.2f, 8.5f, 5.0f, 6.8f, 5.1f);
-                    p.close();
-                    c.drawPath(p, P);
-                    stroke(1.1f);
-                    c.drawLine(8.2f, 13.0f, 8.4f, 15.8f, P);
-                    fill();
-                    R.set(4.7f, 7.4f, 6.1f, 9.5f);
-                    c.drawRoundRect(R, 0.7f, 0.7f, P);
-                    c.restore();
-                }
-                break;
-            }
-            case AIRPODS_PRO: {
-                // AirPods Pro 1 / 2 / 3: horizontal acoustic shell + mushroom silicone flange + angled short stem + vent pill
-                for (int s = 0; s < 2; s++) {
-                    c.save();
-                    if (s == 1) c.scale(-1f, 1f, 12f, 12f);
-                    stroke(1.5f);
-                    p.reset();
-                    p.moveTo(5.2f, 6.0f);
-                    p.cubicTo(8.8f, 5.4f, 10.5f, 7.2f, 10.0f, 10.6f);
-                    p.lineTo(9.2f, 18.0f);
-                    p.cubicTo(9.0f, 19.2f, 7.1f, 19.0f, 7.1f, 17.8f);
-                    p.lineTo(7.2f, 12.1f);
-                    p.cubicTo(5.6f, 12.1f, 4.4f, 11.3f, 4.3f, 9.9f);
-                    p.cubicTo(4.2f, 7.6f, 4.4f, 6.2f, 5.2f, 6.0f);
-                    p.close();
-                    c.drawPath(p, P);
-                    // Flared silicone ear-tip collar hugging outer nozzle
-                    p.reset();
-                    p.moveTo(4.5f, 6.6f);
-                    p.cubicTo(1.7f, 6.8f, 1.6f, 11.4f, 4.4f, 11.2f);
-                    c.drawPath(p, P);
-                    stroke(1.15f);
-                    c.drawLine(8.1f, 13.8f, 8.0f, 16.5f, P);
-                    fill();
-                    R.set(6.4f, 7.6f, 8.2f, 10.3f);
-                    c.drawRoundRect(R, 0.9f, 0.9f, P);
-                    c.restore();
-                }
                 break;
             }
             case AIRPODS_MAX: {
@@ -2105,6 +2030,171 @@ final class Icons {
                 stroke(1.5f);
                 c.drawLine(12.0f, 9.4f, 12.0f, 12.2f, P);
                 c.drawLine(12.0f, 12.2f, 14.0f, 13.4f, P);
+                break;
+            }
+            case AIRPODS_CLASSIC:
+            case AIRPODS_GEN3:
+            case AIRPODS_PRO: {
+                // B1A1: one solid AirPods glyph for the whole earbud family — round heads tipped inward, stems down
+                fill();
+                for (int s = 0; s < 2; s++) {
+                    c.save();
+                    if (s == 1) c.scale(-1f, 1f, 12f, 12f);
+                    c.rotate(-8f, 7.6f, 12f);
+                    c.drawOval(4.0f, 4.2f, 10.9f, 10.4f, P);
+                    R.set(7.4f, 7.6f, 10.3f, 20.0f);
+                    c.drawRoundRect(R, 1.45f, 1.45f, P);
+                    // ear tip, a small bulb pointing to the middle
+                    c.drawCircle(10.6f, 6.6f, 1.55f, P);
+                    c.restore();
+                }
+                break;
+            }
+            case TRANSLATE: {
+                // 文 / A tile pair
+                stroke(1.7f);
+                p.moveTo(3.2f, 5.6f); p.lineTo(11.6f, 5.6f); c.drawPath(p, P);
+                c.drawLine(7.4f, 3.4f, 7.4f, 5.6f, P);
+                p.reset(); p.moveTo(10.2f, 5.6f); p.cubicTo(9.4f, 9.4f, 7.0f, 12.4f, 3.6f, 14.0f); c.drawPath(p, P);
+                p.reset(); p.moveTo(5.6f, 8.6f); p.cubicTo(6.8f, 10.8f, 8.6f, 12.2f, 10.8f, 13.0f); c.drawPath(p, P);
+                p.reset(); p.moveTo(12.2f, 20.6f); p.lineTo(16.4f, 10.2f); p.lineTo(20.6f, 20.6f); c.drawPath(p, P);
+                c.drawLine(13.6f, 17.2f, 19.2f, 17.2f, P);
+                break;
+            }
+            case ROMANIZE: {
+                // "Aa" with an underline (pronunciation in Latin script)
+                stroke(1.8f);
+                p.moveTo(2.8f, 17.6f); p.lineTo(7.4f, 5.4f); p.lineTo(12.0f, 17.6f); c.drawPath(p, P);
+                c.drawLine(4.4f, 13.4f, 10.4f, 13.4f, P);
+                c.drawCircle(17.0f, 14.4f, 3.3f, P);
+                c.drawLine(20.3f, 10.8f, 20.3f, 17.7f, P);
+                stroke(1.4f);
+                c.drawLine(3.2f, 20.8f, 20.8f, 20.8f, P);
+                break;
+            }
+            case SHARE: {
+                stroke(1.8f);
+                p.moveTo(8.4f, 9.4f); p.lineTo(6.2f, 9.4f); p.lineTo(6.2f, 20.4f); p.lineTo(17.8f, 20.4f); p.lineTo(17.8f, 9.4f); p.lineTo(15.6f, 9.4f);
+                P.setPathEffect(ROUND2); c.drawPath(p, P); P.setPathEffect(null);
+                c.drawLine(12f, 3.2f, 12f, 14.2f, P);
+                p.reset(); p.moveTo(8.6f, 6.4f); p.lineTo(12f, 3.0f); p.lineTo(15.4f, 6.4f); c.drawPath(p, P);
+                break;
+            }
+            case DISLIKE: {
+                // broken heart
+                stroke(1.8f);
+                p.moveTo(12f, 20.2f);
+                p.cubicTo(5.6f, 15.6f, 2.8f, 12.4f, 2.8f, 8.6f);
+                p.cubicTo(2.8f, 5.6f, 5.0f, 3.6f, 7.6f, 3.6f);
+                p.cubicTo(9.4f, 3.6f, 10.9f, 4.6f, 12f, 6.0f);
+                p.lineTo(10.4f, 9.6f); p.lineTo(13.2f, 12.2f); p.lineTo(11.4f, 15.6f);
+                c.drawPath(p, P);
+                p.reset();
+                p.moveTo(13.4f, 5.0f);
+                p.cubicTo(14.4f, 4.1f, 15.4f, 3.6f, 16.4f, 3.6f);
+                p.cubicTo(19.0f, 3.6f, 21.2f, 5.6f, 21.2f, 8.6f);
+                p.cubicTo(21.2f, 12.4f, 18.4f, 15.6f, 12.8f, 19.6f);
+                c.drawPath(p, P);
+                break;
+            }
+            case SPARKLE: {
+                fill();
+                p.moveTo(10f, 3f); p.quadTo(11f, 10f, 17.5f, 11.5f); p.quadTo(11f, 13f, 10f, 20.5f); p.quadTo(9f, 13f, 2.5f, 11.5f); p.quadTo(9f, 10f, 10f, 3f); p.close();
+                c.drawPath(p, P);
+                p.reset();
+                p.moveTo(18f, 2.6f); p.quadTo(18.5f, 5.2f, 21f, 5.8f); p.quadTo(18.5f, 6.4f, 18f, 9f); p.quadTo(17.5f, 6.4f, 15f, 5.8f); p.quadTo(17.5f, 5.2f, 18f, 2.6f); p.close();
+                c.drawPath(p, P);
+                break;
+            }
+            case RADIO: {
+                fill();
+                c.drawCircle(12f, 12f, 1.9f, P);
+                stroke(1.8f);
+                R.set(7.6f, 7.6f, 16.4f, 16.4f);
+                c.drawArc(R, -50, 100, false, P); c.drawArc(R, 130, 100, false, P);
+                R.set(3.6f, 3.6f, 20.4f, 20.4f);
+                c.drawArc(R, -48, 96, false, P); c.drawArc(R, 132, 96, false, P);
+                break;
+            }
+            case PLAY_NEXT:
+            case ADD_QUEUE: {
+                stroke(1.8f);
+                float x0 = 8.4f;
+                c.drawLine(x0, 6.4f, 21f, 6.4f, P);
+                c.drawLine(x0, 11.6f, 21f, 11.6f, P);
+                c.drawLine(x0, 16.8f, 21f, 16.8f, P);
+                fill();
+                p.reset();
+                float ty = id == PLAY_NEXT ? 6.4f : 16.8f;
+                p.moveTo(2.6f, ty - 2.6f); p.lineTo(6.6f, ty); p.lineTo(2.6f, ty + 2.6f); p.close();
+                c.drawPath(p, P);
+                break;
+            }
+            case TRASH: {
+                stroke(1.8f);
+                c.drawLine(3.6f, 6.0f, 20.4f, 6.0f, P);
+                R.set(9.0f, 2.8f, 15.0f, 6.0f);
+                c.drawRoundRect(R, 1.2f, 1.2f, P);
+                p.moveTo(5.6f, 6.0f); p.lineTo(6.8f, 19.6f); p.quadTo(7.0f, 21f, 8.4f, 21f); p.lineTo(15.6f, 21f); p.quadTo(17.0f, 21f, 17.2f, 19.6f); p.lineTo(18.4f, 6.0f);
+                c.drawPath(p, P);
+                c.drawLine(10.0f, 10.0f, 10.2f, 17.2f, P);
+                c.drawLine(14.0f, 10.0f, 13.8f, 17.2f, P);
+                break;
+            }
+            case MIC: {
+                stroke(1.8f);
+                c.drawCircle(15.4f, 8.6f, 4.6f, P);
+                p.moveTo(12.2f, 11.8f); p.lineTo(4.2f, 19.6f); p.lineTo(5.0f, 20.4f); p.lineTo(12.8f, 12.4f);
+                c.drawPath(p, P);
+                c.drawLine(12.4f, 5.6f, 18.4f, 11.6f, P);
+                break;
+            }
+            case SLEEP: {
+                stroke(1.8f);
+                p.moveTo(17.6f, 15.4f);
+                p.cubicTo(16.0f, 18.6f, 12.2f, 20.4f, 8.4f, 19.2f);
+                p.cubicTo(4.6f, 18.0f, 2.8f, 13.8f, 4.0f, 9.9f);
+                p.cubicTo(4.9f, 7.0f, 7.4f, 5.2f, 10.2f, 5.0f);
+                p.cubicTo(8.6f, 7.4f, 8.7f, 10.8f, 10.8f, 13.0f);
+                p.cubicTo(12.7f, 15.0f, 15.4f, 15.7f, 17.6f, 15.4f);
+                c.drawPath(p, P);
+                stroke(1.5f);
+                p.reset(); p.moveTo(14.2f, 3.2f); p.lineTo(17.4f, 3.2f); p.lineTo(14.2f, 6.6f); p.lineTo(17.4f, 6.6f); c.drawPath(p, P);
+                p.reset(); p.moveTo(18.6f, 8.0f); p.lineTo(21.0f, 8.0f); p.lineTo(18.6f, 10.6f); p.lineTo(21.0f, 10.6f); c.drawPath(p, P);
+                break;
+            }
+            case AUTOMIX: {
+                stroke(1.9f);
+                float[] hs = {4f, 9f, 14f, 7f, 16f, 10f, 5f};
+                for (int i = 0; i < hs.length; i++) {
+                    float x = 3.0f + i * 3.0f;
+                    c.drawLine(x, 12f - hs[i] / 2f, x, 12f + hs[i] / 2f, P);
+                }
+                break;
+            }
+            case PLAYLIST_ADD: {
+                stroke(1.8f);
+                c.drawLine(3.2f, 12.4f, 20.8f, 12.4f, P);
+                c.drawLine(3.2f, 17.6f, 20.8f, 17.6f, P);
+                c.drawLine(12.4f, 7.2f, 20.8f, 7.2f, P);
+                c.drawLine(6.6f, 3.4f, 6.6f, 10.0f, P);
+                c.drawLine(3.3f, 6.7f, 9.9f, 6.7f, P);
+                break;
+            }
+            case ALBUM_STACK: {
+                stroke(1.8f);
+                R.set(5.2f, 8.0f, 18.8f, 21.0f);
+                c.drawRoundRect(R, 2.4f, 2.4f, P);
+                c.drawLine(7.0f, 5.4f, 17.0f, 5.4f, P);
+                c.drawLine(8.8f, 2.9f, 15.2f, 2.9f, P);
+                break;
+            }
+            case VIDEO_CAM: {
+                stroke(1.8f);
+                R.set(2.8f, 6.4f, 15.6f, 17.6f);
+                c.drawRoundRect(R, 2.6f, 2.6f, P);
+                p.moveTo(15.6f, 10.4f); p.lineTo(21.2f, 7.2f); p.lineTo(21.2f, 16.8f); p.lineTo(15.6f, 13.6f);
+                P.setPathEffect(ROUND1); c.drawPath(p, P); P.setPathEffect(null);
                 break;
             }
             default:

@@ -102,6 +102,19 @@ final class NowPlaying extends FrameLayout {
     private final LinearLayout lyricsPage;
     private TextView lyricsEditChip, lyricsTplChip, lyricsOffChip, lyricsMinusChip, lyricsPlusChip;
     private final LyricsView lyrics;
+    /** B1A1: the one-line current lyric under the title (source label + picker while the lyrics pane is open). */
+    private final LyricStrip strip;
+    private float stripY;
+    /** B1A1: lyrics pane immersion — 0 = controls shown, 1 = controls slid away and the lyrics take the screen. */
+    private float immK;
+    private boolean immOn;
+    private ValueAnimator immAnim;
+    private long lyricActiveMs;
+    /** Pane that was open when the player was folded away; it comes back open (B1A1). */
+    private int rememberedPanel = -1;
+    private DiscButton romanBtn, transBtn;
+    private LyricsTranslate.OnDemand odRoman, odTrans;
+    private String odKey;
     private final ScrollView queueScroll;
     private final LinearLayout queueList;
 
@@ -169,6 +182,8 @@ final class NowPlaying extends FrameLayout {
         content.addView(title);
         content.addView(artist);
         artist.setOnClickListener(v -> goArtist());
+        strip = new LyricStrip(m);
+        content.addView(strip);
         sourceBadge = new Icons.IconView(m, Icons.SPOTIFY, 13.5f, 0xFF1DB954);
         sourceBadge.setBackground(Ui.round(0x2EFFFFFF, 100));
         content.addView(sourceBadge);
@@ -376,9 +391,22 @@ final class NowPlaying extends FrameLayout {
         // (a wide foldable unfolded keeps the right pane closed until lyrics / queue is asked for, as in Apple Music,
         //  with the cover and controls centred until then)
         if (sideAnim != null) sideAnim.cancel();
+        if (rememberedPanel < 0) rememberedPanel = MainActivity.prefs(getContext()).getInt("np_panel", 0);
+        boolean hostWide = host != null && host.getWidth() / Ui.density >= 600 && host.getHeight() / Ui.density >= 480;
+        if (panel == 0 && rememberedPanel > 0 && !hostWide) {
+            // phone: the lyrics / queue that were open when the player was folded come back open, no morph
+            panel = rememberedPanel;
+            mode = 1f;
+            if (panel == 1) loadLyrics();
+            if (panel == 2) loadQueue();
+            updatePanelVisibility();
+            syncActionButtons(false);
+            applyMode();
+            lyricActivity();
+        }
         sideK = panel == 0 ? 0f : 1f;
-        if (host != null && host.getWidth() / Ui.density >= 600 && host.getHeight() / Ui.density >= 480 && panel == 0
-                && !Dock.wideRailFor(host.getWidth(), host.getHeight())) post(() -> setPanel(2));
+        if (hostWide && panel == 0 && rememberedPanel > 0) { final int rp = rememberedPanel; post(() -> setPanel(rp)); }
+        else if (hostWide && panel == 0 && !Dock.wideRailFor(host.getWidth(), host.getHeight())) post(() -> setPanel(2));
         animateOpen(1f, 560, Ui.DECEL);
         tickerRunning = true;
         removeCallbacks(ticker);
@@ -446,6 +474,12 @@ final class NowPlaying extends FrameLayout {
                     dock.invalidateGlassCaches();
                     if (main.backdrop != null) main.backdrop.invalidate();
                     dock.invalidate();
+                    rememberedPanel = panel;
+                    if (main != null) MainActivity.prefs(main).edit().putInt("np_panel", panel).apply();
+                    immOn = false;
+                    immK = 0f;
+                    if (immAnim != null) immAnim.cancel();
+                    applyImmersion();
                     if (panel != 0) { panel = 0; mode = 0; updatePanelVisibility(); }
                 }
             }
@@ -477,11 +511,11 @@ final class NowPlaying extends FrameLayout {
         boolean wasWide = wide;
         wide = W / Ui.density >= 600 && H / Ui.density >= 480;
         // shuffle / repeat leave the action pill in the two-pane layout: drop their pill highlights (else a stray ring stays)
-        if (wasWide != wide) post(() -> syncActionButtons(false));
+        if (wasWide != wide) post(() -> { syncPanelForShape(); syncActionButtons(false); });
         if (wide) {
             bottomY = H - Ui.navInset - Ui.dpf(34);
             colW = Math.min(W * 0.42f, H * (oneui ? 0.39f : 0.45f));
-            float extraH = Ui.dpf(oneui ? 302 : 280);
+            float extraH = Ui.dpf(oneui ? 336 : 314);
             // leave room for the grabber above the cover
             colW = Math.max(Ui.dpf(160), Math.min(colW, H - Ui.navInset - Ui.dpf(8) - (top + Ui.dpf(32)) - extraH));
             colX = Math.max(Ui.dpf(32), W * 0.045f);
@@ -494,13 +528,15 @@ final class NowPlaying extends FrameLayout {
                 float devY = artBig.bottom + Ui.dpf(18);
                 titleBigY = devY + Ui.dpf(22);
                 titleSmallY = titleBigY;
-                seekY = titleBigY + Ui.dpf(78);
+                stripY = titleBigY + Ui.dpf(62);
+                seekY = titleBigY + Ui.dpf(112);
                 timesY = seekY + Ui.dpf(17);
                 ctrlY = timesY + Ui.dpf(50);
             } else {
                 titleBigY = artBig.bottom + Ui.dpf(40);
                 titleSmallY = titleBigY;
-                seekY = titleBigY + Ui.dpf(74);
+                stripY = titleBigY + Ui.dpf(60);
+                seekY = titleBigY + Ui.dpf(108);
                 timesY = seekY + Ui.dpf(18);
                 // Keep comfortable breathing room between the output device pill (timesY..timesY+30) and play controls
                 ctrlY = timesY + Ui.dpf(74);
@@ -515,7 +551,7 @@ final class NowPlaying extends FrameLayout {
         if (oneui) {
             // G style: generous breathing room between cover, output chip, title/artist, wave, controls, and volume
             float s1 = Ui.dpf(Ui.cover() ? 22 : 28);
-            float size = Math.min(W - s1 * 2, H * (Ui.cover() ? 0.385f : 0.37f));
+            float size = Math.min(W - s1 * 2, H * (Ui.cover() ? 0.365f : 0.35f));
             float topPad = top + Ui.dpf(Ui.cover() ? 26 : 42);
             artBig.set((W - size) / 2f, topPad, (W + size) / 2f, topPad + size);
             float sm = Ui.dpf(64);
@@ -523,25 +559,27 @@ final class NowPlaying extends FrameLayout {
             float devY = artBig.bottom + Ui.dpf(Ui.cover() ? 22 : 30);
             titleBigY = devY + Ui.dpf(Ui.cover() ? 28 : 40);
             titleSmallY = artSmall.centerY() - Ui.dpf(23);
-            seekY = titleBigY + Ui.dpf(Ui.cover() ? 82 : 98);
+            stripY = titleBigY + Ui.dpf(62);
+            seekY = titleBigY + Ui.dpf(Ui.cover() ? 110 : 128);
             timesY = seekY + Ui.dpf(Ui.cover() ? 20 : 24);
-            ctrlY = Math.max(timesY + Ui.dpf(Ui.cover() ? 48 : 58), (timesY + bottomY) / 2f - Ui.dpf(Ui.cover() ? 14 : 20));
-            panelRect.set(0, artSmall.bottom + Ui.dpf(20), W, seekY - Ui.dpf(26));
+            ctrlY = Math.max(timesY + Ui.dpf(Ui.cover() ? 46 : 56), (timesY + bottomY) / 2f - Ui.dpf(Ui.cover() ? 14 : 20));
+            panelRect.set(0, artSmall.bottom + Ui.dpf(20), W, stripY - Ui.dpf(2));
             return;
         }
         float aSide = Ui.dpf(Ui.cover() ? 20 : 28);
-        float size = Math.min(W - aSide * 2, H * (Ui.cover() ? 0.415f : 0.40f));
+        float size = Math.min(W - aSide * 2, H * (Ui.cover() ? 0.395f : 0.385f));
         float topPad = top + Ui.dpf(Ui.cover() ? 24 : 38);
         artBig.set((W - size) / 2f, topPad, (W + size) / 2f, topPad + size);
         float sm = Ui.dpf(64);
         artSmall.set(side, top + Ui.dpf(40), side + sm, top + Ui.dpf(40) + sm);
         titleBigY = artBig.bottom + Ui.dpf(Ui.cover() ? 38 : 54);
         titleSmallY = artSmall.centerY() - Ui.dpf(23);
-        seekY = titleBigY + Ui.dpf(Ui.cover() ? 66 : 78);
+        stripY = titleBigY + Ui.dpf(Ui.cover() ? 56 : 60);
+        seekY = titleBigY + Ui.dpf(Ui.cover() ? 98 : 112);
         timesY = seekY + Ui.dpf(Ui.cover() ? 18 : 20);
-        float minCtrl = timesY + Ui.dpf(Ui.cover() ? 48 : 56);
+        float minCtrl = timesY + Ui.dpf(Ui.cover() ? 46 : 54);
         ctrlY = Math.max(minCtrl, (timesY + Ui.dpf(12) + bottomY - Ui.dpf(8)) / 2f - Ui.dpf(6));
-        panelRect.set(0, artSmall.bottom + Ui.dpf(18), W, seekY - Ui.dpf(18));
+        panelRect.set(0, artSmall.bottom + Ui.dpf(18), W, stripY - Ui.dpf(2));
     }
 
     /** Lays out the controls; positions depend on {@link #mode} so the lyrics/queue morph is animated. */
@@ -563,6 +601,7 @@ final class NowPlaying extends FrameLayout {
             baseTitleW = titleW;
             exact(title, titleW, Ui.dp(30));
             exact(sourceBadge, Ui.dp(19), Ui.dp(19));
+            exact(strip, colWi, Ui.dp(34));
             exact(artist, oneui ? titleW : Math.max(Ui.dp(60), titleW - Ui.dp(25)), Ui.dp(26));
             for (View v : new View[]{star, more, aodBtn}) exact(v, Ui.dp(38), Ui.dp(38));
             exact(seek, colWi + Ui.dp(16), Ui.dp(26));
@@ -602,7 +641,8 @@ final class NowPlaying extends FrameLayout {
             } else {
                 exact(actionPill, 0, 0);
             }
-            exact(panelHost, wide ? (int) panelRect.width() : W, (int) panelRect.height());
+            float immExtra = wide ? 0f : immK * Math.max(0f, H - Ui.navInset - Ui.dpf(10) - panelRect.bottom);
+            exact(panelHost, wide ? (int) panelRect.width() : W, (int) (panelRect.height() + immExtra));
         }
 
         private void exact(View v, int w, int h) {
@@ -622,6 +662,7 @@ final class NowPlaying extends FrameLayout {
             place(title, side, (int) titleBigY);
             place(sourceBadge, side, (int) titleBigY + Ui.dp(34));
             place(artist, side + Ui.dp(25), (int) titleBigY + Ui.dp(30));
+            place(strip, side, (int) stripY);
             place(star, W - side - Ui.dp(76), (int) titleBigY + Ui.dp(6));
             place(more, W - side - Ui.dp(36), (int) titleBigY + Ui.dp(6));
             place(seek, side - Ui.dp(8), (int) seekY - Ui.dp(13));
@@ -685,6 +726,7 @@ final class NowPlaying extends FrameLayout {
             // centred full-width title & artist (with marquee auto-scroll for long strings)
             place(title, side, (int) titleBigY);
             place(artist, side, (int) titleBigY + Ui.dp(32));
+            place(strip, side, (int) stripY);
             place(seek, side - Ui.dp(8), (int) seekY - seek.getMeasuredHeight() + Ui.dp(10));
             place(elapsed, side, (int) timesY);
             place(remain, W - side - remain.getMeasuredWidth(), (int) timesY);
@@ -742,6 +784,7 @@ final class NowPlaying extends FrameLayout {
                 place(seek, x - Ui.dp(8), (int) seekY - seek.getMeasuredHeight() / 2);
                 place(chip, x + (cw - chip.getMeasuredWidth()) / 2, (int) timesY - Ui.dp(2));
             }
+            place(strip, x, (int) stripY);
             place(elapsed, x, (int) timesY);
             place(remain, x + cw - remain.getMeasuredWidth(), (int) timesY);
             if (oneui) place(audioBadge, x + (cw - audioBadge.getMeasuredWidth()) / 2, (int) timesY - Ui.dp(3));
@@ -823,6 +866,8 @@ final class NowPlaying extends FrameLayout {
             if (!GlassMenu.isSourceHidden(aodBtn)) aodBtn.setAlpha(1f);
             panelHost.setTranslationY(0);
             panelHost.setAlpha(panel == 0 ? 0f : 1f);
+            strip.setSourceMode(panel == 1);
+            applyImmersion();
             invalidate();
             return;
         }
@@ -897,8 +942,46 @@ final class NowPlaying extends FrameLayout {
         }
         panelHost.setAlpha(Ui.clamp((k - 0.35f) / 0.65f, 0f, 1f));
         panelHost.setTranslationY((1f - k) * Ui.dpf(30));
+        strip.setSourceMode(panel == 1 && k > 0.5f);
+        applyImmersion();
         invalidate();
     }
+
+    // ---------------------------------------------------------------- B1A1: lyrics immersion
+    /** Controls under the lyrics: slid down and faded together while the lyrics pane takes the whole screen. */
+    private View[] immersiveViews() {
+        return new View[]{strip, seek, elapsed, remain, prev, play, next, vol, actionPill, lyricsBtn, shuffleBtn, repeatBtn, queueBtn};
+    }
+
+    private void applyImmersion() {
+        float k = wide ? 0f : immK;
+        float dist = Math.max(Ui.dpf(120), getHeight() - stripY + Ui.dpf(30));
+        for (View v : immersiveViews()) {
+            if (v == null) continue;
+            v.setTranslationY(dist * k * k * (3f - 2f * k));
+            if (!GlassMenu.isSourceHidden(v)) v.setAlpha(1f - Ui.clamp(k * 1.4f, 0f, 1f));
+        }
+        if (!oneui && chip != null && !GlassMenu.isSourceHidden(chip)) chip.setTranslationY(dist * k);
+        if (oneui && audioBadge != null) audioBadge.setTranslationY(dist * k);
+    }
+
+    /** Lyrics pane only, phone layout: slide the controls away (true) or bring them back (false). */
+    void setImmersive(boolean on) {
+        if (wide || panel != 1) on = false;
+        if (on == immOn && (immAnim == null || !immAnim.isRunning())) {
+            if ((on ? 1f : 0f) == immK) return;
+        }
+        immOn = on;
+        if (immAnim != null) immAnim.cancel();
+        immAnim = Ui.animate(immK, on ? 1f : 0f, on ? 620 : 460, Ui.EMPHASIZED, a -> {
+            immK = (float) a.getAnimatedValue();
+            applyImmersion();
+            content.requestLayout();
+            invalidate();
+        });
+    }
+
+    private void lyricActivity() { lyricActiveMs = SystemClock.uptimeMillis(); }
 
     // ---------------------------------------------------------------- drawing
     /** Mirror of this screen, so glass menus opened over the player can refract it (like Backdrop). */
@@ -1130,6 +1213,7 @@ final class NowPlaying extends FrameLayout {
             c.drawRoundRect(art, radius, radius, bgPaint);
             Icons.draw(c, Icons.NOTE, art.centerX(), art.centerY(), art.width() * 0.4f, 0x99FFFFFF);
         }
+        drawCoverSpinner(c, radius);
         // One UI card: a soft dark fade at the bottom of the cover so the title on it stays readable
         float sh = 0f;   // G style: the title sits below the cover now, no shade on the art
         if (sh > 0.01f) {
@@ -1141,6 +1225,36 @@ final class NowPlaying extends FrameLayout {
             c.restore();
             bgPaint.setShader(null);
         }
+    }
+
+    private final Paint spinPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF spinR = new RectF();
+    private float spinA;
+
+    /** B1A1: a song was tapped and hasn't started yet — dimmed cover with the usual round loading indicator. */
+    private void drawCoverSpinner(Canvas c, float radius) {
+        boolean on = Player.loading();
+        spinA = Ui.clamp(spinA + (on ? 0.12f : -0.12f), 0f, 1f);
+        if (spinA <= 0.001f) return;
+        float a = spinA * Ui.clamp((openP - 0.4f) / 0.5f, 0f, 1f);
+        spinPaint.setShader(null);
+        spinPaint.setStyle(Paint.Style.FILL);
+        spinPaint.setColor(Ui.alpha(0xFF000000, 0.32f * a));
+        c.drawRoundRect(art, radius, radius, spinPaint);
+        float s = Math.min(Ui.dpf(44), art.width() * 0.22f);
+        spinR.set(art.centerX() - s / 2f, art.centerY() - s / 2f, art.centerX() + s / 2f, art.centerY() + s / 2f);
+        spinPaint.setStyle(Paint.Style.STROKE);
+        spinPaint.setStrokeCap(Paint.Cap.ROUND);
+        spinPaint.setStrokeWidth(Math.max(Ui.dpf(3f), s * 0.085f));
+        spinPaint.setColor(Ui.alpha(0xFFFFFFFF, 0.22f * a));
+        c.drawOval(spinR, spinPaint);
+        long t = SystemClock.uptimeMillis();
+        float start = (t % 900) / 900f * 360f;
+        float sweep = 40 + 200 * (float) Math.abs(Math.sin(t / 600.0));
+        spinPaint.setColor(Ui.alpha(0xFFFFFFFF, 0.95f * a));
+        c.drawArc(spinR, start, sweep, false, spinPaint);
+        spinPaint.setStyle(Paint.Style.FILL);
+        postInvalidateOnAnimation();
     }
 
     private final Paint hiResPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1366,6 +1480,21 @@ final class NowPlaying extends FrameLayout {
         }
         if (panel == 1) loadLyrics();
         if (panel == 2) loadQueue();
+        loadStrip();
+    }
+
+    /** The one-line strip follows the playing song's lyrics whether or not the pane is open. */
+    private void loadStrip() {
+        final Player.Track t = Player.track;
+        if (t == null) { strip.set(null, false); return; }
+        boolean on = Settings.pref(getContext(), "lyrics", true) || Lyrics.hasLocalLyrics(getContext(), t);
+        if (!on) { strip.set(null, false); return; }
+        strip.setLoading(t.id);
+        Lyrics.fetch(t, r -> {
+            Player.Track now = Player.track;
+            if (now == null || !java.util.Objects.equals(t.id, now.id)) return;
+            strip.set(r, true);
+        });
     }
 
     private int[] currentPalette() {
@@ -1631,7 +1760,12 @@ final class NowPlaying extends FrameLayout {
                 remain.setText(showTotal ? Ui.time(t.duration) : "-" + Ui.time(remVal));
             }
         }
-        if (panel == 1) lyrics.setPosition(pos);
+        if (panel == 1) {
+            lyrics.setPosition(pos);
+            if (!immOn && !wide && openP > 0.98f && Player.playing && lyrics.res != null && lyrics.res.synced
+                    && SystemClock.uptimeMillis() - lyricActiveMs > 4500L) setImmersive(true);
+        }
+        strip.invalidate();
         if ((SystemClock.uptimeMillis() / 100) % 20 == 0) refreshAudioBadge();
     }
 
@@ -1753,6 +1887,8 @@ final class NowPlaying extends FrameLayout {
     private void setPanel(int p) {
         int old = panel;
         panel = p;
+        lyricActivity();
+        if (p != 1) setImmersive(false);
         syncActionButtons(getVisibility() == VISIBLE && openP > 0.5f);
         if (p == 1) loadLyrics();
         if (p == 2) loadQueue();
@@ -1800,6 +1936,33 @@ final class NowPlaying extends FrameLayout {
         });
     }
 
+    /**
+     * Fold / unfold with lyrics or the queue open: the two-pane layout keeps mode at 0 (pane beside the cover),
+     * the phone layout shows the pane full-screen at mode 1. Without this, folding left the pane "open" while the
+     * phone layout still showed the cover.
+     */
+    private void syncPanelForShape() {
+        if (modeAnim != null) { modeAnim.cancel(); modeAnim = null; }
+        if (sideAnim != null) { sideAnim.cancel(); sideAnim = null; }
+        panelHost.animate().cancel();
+        panelHost.setTranslationX(0f);
+        if (wide) {
+            mode = 0f;
+            sideK = panel == 0 ? 0f : 1f;
+            panelHost.setAlpha(panel == 0 ? 0f : 1f);
+        } else {
+            mode = panel == 0 ? 0f : 1f;
+            sideK = 1f;
+            panelHost.setAlpha(1f);
+            if (panel != 1) setImmersive(false);
+        }
+        updatePanelVisibility();
+        applyMode();
+        if (panel == 1) lyricActivity();
+        content.requestLayout();
+        invalidate();
+    }
+
     private void updatePanelVisibility() {
         panelHost.setVisibility(panel == 0 ? INVISIBLE : VISIBLE);
         lyricsPage.setVisibility(panel == 1 ? VISIBLE : GONE);
@@ -1815,8 +1978,21 @@ final class NowPlaying extends FrameLayout {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(Ui.dp(24), Ui.dp(2), Ui.dp(24), Ui.dp(8));
 
+        romanBtn = new DiscButton(c, Icons.ROMANIZE);
+        romanBtn.setOnClickListener(v -> { popButton(v); toggleRoman(); });
+        romanBtn.setContentDescription(c.getString(R.string.lyrics_romanize));
+        bar.addView(romanBtn, new LinearLayout.LayoutParams(Ui.dp(34), Ui.dp(34)));
+        transBtn = new DiscButton(c, Icons.TRANSLATE);
+        transBtn.setOnClickListener(v -> { popButton(v); toggleTrans(); });
+        transBtn.setContentDescription(c.getString(R.string.lyrics_translate));
+        LinearLayout.LayoutParams tbl = new LinearLayout.LayoutParams(Ui.dp(34), Ui.dp(34));
+        tbl.leftMargin = Ui.dp(8);
+        bar.addView(transBtn, tbl);
+        romanBtn.setActive(showRoman());
+        transBtn.setActive(showTrans());
+
         lyricsEditChip = toolPill(c, c.getString(R.string.lyrics_local_edit), true, v -> showLocalLyricsEditor(Player.track, false));
-        bar.addView(lyricsEditChip, toolLp(0));
+        bar.addView(lyricsEditChip, toolLp(Ui.dp(12)));
 
         lyricsTplChip = toolPill(c, c.getString(R.string.lyrics_template_fetch), false, v -> showLocalLyricsEditor(Player.track, true));
         bar.addView(lyricsTplChip, toolLp(Ui.dp(8)));
@@ -1900,9 +2076,123 @@ final class NowPlaying extends FrameLayout {
             Player.Track now = Player.track;
             if (now == null || t == null || !java.util.Objects.equals(t.id, now.id)) return;
             lyrics.set(r, getContext().getString(R.string.no_lyrics));
+            strip.set(r, true);
+            refreshOnDemand(true);
             syncLyricsToolbar();
             tick();
         });
+    }
+
+    // ---------------------------------------------------------------- B1A1: romanize / translate buttons
+    private boolean showRoman() { return MainActivity.prefs(getContext()).getBoolean("lyr_show_ro", false); }
+    private boolean showTrans() { return MainActivity.prefs(getContext()).getBoolean("lyr_show_tr", Lyrics.showKoreanSubtitles(getContext())); }
+
+    private void toggleRoman() {
+        boolean on = !showRoman();
+        MainActivity.prefs(getContext()).edit().putBoolean("lyr_show_ro", on).apply();
+        refreshOnDemand(false);
+    }
+
+    private void toggleTrans() {
+        boolean on = !showTrans();
+        MainActivity.prefs(getContext()).edit().putBoolean("lyr_show_tr", on).apply();
+        refreshOnDemand(false);
+    }
+
+    /** Fetches what the two buttons need for the lyrics on screen and hands the lines to the lyrics view. */
+    private void refreshOnDemand(boolean newLyrics) {
+        final Lyrics.Result r = lyrics.res;
+        final Player.Track t = Player.track;
+        String key = r == null || t == null ? null : t.id + "|" + r.source + "|" + r.lines.size();
+        if (newLyrics || !java.util.Objects.equals(key, odKey)) { odRoman = null; odTrans = null; odKey = key; }
+        final boolean wantRo = showRoman(), wantTr = showTrans();
+        if (romanBtn != null) { romanBtn.setActive(wantRo); romanBtn.setLoading(false); }
+        if (transBtn != null) { transBtn.setActive(wantTr); transBtn.setLoading(false); }
+        lyrics.setExtras(wantRo ? odRoman : null, wantTr ? odTrans : null, wantTr);
+        if (r == null || t == null) return;
+        final String k = key;
+        for (int pass = 0; pass < 2; pass++) {
+            final boolean ro = pass == 0;
+            if (ro ? (!wantRo || odRoman != null) : (!wantTr || odTrans != null)) continue;
+            if (!ro && hasNativeTrans(r)) continue;   // the source's own translation lines are shown as they are
+            final DiscButton b = ro ? romanBtn : transBtn;
+            if (b != null) b.setLoading(true);
+            final Context ctx = getContext();
+            Spotify.IO.execute(() -> {
+                LyricsTranslate.OnDemand od = null;
+                try { od = LyricsTranslate.onDemand(ctx, t.id, r, ro); } catch (Throwable ignored) {}
+                final LyricsTranslate.OnDemand res = od;
+                post(() -> {
+                    if (!java.util.Objects.equals(k, odKey)) return;
+                    if (b != null) b.setLoading(false);
+                    if (res == null) { Player.toast(R.string.lyrics_mt_failed); return; }
+                    if (res.sameLanguage) { Player.toast(ro ? R.string.lyrics_roman_same : R.string.lyrics_trans_same); }
+                    if (ro) odRoman = res; else odTrans = res;
+                    lyrics.setExtras(showRoman() ? odRoman : null, showTrans() ? odTrans : null, showTrans());
+                });
+            });
+        }
+    }
+
+    private static boolean hasNativeTrans(Lyrics.Result r) {
+        for (Lyrics.Line l : r.lines) if (l.trans != null && !l.trans.isEmpty()) return true;
+        return false;
+    }
+
+    /** Page grab: title, visible text and HTML of what the user is looking at. */
+    private static final String NAMU_GRAB_JS = "(function(){var d=document;"
+            + "var h=d.documentElement?d.documentElement.outerHTML:'';if(h.length>4000000)h=h.substring(0,4000000);"
+            + "return JSON.stringify([d.title||'',d.body?d.body.innerText:'',h]);})()";
+
+    /**
+     * Namuwiki in an in-app browser, limited to namu.wiki (and Cloudflare's own check page). The user opens the
+     * song's article; "import" hands back {title, visible text, html} of the page as rendered.
+     */
+    private void showNamuPicker(Context c, String startUrl, java.util.function.Consumer<String[]> onPage) {
+        final android.webkit.WebView wv = new android.webkit.WebView(c);
+        android.webkit.WebSettings ws = wv.getSettings();
+        ws.setJavaScriptEnabled(true);          // Namuwiki and its Cloudflare check need scripts
+        ws.setDomStorageEnabled(true);
+        ws.setAllowFileAccess(false);
+        ws.setAllowContentAccess(false);
+        ws.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        wv.setWebViewClient(new android.webkit.WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(android.webkit.WebView v, android.webkit.WebResourceRequest req) {
+                android.net.Uri u = req.getUrl();
+                String h = u.getHost() == null ? "" : u.getHost().toLowerCase(java.util.Locale.ROOT);
+                boolean ok = "https".equalsIgnoreCase(u.getScheme())
+                        && (h.equals("namu.wiki") || h.endsWith(".namu.wiki") || h.equals("challenges.cloudflare.com"));
+                return !ok;
+            }
+        });
+        int hgt = Math.round(getResources().getDisplayMetrics().heightPixels * 0.7f);
+        FrameLayout frame = new FrameLayout(c);
+        frame.addView(wv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, hgt));
+        final android.app.AlertDialog d = new android.app.AlertDialog.Builder(c)
+                .setTitle(R.string.lyrics_namu_picker_title)
+                .setView(frame)
+                .setPositiveButton(R.string.lyrics_namu_import, null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        d.setOnShowListener(x -> {
+            // AlertDialog blocks the keyboard when its view has no EditText; the page's search box needs it
+            if (d.getWindow() != null) d.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(b ->
+                    wv.evaluateJavascript(NAMU_GRAB_JS, val -> {
+                        String[] page = null;
+                        try {
+                            String json = new org.json.JSONArray("[" + val + "]").getString(0);
+                            org.json.JSONArray arr = new org.json.JSONArray(json);
+                            page = new String[]{arr.optString(0), arr.optString(1), arr.optString(2)};
+                        } catch (Exception ignored) {}
+                        d.dismiss();
+                        if (page != null) onPage.accept(page);
+                    }));
+        });
+        d.setOnDismissListener(x -> { wv.stopLoading(); wv.destroy(); });
+        wv.loadUrl(startUrl);
+        d.show();
     }
 
     void showLocalLyricsEditor(Player.Track targetTrack, boolean focusTemplate) {
@@ -1992,6 +2282,16 @@ final class NowPlaying extends FrameLayout {
         btnRow.addView(fileBtn, flp);
         box.addView(btnRow, Widgets.MW);
 
+        // Namuwiki answers the app's own requests with a Cloudflare check: let the user open the article in an
+        // in-app browser (they pass any check themselves, and can find articles whose title differs from Spotify's)
+        TextView namuBtn = Ui.text(c, c.getString(R.string.lyrics_namu_open), 12.5f, Ui.semibold, Ui.text());
+        namuBtn.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(14), Ui.dp(8));
+        namuBtn.setBackground(Expressive.chip(false));
+        namuBtn.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams nblp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nblp.bottomMargin = Ui.dp(6);
+        box.addView(namuBtn, nblp);
+
         final TextView checkTv = Ui.text(c, "", 12f, Ui.semibold, Ui.ACCENT);
         checkTv.setSingleLine(false);
         checkTv.setPadding(Ui.dp(4), Ui.dp(4), Ui.dp(4), Ui.dp(6));
@@ -2056,6 +2356,38 @@ final class NowPlaying extends FrameLayout {
             });
         };
         fetchBtn.setOnClickListener(v -> runTemplateFetch.run());
+
+        namuBtn.setOnClickListener(v -> {
+            String q = titleOrUrlEd.getText().toString().trim();
+            String start;
+            if (Lyrics.isAllowedCustomNamuUrl(q)) start = q;
+            else {
+                String a = Lyrics.primaryArtist(artistEd.getText().toString().trim());
+                String query = (q + " " + a).trim();
+                start = "https://namu.wiki/Search?q=" + Spotify.enc(query).replace("+", "%20");
+            }
+            showNamuPicker(c, start, page -> {
+                checkTv.setText(c.getString(R.string.lyrics_template_loading, "나무위키"));
+                checkTv.setTextColor(Ui.text2());
+                Lyrics.importNamuPage(page[0], page[1], page[2], bodyEd.getText().toString(), tr -> {
+                    if (tr != null && tr.ok) {
+                        lastSrcLabel[0] = "로컬 (나무위키)";
+                        bodyEd.setText(tr.rawText);
+                        if (tr.error.startsWith("merged:")) {
+                            int matched = Integer.parseInt(tr.error.substring(7));
+                            checkTv.setText(c.getString(R.string.lyrics_namu_merged, matched, tr.lineCount));
+                        } else {
+                            String extra = tr.hasTrans ? " · 번역" : "";
+                            checkTv.setText(c.getString(R.string.lyrics_template_ok, tr.providerLabel, tr.lineCount, extra));
+                        }
+                        checkTv.setTextColor(Ui.ACCENT);
+                    } else {
+                        checkTv.setText(R.string.lyrics_namu_page_empty);
+                        checkTv.setTextColor(0xFFFF453A);
+                    }
+                });
+            });
+        });
 
         fileBtn.setOnClickListener(v -> {
             if (main == null) return;
@@ -2466,47 +2798,109 @@ final class NowPlaying extends FrameLayout {
 
     private void moreMenu(View v) {
         Context c = getContext();
-        List<GlassMenu.Entry> e = new ArrayList<>();
         Player.Track t = Player.track;
         if (t == null) return;
-        if (t.albumUri != null) e.add(new GlassMenu.Entry(c.getString(R.string.go_album), Icons.ALBUM, false, () -> { close(); main.openUri(t.albumUri, t.album); }));
-        if (t.artistUri != null && !t.artistUri.isEmpty()) {
-            e.add(new GlassMenu.Entry(c.getString(R.string.go_artist), Icons.ARTIST, false, () -> { close(); main.openUri(t.artistUri, t.artist); }));
-        } else if (YouTubeMusic.isYtm(t) && t.artist != null && !t.artist.isEmpty() && !"YouTube Music".equals(t.artist)) {
-            e.add(new GlassMenu.Entry(c.getString(R.string.go_artist), Icons.ARTIST, false, () -> { close(); main.openYtmArtistByName(t.artist); }));
+        boolean ytm = Player.ytm(), local = Player.local(), sp = !ytm && !local && !Player.tidal();
+
+        // top tiles: like / dislike / share
+        List<GlassMenu.Entry> tiles = new ArrayList<>();
+        if (!local) tiles.add(new GlassMenu.Entry(c.getString(R.string.like), Player.liked ? Icons.HEART_FILL : Icons.HEART, Player.liked, Player::toggleLike));
+        if (ytm) tiles.add(new GlassMenu.Entry(c.getString(R.string.dislike), Icons.DISLIKE, false, () -> {
+            final String vid = YouTubeMusic.videoIdOf(t.uri);
+            YouTubeMusic.IO.execute(() -> YouTubeMusic.rate(vid, "dislike"));
+            Player.toast(R.string.disliked_skip);
+            Player.next();
+        }));
+        if (TrackActions.linkOf(t) != null || local) tiles.add(new GlassMenu.Entry(c.getString(R.string.share), Icons.SHARE, false, () -> TrackActions.share(c, t)));
+
+        List<GlassMenu.Entry> e = new ArrayList<>();
+        e.add(new GlassMenu.Entry(c.getString(R.string.menu_enhance), Icons.SPARKLE, false, () -> { close(); main.push(new Settings.BitPerfectAssistPage(main)); }));
+        if (ytm) e.add(new GlassMenu.Entry(c.getString(R.string.menu_to_video), Icons.VIDEO_CAM, false, () -> TrackActions.openVideo(c, t)));
+
+        if (sp && t.uri != null && t.uri.startsWith("spotify:track:"))
+            e.add(new GlassMenu.Entry(c.getString(R.string.pl_add_track), Icons.PLAYLIST_ADD, false, () -> main.addToPlaylistDialog(t.uri)).group());
+        e.add(withGroup(new GlassMenu.Entry(c.getString(R.string.upl_add_track), Icons.PLAYLIST_ADD, false,
+                () -> main.addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromTrack(t))), !(sp && t.uri != null && t.uri.startsWith("spotify:track:"))));
+
+        if (ytm) e.add(new GlassMenu.Entry(c.getString(R.string.menu_radio), Icons.RADIO, false, () -> YouTubeMusic.startRadio(t, null)).group());
+        GlassMenu.Entry pn = new GlassMenu.Entry(c.getString(R.string.menu_play_next), Icons.PLAY_NEXT, false, () -> TrackActions.enqueue(t, true));
+        e.add(ytm ? pn : pn.group());
+        e.add(new GlassMenu.Entry(c.getString(R.string.add_to_queue), Icons.ADD_QUEUE, false, () -> TrackActions.enqueue(t, false)));
+        if (ytm) {
+            boolean dl = TrackActions.downloaded(t);
+            e.add(new GlassMenu.Entry(c.getString(dl ? R.string.menu_downloaded : R.string.menu_download), Icons.DOWNLOAD, dl, () -> TrackActions.download(t)));
         }
-        if (!Player.local() && !Player.ytm()) {
-            e.add(new GlassMenu.Entry(c.getString(Player.liked ? R.string.unlike : R.string.like), Player.liked ? Icons.HEART_FILL : Icons.HEART, false, Player::toggleLike));
+        e.add(new GlassMenu.Entry(c.getString(R.string.menu_remove_cache), Icons.TRASH, false, () -> {
+            TrackActions.clearCache(t);
+            if (panel == 1) loadLyrics();
+            loadStrip();
+        }));
+
+        boolean hasAlbum = (t.albumUri != null && !t.albumUri.isEmpty());
+        if (hasAlbum) e.add(new GlassMenu.Entry(c.getString(R.string.menu_open_album), Icons.ALBUM_STACK, false,
+                () -> { close(); main.openUri(t.albumUri, t.album); }).sub(t.album).group());
+        boolean hasArtist = (t.artistUri != null && !t.artistUri.isEmpty())
+                || (ytm && t.artist != null && !t.artist.isEmpty() && !"YouTube Music".equals(t.artist));
+        if (hasArtist) {
+            GlassMenu.Entry ar = new GlassMenu.Entry(c.getString(R.string.menu_open_artist), Icons.ARTIST, false, this::goArtist).sub(t.artist);
+            e.add(hasAlbum ? ar : ar.group());
         }
-        if (!Player.local() && !Player.ytm() && !Player.tidal() && t.uri != null && t.uri.startsWith("spotify:track:")) {
-            e.add(new GlassMenu.Entry(c.getString(R.string.pl_add_track), Icons.QUEUE, false, () -> main.addToPlaylistDialog(t.uri)));
+        GlassMenu.Entry info = new GlassMenu.Entry(c.getString(R.string.menu_song_info), Icons.INFO, false, () -> showSongInfo(t));
+        e.add(hasAlbum || hasArtist ? info : info.group());
+
+        String sleep = TrackActions.sleepLabel(c);
+        e.add(new GlassMenu.Entry(c.getString(R.string.menu_sleep), Icons.SLEEP, sleep != null, () -> sleepMenu(v)).sub(sleep).group());
+        if (ytm || YouTubeMusic.signedIn(c)) {
+            boolean am = YouTubeMusic.automix(c);
+            e.add(new GlassMenu.Entry(c.getString(R.string.menu_automix), Icons.AUTOMIX, am, () -> {
+                MainActivity.prefs(c).edit().putBoolean("ytm_automix", !am).apply();
+                Player.toast(!am ? R.string.automix_on : R.string.automix_off);
+            }).sub(c.getString(R.string.automix_sub)));
         }
-        e.add(new GlassMenu.Entry(c.getString(R.string.upl_add_track), Icons.LIST, false, () -> main.addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromTrack(t))));
+
+        // Prism's own extras
+        e.add(new GlassMenu.Entry(c.getString(R.string.lyrics_local_edit), Icons.LYRICS, false, () -> showLocalLyricsEditor(t, false)).group());
         if (Player.tidal()) {
             String tid = Tidal.trackIdOf(t.uri);
             if (!tid.isEmpty()) e.add(new GlassMenu.Entry(c.getString(R.string.open_in_tidal), Icons.LINK, false, () -> {
                 try { c.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://tidal.com/browse/track/" + tid))); } catch (Exception ignored) {}
             }));
-        } else if (!Player.local() && !Player.ytm()) {
+        } else if (sp) {
             e.add(new GlassMenu.Entry(c.getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(t.uri)));
-        }
-        e.add(new GlassMenu.Entry(c.getString(R.string.up_next), Icons.LIST, false, () -> setPanel(2)));
-        e.add(new GlassMenu.Entry(c.getString(R.string.set_lyrics), Icons.LYRICS, false, () -> setPanel(1)));
-        e.add(new GlassMenu.Entry(c.getString(R.string.lyrics_local_edit), Icons.APPEARANCE, false, () -> showLocalLyricsEditor(t, false)));
-        if (panel == 1 && t.id != null) {
-            long curOff = Lyrics.syncOffsetMs(c, t.id);
-            e.add(new GlassMenu.Entry(c.getString(R.string.lyrics_sync_offset) + " -0.25s (" + String.format(java.util.Locale.US, "%+.2fs", curOff / 1000f) + ")", Icons.CLOCK, false, () -> {
-                Lyrics.setSyncOffsetMs(c, t.id, curOff - 250L);
-                lyrics.invalidate();
-            }));
-            e.add(new GlassMenu.Entry(c.getString(R.string.lyrics_sync_offset) + " +0.25s", Icons.CLOCK, false, () -> {
-                Lyrics.setSyncOffsetMs(c, t.id, curOff + 250L);
-                lyrics.invalidate();
-            }));
         }
         e.add(new GlassMenu.Entry(c.getString(R.string.aod_title), Icons.AOD, false, main::openAod));
         e.add(new GlassMenu.Entry(c.getString(R.string.eq_title), Icons.WAVE, false, () -> { close(); main.push(new Settings.EqPage(main)); }));
-        GlassMenu.sheet(main, anchorOf(v), c.getString(R.string.more_actions), e, v);
+        GlassMenu.rich(main, anchorOf(v), tiles, e, v);
+    }
+
+    private static GlassMenu.Entry withGroup(GlassMenu.Entry e, boolean group) { return group ? e.group() : e; }
+
+    private void sleepMenu(View v) {
+        Context c = getContext();
+        List<GlassMenu.Entry> e = new ArrayList<>();
+        for (int m : new int[]{5, 10, 15, 30, 45, 60}) {
+            e.add(new GlassMenu.Entry(c.getString(R.string.sleep_minutes, m), Icons.SLEEP, false, () -> TrackActions.setSleep(m)));
+        }
+        e.add(new GlassMenu.Entry(c.getString(R.string.sleep_end_of_song), Icons.NOTE, false, TrackActions::setSleepEndOfSong));
+        if (TrackActions.sleepOn()) e.add(new GlassMenu.Entry(c.getString(R.string.sleep_off), Icons.CLOSE, false, () -> {
+            TrackActions.cancelSleep();
+            Player.toast(R.string.sleep_cancelled);
+        }));
+        GlassMenu.sheet(main, anchorOf(v), c.getString(R.string.menu_sleep), e, null);
+    }
+
+    private void showSongInfo(Player.Track t) {
+        Context c = getContext();
+        String text = TrackActions.songInfo(c, t, lyrics.res);
+        new android.app.AlertDialog.Builder(c)
+                .setTitle(R.string.menu_song_info)
+                .setMessage(text)
+                .setPositiveButton(android.R.string.ok, null)
+                .setNeutralButton(R.string.copy, (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("song", text));
+                })
+                .show();
     }
 
     private void goArtist() {
@@ -3770,6 +4164,257 @@ final class NowPlaying extends FrameLayout {
         }
     }
 
+    // ================================================================ B1A1: one-line lyric strip
+    /**
+     * Under the title: the line being sung right now (it rolls up when the next one starts) with a chevron that opens
+     * the lyrics. While the lyrics pane is open the same spot names where the lyrics came from; tapping it lists the
+     * other sources for this song.
+     */
+    private final class LyricStrip extends View {
+        private Lyrics.Result res;
+        private boolean enabled = true;
+        private String loadingId;
+        private String cur = "", prev = "";
+        private int curIdx = -2;
+        private long changedAt;
+        private float srcK;
+        private boolean srcMode;
+        private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pp = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        LyricStrip(Context c) {
+            super(c);
+            tp.setTypeface(Ui.medium);
+            tp.setTextSize(Ui.sp(15.5f));
+            pp.setStyle(Paint.Style.STROKE);
+            pp.setStrokeCap(Paint.Cap.ROUND);
+            pp.setStrokeJoin(Paint.Join.ROUND);
+            setOnClickListener(v -> onTap());
+        }
+
+        void setLoading(String trackId) {
+            loadingId = trackId;
+            res = null;
+            enabled = true;
+            reset();
+        }
+
+        void set(Lyrics.Result r, boolean on) {
+            res = r;
+            enabled = on;
+            loadingId = null;
+            reset();
+        }
+
+        private void reset() {
+            curIdx = -2;
+            cur = "";
+            prev = "";
+            changedAt = 0;
+            setContentDescription(getContext().getString(R.string.lyrics));
+            invalidate();
+        }
+
+        void setSourceMode(boolean on) {
+            if (on == srcMode) return;
+            srcMode = on;
+            invalidate();
+        }
+
+        private void onTap() {
+            popButton(this);
+            if (srcMode) { showSourcePicker(); return; }
+            if (res == null && loadingId == null) { if (Player.track != null) showLocalLyricsEditor(Player.track, true); return; }
+            setPanel(1);
+        }
+
+        /** Index of the line at the playing position (synced lyrics), -1 before the first line. */
+        private int lineAt(long pos) {
+            if (res == null || !res.synced) return -1;
+            Player.Track t = Player.track;
+            long p = pos + (t == null ? 0L : Lyrics.syncOffsetMs(getContext(), t.id)) + 80;
+            int idx = -1;
+            for (int i = 0; i < res.lines.size(); i++) { if (res.lines.get(i).time <= p) idx = i; else break; }
+            return idx;
+        }
+
+        private String textFor(int idx) {
+            if (res == null) return "";
+            if (!res.synced) return getContext().getString(R.string.lyrics_view);
+            if (idx < 0) return res.lines.isEmpty() ? "" : "♪";
+            String s = res.lines.get(idx).text;
+            return s == null || s.trim().isEmpty() ? "♪" : s.trim();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float target = srcMode ? 1f : 0f;
+            if (Math.abs(srcK - target) > 0.001f) {
+                srcK += (target - srcK) * 0.22f;
+                if (Math.abs(srcK - target) < 0.01f) srcK = target;
+                postInvalidateOnAnimation();
+            }
+            float w = getWidth(), h = getHeight(), cy = h / 2f;
+            int ink = lyricInk(0xFFFFFFFF);
+            boolean hasAny = res != null && !res.lines.isEmpty();
+            float chev = Ui.dpf(16);
+
+            // ---- lyric line (fades out as the source label comes in)
+            float a1 = 1f - srcK;
+            if (a1 > 0.01f && enabled) {
+                int idx = lineAt(Player.position());
+                if (idx != curIdx) {
+                    String next = textFor(idx);
+                    if (!next.equals(cur)) { prev = curIdx == -2 ? "" : cur; cur = next; changedAt = SystemClock.uptimeMillis(); }
+                    curIdx = idx;
+                }
+                float k = changedAt == 0 ? 1f : Ui.clamp((SystemClock.uptimeMillis() - changedAt) / 420f, 0f, 1f);
+                float e = 1f - (1f - k) * (1f - k) * (1f - k);
+                if (k < 1f) postInvalidateOnAnimation();
+                float avail = w - chev - Ui.dpf(10);
+                Paint.FontMetrics fm = tp.getFontMetrics();
+                float base = cy - (fm.ascent + fm.descent) / 2f;
+                float rise = Ui.dpf(14);
+                c.save();
+                c.clipRect(0, 0, w, h);
+                if (hasAny || loadingId == null) {
+                    if (!prev.isEmpty() && k < 1f) {
+                        tp.setColor(Ui.alpha(ink, 0.55f * (1f - e) * a1));
+                        c.drawText(ellipsize(prev, tp, avail), 0, base - rise * e, tp);
+                    }
+                    if (!cur.isEmpty()) {
+                        tp.setColor(Ui.alpha(ink, 0.55f * e * a1));
+                        c.drawText(ellipsize(cur, tp, avail), 0, base + rise * (1f - e), tp);
+                    }
+                } else {
+                    // still looking: three soft dots
+                    long t = SystemClock.uptimeMillis();
+                    pp.setStyle(Paint.Style.FILL);
+                    for (int d = 0; d < 3; d++) {
+                        float ph = (float) Math.sin(t / 260.0 - d * 0.8) * 0.5f + 0.5f;
+                        pp.setColor(Ui.alpha(ink, (0.18f + 0.3f * ph) * a1));
+                        c.drawCircle(Ui.dpf(4 + d * 11), cy, Ui.dpf(2.6f), pp);
+                    }
+                    pp.setStyle(Paint.Style.STROKE);
+                    postInvalidateDelayed(32);
+                }
+                c.restore();
+                if (hasAny || loadingId != null) {
+                    // ">" chevron
+                    pp.setColor(Ui.alpha(ink, 0.5f * a1));
+                    pp.setStrokeWidth(Ui.dpf(2f));
+                    float x = w - Ui.dpf(6), s = Ui.dpf(5);
+                    android.graphics.Path p = new android.graphics.Path();
+                    p.moveTo(x - s, cy - s * 1.2f); p.lineTo(x, cy); p.lineTo(x - s, cy + s * 1.2f);
+                    c.drawPath(p, pp);
+                }
+            }
+
+            // ---- source label (lyrics pane open)
+            if (srcK > 0.01f && res != null) {
+                String src = res.source == null || res.source.isEmpty() ? "?" : res.source;
+                String label = getContext().getString(R.string.lyrics_source_label, src);
+                if (Lyrics.pickedProvider(getContext(), Player.track == null ? null : Player.track.id) == null)
+                    label += " · " + getContext().getString(R.string.lyrics_source_auto);
+                tp.setColor(Ui.alpha(ink, 0.78f * srcK));
+                Paint.FontMetrics fm = tp.getFontMetrics();
+                float base = cy - (fm.ascent + fm.descent) / 2f + Ui.dpf(8) * (1f - srcK);
+                String shown = ellipsize(label, tp, w - chev - Ui.dpf(12));
+                c.drawText(shown, 0, base, tp);
+                float tw = tp.measureText(shown);
+                pp.setColor(Ui.alpha(ink, 0.28f * srcK));
+                pp.setStrokeWidth(Ui.dpf(1f));
+                c.drawLine(0, base + Ui.dpf(4), tw, base + Ui.dpf(4), pp);
+                // "⌄"
+                pp.setColor(Ui.alpha(ink, 0.55f * srcK));
+                pp.setStrokeWidth(Ui.dpf(2f));
+                float x = tw + Ui.dpf(12), s = Ui.dpf(4.5f), yy = cy + Ui.dpf(8) * (1f - srcK);
+                android.graphics.Path p = new android.graphics.Path();
+                p.moveTo(x - s, yy - s * 0.6f); p.lineTo(x, yy + s * 0.6f); p.lineTo(x + s, yy - s * 0.6f);
+                c.drawPath(p, pp);
+            }
+        }
+    }
+
+    /** Lyrics source picker: every lyrics source that is switched on, plus "automatic". */
+    private void showSourcePicker() {
+        final Player.Track t = Player.track;
+        if (t == null || main == null) return;
+        Context c = getContext();
+        String picked = Lyrics.pickedProvider(c, t.id);
+        String cur = lyrics.res == null ? null : lyrics.res.source;
+        List<GlassMenu.Entry> es = new ArrayList<>();
+        es.add(new GlassMenu.Entry(c.getString(R.string.lyrics_source_auto), Icons.SPARKLE, picked == null, () -> pickSource(t, "auto")));
+        for (int i = 0; i < Lyrics.PROVIDER_IDS.length; i++) {
+            final String id = Lyrics.PROVIDER_IDS[i];
+            if (!Lyrics.isProviderEnabled(c, id)) continue;
+            String name = Lyrics.PROVIDER_NAMES[i];
+            boolean on = id.equals(picked) || (picked == null && cur != null && cur.startsWith(name));
+            es.add(new GlassMenu.Entry(name, Icons.LYRICS, on, () -> pickSource(t, id)));
+        }
+        GlassMenu.sheet(main, anchorOf(strip), c.getString(R.string.lyrics_source_pick), es, strip);
+    }
+
+    private void pickSource(Player.Track t, String id) {
+        Player.toast(R.string.lyrics_source_loading);
+        strip.setLoading(t.id);
+        Lyrics.fetchFrom(t, id, r -> {
+            Player.Track now = Player.track;
+            if (now == null || !java.util.Objects.equals(now.id, t.id)) return;
+            if (r == null) {
+                Player.toast(R.string.lyrics_source_none);
+                Lyrics.fetch(t, old -> strip.set(old, true));
+                return;
+            }
+            if (panel == 1) {
+                lyrics.set(r, getContext().getString(R.string.no_lyrics));
+                refreshOnDemand(true);
+                syncLyricsToolbar();
+            }
+            strip.set(r, true);
+            strip.setSourceMode(panel == 1);
+            tick();
+        });
+    }
+
+    /** Round toolbar button of the lyrics pane (romanize / translate): filled while on, spinner while fetching. */
+    private final class DiscButton extends View {
+        private final int icon;
+        private boolean active, loading;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF r = new RectF();
+
+        DiscButton(Context c, int icon) {
+            super(c);
+            this.icon = icon;
+            setClickable(true);
+        }
+
+        void setActive(boolean on) { active = on; invalidate(); }
+        void setLoading(boolean on) { loading = on; invalidate(); }
+
+        @Override protected void onDraw(Canvas c) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, rad = Math.min(cx, cy);
+            int ink = lyricInk(0xFFFFFFFF);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(active ? Ui.alpha(ink, 0.92f) : Ui.alpha(ink, 0.14f));
+            c.drawCircle(cx, cy, rad, p);
+            int fg = active ? (eLight() ? 0xFFFFFFFF : 0xFF111111) : Ui.alpha(ink, 0.9f);
+            if (loading) {
+                float s = rad * 1.1f;
+                r.set(cx - s / 2f, cy - s / 2f, cx + s / 2f, cy + s / 2f);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                p.setStrokeWidth(Ui.dpf(2.2f));
+                p.setColor(fg);
+                long t = SystemClock.uptimeMillis();
+                c.drawArc(r, (t % 900) / 900f * 360f, 40 + 200 * (float) Math.abs(Math.sin(t / 600.0)), false, p);
+                postInvalidateOnAnimation();
+            } else {
+                Icons.draw(c, icon, cx, cy, rad * 1.15f, fg);
+            }
+        }
+    }
+
     // ================================================================ lyrics
     private final class LyricsView extends View {
         private Lyrics.Result res;
@@ -3778,12 +4423,16 @@ final class NowPlaying extends FrameLayout {
         private final TextPaint transTp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final List<StaticLayout> layouts = new ArrayList<>();
         private final List<StaticLayout> transLayouts = new ArrayList<>();
+        private final List<StaticLayout> romanLayouts = new ArrayList<>();
+        private final TextPaint romanTp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private String[] exRoman, exTrans;
+        private boolean exShowTrans = true;
         private int laidW = -1;
         private int current = -1;
         private final Ui.Spring offset = new Ui.Spring(160f, 0.9f, 0.5f);
         private float manual;
         private long manualUntil;
-        private float lastY, startY;
+        private float lastY, startY, dragAcc;
         private final Paint fade = new Paint();
         private final float gap = Ui.dpf(22);
         private final float transGap = Ui.dpf(4);
@@ -3796,8 +4445,21 @@ final class NowPlaying extends FrameLayout {
             transTp.setTypeface(Ui.medium);
             transTp.setTextSize(Ui.sp(14.5f));
             transTp.setColor(0xB3FFFFFF);
+            romanTp.setTypeface(Ui.medium);
+            romanTp.setTextSize(Ui.sp(15.5f));
+            romanTp.setLetterSpacing(0.01f);
             fade.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
             offset.onUpdate = this::invalidate;
+        }
+
+        /** Romanization / translation lines from the two toolbar buttons (null = hidden). */
+        void setExtras(LyricsTranslate.OnDemand ro, LyricsTranslate.OnDemand tr, boolean showTrans) {
+            exRoman = ro == null ? null : ro.lines;
+            exTrans = tr == null ? null : tr.lines;
+            exShowTrans = showTrans;
+            laidW = -1;
+            if (current >= 0 && SystemClock.uptimeMillis() > manualUntil) { ensureLayouts(); offset.to(targetOffset()); }
+            invalidate();
         }
 
         void set(Lyrics.Result r, String msg) {
@@ -3912,20 +4574,28 @@ final class NowPlaying extends FrameLayout {
             laidW = w;
             layouts.clear();
             transLayouts.clear();
-            boolean showKoTrans = Lyrics.showKoreanSubtitles(getContext());
-            for (Lyrics.Line l : res.lines) {
+            romanLayouts.clear();
+            for (int i = 0; i < res.lines.size(); i++) {
+                Lyrics.Line l = res.lines.get(i);
                 String s = l.text.isEmpty() ? "♪" : l.text;
                 layouts.add(StaticLayout.Builder.obtain(s, 0, s.length(), tp, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, 1.05f).build());
-                if (showKoTrans && l.trans != null && !l.trans.isEmpty()) {
-                    transLayouts.add(StaticLayout.Builder.obtain(l.trans, 0, l.trans.length(), transTp, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, 1.05f).build());
-                } else {
-                    transLayouts.add(null);
+                String ro = exRoman != null && i < exRoman.length ? exRoman[i] : null;
+                if (ro != null && (ro.trim().isEmpty() || ro.trim().equalsIgnoreCase(l.text.trim()))) ro = null;
+                romanLayouts.add(ro == null ? null : StaticLayout.Builder.obtain(ro, 0, ro.length(), romanTp, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, 1.05f).build());
+                String tr = null;
+                if (exShowTrans) {
+                    if (l.trans != null && !l.trans.isEmpty()) tr = l.trans;
+                    else if (exTrans != null && i < exTrans.length) tr = exTrans[i];
                 }
+                if (tr != null && (tr.trim().isEmpty() || tr.trim().equalsIgnoreCase(l.text.trim()))) tr = null;
+                transLayouts.add(tr == null ? null : StaticLayout.Builder.obtain(tr, 0, tr.length(), transTp, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, 1.05f).build());
             }
         }
 
         private float blockHeight(int i) {
             float h = layouts.get(i).getHeight();
+            StaticLayout rl = i < romanLayouts.size() ? romanLayouts.get(i) : null;
+            if (rl != null) h += transGap + rl.getHeight();
             StaticLayout tl = i < transLayouts.size() ? transLayouts.get(i) : null;
             if (tl != null) h += transGap + tl.getHeight();
             return h;
@@ -3989,8 +4659,18 @@ final class NowPlaying extends FrameLayout {
                         tp.setColor(lyricInk(i < current ? 0x45FFFFFF : 0x5CFFFFFF));
                         l.draw(c);
                     }
+                    StaticLayout rl = i < romanLayouts.size() ? romanLayouts.get(i) : null;
+                    float below = l.getHeight();
+                    if (rl != null) {
+                        c.save();
+                        c.translate(0, below + transGap);
+                        romanTp.setColor(lyricInk(!res.synced ? 0xB3FFFFFF : (i == current ? 0xE0FFFFFF : (i < current ? 0x3DFFFFFF : 0x52FFFFFF))));
+                        rl.draw(c);
+                        c.restore();
+                        below += transGap + rl.getHeight();
+                    }
                     if (tl != null) {
-                        c.translate(0, l.getHeight() + transGap);
+                        c.translate(0, below + transGap);
                         transTp.setColor(lyricInk(!res.synced ? 0x99FFFFFF : (i == current ? 0xCCFFFFFF : (i < current ? 0x36FFFFFF : 0x4AFFFFFF))));
                         tl.draw(c);
                     }
@@ -4030,14 +4710,23 @@ final class NowPlaying extends FrameLayout {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     lastY = startY = e.getY();
+                    dragAcc = 0f;
+                    lyricActivity();
                     getParent().requestDisallowInterceptTouchEvent(true);
                     return true;
-                case MotionEvent.ACTION_MOVE:
-                    manual += lastY - e.getY();
+                case MotionEvent.ACTION_MOVE: {
+                    float d = lastY - e.getY();
+                    manual += d;
                     lastY = e.getY();
                     manualUntil = SystemClock.uptimeMillis() + 3000;
+                    lyricActivity();
+                    // reading on (finger up) hands the screen to the lyrics; scrolling back (finger down) brings the player back
+                    dragAcc = (dragAcc > 0) == (d > 0) ? dragAcc + d : d;
+                    if (dragAcc > Ui.dpf(26)) setImmersive(true);
+                    else if (dragAcc < -Ui.dpf(26)) setImmersive(false);
                     invalidate();
                     return true;
+                }
                 case MotionEvent.ACTION_UP:
                     if (Math.abs(e.getY() - startY) < Ui.dpf(8)) {
                         if (res == null) {

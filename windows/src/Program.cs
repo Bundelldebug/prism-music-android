@@ -35,7 +35,7 @@ namespace PrismPC
                 }
             }
             catch { }
-            return "9.5 A1D6";
+            return "9.5";
         }
     }
 

@@ -148,6 +148,7 @@
 
     // 25-26. HEART / HEART_FILL (Icons.java:316)
     heart: '<path d="M12 20.4C5 15.6 2.4 12.2 2.4 8.6C2.4 5.6 4.8 3.6 7.4 3.6C9.4 3.6 11 4.8 12 6.6C13 4.8 14.6 3.6 16.6 3.6C19.2 3.6 21.6 5.6 21.6 8.6C21.6 12.2 19 15.6 12 20.4Z" ' + S + ' stroke-width="1.8"/>',
+    share: '<path d="M12 3.5V14.5M12 3.5L8 7.5M12 3.5L16 7.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M7.5 10.5H6.5C5.4 10.5 4.5 11.4 4.5 12.5V18.5C4.5 19.6 5.4 20.5 6.5 20.5H17.5C18.6 20.5 19.5 19.6 19.5 18.5V12.5C19.5 11.4 18.6 10.5 17.5 10.5H16.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" fill="none"/>',
     heartFill: '<path d="M12 20.4C5 15.6 2.4 12.2 2.4 8.6C2.4 5.6 4.8 3.6 7.4 3.6C9.4 3.6 11 4.8 12 6.6C13 4.8 14.6 3.6 16.6 3.6C19.2 3.6 21.6 5.6 21.6 8.6C21.6 12.2 19 15.6 12 20.4Z" fill="currentColor"/>',
 
     // 27. GLOBE (Icons.java:329)

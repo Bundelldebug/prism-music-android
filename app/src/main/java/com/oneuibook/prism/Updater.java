@@ -64,7 +64,7 @@ final class Updater {
                 if (code != 200) throw new Exception("HTTP " + code);
                 JSONObject o = new JSONObject(read(c.getInputStream()));
                 String tag = o.optString("tag_name").replaceFirst("^[vV]", "");
-                if (newer(tag, MainActivity.VERSION)) {
+                if (newer(tag, MainActivity.version())) {
                     r = new Release();
                     r.version = displayVersion(tag);   // "9.5 A1A1" even when the tag is "v9.5-A1A1"
                     r.notes = o.optString("body");

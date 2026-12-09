@@ -1276,7 +1276,7 @@ final class OverrideService {
                                         .put("src", src)
                                         .put("playing", pl)
                                         .put("ips", ipsArr)
-                                        .put("ver", MainActivity.VERSION)
+                                        .put("ver", MainActivity.version())
                                         .put("ts", System.currentTimeMillis())
                                         .put("nonce", hexNonce(12));
                                 synchronized (LOCK) { appendTrackSummary(body, lastSnapshot); }
@@ -1345,7 +1345,7 @@ final class OverrideService {
                         .put("ips", ips)
                         .put("src", src)
                         .put("playing", pl)
-                        .put("ver", MainActivity.VERSION);
+                        .put("ver", MainActivity.version());
                 appendTrackSummary(inner, snapCopy);
                 if (inner.toString().length() > 900) inner.remove("art");
                 byte[] bytes = encryptBeacon(dk, inner).getBytes(StandardCharsets.UTF_8);
@@ -1659,7 +1659,7 @@ final class OverrideService {
                 resp.put("port", tcpPort).put("ips", myIps)
                         .put("ff", detectFormFactor(appCtx))
                         .put("src", activeSource).put("playing", activePlaying)
-                        .put("ver", MainActivity.VERSION);
+                        .put("ver", MainActivity.version());
                 synchronized (LOCK) { appendTrackSummary(resp, lastSnapshot); }
                 if (!safeHost.isEmpty()) {
                     upsertPeer(
@@ -1968,7 +1968,7 @@ final class OverrideService {
                     .put("inline", true)
                     .put("ff", detectFormFactor(appCtx))
                     .put("ips", myIps)
-                    .put("ver", MainActivity.VERSION);
+                    .put("ver", MainActivity.version());
             sendPayload(target.host, target.port, target.acctTag, payload, cb);
         } catch (Throwable t) {
             if (cb != null) cb.done(false, null, t.getMessage());

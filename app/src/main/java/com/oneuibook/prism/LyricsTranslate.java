@@ -276,6 +276,150 @@ final class LyricsTranslate {
         } finally { h.disconnect(); }
     }
 
+    // ------------------------------------------------------------------ B1A1: lyrics-panel translate / romanize buttons
+    /** Result of an on-demand pass: one string per lyric line (null where a line had nothing to show). */
+    static final class OnDemand {
+        String[] lines;
+        String engine;
+        boolean sameLanguage;
+    }
+
+    private static final Map<String, OnDemand> OD_CACHE = new LinkedHashMap<String, OnDemand>(16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, OnDemand> e) { return size() > 24; }
+    };
+    private static final String GT = "https://translate.googleapis.com/translate_a/single";
+
+    /**
+     * Translates (romanize = false) or romanizes (true) every line of {@code r} for the lyrics panel buttons.
+     * Translation: the source's own translation lines when it has them, else the engine chosen in settings, else
+     * Google Translate's public web endpoint (the way BitChord does it). Romanization: the source's transliteration
+     * (Apple TTML) when present, else Google's romanization. Worker thread; null when nothing could be produced.
+     */
+    static OnDemand onDemand(Context c, String trackId, Lyrics.Result r, boolean romanize) {
+        if (c == null) c = Img.appContext;
+        if (c == null || r == null || r.lines.isEmpty()) return null;
+        String target = appLang(c);
+        String key = trackId + "|" + r.source + "|" + r.lines.size() + "|" + (romanize ? "ro" : target);
+        synchronized (OD_CACHE) { OnDemand hit = OD_CACHE.get(key); if (hit != null) return hit; }
+        OnDemand od = new OnDemand();
+        od.lines = new String[r.lines.size()];
+        boolean native0 = false;
+        for (int i = 0; i < r.lines.size(); i++) {
+            Lyrics.Line l = r.lines.get(i);
+            String v = romanize ? l.roman : l.trans;
+            if (v != null && !v.trim().isEmpty()) { od.lines[i] = v.trim(); native0 = true; }
+        }
+        if (native0) {
+            od.engine = r.source;
+        } else {
+            List<String> src = new ArrayList<>();
+            for (Lyrics.Line l : r.lines) src.add(l.text == null ? "" : l.text.trim());
+            if (romanize) {
+                boolean nonLatin = false;
+                for (String s : src) for (int k = 0; k < s.length() && !nonLatin; k++) {
+                    char ch = s.charAt(k);
+                    if (Character.isLetter(ch) && Character.UnicodeScript.of(ch) != Character.UnicodeScript.LATIN) nonLatin = true;
+                }
+                if (!nonLatin) { od.sameLanguage = true; return od; }
+            } else {
+                int same = 0, letters = 0;
+                for (String s : src) if (hasLetters(s)) { letters++; if (alreadyIn(s, target)) same++; }
+                if (letters > 0 && same * 10 >= letters * 9) { od.sameLanguage = true; return od; }
+            }
+            List<String> out = null;
+            String e = engine(c);
+            if (!romanize && !OFF.equals(e) && ready(c, e)) {
+                try {
+                    List<String> uniq = new ArrayList<>();
+                    for (String s : src) if (!s.isEmpty() && hasLetters(s) && !uniq.contains(s)) uniq.add(s);
+                    List<String> tr = null;
+                    switch (e) {
+                        case DEVICE: tr = device(c, uniq, targetLang(c)); break;
+                        case DEEPL: tr = deepl(c, uniq, targetLang(c)); break;
+                        case GOOGLE: tr = google(c, uniq, targetLang(c)); break;
+                        case PAPAGO: tr = papago(c, uniq, targetLang(c)); break;
+                    }
+                    if (tr != null && tr.size() == uniq.size()) {
+                        out = new ArrayList<>();
+                        for (String s : src) { int k = uniq.indexOf(s); out.add(k >= 0 ? tr.get(k) : ""); }
+                        od.engine = engineName(c, e);
+                    }
+                } catch (Throwable ignored) {}
+            }
+            if (out == null) {
+                out = googleFree(src, romanize ? "rm" : "t", romanize ? "en" : target);
+                od.engine = romanize ? "Google 로마자" : "Google 번역";
+            }
+            if (out == null || out.size() != src.size()) return null;
+            boolean any = false;
+            for (int i = 0; i < src.size(); i++) {
+                String v = out.get(i) == null ? "" : out.get(i).trim();
+                if (v.isEmpty() || v.equalsIgnoreCase(src.get(i))) continue;
+                od.lines[i] = v;
+                any = true;
+            }
+            if (!any) { od.sameLanguage = true; return od; }
+        }
+        synchronized (OD_CACHE) { OD_CACHE.put(key, od); }
+        return od;
+    }
+
+    /** The app's own language tag for translation (ko, ja, en, zh-CN …). */
+    static String appLang(Context c) {
+        try {
+            Locale l = c.getResources().getConfiguration().getLocales().get(0);
+            if ("zh".equals(l.getLanguage())) return "TW".equals(l.getCountry()) || "HK".equals(l.getCountry()) ? "zh-TW" : "zh-CN";
+            return l.getLanguage().isEmpty() ? "en" : l.getLanguage();
+        } catch (Throwable t) { return "en"; }
+    }
+
+    /**
+     * translate.googleapis.com (client dict-chrome-ex), lines batched ≤ 3500 chars with private-use markers between
+     * them so one request carries a whole verse and the answer can be split back line by line. dt = "t" (translation)
+     * or "rm" (romanization). Empty input lines stay empty.
+     */
+    static List<String> googleFree(List<String> lines, String dt, String target) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < lines.size(); i++) out.add("");
+        List<Integer> idx = new ArrayList<>();
+        for (int i = 0; i < lines.size(); i++) if (!lines.get(i).isEmpty()) idx.add(i);
+        int at = 0;
+        while (at < idx.size()) {
+            List<Integer> batch = new ArrayList<>();
+            StringBuilder payload = new StringBuilder();
+            while (at < idx.size()) {
+                String t = lines.get(idx.get(at));
+                if (!batch.isEmpty() && payload.length() + t.length() + 8 > 3500) break;
+                if (!batch.isEmpty()) payload.append('\n').append('').append(String.format(Locale.US, "%04d", batch.size())).append('').append('\n');
+                payload.append(t);
+                batch.add(idx.get(at));
+                at++;
+            }
+            try {
+                String body = "client=dict-chrome-ex&sl=auto&tl=" + Spotify.enc(target) + "&dt=" + dt + "&q=" + Spotify.enc(payload.toString());
+                String res = post(GT, "application/x-www-form-urlencoded; charset=UTF-8", body, "Accept", "application/json", null, null);
+                JSONArray root = new JSONArray(res);
+                JSONArray segs = root.optJSONArray(0);
+                StringBuilder joined = new StringBuilder();
+                if (segs != null) for (int k = 0; k < segs.length(); k++) {
+                    JSONArray seg = segs.optJSONArray(k);
+                    if (seg == null) continue;
+                    Object v = seg.opt("rm".equals(dt) ? 3 : 0);
+                    if (v instanceof String) joined.append((String) v);
+                }
+                String[] parts = joined.toString().split("[^]*[]", -1);
+                if (parts.length != batch.size()) {
+                    if ("rm".equals(dt) && batch.size() == 1) parts = new String[]{joined.toString()};
+                    else return null;
+                }
+                for (int k = 0; k < batch.size(); k++) out.set(batch.get(k), parts[k].trim());
+            } catch (Throwable t) {
+                return null;
+            }
+        }
+        return out;
+    }
+
     /** For the settings screen: is the chosen engine ready (key entered / service present)? */
     static boolean ready(Context c, String e) {
         SharedPreferences p = MainActivity.prefs(c);

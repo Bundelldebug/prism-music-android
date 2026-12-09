@@ -495,7 +495,7 @@
     portal.innerHTML = '';
   };
 
-  Glass.menu = function (anchorOrPoint, items) {
+  Glass.menu = function (anchorOrPoint, items, opts) {
     if (activeCloser) { var old = activeCloser; activeCloser = null; old(true); }
     var myGen = ++portalGen;
     cancelActiveMenuRaf();
@@ -558,6 +558,24 @@
     bd.addEventListener('click', function () { dismiss(false); });
 
     var anyCheck = items.some(function (it) { return it && typeof it === 'object' && (it.checked || it.checkable); });
+    // B1A1 rich card menu: square tiles on top (like / share …), icon-left rows with a second line
+    if (opts && opts.tiles && opts.tiles.length) {
+      menu.classList.add('is-rich');
+      var tr = document.createElement('div');
+      tr.className = 'gm-tiles';
+      opts.tiles.forEach(function (tl) {
+        var tb = document.createElement('button');
+        tb.className = 'gm-tile' + (tl.active ? ' is-on' : '');
+        tb.innerHTML = window.Icons.svg(tl.icon) + '<span>' + escapeHtml(tl.label || '') + '</span>';
+        tb.addEventListener('click', function () {
+          dismiss(false);
+          if (typeof tl.onClick === 'function') setTimeout(tl.onClick, 140);
+        });
+        tr.appendChild(tb);
+      });
+      inner.appendChild(tr);
+    }
+    var rich = !!(opts && opts.tiles);
     items.forEach(function (it) {
       if (it === '-' || it.sep) {
         var sep = document.createElement('div'); sep.className = 'gm-sep';
@@ -566,6 +584,11 @@
       var btn = document.createElement('button');
       btn.className = 'gm-item' + (it.danger ? ' is-danger' : '') + (anyCheck ? ' has-check' : '');
       var ckHtml = anyCheck ? ('<span class="gm-check' + (it.checked ? ' is-on' : '') + '">' + (it.checked ? window.Icons.svg('check') : '') + '</span>') : '';
+      if (rich) {
+        btn.className += ' gm-rich';
+        btn.innerHTML = (it.icon ? window.Icons.svg(it.icon) : '<span></span>') + '<span class="gm-lbl">' + escapeHtml(it.label || '')
+          + (it.sub ? '<small>' + escapeHtml(it.sub) + '</small>' : '') + '</span>';
+      } else
       btn.innerHTML = ckHtml + '<span class="gm-lbl">' + escapeHtml(it.label || '') + '</span>' + (it.icon ? window.Icons.svg(it.icon) : '');
       btn.addEventListener('click', function () {
         dismiss(false);
@@ -577,8 +600,16 @@
     portal.appendChild(menu);
 
     // Measure natural target rect & apply optical refraction from frame 1 (GlassMenu.java:91-95)
-    var tw = Math.max(216, Math.min(286, menu.offsetWidth || 240));
+    var tw = Math.max(216, Math.min(opts && opts.width ? opts.width : 286, menu.offsetWidth || 240));
     var th = menu.offsetHeight || 180;
+    // B1A2: a long menu (e.g. 15 lyrics sources) scrolls inside the window instead of running off the top
+    var maxH = window.innerHeight - 24;
+    if (th > maxH) {
+      th = maxH;
+      inner.style.maxHeight = maxH + 'px';
+      inner.style.overflowY = 'auto';
+      inner.style.overscrollBehavior = 'contain';
+    }
     var below = aRect.cy < window.innerHeight * 0.58;
     var alignRight = aRect.cx > window.innerWidth * 0.5;
     var tl = alignRight ? Math.min(aRect.right, window.innerWidth - 14) - tw : Math.max(aRect.left, 14);

@@ -558,6 +558,111 @@
     });
   }
 
+  // ---------------------------------------------------------------- B1A1/B1A2: providers, saved lyrics, source pick
+  var PROVIDERS = [
+    { id: 'lrcred', name: 'lrc.red', word: true },
+    { id: 'bini', name: 'BiniLyrics', word: true },
+    { id: 'better', name: 'BetterLyrics', word: true },
+    { id: 'portato', name: 'BetterLyrics Portato', word: true },
+    { id: 'lyricsplus', name: 'LyricsPlus', word: true },
+    { id: 'lrclib', name: 'LRCLIB' },
+    { id: 'netease', name: 'NetEase Cloud Music' },
+    { id: 'qq', name: 'QQ Music' },
+    { id: 'kugou', name: 'Kugou Lyrics' },
+    { id: 'simpmusic', name: 'SimpMusic Lyrics' },
+    { id: 'unison', name: 'Unison' },
+    { id: 'namuwiki', name: '나무위키', defOff: true },
+    { id: 'genius', name: 'Genius' },
+    { id: 'lyricsovh', name: 'lyrics.ovh' }
+  ];
+  function providerOn(id) {
+    var en = (window.Bridge.prefs.lyricsProviders || {});
+    var p = PROVIDERS.find(function (x) { return x.id === id; });
+    return p && p.defOff ? en[id] === true : en[id] !== false;
+  }
+  function runProvider(id, track) {
+    var title = cleanTitle(track.title), artist = primaryArtist(track.artist), album = track.album || '';
+    var durMs = Number(track.duration || 0), S = window.LyricsSources;
+    switch (id) {
+      case 'lrcred': return S.lrcRed(track.id, title, artist, durMs);
+      case 'bini': return S.bini(track.id, title, artist, album, durMs);
+      case 'better': return S.betterLyrics(title, artist, album, durMs, false);
+      case 'portato': return S.betterLyrics(title, artist, album, durMs, true);
+      case 'lyricsplus': return S.lyricsPlus(track.id, title, artist, album, durMs);
+      case 'unison': return S.unison(title, artist, album, durMs);
+      case 'genius': return S.genius(title, artist);
+      case 'lrclib': return fetchLrclib(title, artist, album, durMs / 1000);
+      case 'netease': return fetchNetease(title, artist);
+      case 'qq': return fetchQq(title, artist);
+      case 'kugou': return fetchKugou(title, artist, durMs);
+      case 'simpmusic': return fetchSimpMusic(title, artist);
+      case 'namuwiki': return fetchNamuwiki(title, artist, '');
+      case 'lyricsovh': return fetchLyricsOvh(title, artist);
+    }
+    return Promise.resolve(null);
+  }
+  function wordSynced(r) { return !!(r && r.synced && r.lines && r.lines.some(function (l) { return l.words && l.words.length; })); }
+
+  // saved lyrics: kept in localStorage (LRU), shown at once next time without a lookup
+  var SAVED_KEY = 'prism_lyrics_saved_v1', SAVED_MAX = 600;
+  var savedMap = null;
+  function keepOn() { return window.Bridge.prefs.lyricsKeep !== false; }
+  function loadSaved() {
+    if (savedMap) return savedMap;
+    try { savedMap = JSON.parse(localStorage.getItem(SAVED_KEY) || '{}') || {}; } catch (e) { savedMap = {}; }
+    return savedMap;
+  }
+  var saveTimer = 0;
+  function persistSaved() {
+    if (saveTimer) return;
+    saveTimer = setTimeout(function () {
+      saveTimer = 0;
+      var m = loadSaved(), keys = Object.keys(m);
+      if (keys.length > SAVED_MAX) {
+        keys.sort(function (a, b) { return (m[a].at || 0) - (m[b].at || 0); });
+        keys.slice(0, keys.length - SAVED_MAX).forEach(function (k) { delete m[k]; });
+      }
+      try { localStorage.setItem(SAVED_KEY, JSON.stringify(m)); }
+      catch (e) { // storage full: drop the older half and try once more
+        keys = Object.keys(m).sort(function (a, b) { return (m[a].at || 0) - (m[b].at || 0); });
+        keys.slice(0, Math.floor(keys.length / 2)).forEach(function (k) { delete m[k]; });
+        try { localStorage.setItem(SAVED_KEY, JSON.stringify(m)); } catch (e2) {}
+      }
+    }, 800);
+  }
+  function savedGet(key) {
+    if (!keepOn()) return null;
+    var e = loadSaved()[key];
+    if (!e || !e.res) return null;
+    e.at = Date.now();
+    return e.res;
+  }
+  function savedPut(key, res) {
+    if (!keepOn() || !res) return;
+    loadSaved()[key] = { res: res, at: Date.now() };
+    persistSaved();
+  }
+  function savedClear() { savedMap = {}; try { localStorage.removeItem(SAVED_KEY); } catch (e) {} }
+
+  function pickKey(track) { return 'lyrPick_' + trackKey(track); }
+  function pickedProvider(track) { var m = window.Bridge.prefs.lyricsPicks || {}; return m[trackKey(track)] || null; }
+  function setPicked(track, id) {
+    var m = window.Bridge.prefs.lyricsPicks || (window.Bridge.prefs.lyricsPicks = {});
+    if (!id || id === 'auto') delete m[trackKey(track)]; else m[trackKey(track)] = id;
+    window.Bridge.savePrefs();
+  }
+
+  /** Synchronous: the user's local lyrics are async, so this only answers from memory / saved lyrics. */
+  function cachedNow(track) {
+    if (!track || !track.title) return null;
+    var key = trackKey(track);
+    var c = memCache.get(key);
+    if (c && c.res) return c.res;
+    var s = savedGet(key);
+    if (s) { memCache.set(key, { res: s, at: Date.now() }); return s; }
+    return null;
+  }
+
   function fetchLyrics(track, forceRefresh) {
     if (!track || !track.title) return Promise.resolve(null);
     return loadLocalMap().then(function (m) {
@@ -577,45 +682,62 @@
         if (cached && !cached.res && Date.now() - cached.at < NEG_TTL) return null;
         memCache.delete(key);
       }
+      if (!forceRefresh) {
+        var sv = savedGet(key);
+        if (sv) { memCache.set(key, { res: sv, at: Date.now() }); return sv; }
+      }
 
       var reqGen = lyricsGen;
-      var title = cleanTitle(track.title);
-      var artist = primaryArtist(track.artist);
-      var album = track.album || '';
-      var durMs = Number(track.duration || 0);
-      var durSec = durMs / 1000;
-      var enabled = window.Bridge.prefs.lyricsProviders || {};
-      var prio = window.Bridge.prefs.lyricsPriority || 'auto';
-
-      var defs = [
-        { id: 'lrclib', on: enabled.lrclib !== false, fn: function () { return fetchLrclib(title, artist, album, durSec); } },
-        { id: 'netease', on: enabled.netease !== false, fn: function () { return fetchNetease(title, artist); } },
-        { id: 'qq', on: enabled.qq !== false, fn: function () { return fetchQq(title, artist); } },
-        { id: 'kugou', on: enabled.kugou !== false, fn: function () { return fetchKugou(title, artist, durMs); } },
-        { id: 'simpmusic', on: enabled.simpmusic !== false, fn: function () { return fetchSimpMusic(title, artist); } },
-        { id: 'namuwiki', on: enabled.namuwiki === true, fn: function () { return fetchNamuwiki(title, artist, ''); } },
-        { id: 'lyricsovh', on: enabled.lyricsovh !== false, fn: function () { return fetchLyricsOvh(title, artist); } }
-      ];
-      if (prio && prio !== 'auto') {
-        var pIdx = defs.findIndex(function (x) { return x.id === prio && x.on; });
-        if (pIdx > 0) defs.unshift(defs.splice(pIdx, 1)[0]);
+      var picked = pickedProvider(track);
+      if (picked) {
+        return runProvider(picked, track).then(function (r) {
+          if (reqGen !== lyricsGen) return null;
+          if (r && r.lines && r.lines.length) { memCache.set(key, { res: r, at: Date.now() }); savedPut(key, r); return r; }
+          return autoChain(track, key, reqGen);
+        }).catch(function () { return autoChain(track, key, reqGen); });
       }
-      var chain = defs.filter(function (x) { return x.on; });
+      return autoChain(track, key, reqGen);
+    });
+  }
 
+  function autoChain(track, key, reqGen) {
+    var prio = window.Bridge.prefs.lyricsPriority || 'auto';
+    function done(res) {
+      if (reqGen !== lyricsGen) return null;
+      memCache.set(key, { res: res, at: Date.now() });
+      if (res) savedPut(key, res);
+      return res;
+    }
+    // 0) word / syllable-timed sources asked together, taken in their order (Bini first: its ISRC helps the rest)
+    var wordIds = PROVIDERS.filter(function (p) { return p.word && providerOn(p.id) && p.id !== prio; }).map(function (p) { return p.id; });
+    var stage0 = Promise.resolve(null);
+    if (wordIds.length && (prio === 'auto' || !prio)) {
+      var biniFirst = wordIds.indexOf('bini') >= 0 ? runProvider('bini', track).catch(function () { return null; }) : Promise.resolve(null);
+      stage0 = biniFirst.then(function (b) {
+        var rest = wordIds.filter(function (id) { return id !== 'bini'; });
+        var ps = rest.map(function (id) { return runProvider(id, track).catch(function () { return null; }); });
+        return Promise.all(ps).then(function (rs) {
+          var order = ['lrcred', 'bini', 'better', 'lyricsplus', 'portato'];
+          var got = { bini: b };
+          rest.forEach(function (id, i) { got[id] = rs[i]; });
+          for (var i = 0; i < order.length; i++) if (wordSynced(got[order[i]])) return got[order[i]];
+          return null;
+        });
+      });
+    }
+    return stage0.then(function (w) {
+      if (reqGen !== lyricsGen) return null;
+      if (w) return done(w);
+      var chain = PROVIDERS.filter(function (p) { return !p.word && providerOn(p.id); }).map(function (p) { return p.id; });
+      if (prio && prio !== 'auto') { chain = chain.filter(function (id) { return id !== prio; }); chain.unshift(prio); }
       var bestPlain = null;
       function run(i) {
         if (reqGen !== lyricsGen) return Promise.resolve(null);
-        if (i >= chain.length) {
-          memCache.set(key, { res: bestPlain, at: Date.now() });
-          return Promise.resolve(bestPlain);
-        }
-        return chain[i].fn().then(function (res) {
+        if (i >= chain.length) return Promise.resolve(done(bestPlain));
+        return runProvider(chain[i], track).then(function (res) {
           if (reqGen !== lyricsGen) return null;
           if (res && res.lines && res.lines.length) {
-            if (prio === chain[i].id || res.synced) {
-              memCache.set(key, { res: res, at: Date.now() });
-              return res;
-            }
+            if (prio === chain[i] || res.synced) return done(res);
             if (!bestPlain) bestPlain = res;
           }
           return run(i + 1);
@@ -623,6 +745,23 @@
       }
       return run(0);
     });
+  }
+
+  /** The lyrics pane's source picker: one provider (remembered for this song), or 'auto'. */
+  function fetchFrom(track, id) {
+    if (!track) return Promise.resolve(null);
+    var key = trackKey(track);
+    setPicked(track, id);
+    memCache.delete(key);
+    var sv = loadSaved(); if (sv[key]) { delete sv[key]; persistSaved(); }
+    if (!id || id === 'auto') return fetchLyrics(track, true);
+    lyricsGen++;
+    var gen = lyricsGen;
+    return runProvider(id, track).then(function (r) {
+      if (gen !== lyricsGen) return null;
+      if (r && r.lines && r.lines.length) { memCache.set(key, { res: r, at: Date.now() }); savedPut(key, r); return r; }
+      return null;
+    }).catch(function () { return null; });
   }
 
   function getOffset(track) {
@@ -653,6 +792,13 @@
     fetchTemplate: fetchTemplate,
     getOffset: getOffset,
     adjustOffset: adjustOffset,
-    clearCache: function () { lyricsGen++; memCache.clear(); }
+    clearCache: function () { lyricsGen++; memCache.clear(); savedClear(); },
+    cachedNow: cachedNow,
+    fetchFrom: fetchFrom,
+    pickedProvider: pickedProvider,
+    providers: function () { return PROVIDERS.filter(function (p) { return providerOn(p.id); }); },
+    allProviders: function () { return PROVIDERS.slice(); },
+    providerOn: providerOn
   };
+  window.LyricsParse = { parseLrc: parseLrc, toPlainLines: toPlainLines, addInterludes: addInterludes };
 })();

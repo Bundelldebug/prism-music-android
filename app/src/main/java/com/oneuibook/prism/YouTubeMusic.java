@@ -100,6 +100,10 @@ final class YouTubeMusic {
         String meta = "";
         String image = "";
         String artistBrowseId = "";
+        /** B1A2: artist / channel subscribe button (null when the page has none). */
+        String channelId;
+        Boolean subscribed;
+        String subscriberText = "";
         final List<Widgets.Item> tracks = new ArrayList<>();
         final Map<String, List<Widgets.Item>> shelves = new LinkedHashMap<>();
     }
@@ -1146,6 +1150,20 @@ final class YouTubeMusic {
             }
             if (img.isEmpty()) img = extractBestThumb(h, "");
             if (!img.isEmpty() && !img.endsWith("/hqdefault.jpg")) d.image = img;
+        }
+        // subscribe button of an artist / channel header
+        List<JSONObject> subs = new ArrayList<>();
+        collectByKey(res, "subscribeButtonRenderer", subs);
+        if (!subs.isEmpty()) {
+            JSONObject sb = subs.get(0);
+            String cid = sb.optString("channelId", "");
+            if (cid.isEmpty() && d.browseId != null && d.browseId.startsWith("UC")) cid = d.browseId;
+            if (!cid.isEmpty()) {
+                d.channelId = cid;
+                d.subscribed = sb.optBoolean("subscribed", false);
+                d.subscriberText = extractText(sb.optJSONObject("subscriberCountText"));
+                if (d.subscriberText.isEmpty()) d.subscriberText = extractText(sb.optJSONObject("shortSubscriberCountText"));
+            }
         }
         if ("ytm_artist".equals(d.type) && d.artistBrowseId.isEmpty() && d.browseId != null) {
             d.artistBrowseId = normalizeArtistBrowseId(d.browseId);
@@ -2564,6 +2582,7 @@ final class YouTubeMusic {
         if (isPlaying && posMs > 100L) {
             if (everStartedGen != gen) {
                 everStartedGen = gen;
+                Player.endLoading();
                 if (app != null) LocalMusic.PlaybackService.claimControl(app);
                 applyChannelBalance();
             }
@@ -2625,6 +2644,90 @@ final class YouTubeMusic {
         start(Math.max(0L, seekMs));
     }
 
+    // ---------------------------------------------------------------- B1A1: Lyrics tab of the playing video
+    /** The video's own YouTube Music lyrics (timed as LRC when the answer carries timing, else plain text). Worker thread. */
+    static String lyricsText(String videoId) throws Exception {
+        if (videoId == null || !videoId.matches("[A-Za-z0-9_-]{11}")) return null;
+        JSONObject next = postJson(API_BASE + "next?prettyPrint=false", new JSONObject()
+                .put("context", webRemixContext()).put("videoId", videoId).put("isAudioOnly", true), null, true);
+        if (next == null) return null;
+        String browseId = null, params = null;
+        java.util.List<JSONObject> tabs = new java.util.ArrayList<>();
+        collectKey(next, "tabRenderer", tabs);
+        for (JSONObject tab : tabs) {
+            JSONObject be = findFirstKey(tab, "browseEndpoint");
+            if (be == null) continue;
+            String id = be.optString("browseId", "");
+            if (id.startsWith("MPLY")) { browseId = id; params = be.optString("params", null); break; }
+        }
+        if (browseId == null) return null;
+        JSONObject req = new JSONObject().put("context", webRemixContext()).put("browseId", browseId);
+        if (params != null && !params.isEmpty()) req.put("params", params);
+        JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
+        if (res == null) return null;
+        JSONArray td = findArrayKey(res, "timedLyricsData");
+        if (td != null && td.length() > 0) {
+            StringBuilder lrc = new StringBuilder();
+            for (int i = 0; i < td.length(); i++) {
+                JSONObject l = td.optJSONObject(i);
+                if (l == null) continue;
+                String text = l.optString("lyricLine", "").trim();
+                JSONObject cue = l.optJSONObject("cueRange");
+                if (text.isEmpty() || cue == null) continue;
+                long ms = cue.optLong("startTimeMilliseconds", -1);
+                if (ms < 0) continue;
+                lrc.append(String.format(Locale.US, "[%02d:%02d.%02d]%s%n", ms / 60000, (ms / 1000) % 60, (ms % 1000) / 10, text));
+            }
+            if (lrc.length() > 0) return lrc.toString();
+        }
+        JSONObject shelf = findFirstKey(res, "musicDescriptionShelfRenderer");
+        if (shelf == null) return null;
+        JSONObject desc = shelf.optJSONObject("description");
+        if (desc == null) return null;
+        StringBuilder b = new StringBuilder();
+        JSONArray runs = desc.optJSONArray("runs");
+        if (runs != null) for (int i = 0; i < runs.length(); i++) b.append(runs.optJSONObject(i) == null ? "" : runs.optJSONObject(i).optString("text"));
+        String plain = b.toString().trim();
+        return plain.isEmpty() ? null : plain;
+    }
+
+    private static void collectKey(Object node, String key, java.util.List<JSONObject> out) {
+        if (out == null) return;
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                Object v = o.opt(k);
+                if (k.equals(key) && v instanceof JSONObject) out.add((JSONObject) v);
+                collectKey(v, key, out);
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) collectKey(a.opt(i), key, out);
+        }
+    }
+
+    private static JSONArray findArrayKey(Object node, String key) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            Object direct = o.opt(key);
+            if (direct instanceof JSONArray) return (JSONArray) direct;
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                JSONArray r = findArrayKey(o.opt(it.next()), key);
+                if (r != null) return r;
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                JSONArray r = findArrayKey(a.opt(i), key);
+                if (r != null) return r;
+            }
+        }
+        return null;
+    }
+
     /** Appends a track right after the currently playing track in the YTM queue (or starts it if queue is empty). */
     static void enqueueNext(Player.Track t) {
         if (t == null) return;
@@ -2678,7 +2781,7 @@ final class YouTubeMusic {
         Player.progress = seekTo;
         Player.stamp = SystemClock.elapsedRealtime();
         Player.deviceName = app == null ? "YouTube Music" : app.getString(R.string.this_device);
-        Player.liked = false;
+        Player.liked = Boolean.TRUE.equals(Player.LIKED_CACHE.get(t.id));
         if (changed) {
             Recap.recordPlay(app, t);
             for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
@@ -2695,6 +2798,65 @@ final class YouTubeMusic {
         }
         if (testFixtures != null) return; // Robolectric UI tests do not hit live YouTube pages
 
+        // B1A1: try the app-client stream first (BitChord way); the official web player stays as the fallback
+        YtmDirect.stop();
+        if (YtmDirect.enabled(app) || YtmDirect.isDownloaded(app, vid)) {
+            Player.holdLoading();
+            final long seekMs = Math.max(0L, seekTo);
+            IO.execute(() -> {
+                YtmDirect.Stream s = YtmDirect.resolve(app, vid);
+                Spotify.MAIN.post(() -> {
+                    if (gen != playGen) return;
+                    if (s != null) startDirect(gen, s, seekMs);
+                    else startWeb(gen, vid);
+                });
+            });
+            return;
+        }
+        startWeb(gen, vid);
+    }
+
+    /** Whether the playing song comes from {@link YtmDirect} (true) or the hidden web player. */
+    static boolean direct() { return YtmDirect.active(); }
+
+    private static void startDirect(final int gen, YtmDirect.Stream s, long seekMs) {
+        if (web != null) web.evaluateJavascript("window.__prismPause&&window.__prismPause();", null);
+        Player.Track t = Player.track;
+        if (t != null && s.durationMs > 0) t.duration = s.durationMs;
+        float[] lr = app == null ? new float[]{1f, 1f} : BitPerfect.channelGains(app);
+        YtmDirect.start(app, s, seekMs, lr[0], lr[1], new YtmDirect.Listener() {
+            @Override public void onStarted() {
+                if (gen != playGen) return;
+                everStartedGen = gen;
+                if (!wantPlaying) YtmDirect.pause();
+                Player.playing = wantPlaying;
+                Player.progress = seekMs;
+                Player.stamp = SystemClock.elapsedRealtime();
+                Player.endLoading();
+                int sid = YtmDirect.sessionId();
+                if (app != null && sid != 0) {
+                    try { Eq.attach(app, sid); } catch (Throwable ignored) {}
+                    try { NpuAudio.attachLocalSession(app, sid); } catch (Throwable ignored) {}
+                    LocalMusic.PlaybackService.claimControl(app);
+                }
+                Player.notifyAll0();
+            }
+            @Override public void onEnded() {
+                if (gen != playGen) return;
+                onComplete();
+            }
+            @Override public void onFailed() {
+                if (gen != playGen) return;
+                // the stream stopped answering: carry on from here in the web player
+                long at = Math.max(0L, YtmDirect.active() ? YtmDirect.position() : Player.position());
+                YtmDirect.stop();
+                pendingSeekSec = at / 1000.0;
+                startWeb(gen, s.videoId);
+            }
+        });
+    }
+
+    private static void startWeb(final int gen, final String vid) {
         ensureWeb();
         if (web == null) {
             wantPlaying = false;
@@ -2743,6 +2905,7 @@ final class YouTubeMusic {
     }
 
     static void applyChannelBalance() {
+        if (app != null && YtmDirect.active()) { float[] g = BitPerfect.channelGains(app); YtmDirect.setVolume(g[0], g[1]); }
         if (web == null || app == null) return;
         float[] lr = BitPerfect.channelGains(app);
         int volPct = Math.max(0, Math.min(100, Math.round(Math.max(lr[0], lr[1]) * 100f)));
@@ -2759,12 +2922,21 @@ final class YouTubeMusic {
         if ("track".equals(Player.repeat)) { start(0); return; }
         if (index + 1 < queue.size()) { index++; start(0); }
         else if ("context".equals(Player.repeat) && !queue.isEmpty()) { index = 0; start(0); }
+        else if (automix(app) && Player.track != null && isYtm(Player.track)) {
+            // queue ran out: carry on with the last song's radio instead of stopping
+            final Player.Track last = Player.track;
+            startRadio(last, () -> {
+                if (queue.size() > index + 1) { index++; start(0); }
+                else { wantPlaying = false; Player.playing = false; Player.progress = 0; sync(); }
+            });
+        }
         else { wantPlaying = false; Player.playing = false; Player.progress = 0; sync(); }
     }
 
     static void stopForOther() {
         playGen++;
         wantPlaying = false;
+        YtmDirect.stop();
         Player.clearAdState();
         if (web != null) {
             web.evaluateJavascript("window.__prismPause&&window.__prismPause();", null);
@@ -2780,6 +2952,14 @@ final class YouTubeMusic {
 
     static void pause() {
         wantPlaying = false;
+        if (YtmDirect.active()) {
+            YtmDirect.pause();
+            Player.progress = YtmDirect.position();
+            Player.playing = false;
+            Player.stamp = SystemClock.elapsedRealtime();
+            sync();
+            return;
+        }
         Player.progress = Player.position();
         Player.playing = false;
         Player.stamp = SystemClock.elapsedRealtime();
@@ -2792,6 +2972,19 @@ final class YouTubeMusic {
     }
 
     static void toggle() {
+        if (YtmDirect.active()) {
+            wantPlaying = !Player.playing;
+            if (wantPlaying) YtmDirect.resume(); else YtmDirect.pause();
+            Player.progress = everStartedGen == playGen ? YtmDirect.position() : Player.progress;
+            Player.playing = wantPlaying;
+            Player.stamp = SystemClock.elapsedRealtime();
+            Player.notifyAll0();
+            if (app != null) {
+                if (wantPlaying) LocalMusic.PlaybackService.claimControl(app);
+                else LocalMusic.PlaybackService.update(app);
+            }
+            return;
+        }
         if (web == null && testFixtures == null) {
             if (!queue.isEmpty()) start(Player.progress);
             return;
@@ -2831,6 +3024,7 @@ final class YouTubeMusic {
         pendingSeekSec = clamped / 1000.0;
         Player.progress = clamped;
         Player.stamp = SystemClock.elapsedRealtime();
+        if (YtmDirect.active()) { YtmDirect.seek(clamped); sync(); return; }
         if (web != null) {
             web.evaluateJavascript("window.__prismSeek&&window.__prismSeek(" + (clamped / 1000.0) + ");", null);
         }
@@ -2862,5 +3056,110 @@ final class YouTubeMusic {
         if (i < 0 || to >= queue.size()) return;
         index = to;
         start(0);
+    }
+
+    // ---------------------------------------------------------------- B1A1: more-menu actions
+    /** Like / dislike / clear on the signed-in account ({@code action}: "like", "dislike", "removelike"). Worker thread. */
+    static boolean rate(String videoId, String action) {
+        if (videoId == null || videoId.isEmpty() || app == null || !signedIn(app)) return false;
+        try {
+            JSONObject body = new JSONObject()
+                    .put("context", webRemixContext())
+                    .put("target", new JSONObject().put("videoId", videoId));
+            JSONObject res = postJson(API_BASE + "like/" + action + "?prettyPrint=false", body, null, true);
+            return res != null;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** B1A2: subscribe to / unsubscribe from an artist or channel on the signed-in account. Worker thread. */
+    static boolean subscribe(String channelId, boolean on) {
+        if (channelId == null || channelId.isEmpty() || app == null || !signedIn(app)) return false;
+        try {
+            JSONObject body = new JSONObject()
+                    .put("context", webRemixContext())
+                    .put("channelIds", new JSONArray().put(channelId));
+            JSONObject res = postJson(API_BASE + "subscription/" + (on ? "subscribe" : "unsubscribe") + "?prettyPrint=false", body, null, true);
+            return res != null;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** The song's radio ("RDAMVM" + id): YouTube Music's own endless mix of similar songs. Worker thread. */
+    static List<Player.Track> radio(String videoId) {
+        List<Player.Track> out = new ArrayList<>();
+        if (videoId == null || videoId.isEmpty()) return out;
+        try {
+            JSONObject body = new JSONObject()
+                    .put("context", webRemixContext())
+                    .put("videoId", videoId)
+                    .put("playlistId", "RDAMVM" + videoId)
+                    .put("isAudioOnly", true)
+                    .put("enablePersistentPlaylistPanel", true);
+            JSONObject res = postJson(API_BASE + "next?prettyPrint=false", body, null, app != null && signedIn(app));
+            if (res == null) return out;
+            List<JSONObject> rows = new ArrayList<>();
+            collectKey(res, "playlistPanelVideoRenderer", rows);
+            java.util.HashSet<String> seen = new java.util.HashSet<>();
+            for (JSONObject r : rows) {
+                String vid = r.optString("videoId", "");
+                if (vid.isEmpty() || !seen.add(vid)) continue;
+                String title = extractText(r.opt("title"));
+                // "Artist • Album • 2024"
+                String by = extractText(r.opt("longBylineText"));
+                if (by.isEmpty()) by = extractText(r.opt("shortBylineText"));
+                String[] parts = by.split("\\s*\u2022\\s*");
+                String artist = parts.length > 0 ? parts[0] : "";
+                String album = parts.length > 2 ? parts[1] : "";
+                long dur = parseDurationFromText(extractText(r.opt("lengthText")));
+                String thumb = extractBestThumb(r, vid);
+                Widgets.Item it = buildItem(vid, title, artist, album, thumb, dur);
+                if (it.track != null) out.add(it.track);
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    /** Adds a song right after the playing one (next = true) or at the end of the queue. */
+    static void enqueue(Player.Track t, boolean next) {
+        if (t == null) return;
+        if (next) { enqueueNext(t); return; }
+        if (queue.isEmpty()) { enqueueNext(t); return; }
+        queue.add(t);
+        original.add(t);
+    }
+
+    /** The playing song's radio replaces what comes after it (the song keeps playing). */
+    static void startRadio(Player.Track seed, Runnable done) {
+        final String vid = videoIdOf(seed == null ? null : seed.uri);
+        IO.execute(() -> {
+            List<Player.Track> list = radio(vid);
+            Spotify.MAIN.post(() -> {
+                if (list.isEmpty()) { Player.toast(R.string.action_failed); if (done != null) done.run(); return; }
+                Player.Track cur = Player.track;
+                if (cur != null && isYtm(cur) && !queue.isEmpty() && index >= 0 && index < queue.size()
+                        && java.util.Objects.equals(queue.get(index).id, cur.id)) {
+                    while (queue.size() > index + 1) queue.remove(queue.size() - 1);
+                    for (Player.Track t : list) if (!java.util.Objects.equals(t.id, cur.id)) queue.add(t);
+                    original.clear();
+                    original.addAll(queue);
+                    Player.playingSourceUri = "ytm:radio:" + vid;
+                    Player.playingSourceTitle = app == null ? "Radio" : app.getString(R.string.radio_of, cur.name);
+                    Player.notifyAll0();
+                } else {
+                    play(list, 0, "ytm:radio:" + vid, app == null ? "Radio" : app.getString(R.string.radio_of, seed == null ? "" : seed.name));
+                }
+                Player.toast(R.string.radio_started);
+                if (done != null) done.run();
+            });
+        });
+    }
+
+    /** "Automix": when the queue runs out, YouTube Music carries on with the last song's radio. */
+    static boolean automix(Context c) {
+        Context ctx = c != null ? c : app;
+        return ctx != null && MainActivity.prefs(ctx).getBoolean("ytm_automix", true);
     }
 }

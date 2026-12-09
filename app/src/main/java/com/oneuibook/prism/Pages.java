@@ -1979,6 +1979,11 @@ final class Pages {
                         subView.setOnClickListener(v -> m.openUri("ytm:browse:" + arBid, arName));
                     }
                 }
+                if (d.channelId != null) {
+                    subChannel = d.channelId;
+                    if (!subBusy) subscribed = d.subscribed;
+                    syncSubscribeUi();
+                }
                 if (metaView != null && d.meta != null && !d.meta.isEmpty()) {
                     metaView.setText(d.meta);
                     metaView.setVisibility(VISIBLE);
@@ -2115,16 +2120,60 @@ final class Pages {
             row.addView(DetailPage.pillButton(m, Icons.SHUFFLE, m.getString(R.string.shuffle), false, v -> playAll(0, true)),
                     new LinearLayout.LayoutParams(0, Ui.dp(44), 1f));
             row.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(10), 1));
-            row.addView(DetailPage.pillButton(m, Icons.YTM, m.getString(R.string.source_ytm), false, v -> {
-                String bid = YouTubeMusic.normalizeArtistBrowseId(item.id);
-                if (!bid.isEmpty()) {
-                    try { m.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://music.youtube.com/channel/" + bid))); } catch (Exception ignored) {}
-                }
-            }), new LinearLayout.LayoutParams(0, Ui.dp(44), 1f));
+            // B1A2: subscribe on the signed-in YouTube Music account (was: open the channel in the YouTube Music app)
+            subBtn = (LinearLayout) DetailPage.pillButton(m, Icons.YTM, m.getString(R.string.ytm_subscribe), false, v -> toggleSubscribe());
+            row.addView(subBtn, new LinearLayout.LayoutParams(0, Ui.dp(44), 1f));
+            syncSubscribeUi();
             content.addView(row, Widgets.MW);
 
             listSlot = slot();
             shelvesSlot = slot();
+        }
+
+        private LinearLayout subBtn;
+        private String subChannel;
+        private Boolean subscribed;
+        private boolean subBusy;
+
+        private void syncSubscribeUi() {
+            if (subBtn == null) return;
+            boolean on = subscribed != null && subscribed;
+            int fg = on ? 0xFFFFFFFF : Ui.ACCENT;
+            subBtn.setBackground(Ui.eStyle ? new Expressive.Fill(on ? 1f : 0f, 100f, 12f) : Ui.round(on ? Ui.ACCENT : Ui.chip(), 100));
+            if (subBtn.getChildCount() >= 2) {
+                Icons.IconView iv = (Icons.IconView) subBtn.getChildAt(0);
+                iv.color = fg;
+                iv.invalidate();
+                TextView tv = (TextView) subBtn.getChildAt(1);
+                tv.setText(main.getString(on ? R.string.ytm_subscribed : R.string.ytm_subscribe));
+                tv.setTextColor(fg);
+            }
+            subBtn.setAlpha(subBusy ? 0.6f : 1f);
+        }
+
+        private void toggleSubscribe() {
+            if (subBusy) return;
+            if (!YouTubeMusic.signedIn(main)) { Player.toast(R.string.ytm_login_needed); return; }
+            String cid = subChannel;
+            if (cid == null || cid.isEmpty()) {
+                String bid = YouTubeMusic.normalizeArtistBrowseId(item.id);
+                cid = bid.startsWith("UC") ? bid : null;
+            }
+            if (cid == null) { Player.toast(R.string.action_failed); return; }
+            final String ch = cid;
+            final boolean target = !(subscribed != null && subscribed);
+            subBusy = true;
+            subscribed = target;   // optimistic, rolled back on failure
+            syncSubscribeUi();
+            Spotify.IO.execute(() -> {
+                boolean ok = YouTubeMusic.subscribe(ch, target);
+                Spotify.MAIN.post(() -> {
+                    subBusy = false;
+                    if (!ok) { subscribed = !target; Player.toast(R.string.action_failed); }
+                    else Player.toast(target ? R.string.ytm_subscribed_toast : R.string.ytm_unsubscribed_toast);
+                    syncSubscribeUi();
+                });
+            });
         }
 
         private void playAll(int idx, boolean shuffle) {
@@ -3406,6 +3455,7 @@ final class Pages {
             srcRow.addView(segPill(m, m.getString(R.string.recap_local), sourceMode == 2, v -> { sourceMode = 2; periodIdx = 3; selectedQuarter = null; selectedYear = null; rebuild(); }),
                     new LinearLayout.LayoutParams(0, Ui.dp(36), 1f));
             content.addView(srcRow, Widgets.MW);
+            if (sourceMode != 0) content.addView(wrappedCard(m), Widgets.MW);
 
             String[] periods = sourceMode != 0
                     ? new String[]{m.getString(R.string.recap_quarter), m.getString(R.string.recap_yearend), m.getString(R.string.recap_month), m.getString(R.string.recap_all)}
@@ -3426,6 +3476,34 @@ final class Pages {
             body.setOrientation(LinearLayout.VERTICAL);
             content.addView(body, Widgets.MW);
             load();
+        }
+
+        /** B1A1: the year-end story (Wrapped-style) for the chosen year and service. */
+        private View wrappedCard(MainActivity m) {
+            final String year = selectedYear != null ? selectedYear : Recap.currentYear();
+            LinearLayout card = new LinearLayout(m);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(Ui.dp(20), Ui.dp(18), Ui.dp(20), Ui.dp(18));
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{0xFF3A1C71, 0xFFD76D77, 0xFFFFAF7B});
+            bg.setCornerRadius(Ui.dpf(24));
+            card.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bg, Widgets.ripple()}));
+            card.addView(Ui.text(m, m.getString(R.string.wr_intro_title, year), 22, Ui.heavy, 0xFFFFFFFF));
+            android.widget.TextView sub = Ui.text(m, m.getString(R.string.wr_open_sub), 14, Ui.medium, 0xE6FFFFFF);
+            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sl.topMargin = Ui.dp(4);
+            card.addView(sub, sl);
+            android.widget.TextView go = Ui.text(m, m.getString(R.string.wr_open), 14.5f, Ui.bold, 0xFF111111);
+            go.setPadding(Ui.dp(16), Ui.dp(8), Ui.dp(16), Ui.dp(8));
+            go.setBackground(Ui.round(0xFFFFFFFF, 100));
+            LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            gl.topMargin = Ui.dp(14);
+            card.addView(go, gl);
+            card.setOnClickListener(v -> WrappedStory.open(m, year, activeSourceKey()));
+            FrameLayout wrap = new FrameLayout(m);
+            wrap.setPadding(Ui.dp(16), Ui.dp(4), Ui.dp(16), Ui.dp(12));
+            wrap.addView(card, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            return wrap;
         }
 
         private String activeSourceKey() {

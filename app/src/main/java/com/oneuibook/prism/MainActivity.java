@@ -29,7 +29,18 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5 A1D6";
+    /** App version name, read from the installed package (the manifest's versionName) — never written in code. */
+    private static String versionName;
+    static String version() {
+        if (versionName != null && !versionName.isEmpty()) return versionName;
+        android.content.Context c = Img.appContext != null ? Img.appContext : Player.activity;
+        if (c == null) return "";
+        try {
+            String v = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
+            versionName = v == null ? "" : v;
+        } catch (Exception e) { versionName = ""; }
+        return versionName;
+    }
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -107,7 +118,15 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         root.addView(desktopToolbar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, DesktopToolbar.preferredHeight()));
         // the header's height depends on the screen shape (upright pill beside the foldable rail): keep it right
         // whenever the window changes size, not only when the status bar inset changes
-        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitHeader());
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            fitHeader();
+            // fold / unfold handled in place: onConfigurationChanged can run before the window is re-laid out, so the
+            // real width only shows up here. Pages sized from the old width would stay squeezed to one side.
+            final int lw = r - l, lh = b - t;
+            if (lw > 0 && lh > 0 && Math.abs(lw - Ui.screenW) > Ui.dp(24)) { // width only: the keyboard changes the height
+                v.post(() -> applyWindowSize(lw, lh));
+            }
+        });
 
         dock = new Dock(this, backdrop, new String[]{getString(R.string.tab_home), getString(R.string.tab_explore),
                 getString(R.string.tab_library), getString(R.string.tab_settings)});
@@ -273,8 +292,26 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     @Override public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        int nw = root != null && root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels;
-        int nh = root != null && root.getHeight() > 0 ? root.getHeight() : getResources().getDisplayMetrics().heightPixels;
+        // the new window size comes from the configuration: the root still has the old (folded) size here
+        float dens = getResources().getDisplayMetrics().density;
+        int nw = newConfig.screenWidthDp > 0 ? Math.round(newConfig.screenWidthDp * dens) : getResources().getDisplayMetrics().widthPixels;
+        int nh = newConfig.screenHeightDp > 0 ? Math.round(newConfig.screenHeightDp * dens) : getResources().getDisplayMetrics().heightPixels;
+        // a window that was already re-laid out (freeform resize) knows its real size better than the configuration
+        if (root != null && root.getWidth() > 0 && Math.abs(root.getWidth() - Ui.screenW) > Ui.dp(24)) {
+            nw = root.getWidth();
+            nh = root.getHeight();
+        }
+        applyWindowSize(nw, nh);
+    }
+
+    private int laidW, laidH;
+
+    /** Re-sizes everything for a new window size; pages whose rows were measured for the old width are rebuilt. */
+    void applyWindowSize(int nw, int nh) {
+        if (nw <= 0 || nh <= 0) return;
+        boolean widthChanged = laidW == 0 || Math.abs(nw - laidW) > Ui.dp(24) || Math.abs(nw - Ui.screenW) > Ui.dp(24);
+        if (!widthChanged && Math.abs(nh - laidH) <= Ui.dp(24)) return;
+        laidW = nw; laidH = nh;
         boolean prevDesktop = Ui.desktopUi;
         Ui.updateWindowMetrics(this, nw, nh);
         if (prevDesktop != Ui.desktopUi) {
@@ -295,6 +332,23 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             if (dock != null) dock.requestLayout();
             if (np != null) np.requestLayout();
             syncHeader();
+            if (widthChanged) relayoutPages();
+        }
+    }
+
+    /** Pages measure their grids / rails from Ui.screenW when built: rebuild the visible one, mark the rest dirty. */
+    private void relayoutPages() {
+        Page cur = currentPage();
+        for (NavStack s : tabs) {
+            if (s == null) continue;
+            for (Page p : s.stack) {
+                if (p == cur) p.rebuild();
+                else p.markDirty();
+            }
+        }
+        if (searchPage != null) {
+            if (searching) searchPage.rebuild();
+            else searchPage.markDirty();
         }
     }
 
@@ -613,6 +667,37 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
         void applyInsets() { for (Page p : stack) p.applyInsets(); }
 
+        // B1A2 performance: a hidden tab (kept INVISIBLE so coming back is instant) still went through measure /
+        // layout every time anything on screen asked for a layout - the whole home feed, while scrolling Settings.
+        // Hidden tabs now keep their last size and catch up once, when shown again.
+        private int lastWSpec = -1, lastHSpec = -1;
+        private boolean layoutSkipped;
+
+        @Override protected void onMeasure(int wSpec, int hSpec) {
+            if (getVisibility() != VISIBLE && wSpec == lastWSpec && hSpec == lastHSpec && getMeasuredWidth() > 0) {
+                setMeasuredDimension(getMeasuredWidth(), getMeasuredHeight());
+                layoutSkipped = true;
+                return;
+            }
+            lastWSpec = wSpec; lastHSpec = hSpec;
+            super.onMeasure(wSpec, hSpec);
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            if (getVisibility() != VISIBLE && !changed && layoutSkipped) return;
+            super.onLayout(changed, l, t, r, b);
+        }
+
+        @Override public void setVisibility(int v) {
+            boolean show = v == VISIBLE && getVisibility() != VISIBLE;
+            super.setVisibility(v);
+            if (show && layoutSkipped) {
+                layoutSkipped = false;
+                lastWSpec = -1;
+                requestLayout();
+            }
+        }
+
         void push(Page p) {
             Page prev = top();
             stack.add(p);
@@ -871,9 +956,10 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         to.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setStartDelay(Ui.eStyle ? 70 : 40).setDuration(Ui.eStyle ? 480 : 280)
                 .setInterpolator(Ui.eStyle ? Ui.M3_SPATIAL : Ui.EMPHASIZED).withLayer().start();
         if (needsDeferredRebuild) {
+            // rebuild once the tab has finished coming in, not in the middle of its animation
             to.postDelayed(() -> {
                 if (!isFinishing() && !isDestroyed() && tab == i && to.top().dirty) to.top().show();
-            }, 240);
+            }, (Ui.eStyle ? 70 + 480 : 40 + 280) + 16);
         }
         if (sidebar != null) sidebar.setSelected(i);
         dock.setCollapsed(false);
@@ -1497,6 +1583,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     @Override public void onBackPressed() {
         if (aod != null && aod.isOpen()) { aod.close(); return; }
         if (GlassMenu.dismissAny(root)) return;
+        if (WrappedStory.dismissAny(root)) return;
         if (np.getVisibility() == View.VISIBLE && playerP > 0.5f) { np.close(); return; }
         if (searching) { onExitSearch(); return; }
         if (tabs[tab].pop()) return;
@@ -1785,6 +1872,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     void playList(List<Widgets.Item> items, int idx, String ctx) {
         if (items == null || items.isEmpty()) return;
+        Player.beginLoading();
         idx = Math.max(0, Math.min(idx, items.size() - 1));
         Widgets.Item tapped = items.get(idx);
         if (tapped != null && tapped.track != null) {
