@@ -26,3 +26,5 @@ windows/bin/
 windows/*.exe
 windows/*.zip
 windows/*.pdb
+# Linux build.sh output
+build/

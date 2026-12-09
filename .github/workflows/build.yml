@@ -1,0 +1,74 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['**.md', 'docs/**', 'windows/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**', 'windows/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      BUILD_TOOLS: 35.0.0
+      PLATFORM_API: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Android SDK packages
+        run: |
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SM" --licenses >/dev/null || true
+          "$SM" --install "platforms;android-${PLATFORM_API}" "build-tools;${BUILD_TOOLS}" >/dev/null
+          ls "$ANDROID_HOME/build-tools/${BUILD_TOOLS}" "$ANDROID_HOME/platforms/android-${PLATFORM_API}"
+
+      - name: Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "PRISM_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::KEYSTORE_B64 not set — throwaway key (can't update over existing install)"
+            echo "PRISM_KEYSTORE=$RUNNER_TEMP/throwaway.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build
+        env:
+          PRISM_KS_PASS: ${{ secrets.KEYSTORE_PASS || 'android' }}
+          PRISM_KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'prism' }}
+          PRISM_KEY_PASS: ${{ secrets.KEY_PASS || secrets.KEYSTORE_PASS || 'android' }}
+        run: |
+          ./build.sh
+          VER=$(grep -oP 'android:versionName="\K[^"]+' app/src/main/AndroidManifest.xml | tr ' ' '_')
+          echo "VER=$VER" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrismMusic_${{ env.VER }}_${{ github.run_number }}
+          path: dist/PrismMusic_Android.apk
+          if-no-files-found: error
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/PrismMusic_Android.apk \
+            --title "Prism $VER" --generate-notes
