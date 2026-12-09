@@ -260,8 +260,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (state != null) {
             final Bundle st0 = state;
             root.post(() -> {
-                screenChangeTransition(st0);
-                if (st0.getBoolean("np_open") && Player.track != null) root.postDelayed(np::open, 180);
+                boolean sameShape = screenChangeTransition(st0);
+                if (st0.getBoolean("np_open") && Player.track != null) {
+                    // same window (dark / light switch): the player is simply there again under the fading old frame
+                    if (sameShape) np.openInstant();
+                    else root.postDelayed(np::open, 180);
+                }
             });
         }
     }
@@ -362,6 +366,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         // fold / unfold re-creates the activity on the other screen: remember where the chrome was
         if (dock != null && dock.getWidth() > 0) out.putFloatArray("dock_geo", dock.snapshot());
         if (np != null) out.putBoolean("np_open", np.isOpen());
+        if (np != null && np.isOpen()) np.rememberPanelNow();
         if (header != null) { float[] hg = header.snapshot(); if (hg != null) out.putFloatArray("hdr_geo", hg); }
         // the last frame of this screen, faded out over the new one so folding / rotating never cuts hard
         lastFrame = isChangingConfigurations() ? captureFrame() : null;
@@ -385,16 +390,32 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         }
     }
 
-    /** Fold ↔ unfold and rotation: old frame fades away, the page settles in, header and dock morph from their old shapes. */
-    private void screenChangeTransition(Bundle state) {
+    /**
+     * Fold ↔ unfold and rotation: old frame fades away, the page settles in, header and dock morph from their old shapes.
+     * Same window size (dark / light switch, theme setting): the old frame just dissolves into the new colours.
+     * @return true when the window kept its shape
+     */
+    private boolean screenChangeTransition(Bundle state) {
         android.graphics.Bitmap frame = lastFrame;
         lastFrame = null;
         float[] g = state.getFloatArray("dock_geo");
-        if (g == null) return;
+        if (g == null) return false;
         boolean grew = Ui.screenW > g[0] * 1.08f;
         boolean shrank = Ui.screenW < g[0] * 0.92f;
         boolean reshaped = Math.abs(Ui.screenH - g[1]) > g[1] * 0.08f;
-        if (!grew && !shrank && !reshaped) return;
+        if (!grew && !shrank && !reshaped) {
+            if (frame != null) {
+                android.widget.ImageView old = new android.widget.ImageView(this);
+                old.setImageBitmap(frame);
+                old.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+                old.setOutlineProvider(null);
+                old.setElevation(Ui.dpf(200));   // over the player and the Android style's intro
+                root.addView(old, match());
+                old.animate().alpha(0f).setStartDelay(60).setDuration(360).setInterpolator(Ui.DECEL)
+                        .withEndAction(() -> { root.removeView(old); frame.recycle(); }).start();
+            }
+            return true;
+        }
         if (frame != null) {
             android.widget.ImageView old = new android.widget.ImageView(this);
             old.setImageBitmap(frame);
@@ -414,6 +435,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             header.animate().alpha(1f).setStartDelay(140).setDuration(380).setInterpolator(Ui.DECEL).start();
         }
         dock.morphFrom(g);
+        return false;
     }
 
     private boolean autoAodRxRegistered;

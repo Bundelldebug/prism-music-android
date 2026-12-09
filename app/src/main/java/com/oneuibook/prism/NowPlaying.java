@@ -371,6 +371,22 @@ final class NowPlaying extends FrameLayout {
         post(ticker);
     }
 
+    /** Re-created screen (dark / light switch): the player was up, so it is just there again, without the slide-up. */
+    void openInstant() {
+        open();
+        if (openAnim != null && openAnim.isRunning()) openAnim.end();
+    }
+
+    /**
+     * The pane showing right now (0 = cover, 1 = lyrics, 2 = queue) becomes the one the player comes back with. Called
+     * before the activity is re-created; otherwise only folding the player away recorded it, and a re-created player
+     * reopened lyrics the user had already closed.
+     */
+    void rememberPanelNow() {
+        rememberedPanel = panel;
+        if (main != null) MainActivity.prefs(main).edit().putInt("np_panel", panel).apply();
+    }
+
     void open() {
         if (Player.track == null) { Player.toast(R.string.nothing_playing); return; }
         ovSucking = false;
