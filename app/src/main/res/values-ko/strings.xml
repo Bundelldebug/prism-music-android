@@ -738,4 +738,22 @@
     <string name="ytm_login_needed">먼저 YouTube Music에 로그인해 주세요</string>
     <string name="lyrics_keep">가사 저장해 두고 바로 불러오기</string>
     <string name="lyrics_keep_note">한 번 불러온 가사는 기기에 저장해 두고 다음에는 로딩 없이 바로 보여 줘요. 가사 캐시를 지우면 함께 지워져요.</string>
+    <string name="lyrics_source_searching">가사가 있는 출처를 찾는 중…</string>
+    <string name="lyrics_source_none_found">이 곡의 가사를 가진 출처가 없어요</string>
+    <string name="lyrics_kind_word">단어 싱크</string>
+    <string name="lyrics_kind_line">싱크</string>
+    <string name="lyrics_kind_plain">일반</string>
+    <string name="output_title">오디오 출력</string>
+    <string name="output_here">여기서 재생</string>
+    <string name="output_connected">연결됨</string>
+    <string name="output_cast">캐스트</string>
+    <string name="output_cast_sub">Chromecast 및 Google Cast 스피커</string>
+    <string name="output_pipeline">오디오 파이프라인</string>
+    <string name="output_remote_pipeline">다른 기기에서 재생 중</string>
+    <string name="output_other_devices">다른 기기</string>
+    <string name="output_switched">출력 기기를 바꿨어요</string>
+    <string name="output_bluetooth">블루투스 오디오</string>
+    <string name="output_usb">USB 오디오</string>
+    <string name="output_wired">유선 이어폰</string>
+    <string name="output_other">오디오 출력</string>
 </resources>

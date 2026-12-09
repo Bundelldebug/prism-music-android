@@ -708,4 +708,22 @@
     <string name="ytm_login_needed">先に YouTube Music にログインしてください</string>
     <string name="lyrics_keep">歌詞を保存してすぐに表示</string>
     <string name="lyrics_keep_note">一度取得した歌詞を端末に保存し、次回から読み込みなしですぐに表示します。歌詞キャッシュを消すと一緒に消えます。</string>
+    <string name="lyrics_source_searching">歌詞があるソースを探しています…</string>
+    <string name="lyrics_source_none_found">この曲の歌詞があるソースはありません</string>
+    <string name="lyrics_kind_word">単語同期</string>
+    <string name="lyrics_kind_line">同期</string>
+    <string name="lyrics_kind_plain">テキスト</string>
+    <string name="output_title">オーディオ出力</string>
+    <string name="output_here">ここで再生</string>
+    <string name="output_connected">接続済み</string>
+    <string name="output_cast">キャスト</string>
+    <string name="output_cast_sub">Chromecast と Google Cast スピーカー</string>
+    <string name="output_pipeline">オーディオパイプライン</string>
+    <string name="output_remote_pipeline">別のデバイスで再生中</string>
+    <string name="output_other_devices">他のデバイス</string>
+    <string name="output_switched">出力先を切り替えました</string>
+    <string name="output_bluetooth">Bluetooth オーディオ</string>
+    <string name="output_usb">USB オーディオ</string>
+    <string name="output_wired">有線イヤホン</string>
+    <string name="output_other">オーディオ出力</string>
 </resources>

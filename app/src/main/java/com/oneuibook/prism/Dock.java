@@ -11,6 +11,7 @@ import android.graphics.RecordingCanvas;
 import android.graphics.RectF;
 import android.graphics.RenderNode;
 import android.graphics.Shader;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextPaint;
@@ -1139,6 +1140,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             else c.drawRoundRect(tmp, Ui.dpf(7), Ui.dpf(7), fill);
             Icons.draw(c, Icons.NOTE, tmp.centerX(), tmp.centerY(), artS * 0.5f, Ui.alpha(Ui.text3(), show));
         }
+        drawMiniSpinner(c, tmp, e, show);
         float nextA = rail || tablet ? 1f : 1f - miniK();
         float btnW = Ui.dpf(40);
         if (wideBar()) {
@@ -1461,6 +1463,34 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     }
 
     RectF miniRect() { layoutGeometry(); return new RectF(mini); }
+    // B1A2: the collapsed bar's cover shows the same loading ring as the player while a song is being fetched
+    private final Paint spinP = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF spinR = new RectF();
+    private float spinK;
+    private void drawMiniSpinner(Canvas c, RectF r, boolean e, float show) {
+        boolean on = Player.track != null && Player.loading();
+        spinK = Ui.clamp(spinK + (on ? 0.14f : -0.14f), 0f, 1f);
+        if (spinK <= 0.001f || show <= 0.01f) return;
+        float a = spinK * show;
+        spinP.setStyle(Paint.Style.FILL);
+        spinP.setColor(Ui.alpha(0xFF000000, 0.38f * a));
+        if (e) c.drawPath(ai().coverShape(r, playK), spinP);
+        else c.drawRoundRect(r, Ui.dpf(7), Ui.dpf(7), spinP);
+        float sz = r.width() * 0.5f;
+        spinR.set(r.centerX() - sz / 2f, r.centerY() - sz / 2f, r.centerX() + sz / 2f, r.centerY() + sz / 2f);
+        spinP.setStyle(Paint.Style.STROKE);
+        spinP.setStrokeCap(Paint.Cap.ROUND);
+        spinP.setStrokeWidth(Math.max(Ui.dpf(2.2f), sz * 0.11f));
+        spinP.setColor(Ui.alpha(0xFFFFFFFF, 0.25f * a));
+        c.drawOval(spinR, spinP);
+        long t = SystemClock.uptimeMillis();
+        float start = (t % 900) / 900f * 360f;
+        float sweep = 40 + 200 * (float) Math.abs(Math.sin(t / 600.0));
+        spinP.setColor(Ui.alpha(0xFFFFFFFF, 0.95f * a));
+        c.drawArc(spinR, start, sweep, false, spinP);
+        postInvalidateOnAnimation();
+    }
+
     RectF miniArtRect() {
         RectF m = miniRect();
         float s = m.height() - Ui.dpf(20);

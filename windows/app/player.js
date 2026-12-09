@@ -2639,7 +2639,35 @@
     var t = ms + (currentTrack ? window.Lyrics.getOffset(currentTrack) * 1000 : 0), found = -1;
     for (var i = 0; i < lines.length; i++) { if (lines[i].t <= t) found = i; else break; }
     if (found < 0) return '';
-    return lines[found].interlude ? '♪' : (lines[found].text || '');
+    if (lines[found].interlude) return '♪';
+    // B1A2: with translation on, the strip shows the translated line as well
+    if (window.Bridge.prefs.lyricsKoTrans !== false && lines[found].trans) return lines[found].trans;
+    return lines[found].text || '';
+  }
+  function lyricLineSpan(ms) {
+    if (!lyricsData || !lyricsData.synced || !lyricsData.lines || !lyricsData.lines.length) return null;
+    var lines = lyricsData.lines;
+    var t = ms + (currentTrack ? window.Lyrics.getOffset(currentTrack) * 1000 : 0), found = -1;
+    for (var i = 0; i < lines.length; i++) { if (lines[i].t <= t) found = i; else break; }
+    if (found < 0) return null;
+    var t0 = lines[found].t, t1 = found + 1 < lines.length ? lines[found + 1].t : t0 + 6000;
+    if (t1 - t0 < 600) t1 = t0 + 600;
+    return Math.max(0, Math.min(1, (t - t0) / (t1 - t0)));
+  }
+  /** B1A2: a line wider than the strip glides to its end while the song moves through it. */
+  function scrollLyricStrip(lineEl) {
+    if (!lineEl) return;
+    var inner = lineEl.firstElementChild;
+    if (!inner) return;
+    var over = inner.scrollWidth - lineEl.clientWidth;
+    if (over <= 1) { inner.style.transform = ''; lineEl.classList.remove('is-over', 'is-mid', 'is-end'); return; }
+    var f = lyricLineSpan(posMs);
+    var k = f == null ? 0 : Math.max(0, Math.min(1, (f - 0.14) / 0.72));
+    k = k * k * (3 - 2 * k);
+    inner.style.transform = 'translateX(' + (-over * k).toFixed(1) + 'px)';
+    lineEl.classList.add('is-over');
+    lineEl.classList.toggle('is-mid', k > 0.01 && k < 0.99);
+    lineEl.classList.toggle('is-end', k >= 0.99);
   }
   function syncLyricStrip(force) {
     var el = $('np-lyr-strip');
@@ -2654,30 +2682,55 @@
     var mode = srcMode ? 'src' : 'line';
     el.classList.toggle('is-empty', !txt);
     el.classList.toggle('is-src', srcMode);
-    if (!force && txt === stripText && mode === stripMode) return;
+    if (!force && txt === stripText && mode === stripMode) { if (!srcMode) scrollLyricStrip(lineEl); return; }
     var changed = txt !== stripText;
     stripText = txt; stripMode = mode;
     var target = srcMode ? srcEl : lineEl, other = srcMode ? lineEl : srcEl;
     other.textContent = '';
+    function fill() {
+      if (srcMode) { target.textContent = txt; return; }
+      target.textContent = '';
+      var sp = document.createElement('span');
+      sp.className = 'np-lyr-inner';
+      sp.textContent = txt;
+      target.appendChild(sp);
+    }
     if (changed && !force) {
       target.classList.remove('is-in'); void target.offsetWidth;
-      target.textContent = txt;
+      fill();
       target.classList.add('is-in');
-    } else target.textContent = txt;
+    } else fill();
+    if (!srcMode) scrollLyricStrip(lineEl);
   }
 
   function openLyricsSourcePicker(anchor) {
     var t = currentTrack;
     if (!t || !window.Lyrics.providers) return;
-    var picked = window.Lyrics.pickedProvider(t);
-    var cur = lyricsData && lyricsData.provider ? lyricsData.provider : '';
-    var items = [{ label: '자동', checked: !picked, checkable: true, onClick: function () { pickLyricsSource(t, 'auto'); } }, '-'];
-    window.Lyrics.providers().forEach(function (p) {
-      var on = p.id === picked;
-      var now = !picked && cur && cur.indexOf(p.name) === 0;   // what "auto" landed on, without a second check mark
-      items.push({ label: p.name + (now ? ' · 지금 표시 중' : ''), checked: on, checkable: true, onClick: function () { pickLyricsSource(t, p.id); } });
+    // B1A2: only the sources that really have this song can be picked — ask them all first (cached per song)
+    var el = $('np-lyr-strip');
+    if (!window.Lyrics.probed(t)) {
+      window.Bridge.toast('가사 출처를 찾는 중…');
+      if (el) el.classList.add('is-loading');
+    }
+    window.Lyrics.probe(t).then(function (found) {
+      if (el) el.classList.remove('is-loading');
+      if (!currentTrack || currentTrack.id !== t.id) return;
+      var picked = window.Lyrics.pickedProvider(t);
+      var cur = lyricsData && lyricsData.provider ? lyricsData.provider : '';
+      var items = [{ label: '자동', checked: !picked, checkable: true, onClick: function () { pickLyricsSource(t, 'auto'); } }, '-'];
+      var n = 0;
+      window.Lyrics.providers().forEach(function (p) {
+        var r = found[p.id];
+        if (!r) return;
+        n++;
+        var kind = r.lines.some(function (l) { return l.words && l.words.length; }) ? '단어 싱크' : (r.synced ? '줄 싱크' : '일반 가사');
+        var on = p.id === picked;
+        var now = !picked && cur && cur.indexOf(p.name) === 0;   // what "auto" landed on, without a second check mark
+        items.push({ label: p.name + ' · ' + kind + (now ? ' · 지금 표시 중' : ''), checked: on, checkable: true, onClick: function () { pickLyricsSource(t, p.id); } });
+      });
+      if (!n) { items.pop(); window.Bridge.toast('이 곡의 가사를 가진 출처가 없어요'); }
+      window.Glass.menu(anchor, items);
     });
-    window.Glass.menu(anchor, items);
   }
   function pickLyricsSource(t, id) {
     window.Bridge.toast('가사를 다시 찾는 중…');

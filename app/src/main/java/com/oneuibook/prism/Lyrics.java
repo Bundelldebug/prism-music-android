@@ -138,6 +138,7 @@ final class Lyrics {
 
     static void clearCache(Context c) {
         synchronized (CACHE) { CACHE.clear(); MISSING.clear(); generation++; }
+        synchronized (PROBED) { PROBED.clear(); }
         Context ctx = c != null ? c : Img.appContext;
         if (ctx != null) {
             for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7"}) {
@@ -485,6 +486,72 @@ final class Lyrics {
         return r;
     }
 
+    // ---------------------------------------------------------------- B1A2: which sources really have this song
+    private static final java.util.concurrent.ExecutorService PROBE_POOL = java.util.concurrent.Executors.newFixedThreadPool(6, r -> {
+        Thread th = new Thread(r, "lyr-probe");
+        th.setDaemon(true);
+        return th;
+    });
+    /** trackId -> (providerId -> lyrics found there), in list order. Only the latest few songs are kept. */
+    private static final java.util.Map<String, java.util.LinkedHashMap<String, Result>> PROBED =
+            new java.util.LinkedHashMap<String, java.util.LinkedHashMap<String, Result>>(8, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, java.util.LinkedHashMap<String, Result>> e) { return size() > 6; }
+            };
+    private static final java.util.Map<String, java.util.List<Consumer<java.util.Map<String, Result>>>> PROBING = new java.util.HashMap<>();
+
+    /** Already-known answer of {@link #probe} for this song, or null. */
+    static java.util.Map<String, Result> probed(String trackId) {
+        synchronized (PROBED) { return trackId == null ? null : PROBED.get(trackId); }
+    }
+
+    /**
+     * Asks every enabled source for this song at the same time (each gets ~9 s) and answers, on the main thread,
+     * with only the ones that found lyrics. Repeated calls for the same song share one run.
+     */
+    static void probe(Context c, Player.Track t, Consumer<java.util.Map<String, Result>> cb) {
+        if (t == null || t.id == null || c == null) { if (cb != null) cb.accept(new java.util.LinkedHashMap<>()); return; }
+        java.util.Map<String, Result> known = probed(t.id);
+        if (known != null) { if (cb != null) Spotify.MAIN.post(() -> cb.accept(known)); return; }
+        synchronized (PROBING) {
+            java.util.List<Consumer<java.util.Map<String, Result>>> w = PROBING.get(t.id);
+            if (w != null) { if (cb != null) w.add(cb); return; }
+            w = new java.util.ArrayList<>();
+            if (cb != null) w.add(cb);
+            PROBING.put(t.id, w);
+        }
+        final Context ctx = c.getApplicationContext();
+        new Thread(() -> {
+            java.util.List<String> ids = new java.util.ArrayList<>();
+            java.util.List<java.util.concurrent.Future<Result>> fs = new java.util.ArrayList<>();
+            for (String id : PROVIDER_IDS) {
+                if (!isProviderEnabled(ctx, id)) continue;
+                ids.add(id);
+                fs.add(PROBE_POOL.submit(() -> {
+                    Result r = lookupProvider(ctx, t, id);
+                    if (r != null && !wantNativeKorean(ctx) && r.transEngine == null) for (Line l : r.lines) l.trans = null;
+                    return r == null || r.lines.isEmpty() ? null : r;
+                }));
+            }
+            java.util.LinkedHashMap<String, Result> found = new java.util.LinkedHashMap<>();
+            long until = android.os.SystemClock.elapsedRealtime() + 9000L;
+            for (int i = 0; i < fs.size(); i++) {
+                try {
+                    long left = Math.max(1L, until - android.os.SystemClock.elapsedRealtime());
+                    Result r = fs.get(i).get(left, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    if (r != null) found.put(ids.get(i), r);
+                } catch (Throwable ignored) {
+                    fs.get(i).cancel(true);
+                }
+            }
+            synchronized (PROBED) { PROBED.put(t.id, found); }
+            java.util.List<Consumer<java.util.Map<String, Result>>> w;
+            synchronized (PROBING) { w = PROBING.remove(t.id); }
+            if (w != null) Spotify.MAIN.post(() -> { for (Consumer<java.util.Map<String, Result>> x : w) x.accept(found); });
+        }, "lyr-probe-run").start();
+    }
+
+    static boolean isWordSynced(Result r) { return wordSynced(r); }
+
     /** Remembered "use this source for this song" choice from the picker (null = automatic). */
     static String pickedProvider(Context c, String trackId) {
         if (c == null) c = Img.appContext;
@@ -511,7 +578,9 @@ final class Lyrics {
         }
         POOL.execute(() -> {
             Result r = null;
-            try { r = lookupProvider(ctx, t, providerId); } catch (Throwable ignored) {}
+            java.util.Map<String, Result> pr = probed(t.id);
+            if (pr != null && pr.containsKey(providerId)) r = pr.get(providerId);   // already found by the picker
+            else try { r = lookupProvider(ctx, t, providerId); } catch (Throwable ignored) {}
             if (r != null && !wantNativeKorean(ctx) && r.transEngine == null) for (Line l : r.lines) l.trans = null;
             final Result res = r;
             if (res != null) writeDisk(t.id, res);

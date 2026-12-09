@@ -748,9 +748,38 @@
   }
 
   /** The lyrics pane's source picker: one provider (remembered for this song), or 'auto'. */
+  // B1A2: ask every switched-on source at once so the picker only lists the ones that have this song
+  var probeCache = new Map();
+  function probed(track) { return track ? (probeCache.get(trackKey(track)) || null) : null; }
+  function probe(track) {
+    if (!track) return Promise.resolve({});
+    var key = trackKey(track);
+    if (probeCache.has(key)) return Promise.resolve(probeCache.get(key));
+    var list = PROVIDERS.filter(function (p) { return providerOn(p.id); });
+    var found = {};
+    var jobs = list.map(function (p) {
+      return Promise.race([
+        runProvider(p.id, track).catch(function () { return null; }),
+        new Promise(function (res) { setTimeout(function () { res(null); }, 9000); })
+      ]).then(function (r) { if (r && r.lines && r.lines.length) found[p.id] = r; });
+    });
+    return Promise.all(jobs).then(function () {
+      probeCache.set(key, found);
+      if (probeCache.size > 6) probeCache.delete(probeCache.keys().next().value);
+      return found;
+    });
+  }
+
   function fetchFrom(track, id) {
     if (!track) return Promise.resolve(null);
     var key = trackKey(track);
+    var pr = probeCache.get(key);
+    if (pr && id && id !== 'auto' && pr[id]) {
+      setPicked(track, id);
+      lyricsGen++;
+      memCache.set(key, { res: pr[id], at: Date.now() }); savedPut(key, pr[id]);
+      return Promise.resolve(pr[id]);
+    }
     setPicked(track, id);
     memCache.delete(key);
     var sv = loadSaved(); if (sv[key]) { delete sv[key]; persistSaved(); }
@@ -792,9 +821,11 @@
     fetchTemplate: fetchTemplate,
     getOffset: getOffset,
     adjustOffset: adjustOffset,
-    clearCache: function () { lyricsGen++; memCache.clear(); savedClear(); },
+    clearCache: function () { lyricsGen++; memCache.clear(); probeCache.clear(); savedClear(); },
     cachedNow: cachedNow,
     fetchFrom: fetchFrom,
+    probe: probe,
+    probed: probed,
     pickedProvider: pickedProvider,
     providers: function () { return PROVIDERS.filter(function (p) { return providerOn(p.id); }); },
     allProviders: function () { return PROVIDERS.slice(); },

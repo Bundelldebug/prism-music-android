@@ -340,6 +340,7 @@ final class YtmDirect {
             if (s.file != null) p.setDataSource(s.file.getAbsolutePath());
             else p.setDataSource(src);
             p.setVolume(volL, volR);
+            OutputSheet.applyRoute(p);
             p.setOnPreparedListener(mpx -> {
                 if (g != gen) return;
                 if (seekMs > 0) mpx.seekTo(seekMs, MediaPlayer.SEEK_CLOSEST);
@@ -382,6 +383,9 @@ final class YtmDirect {
     static boolean isPlaying() { try { return mp != null && mp.isPlaying(); } catch (Throwable t) { return false; } }
     static void seek(long ms) { try { if (mp != null) mp.seekTo(ms, MediaPlayer.SEEK_CLOSEST); } catch (Throwable ignored) {} }
     static long position() { try { return mp == null ? 0L : mp.getCurrentPosition(); } catch (Throwable t) { return 0L; } }
+    /** B1A2: send this player to the output picked in the audio-output sheet. */
+    static void applyRoute() { OutputSheet.applyRoute(mp); }
+
     static int sessionId() { try { return mp == null ? 0 : mp.getAudioSessionId(); } catch (Throwable t) { return 0; } }
     static void setVolume(float l, float r) { try { if (mp != null) mp.setVolume(l, r); } catch (Throwable ignored) {} }
 

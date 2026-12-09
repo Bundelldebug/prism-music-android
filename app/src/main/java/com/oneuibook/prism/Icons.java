@@ -47,7 +47,9 @@ final class Icons {
             // B1A1
             TRANSLATE = 130, ROMANIZE = 131, SHARE = 132, DISLIKE = 133, SPARKLE = 134, RADIO = 135,
             PLAY_NEXT = 136, ADD_QUEUE = 137, TRASH = 138, MIC = 139, SLEEP = 140, AUTOMIX = 141, PLAYLIST_ADD = 142,
-            ALBUM_STACK = 143, VIDEO_CAM = 144;
+            ALBUM_STACK = 143, VIDEO_CAM = 144,
+            // B1A2
+            CAST = 145;
 
     private static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final CornerPathEffect ROUND2 = new CornerPathEffect(2.2f);
@@ -2016,6 +2018,23 @@ final class Icons {
                 c.drawRoundRect(R, 2.1f, 2.1f, P);
                 c.drawLine(12.0f, 16.0f, 12.0f, 19.6f, P);
                 c.drawLine(7.6f, 20.0f, 16.4f, 20.0f, P);
+                break;
+            }
+            case CAST: {
+                // screen with the corner signal arcs (Google Cast)
+                stroke(1.8f);
+                android.graphics.Path cp = new android.graphics.Path();
+                cp.moveTo(3.2f, 8.2f); cp.lineTo(3.2f, 5.8f);
+                cp.quadTo(3.2f, 4.2f, 4.8f, 4.2f); cp.lineTo(19.2f, 4.2f);
+                cp.quadTo(20.8f, 4.2f, 20.8f, 5.8f); cp.lineTo(20.8f, 18.2f);
+                cp.quadTo(20.8f, 19.8f, 19.2f, 19.8f); cp.lineTo(13.6f, 19.8f);
+                c.drawPath(cp, P);
+                R.set(3.2f - 8.4f, 19.8f - 8.4f, 3.2f + 8.4f, 19.8f + 8.4f);
+                c.drawArc(R, -90f, 90f, false, P);
+                R.set(3.2f - 4.8f, 19.8f - 4.8f, 3.2f + 4.8f, 19.8f + 4.8f);
+                c.drawArc(R, -90f, 90f, false, P);
+                fill();
+                c.drawCircle(3.6f, 19.4f, 1.3f, P);
                 break;
             }
             case DEVICE_WATCH: {

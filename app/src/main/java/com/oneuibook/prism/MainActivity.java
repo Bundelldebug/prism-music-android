@@ -1582,6 +1582,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
         if (aod != null && aod.isOpen()) { aod.close(); return; }
+        if (OutputSheet.dismissAny(root)) return;
         if (GlassMenu.dismissAny(root)) return;
         if (WrappedStory.dismissAny(root)) return;
         if (np.getVisibility() == View.VISIBLE && playerP > 0.5f) { np.close(); return; }

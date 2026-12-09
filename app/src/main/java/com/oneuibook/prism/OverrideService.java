@@ -536,6 +536,31 @@ final class OverrideService {
         return inner;
     }
 
+    private static DerivedKey sharedKeyLocked() {
+        for (DerivedKey k : KEYS_BY_TAG.values()) if (k != null && "prism:shared".equals(k.rawKey)) return k;
+        return null;
+    }
+
+    /**
+     * Key for a message to another device: the tag that device uses when we hold it too, otherwise the
+     * passkey-only shared key every device with the same passkey has. Falling back to our own account key
+     * (a Spotify/YTM account the other device is not signed into) made the receiver drop the message.
+     */
+    private static DerivedKey pickKeyLocked(String acctTag, String host) {
+        DerivedKey dk = acctTag != null ? KEYS_BY_TAG.get(acctTag) : null;
+        if (dk == null && host != null) {
+            for (Peer p : PEERS.values()) {
+                if ((host.equals(p.host) || p.hosts.contains(host)) && p.acctTag != null && KEYS_BY_TAG.containsKey(p.acctTag)) {
+                    dk = KEYS_BY_TAG.get(p.acctTag);
+                    break;
+                }
+            }
+        }
+        if (dk == null) dk = sharedKeyLocked();
+        if (dk == null && !KEYS_BY_TAG.isEmpty()) dk = KEYS_BY_TAG.values().iterator().next();
+        return dk;
+    }
+
     private static boolean isSharedKeyTagLocked(String tag) {
         if (tag == null || tag.isEmpty()) return false;
         DerivedKey dk = KEYS_BY_TAG.get(tag);
@@ -662,7 +687,8 @@ final class OverrideService {
                 cleared = !PEERS.isEmpty();
                 PEERS.clear();
             } else {
-                String fallbackTag = primaryBleTagLocked();
+                DerivedKey fbShared = sharedKeyLocked();
+                String fallbackTag = fbShared != null ? fbShared.tag : primaryBleTagLocked();
                 for (Peer ep : PEERS.values()) {
                     if (ep.acctTag == null || !KEYS_BY_TAG.containsKey(ep.acctTag)) {
                         ep.acctTag = fallbackTag;
@@ -1777,19 +1803,7 @@ final class OverrideService {
         DerivedKey dk;
         synchronized (LOCK) {
             if (!enabled) throw new IllegalStateException("Override disabled");
-            dk = acctTag != null ? KEYS_BY_TAG.get(acctTag) : null;
-            if (dk == null && host != null) {
-                for (Peer p : PEERS.values()) {
-                    if ((host.equals(p.host) || p.hosts.contains(host)) && p.acctTag != null && KEYS_BY_TAG.containsKey(p.acctTag)) {
-                        dk = KEYS_BY_TAG.get(p.acctTag);
-                        break;
-                    }
-                }
-            }
-            if (dk == null && !KEYS_BY_TAG.isEmpty()) {
-                String pref = primaryBleTagLocked();
-                dk = pref.isEmpty() ? KEYS_BY_TAG.values().iterator().next() : KEYS_BY_TAG.get(pref);
-            }
+            dk = pickKeyLocked(acctTag, host);
             if (dk == null) throw new IllegalStateException("Key mismatch");
         }
         JSONObject body = new JSONObject(payload.toString());
@@ -1851,19 +1865,7 @@ final class OverrideService {
                 DerivedKey dk;
                 synchronized (LOCK) {
                     if (!enabled) throw new IllegalStateException("Override disabled");
-                    dk = acctTag != null ? KEYS_BY_TAG.get(acctTag) : null;
-                    if (dk == null && host != null) {
-                        for (Peer p : PEERS.values()) {
-                            if ((host.equals(p.host) || p.hosts.contains(host)) && p.acctTag != null && KEYS_BY_TAG.containsKey(p.acctTag)) {
-                                dk = KEYS_BY_TAG.get(p.acctTag);
-                                break;
-                            }
-                        }
-                    }
-                    if (dk == null && !KEYS_BY_TAG.isEmpty()) {
-                        String pref = primaryBleTagLocked();
-                        dk = pref.isEmpty() ? KEYS_BY_TAG.values().iterator().next() : KEYS_BY_TAG.get(pref);
-                    }
+                    dk = pickKeyLocked(acctTag, host);
                     if (dk == null) throw new IllegalStateException("Key mismatch");
                 }
                 JSONObject body = new JSONObject(payload.toString());
@@ -1903,10 +1905,14 @@ final class OverrideService {
                         if (tp > 0 && tp <= 65535) candidates.add(InetSocketAddress.createUnresolved(h, tp));
                     }
                 }
+                DerivedKey shared;
+                synchronized (LOCK) { shared = sharedKeyLocked(); }
+                boolean sharedTried = shared == null || shared == dk;
                 while (!candidates.isEmpty()) {
                     Link link = race(candidates);
                     if (link == null) break;
                     boolean delivered = false;
+                    boolean retryShared = false;
                     try (Socket s = link.socket) {
                         s.setSoTimeout(8000);
                         writeFrame(s.getOutputStream(), env);
@@ -1922,6 +1928,7 @@ final class OverrideService {
                             return;
                         }
                         lastErr = new IllegalStateException("Verify failed");
+                        retryShared = !sharedTried;
                         delivered = false; // something else listens there: try the remaining addresses
                     } catch (java.net.SocketTimeoutException slow) {
                         // the command may well have arrived: sending it again would only be rejected as a replay
@@ -1929,6 +1936,17 @@ final class OverrideService {
                         lastErr = slow;
                     } catch (Throwable connErr) {
                         lastErr = connErr;
+                        // the peer closed without answering: it most likely does not hold the key we used
+                        retryShared = delivered && !sharedTried;
+                    }
+                    if (retryShared) {
+                        sharedTried = true;
+                        dk = shared;
+                        body.put("nonce", hexNonce(12));
+                        body.put("ts", System.currentTimeMillis());
+                        env = encryptEnvelope(dk, body);
+                        candidates.add(0, InetSocketAddress.createUnresolved(link.host, link.socket.getPort()));
+                        continue;
                     }
                     final String bad = link.host;
                     candidates.removeIf(a -> a.getHostString().equals(bad));

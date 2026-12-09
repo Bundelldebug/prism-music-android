@@ -2919,6 +2919,23 @@ final class NowPlaying extends FrameLayout {
 
     /** Output-device chip opens Override peers + Spotify Connect sheet, growing out of the chip itself. */
     void deviceMenu(View v) {
+        // B1A2: one "audio output" sheet for every source (YouTube Music / TIDAL / on-device songs included)
+        if (main != null) { OutputSheet.show(main, this); return; }
+        deviceMenuLegacy(v);
+    }
+
+    void overrideTo(OverrideService.Peer pr, String useName, int pIcon) {
+        RectF fromR = new RectF(art);
+        Player.sendOverride(pr, main, () -> startOverrideSuckAnim(useName, pIcon, fromR, getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56)));
+    }
+
+    void spotifyTo(String devId, String showName, int dIcon) {
+        Player.clearOverrideRemote();
+        Player.transfer(devId);
+        if (!SpotifyWeb.deviceId.equals(devId)) startOverrideSuckAnim(showName, dIcon, new RectF(art), getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56));
+    }
+
+    private void deviceMenuLegacy(View v) {
         Context c = getContext();
         boolean ovOn = OverrideService.enabled(c);
         if (!ovOn && (Player.local() || Player.ytm() || Player.tidal())) { Player.toast(R.string.this_device); return; }
@@ -2999,6 +3016,7 @@ final class NowPlaying extends FrameLayout {
     void deviceMenuAt(RectF a) { deviceMenuAt(a, false); }
 
     void deviceMenuAt(RectF a, boolean darkStyle) {
+        if (main != null) { OutputSheet.show(main, this); return; }
         final boolean ovOn = OverrideService.enabled(getContext());
         if (ovOn) OverrideService.probe();
         final java.util.function.Consumer<JSONObject> showMenu = (o) -> {
@@ -4181,6 +4199,8 @@ final class NowPlaying extends FrameLayout {
         private boolean srcMode;
         private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final Paint pp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fadeP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float curDx, prevDx;
 
         LyricStrip(Context c) {
             super(c);
@@ -4210,10 +4230,15 @@ final class NowPlaying extends FrameLayout {
             curIdx = -2;
             cur = "";
             prev = "";
+            curDx = 0f;
+            prevDx = 0f;
             changedAt = 0;
             setContentDescription(getContext().getString(R.string.lyrics));
             invalidate();
         }
+
+        private boolean probing;
+        void setProbing(boolean on) { probing = on; invalidate(); }
 
         void setSourceMode(boolean on) {
             if (on == srcMode) return;
@@ -4228,11 +4253,51 @@ final class NowPlaying extends FrameLayout {
             setPanel(1);
         }
 
+        private long lyricPos(long pos) {
+            Player.Track t = Player.track;
+            return pos + (t == null ? 0L : Lyrics.syncOffsetMs(getContext(), t.id)) + 80;
+        }
+
+        /**
+         * B1A2: a line wider than the strip slides along as the song moves through it — still for the
+         * first part of the line, then glides to its end and rests there until the next line comes in.
+         */
+        private float scrollFor(float overflow) {
+            if (overflow <= 0f || res == null || !res.synced || curIdx < 0 || curIdx >= res.lines.size()) return 0f;
+            long t0 = res.lines.get(curIdx).time;
+            long t1 = curIdx + 1 < res.lines.size() ? res.lines.get(curIdx + 1).time : t0 + 6000L;
+            if (t1 - t0 < 600L) t1 = t0 + 600L;
+            float f = Ui.clamp((lyricPos(Player.position()) - t0) / (float) (t1 - t0), 0f, 1f);
+            float k = Ui.clamp((f - 0.14f) / 0.72f, 0f, 1f);
+            k = k * k * (3f - 2f * k);
+            return -overflow * k;
+        }
+
+        /** Draws one line, clipped to {@code avail}; a line that does not fit gets soft fading edges. */
+        private void drawLine(Canvas c, String s, float dx, float base, float avail, float h) {
+            float tw = tp.measureText(s);
+            if (tw <= avail + 0.5f) { c.drawText(s, 0, base, tp); return; }
+            float fade = Ui.dpf(18);
+            int sc = c.saveLayer(0, 0, avail, h, null);
+            c.clipRect(0, 0, avail, h);
+            c.drawText(s, dx, base, tp);
+            fadeP.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT));
+            if (dx < -0.5f) {
+                fadeP.setShader(new android.graphics.LinearGradient(0, 0, fade, 0, 0xFF000000, 0x00000000, android.graphics.Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, fade, h, fadeP);
+            }
+            if (tw + dx > avail + 0.5f) {
+                fadeP.setShader(new android.graphics.LinearGradient(avail - fade, 0, avail, 0, 0x00000000, 0xFF000000, android.graphics.Shader.TileMode.CLAMP));
+                c.drawRect(avail - fade, 0, avail, h, fadeP);
+            }
+            fadeP.setShader(null);
+            c.restoreToCount(sc);
+        }
+
         /** Index of the line at the playing position (synced lyrics), -1 before the first line. */
         private int lineAt(long pos) {
             if (res == null || !res.synced) return -1;
-            Player.Track t = Player.track;
-            long p = pos + (t == null ? 0L : Lyrics.syncOffsetMs(getContext(), t.id)) + 80;
+            long p = lyricPos(pos);
             int idx = -1;
             for (int i = 0; i < res.lines.size(); i++) { if (res.lines.get(i).time <= p) idx = i; else break; }
             return idx;
@@ -4243,7 +4308,15 @@ final class NowPlaying extends FrameLayout {
             if (!res.synced) return getContext().getString(R.string.lyrics_view);
             if (idx < 0) return res.lines.isEmpty() ? "" : "♪";
             String s = res.lines.get(idx).text;
-            return s == null || s.trim().isEmpty() ? "♪" : s.trim();
+            if (s == null || s.trim().isEmpty()) return "♪";
+            // B1A2: with translation on, the strip under the artist shows the translated line too
+            if (showTrans()) {
+                String tr = res.lines.get(idx).trans;
+                if ((tr == null || tr.trim().isEmpty()) && lyrics != null && lyrics.res == res && lyrics.exTrans != null
+                        && idx < lyrics.exTrans.length) tr = lyrics.exTrans[idx];
+                if (tr != null && !tr.trim().isEmpty()) return tr.trim();
+            }
+            return s.trim();
         }
 
         @Override protected void onDraw(Canvas c) {
@@ -4264,7 +4337,7 @@ final class NowPlaying extends FrameLayout {
                 int idx = lineAt(Player.position());
                 if (idx != curIdx) {
                     String next = textFor(idx);
-                    if (!next.equals(cur)) { prev = curIdx == -2 ? "" : cur; cur = next; changedAt = SystemClock.uptimeMillis(); }
+                    if (!next.equals(cur)) { prev = curIdx == -2 ? "" : cur; prevDx = curDx; cur = next; curDx = 0f; changedAt = SystemClock.uptimeMillis(); }
                     curIdx = idx;
                 }
                 float k = changedAt == 0 ? 1f : Ui.clamp((SystemClock.uptimeMillis() - changedAt) / 420f, 0f, 1f);
@@ -4279,11 +4352,19 @@ final class NowPlaying extends FrameLayout {
                 if (hasAny || loadingId == null) {
                     if (!prev.isEmpty() && k < 1f) {
                         tp.setColor(Ui.alpha(ink, 0.55f * (1f - e) * a1));
-                        c.drawText(ellipsize(prev, tp, avail), 0, base - rise * e, tp);
+                        drawLine(c, prev, prevDx, base - rise * e, avail, h);
                     }
                     if (!cur.isEmpty()) {
+                        float over = tp.measureText(cur) - avail;
+                        if (over > 0f && res != null && res.synced) {
+                            curDx = scrollFor(over);
+                            if (Player.playing) postInvalidateDelayed(33);
+                        } else if (over > 0f) {
+                            curDx = 0f;
+                        }
                         tp.setColor(Ui.alpha(ink, 0.55f * e * a1));
-                        c.drawText(ellipsize(cur, tp, avail), 0, base + rise * (1f - e), tp);
+                        if (over > 0f && !(res != null && res.synced)) c.drawText(ellipsize(cur, tp, avail), 0, base + rise * (1f - e), tp);
+                        else drawLine(c, cur, curDx, base + rise * (1f - e), avail, h);
                     }
                 } else {
                     // still looking: three soft dots
@@ -4313,8 +4394,10 @@ final class NowPlaying extends FrameLayout {
             if (srcK > 0.01f && res != null) {
                 String src = res.source == null || res.source.isEmpty() ? "?" : res.source;
                 String label = getContext().getString(R.string.lyrics_source_label, src);
-                if (Lyrics.pickedProvider(getContext(), Player.track == null ? null : Player.track.id) == null)
+                if (probing) label = getContext().getString(R.string.lyrics_source_searching);
+                else if (Lyrics.pickedProvider(getContext(), Player.track == null ? null : Player.track.id) == null)
                     label += " · " + getContext().getString(R.string.lyrics_source_auto);
+                if (probing) postInvalidateDelayed(120);
                 tp.setColor(Ui.alpha(ink, 0.78f * srcK));
                 Paint.FontMetrics fm = tp.getFontMetrics();
                 float base = cy - (fm.ascent + fm.descent) / 2f + Ui.dpf(8) * (1f - srcK);
@@ -4335,23 +4418,37 @@ final class NowPlaying extends FrameLayout {
         }
     }
 
-    /** Lyrics source picker: every lyrics source that is switched on, plus "automatic". */
+    /** Lyrics source picker: the switched-on sources that found this song, plus "automatic". */
     private void showSourcePicker() {
         final Player.Track t = Player.track;
         if (t == null || main == null) return;
-        Context c = getContext();
-        String picked = Lyrics.pickedProvider(c, t.id);
-        String cur = lyrics.res == null ? null : lyrics.res.source;
-        List<GlassMenu.Entry> es = new ArrayList<>();
-        es.add(new GlassMenu.Entry(c.getString(R.string.lyrics_source_auto), Icons.SPARKLE, picked == null, () -> pickSource(t, "auto")));
-        for (int i = 0; i < Lyrics.PROVIDER_IDS.length; i++) {
-            final String id = Lyrics.PROVIDER_IDS[i];
-            if (!Lyrics.isProviderEnabled(c, id)) continue;
-            String name = Lyrics.PROVIDER_NAMES[i];
-            boolean on = id.equals(picked) || (picked == null && cur != null && cur.startsWith(name));
-            es.add(new GlassMenu.Entry(name, Icons.LYRICS, on, () -> pickSource(t, id)));
+        final Context c = getContext();
+        // B1A2: only sources that really have this song can be picked — ask them all first (cached per song)
+        if (Lyrics.probed(t.id) == null) {
+            Player.toast(R.string.lyrics_source_searching);
+            strip.setProbing(true);
         }
-        GlassMenu.sheet(main, anchorOf(strip), c.getString(R.string.lyrics_source_pick), es, strip);
+        Lyrics.probe(c, t, found -> {
+            strip.setProbing(false);
+            Player.Track now = Player.track;
+            if (now == null || !java.util.Objects.equals(now.id, t.id) || main == null || !isOpen()) return;
+            String picked = Lyrics.pickedProvider(c, t.id);
+            String cur = lyrics.res == null ? null : lyrics.res.source;
+            List<GlassMenu.Entry> es = new ArrayList<>();
+            es.add(new GlassMenu.Entry(c.getString(R.string.lyrics_source_auto), Icons.SPARKLE, picked == null, () -> pickSource(t, "auto")));
+            for (int i = 0; i < Lyrics.PROVIDER_IDS.length; i++) {
+                final String id = Lyrics.PROVIDER_IDS[i];
+                Lyrics.Result r = found.get(id);
+                if (r == null) continue;
+                String name = Lyrics.PROVIDER_NAMES[i];
+                String kind = Lyrics.isWordSynced(r) ? c.getString(R.string.lyrics_kind_word)
+                        : (r.synced ? c.getString(R.string.lyrics_kind_line) : c.getString(R.string.lyrics_kind_plain));
+                boolean on = id.equals(picked) || (picked == null && cur != null && cur.startsWith(name));
+                es.add(new GlassMenu.Entry(name + "  ·  " + kind, Icons.LYRICS, on, () -> pickSource(t, id)));
+            }
+            if (es.size() == 1) Player.toast(R.string.lyrics_source_none_found);
+            GlassMenu.sheet(main, anchorOf(strip), c.getString(R.string.lyrics_source_pick), es, strip);
+        });
     }
 
     private void pickSource(Player.Track t, String id) {
@@ -4458,6 +4555,7 @@ final class NowPlaying extends FrameLayout {
             exTrans = tr == null ? null : tr.lines;
             exShowTrans = showTrans;
             laidW = -1;
+            if (strip != null) strip.reset();
             if (current >= 0 && SystemClock.uptimeMillis() > manualUntil) { ensureLayouts(); offset.to(targetOffset()); }
             invalidate();
         }

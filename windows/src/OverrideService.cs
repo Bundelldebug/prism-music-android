@@ -486,7 +486,8 @@ namespace PrismPC
                 }
                 else
                 {
-                    string fallbackTag = PrimaryKeyTagLocked();
+                    DerivedKey fbShared = SharedKeyLocked();
+                    string fallbackTag = fbShared != null ? fbShared.Tag : PrimaryKeyTagLocked();
                     foreach (KeyValuePair<string, PeerInfo> kv in Peers)
                     {
                         if (string.IsNullOrEmpty(kv.Value.MatchTag) || !KeysByTag.ContainsKey(kv.Value.MatchTag))
@@ -589,6 +590,12 @@ namespace PrismPC
             return !string.IsNullOrEmpty(tag) && KeysByTag.TryGetValue(tag, out dk) && dk.RawKey == "prism:shared";
         }
 
+        static DerivedKey SharedKeyLocked()
+        {
+            foreach (DerivedKey k in KeysByTag.Values) if (k != null && k.RawKey == "prism:shared") return k;
+            return null;
+        }
+
         static string PrimaryKeyTagLocked()
         {
             string fallback = "";
@@ -620,7 +627,7 @@ namespace PrismPC
                     long seen = Json.Long(o, "lastSeenMs");
                     if (string.IsNullOrEmpty(pid) || pid == deviceId || KeysByTag.Count == 0 || pPort <= 0 || seen < expiry)
                         continue;
-                    if (string.IsNullOrEmpty(tag) || !KeysByTag.ContainsKey(tag)) tag = PrimaryKeyTagLocked();
+                    if (string.IsNullOrEmpty(tag) || !KeysByTag.ContainsKey(tag)) { DerivedKey shk = SharedKeyLocked(); tag = shk != null ? shk.Tag : PrimaryKeyTagLocked(); }
                     if (Peers.ContainsKey(pid)) continue;
                     PeerInfo p = new PeerInfo
                     {
@@ -1758,6 +1765,7 @@ namespace PrismPC
         {
             public TcpClient Client;
             public string Host;
+            public int Port;
         }
 
         /// <summary>Connects to every candidate address at once (the first gets a head start) and keeps the first answer.</summary>
@@ -1791,7 +1799,7 @@ namespace PrismPC
                                 {
                                     if (!closed && winner == null)
                                     {
-                                        winner = new Link { Client = cl, Host = at.Key };
+                                        winner = new Link { Client = cl, Host = at.Key, Port = at.Value };
                                         cl = null;
                                         signal.Set();
                                     }
@@ -1832,15 +1840,16 @@ namespace PrismPC
                             break;
                     }
                 }
-                if (dk == null && KeysByTag.Count > 0)
-                {
-                    string pref = PrimaryKeyTagLocked();
-                    if (!string.IsNullOrEmpty(pref)) KeysByTag.TryGetValue(pref, out dk);
-                    if (dk == null) foreach (DerivedKey any in KeysByTag.Values) { dk = any; break; }
-                }
+                // not our own account key: the other device may not be signed into that account,
+                // and the passkey-only shared key is the one every device with the same passkey holds
+                if (dk == null) dk = SharedKeyLocked();
+                if (dk == null) foreach (DerivedKey any in KeysByTag.Values) { dk = any; break; }
                 if (dk == null)
                     throw new ApiException("계정 인증 키가 일치하지 않아요");
             }
+            DerivedKey sharedDk;
+            lock (Sync) { sharedDk = SharedKeyLocked(); }
+            bool sharedTried = sharedDk == null || sharedDk == dk;
 
             Dictionary<string, object> body = payload != null ? new Dictionary<string, object>(payload) : new Dictionary<string, object>();
             body["v"] = 1;
@@ -1876,6 +1885,7 @@ namespace PrismPC
                 Link link = Race(candidates);
                 if (link == null) break;
                 bool delivered = false;
+                bool retryShared = false;
                 try
                 {
                     using (link.Client)
@@ -1890,6 +1900,8 @@ namespace PrismPC
                         Dictionary<string, object> dec = string.IsNullOrEmpty(rawResp) ? null : DecryptEnvelope(rawResp, out rdk);
                         if (dec != null) { dec["_resolvedHost"] = link.Host; RememberHost(link.Host); return dec; }
                         lastErr = new ApiException("응답 서명 검증 실패");
+                        // an empty reply means the peer dropped it: most likely it lacks the key we used
+                        retryShared = !sharedTried;
                     }
                 }
                 catch (IOException ex)
@@ -1899,8 +1911,19 @@ namespace PrismPC
                     if (delivered && se != null && se.SocketErrorCode == SocketError.TimedOut)
                         throw new ApiException("대상 기기의 응답이 늦어요");
                     lastErr = ex;
+                    retryShared = delivered && !sharedTried;
                 }
                 catch (Exception ex) { lastErr = ex; }
+                if (retryShared)
+                {
+                    sharedTried = true;
+                    dk = sharedDk;
+                    body["nonce"] = NewHexNonce(12);
+                    body["ts"] = NowMs();
+                    env = EncryptEnvelope(dk, body);
+                    candidates.Insert(0, new KeyValuePair<string, int>(link.Host, link.Port));
+                    continue;
+                }
                 string bad = link.Host;
                 candidates.RemoveAll(delegate(KeyValuePair<string, int> c) { return c.Key == bad; });
             }

@@ -738,4 +738,22 @@
     <string name="ytm_login_needed">Sign in to YouTube Music first</string>
     <string name="lyrics_keep">Save lyrics for instant loading</string>
     <string name="lyrics_keep_note">Lyrics found once are kept on this device, so they show up right away next time without loading. Clearing the lyrics cache deletes them.</string>
+    <string name="lyrics_source_searching">Checking which sources have this song…</string>
+    <string name="lyrics_source_none_found">No source has lyrics for this song</string>
+    <string name="lyrics_kind_word">word sync</string>
+    <string name="lyrics_kind_line">synced</string>
+    <string name="lyrics_kind_plain">plain</string>
+    <string name="output_title">Audio output</string>
+    <string name="output_here">Play here</string>
+    <string name="output_connected">Connected</string>
+    <string name="output_cast">Cast</string>
+    <string name="output_cast_sub">Chromecast and Google Cast speakers</string>
+    <string name="output_pipeline">Audio pipeline</string>
+    <string name="output_remote_pipeline">Playing on another device</string>
+    <string name="output_other_devices">Other devices</string>
+    <string name="output_switched">Output changed</string>
+    <string name="output_bluetooth">Bluetooth audio</string>
+    <string name="output_usb">USB audio</string>
+    <string name="output_wired">Wired headphones</string>
+    <string name="output_other">Audio output</string>
 </resources>

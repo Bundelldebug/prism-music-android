@@ -450,6 +450,7 @@ final class LocalMusic {
             try { Eq.attach(app, mp.getAudioSessionId()); } catch (Throwable ignored) {}
             try { NpuAudio.attachLocalSession(app, mp.getAudioSessionId()); } catch (Throwable ignored) {}
             applyChannelBalance();
+            OutputSheet.applyRoute(mp);
         }
         mp.setWakeMode(app, android.os.PowerManager.PARTIAL_WAKE_LOCK);
         mp.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)

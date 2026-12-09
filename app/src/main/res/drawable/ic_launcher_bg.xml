@@ -3,13 +3,13 @@
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Squircle style: single vivid gradient, no texture -->
+    <!-- Squircle style: soft white gradient (9.5 B1A2), dark prism on top -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient android:type="linear" android:startX="20" android:startY="8" android:endX="88" android:endY="100">
-                <item android:offset="0" android:color="#FFFF5D55" />
-                <item android:offset="0.55" android:color="#FFEE2D52" />
-                <item android:offset="1" android:color="#FFC9227A" />
+                <item android:offset="0" android:color="#FFFFFFFF" />
+                <item android:offset="0.55" android:color="#FFF7F7F9" />
+                <item android:offset="1" android:color="#FFE9E9EE" />
             </gradient>
         </aapt:attr>
     </path>

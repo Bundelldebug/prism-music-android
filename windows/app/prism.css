@@ -2433,6 +2433,12 @@ body.win-hidden * { animation-play-state: paused !important; }
 .np-lyr-strip .np-lyr-src { font-size: 12.5px; color: rgba(255, 255, 255, 0.62); }
 .np-lyr-strip .is-in { animation: npStripIn 0.42s var(--ease-emp) both; }
 .np-lyr-strip.is-loading { opacity: 0.5; }
+/* B1A2: a long line slides with the song instead of being cut off */
+.np-lyr-strip .np-lyr-line { white-space: nowrap; text-overflow: clip; }
+.np-lyr-strip .np-lyr-inner { display: inline-block; white-space: nowrap; will-change: transform; transition: transform 0.12s linear; }
+.np-lyr-strip .np-lyr-line.is-over { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }
+.np-lyr-strip .np-lyr-line.is-over.is-mid { -webkit-mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); }
+.np-lyr-strip .np-lyr-line.is-over.is-end { -webkit-mask-image: linear-gradient(90deg, transparent, #000 22px); mask-image: linear-gradient(90deg, transparent, #000 22px); }
 @keyframes npStripIn { from { opacity: 0; transform: translateY(10px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
 
 /* romanization / translation disc buttons + clickable source badge */
