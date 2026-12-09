@@ -4,9 +4,9 @@
 
 # 프리즘 (Prism)
 
-**Spotify · YouTube Music · 내 기기 음악을 하나로 잇고 기기 간 오버라이드 연동까지 지원하는 Android · Windows 통합 리퀴드 글래스 음악 플레이어**
+**Spotify · YouTube Music · TIDAL · 내 기기 음악을 하나로 잇고 Wi-Fi·Tailscale·블루투스 기기 간 오버라이드까지 지원하는 Android · Windows 통합 리퀴드 글래스 음악 플레이어**
 
-Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / 셰이더 리퀴드 글래스 · 암호화 LAN 오버라이드
+Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / 셰이더 리퀴드 글래스 · 암호화 LAN / 블루투스 오버라이드
 
 [![최신 버전](https://img.shields.io/github/v/release/Bundelldebug/prism-music-android?label=%EC%B5%9C%EC%8B%A0%20%EB%B2%84%EC%A0%84)](https://github.com/Bundelldebug/prism-music-android/releases/latest)
 [![다운로드 수](https://img.shields.io/github/downloads/Bundelldebug/prism-music-android/total?label=%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C)](https://github.com/Bundelldebug/prism-music-android/releases)
@@ -44,13 +44,29 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / 셰이�
 
 </div>
 
-> 위 Android 다섯 화면은 실기기 촬영 화면이며, `9.5 A1A4`–`9.5 A1B2` 신규 기능·최적화는 Android Robolectric(`PrismUiTest`, 25개 테스트)과 Windows PC `Prism.exe` (`9.5 A1A9`–`9.5 A1B2`) DevTools E2E로 검증했습니다. 실기기 프레임 체감·두 실기기 간 물리 네트워크/BLE 오버라이드 전송·백그라운드 프로세스 부활·실계정 스트리밍 출력은 실기기 환경에서 직접 확인하지 못했습니다.
+> 위 Android 다섯 화면은 실기기 촬영 화면이며, `9.5 A1A4`–`9.5 B1A5` 신규 기능·최적화는 Android Robolectric(`PrismUiTest`, 40개 테스트)·Android 에뮬레이터(백그라운드 동결/네트워크 차단, 대기 서비스, 상시 BLE 광고와 유휴 시 중지)와 Windows PC `Prism.exe` (`9.5 A1A9`–`9.5 A1B2`) DevTools E2E로 검증했습니다. 실기기 프레임 체감·두 실기기 간 물리 네트워크/BLE 오버라이드 전송·백그라운드 프로세스 부활·실계정 스트리밍 출력은 실기기 환경에서 직접 확인하지 못했습니다.
 
 ## 차례
 
-[9.5 A1B2 주요 변경 사항](#95-a1b2-주요-변경-사항) · [주요 기능](#주요-기능) · [홈 화면 위젯](#홈-화면-위젯-android) · [설치](#설치) · [음악 서비스 연결](#음악-서비스-연결) · [개인정보와 보안](#개인정보와-보안) · [빌드](#빌드)
+[9.5 B1A5 주요 변경 사항](#95-b1a5-주요-변경-사항) · [주요 기능](#주요-기능) · [홈 화면 위젯](#홈-화면-위젯-android) · [설치](#설치) · [음악 서비스 연결](#음악-서비스-연결) · [개인정보와 보안](#개인정보와-보안) · [빌드](#빌드)
 
-## 9.5 A1B2 주요 변경 사항
+## 9.5 B1A5 주요 변경 사항
+
+`9.5 B1A1`–`9.5 B1A5` 내용입니다 (Android와 Windows PC는 같은 버전으로 함께 배포).
+
+- **오버라이드가 기기를 제대로 찾도록 (Android · PC)**:
+  - **백그라운드 폰이 다시 응답 (B1A3)**: Android 15부터 백그라운드 앱은 얼고 네트워크가 막혀서, 주머니 속 폰이 끌어오기에 응답하지 못했습니다(PC에서 "연결이 강제로 끊김"). 오버라이드가 켜져 있으면 조용히 접힌 대기 알림 하나로 수신을 유지하고, 부팅 후에도 다시 켜지며, 배터리 최적화 제외를 한 번 물어봅니다.
+  - **PC·Tailscale 없이 폰끼리 찾기 (B1A4)**: 공유기가 Wi-Fi 기기 사이 신호를 막으면 폰끼리 서로를 못 봤습니다. 이제 같은 Wi-Fi 대역을 직접 찾아보고, 기기끼리 아는 주소(사설망·Tailscale만)를 암호화된 인사 안에서 나눠 가집니다.
+  - **와이파이가 달라도 블루투스로 (B1A5, Android)**: 근처 폰·태블릿은 다른 Wi-Fi·모바일 데이터·Tailscale 없음이어도 목록에 뜨고 Spotify·YouTube Music·TIDAL을 이어받습니다. 그동안 블루투스가 실제로 동작하지 않던 원인(12초 뒤 광고 꺼짐, 블루투스로 찾은 기기를 목록에 추가하지 않음, GATT 전송 순서 버그, 응답 유실, 계정이 다르면 못 알아봄 — 이제 보안 키 태그로 광고)을 고쳤습니다.
+  - **배터리 (B1A5)**: 하드웨어 깨우기 필터가 진짜 깨우기 요청에만 반응합니다(근처 프리즘 광고마다 깨어나던 문제 해결). 두 기기가 서로를 계속 깨우던 문제를 없앴고, 화면이 꺼져 있고 재생 중이 아니면 광고를 멈추며, 블루투스 스캔은 화면이 켜져 있을 때만 합니다.
+  - **이 기기 이름·아이콘 설정 (B1A3)**: **설정 → 오버라이드**에서 다른 기기에 보일 이름과 아이콘(휴대폰·폴더블·태블릿·PC·워치)을 정할 수 있습니다. 이름이 다 안 들어가면 출력 칩은 원형 아이콘만 보입니다.
+  - 상대 계정 태그가 없을 때 공용 키로 보내는 폴백 (B1A2).
+- **출력 기기 시트 (B1A2, Android)**: 휴대폰 스피커·블루투스·USB·유선, 다른 프리즘 기기, Spotify Connect, 캐스트, 음량, 오디오 파이프라인을 한 시트에서.
+- **가사 (B1A1–B1A2)**: 소스 8종 추가(lrc.red·BiniLyrics·BetterLyrics/Portato·LyricsPlus·Unison·YouTube Music·Genius, 단어 싱크 병렬 경주), 로마자/번역 버튼, 제목 아래 곡 진행을 따라가는 한 줄 가사, 실제로 찾은 출처만 보여 주는 출처 선택, 가사 저장(즉시 표시), 가사 몰입(컨트롤이 내려감).
+- **YouTube Music 광고 차단 (B1A5, Android · PC)**: 곡 정보 응답에서 광고 일정(`adPlacements`·`playerAds`·`adSlots`)을 빼서 광고가 예약되지 않게 했습니다. 기존 음소거·건너뛰기·16배속은 보조로 유지. **설정 → YouTube Music**에서 켜고 끕니다.
+- **그 외 (B1A1–B1A3)**: 카드형 더 보기 메뉴(좋아요/싫어요·라디오·다음에 재생·다운로드·수면 타이머·노래 정보), 공유 가능한 리캡 스토리, YouTube Music 구독 버튼, 당겨서 새로고침, 커버 로딩 스피너, 새 흰색/검은색 앱 아이콘, TIDAL 아티스트 상세 수정(PR #14), 나무위키 가사 가져오기(PR #13), 폴더블 펼침 화면 쏠림 수정.
+
+## 이전 9.5 A1B2 주요 변경 사항
 
 - **안드로이드 앱 종료·백그라운드 상태 오버라이드 송·수신 개선 (Android)**:
   - `MainActivity.onDestroy()`에서 오버라이드가 켜져 있을 때도 리스너를 종료하던 문제를 수정하고, 헤드리스 부팅·웨이크 진입점(`PrismApp`, `PrismWakeReceiver`) 및 `SpotifyWeb.whenReady()` 콜드 스타트 재생 대기를 적용해 상시 알림 없이 백그라운드·종료 상태 오버라이드 송수신을 지원합니다.
@@ -132,7 +148,8 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / 셰이�
   - **내 기기 음악**: FLAC/WAV/MP3 고해상도 재생, 멀티 디스크 앨범 묶기, 폴더 스캔 및 직접 앨범 커버 지정.
 - **혼합 공용 플레이리스트**: Spotify, YouTube Music, 로컬 음악을 하나의 플레이리스트에 섞어 출처 아이콘과 함께 연속 재생합니다.
 - **2가지 UI 스타일**: **A 스타일**(리퀴드 글래스 굴절·블러)과 **G 스타일**(반투명 둥근 알약), 소스별 강조 색상, 연속 투명도 슬라이더를 제공합니다(Android는 OLED AOD 추가 지원).
-- **멀티 가사 & 번역**: LRCLIB · NetEase(단어 단위 YRC/번역) · QQ · Kugou · SimpMusic · Musixmatch · 나무위키(가사 문단 추출) · lyrics.ovh와 선택적 기계 번역(기기 내 번역/DeepL/Google/Papago)을 지원합니다.
+- **멀티 가사 & 번역**: LRCLIB · NetEase(단어 단위 YRC/번역) · QQ · Kugou · SimpMusic · lrc.red · BiniLyrics · BetterLyrics · LyricsPlus · Unison · YouTube Music · Genius · Musixmatch · 나무위키(가사 문단 추출) · lyrics.ovh, 실제로 찾은 출처만 보여 주는 출처 선택, 로마자 표기, 선택적 기계 번역(기기 내 번역/DeepL/Google/Papago)을 지원합니다.
+- **오버라이드(기기 간 이어듣기)**: 같은 보안 키를 쓰는 안드로이드 폰·폴더블·태블릿·Windows PC 사이에서 재생을 넘기고 끌어옵니다. 같은 Wi-Fi(대역 직접 탐색)·Tailscale, 근처 안드로이드 기기끼리는 네트워크가 달라도 블루투스로 연결됩니다. 기기 이름·아이콘은 직접 정할 수 있습니다. 로컬 음악은 같은 네트워크나 Tailscale이 필요하고, PC의 블루투스는 이미 아는 기기를 깨우고 보내는 것만 합니다.
 - **Hi-Res & 비트퍼펙트 어시스트**: 출력 기기별 코덱·샘플레이트 표시, 10밴드 EQ, 12밴드 보이싱·하모닉·밸런스 기반 **비트퍼펙트 어시스트**, Android 14+ USB DAC 비트퍼펙트를 지원합니다.
 
 ## 홈 화면 위젯 (Android)
@@ -188,7 +205,7 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / 셰이�
 
 - **원격 수집 서버 없음**: 재생 기록, 공용 플레이리스트, EQ/DSP 설정은 사용자 기기 내부에만 저장되며, 오버라이드는 사용자가 켠 경우에만 동일 로컬 네트워크(LAN) 내에서만 동작합니다.
 - **암호화 자격 증명 보관**: Android는 Keystore AES-256-GCM(`SecureVault`), Windows PC는 사용자 단위 DPAPI(`DataProtectionScope.CurrentUser`)로 토큰과 쿠키를 보호합니다.
-- **오버라이드 전송 암호화**: 계정 식별자로 암호화 키(`AES-256-CBC`), 무결성 키(`HMAC-SHA256`), 해시 태그(`SHA-256`)를 분리 파생해 UDP 탐색 패킷에 원문 계정 정보가 노출되지 않으며, 45초 시간 창 및 일회용 논스로 재전송 공격을 차단합니다.
+- **오버라이드 전송 암호화 (LAN / Tailscale / 블루투스)**: TCP와 BLE GATT 모두 같은 암호화 봉투를 쓰고, 블루투스 광고에는 익명 태그와 4바이트 기기 해시만 담깁니다. 같은 대역 탐색은 TCP 연결만 열어 보고, 인사 자체는 보안 키로 암호화됩니다. 계정 식별자로 암호화 키(`AES-256-CBC`), 무결성 키(`HMAC-SHA256`), 해시 태그(`SHA-256`)를 분리 파생해 UDP 탐색 패킷에 원문 계정 정보가 노출되지 않으며, 45초 시간 창 및 일회용 논스로 재전송 공격을 차단합니다.
 
 ## 빌드
 
@@ -200,7 +217,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 powershell -ExecutionPolicy Bypass -File tests\ui\run.ps1
 ```
 
-빌드 후 `dist/PrismMusic_Android.apk`가 생성되며, 23개 Robolectric 테스트가 실행됩니다.
+빌드 후 `dist/PrismMusic_Android.apk`가 생성되며, 40개 Robolectric 테스트가 실행됩니다.
 
 ### Windows PC
 Windows 기본 .NET Framework 4.8(`csc.exe`) 및 PowerShell 5.1 이상이 필요합니다.

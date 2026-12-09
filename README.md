@@ -4,9 +4,9 @@
 
 # Prism
 
-**A Liquid Glass music player for Android & Windows PC — unifying Spotify, YouTube Music, and local audio with cross-device Override handoff, mixed playlists, synced lyrics, Bit-Perfect DSP, and hardware-matched device icons**
+**A Liquid Glass music player for Android & Windows PC — unifying Spotify, YouTube Music, TIDAL, and local audio with cross-device Override handoff (Wi-Fi, Tailscale, or Bluetooth), mixed playlists, synced lyrics, Bit-Perfect DSP, and hardware-matched device icons**
 
-Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / Shader Liquid Glass · Encrypted LAN Override
+Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / Shader Liquid Glass · Encrypted LAN / Bluetooth Override
 
 [![Latest release](https://img.shields.io/github/v/release/Bundelldebug/prism-music-android?label=latest)](https://github.com/Bundelldebug/prism-music-android/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Bundelldebug/prism-music-android/total)](https://github.com/Bundelldebug/prism-music-android/releases)
@@ -44,13 +44,29 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / Shader 
 
 </div>
 
-> The five top Android screens are real-device captures; Android `9.5 A1A4`–`9.5 A1B2` logic and views are verified via Robolectric (`PrismUiTest`, 25 tests), and the Windows PC captures (`pc-*.png`) are captured from `Prism.exe` (`9.5 A1A9`–`9.5 A1B2`) via Chromium DevTools Protocol with sample/loopback fixtures. Two-device physical LAN/VPN/Tailscale Override playback, cold background/BLE auto-wake on a physical phone, live hardware audio output, live signed-in Spotify/YouTube Music streaming, and physical-device frame smoothness were verified structurally/via Robolectric and loopback rather than on physical Android hardware.
+> The five top Android screens are real-device captures; Android `9.5 A1A4`–`9.5 B1A5` logic and views are verified via Robolectric (`PrismUiTest`, 40 tests) and an Android emulator (background freeze/network block, foreground listener, always-on BLE advertising and idle stop), and the Windows PC captures (`pc-*.png`) are captured from `Prism.exe` (`9.5 A1A9`–`9.5 A1B2`) via Chromium DevTools Protocol with sample/loopback fixtures. Two-device physical LAN/VPN/Tailscale Override playback, cold background/BLE auto-wake on a physical phone, live hardware audio output, live signed-in Spotify/YouTube Music streaming, and physical-device frame smoothness were verified structurally/via Robolectric and loopback rather than on physical Android hardware.
 
 ## Contents
 
-[What's New in 9.5 A1B2](#whats-new-in-95-a1b2) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
+[What's New in 9.5 B1A5](#whats-new-in-95-b1a5) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
 
-## What's New in 9.5 A1B2
+## What's New in 9.5 B1A5
+
+Covers `9.5 B1A1`–`9.5 B1A5` (Android and Windows PC are released together under the same version).
+
+- **Override that actually finds your devices (Android · PC)**:
+  - **Background phones answer again (B1A3)**: Android 15+ freezes a backgrounded app and blocks its network, so a phone in your pocket could not answer a pull ("connection forcibly closed" on PC). While Override is on, a silent, minimized listener notification keeps Prism reachable, it starts again after reboot, and Prism asks once to be excluded from battery optimization.
+  - **Phones find each other without a PC or Tailscale (B1A4)**: many routers drop broadcasts between Wi-Fi clients, so phones never saw each other. Prism now checks its own Wi-Fi subnet directly, and devices pass the addresses they know (LAN / Tailscale only) to each other inside the encrypted hello.
+  - **Bluetooth Override on any network (B1A5, Android)**: nearby phones/tablets now appear and hand off Spotify, YouTube Music and TIDAL even on different Wi-Fi, mobile data or without Tailscale. Fixed why Bluetooth never worked before: advertising stopped after 12 s, Bluetooth-found devices were never added to the list, a GATT write-ordering bug, unpaced replies, and different accounts not matching (the shared passkey tag is advertised now).
+  - **Battery (B1A5)**: the chip-level wake filter now reacts only to real wake requests (it used to wake on every nearby Prism advertisement), two devices no longer wake each other in a loop, advertising stops when the screen is off and nothing is playing, and Bluetooth scans run only while the screen is on.
+  - **Your own device name and icon (B1A3)**: set the name and icon (phone, foldable, tablet, PC, watch) other devices see under **Settings → Override**. The output chip turns into a round icon when the name does not fit.
+  - Shared passkey key fallback when a peer has no matching account tag (B1A2).
+- **Output sheet (B1A2, Android)**: switch between phone speaker, Bluetooth, USB and wired outputs, other Prism devices, Spotify Connect and Cast, with volume and the audio pipeline in one sheet.
+- **Lyrics (B1A1–B1A2)**: 8 more sources (lrc.red, BiniLyrics, BetterLyrics/Portato, LyricsPlus, Unison, YouTube Music, Genius) raced in parallel for word sync, romanization/translation button, a one-line lyric strip under the title that follows the song, a source picker that lists only sources that actually found lyrics, saved lyrics for instant display, and lyrics immersion (controls slide away).
+- **YouTube Music ad blocking (B1A5, Android · PC)**: the ad schedule (`adPlacements` / `playerAds` / `adSlots`) is removed from player responses so ads are never queued; the earlier mute/skip/16x handling stays as a fallback. Toggle under **Settings → YouTube Music**.
+- **More (B1A1–B1A3)**: rich card "More" menu (like/dislike, radio, play next, download, sleep timer, song info), Recap stories with a shareable poster, YouTube Music subscribe button, pull-to-refresh, loading spinner on the cover, new white/dark app icon, TIDAL artist details fix (PR #14), Namuwiki lyrics import (PR #13), foldable unfold layout fix.
+
+## Previously in 9.5 A1B2
 
 - **Zero-Notification Cold/Background Android Override Wake & Playback (Android)**:
   - Fixed `MainActivity.onDestroy()` tearing down `OverrideService` whenever `Override` remained enabled on app close, added headless `PrismApp` bootstrap and `PrismWakeReceiver`, and waited for `SpotifyWeb.whenReady()` before firing cold background Spotify playback — keeping closed/background Override ready without persistent idle notifications.
@@ -133,7 +149,8 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / Shader 
   - **On-Device Audio**: High-res FLAC/WAV/MP3 playback, multi-disc grouping, custom cover art, folder monitoring, and shared unified queues.
 - **Unified Mixed Playlists**: Mix Spotify, YouTube Music, and local audio in a single playlist with source badges and automatic engine switching.
 - **A Style & G Style**: Liquid Glass (`A Style`, AGSL on Android / shader engine on PC) and translucent rounded surfaces (`G Style`), per-source accent themes, customizable glass translucency, and collapsible desktop sidebar.
-- **Synced Lyrics & Translation**: LRCLIB, NetEase (word-synced YRC + translations), QQ, Kugou, SimpMusic, Musixmatch (user API key), Namuwiki lyrics-section extraction, and lyrics.ovh with configurable provider priority and opt-in translation (`On-Device`, DeepL, Google Cloud Translation, Papago).
+- **Synced Lyrics & Translation**: LRCLIB, NetEase (word-synced YRC + translations), QQ, Kugou, SimpMusic, lrc.red, BiniLyrics, BetterLyrics, LyricsPlus, Unison, YouTube Music, Genius, Musixmatch (user API key), Namuwiki lyrics-section extraction, and lyrics.ovh with configurable provider priority, a found-only source picker, romanization, and opt-in translation (`On-Device`, DeepL, Google Cloud Translation, Papago).
+- **Override (cross-device handoff)**: Hand playback between Android phones, foldables, tablets and Windows PCs that share the same passkey — over the same Wi-Fi (direct subnet check), Tailscale, or Bluetooth for nearby Android devices on any network. Custom device name and icon. Local music needs the same network or Tailscale; on the PC, Bluetooth only wakes/sends to devices it already knows.
 - **Audio Engine & Bit-Perfect DSP**: Hi-Res codec/sample-rate readout, 10-band EQ, 12-band voicing/harmonic/balance DSP (**Bit-Perfect Assist**), Android 14+ USB DAC bit-perfect output, and hardware-matched icons.
 
 ## Home-screen Widget (Android)
@@ -192,7 +209,7 @@ Displays current track artwork, platform badge, progress scrubber, 5-button tran
 - **Encrypted Credential Storage**:
   - **Android**: Android Keystore AES-256-GCM (`SecureVault`) + strict HTTPS `network_security_config`.
   - **Windows PC**: Windows DPAPI (`DataProtectionScope.CurrentUser`) for Spotify tokens and YouTube Music cookies; JS UI cannot read raw Google session cookies.
-- **LAN Override Transport**: Account keys derive distinct encryption (`AES-256-CBC`), authentication (`HMAC-SHA256`), and anonymized discovery tags (`SHA-256` prefix) so raw account IDs are never transmitted over UDP multicast, and every TCP command validates HMAC, ±45s clock window, and single-use nonces.
+- **Override Transport (LAN / Tailscale / Bluetooth)**: The same encrypted envelope is used over TCP and BLE GATT; Bluetooth advertisements carry only an anonymized tag and a 4-byte device hash, and subnet checks only open a TCP connection — the hello itself stays encrypted with your passkey. Account keys derive distinct encryption (`AES-256-CBC`), authentication (`HMAC-SHA256`), and anonymized discovery tags (`SHA-256` prefix) so raw account IDs are never transmitted over UDP multicast, and every TCP command validates HMAC, ±45s clock window, and single-use nonces.
 
 ## Build
 
@@ -204,7 +221,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 powershell -ExecutionPolicy Bypass -File tests\ui\run.ps1
 ```
 
-Outputs `dist/PrismMusic_Android.apk` and executes 23 Robolectric UI/unit checks.
+Outputs `dist/PrismMusic_Android.apk` and executes 40 Robolectric UI/unit checks.
 
 ### Windows PC
 Requires Windows .NET Framework 4.8 (`csc.exe` bundled with Windows) and PowerShell 5.1+:
