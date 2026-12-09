@@ -1477,6 +1477,34 @@ function __post(o){ try{ o.nonce=window.__pNonce; window.chrome.webview.postMess
 window.__pTarget = ''; window.__pGen = 0; window.__pWant = false; window.__pSeek = 0; window.__pVid = '';
 window.__pSawTarget = false; window.__pSwitchUntil = 0; window.__pSyncAt = 0; window.__pNudgeLeft = 0;
 window.__pAdBlock = __PRISM_YTM_ADBLOCK__; window.__pVol = 1.0; window.__pEndedGen = -1; window.__pErrGen = -1;
+(function(){
+ if(window.__prismPrune)return; window.__prismPrune=1;
+ var K=['adPlacements','playerAds','adSlots','adBreakHeartbeatParams'];
+ function on(){return !!(window.__pAdBlock||window.__prismAdBlock);}
+ function prune(o){
+  if(!o||typeof o!=='object')return o;
+  for(var i=0;i<K.length;i++){if(K[i] in o){try{delete o[K[i]];}catch(e){}}}
+  if(o.playerResponse)prune(o.playerResponse);
+  return o;
+ }
+ window.__prismPruneAds=prune;
+ var of=window.fetch;
+ if(of){window.fetch=function(input,init){
+  var url='';try{url=(input&&input.url)||String(input||'');}catch(e){}
+  var pr=of.apply(this,arguments);
+  if(url.indexOf('/youtubei/v1/player')<0)return pr;
+  return pr.then(function(r){
+   if(!on()||!r||!r.ok)return r;
+   return r.clone().text().then(function(t){
+    try{var j=JSON.parse(t);var had=false;for(var i=0;i<K.length;i++)if(K[i] in j)had=true;
+     if(!had)return r;prune(j);
+     return new Response(JSON.stringify(j),{status:r.status,statusText:r.statusText,headers:r.headers});
+    }catch(e){return r;}
+   },function(){return r;});
+  });
+ };}
+ var ip;try{Object.defineProperty(window,'ytInitialPlayerResponse',{configurable:true,get:function(){return ip;},set:function(v){ip=on()?prune(v):v;}});}catch(e){}
+})();
 window.__pNavAt = 0; window.__pQualGen = -1; window.__pBootAt = Date.now(); window.__pFbGen = -1;
 function getP(){ return document.getElementById('movie_player') || document.querySelector('.html5-video-player'); }
 function getV(){ return document.querySelector('video.html5-main-video') || document.querySelector('video'); }

@@ -1079,6 +1079,7 @@ final class OverrideService {
                 }
             };
             android.content.IntentFilter f = new android.content.IntentFilter(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_SCREEN_OFF);
             if (Build.VERSION.SDK_INT >= 33) c.getApplicationContext().registerReceiver(screenOnRx, f, Context.RECEIVER_NOT_EXPORTED);
             else c.getApplicationContext().registerReceiver(screenOnRx, f);
         } catch (Throwable ignored) {}
@@ -1098,6 +1099,9 @@ final class OverrideService {
             if (pm != null) screenOn = pm.isInteractive();
         } catch (Throwable ignored) {}
         holdMulticast(screenOn);
+        // B1A5: screen off and nothing playing = idle: no advertising (a peer's wake burst brings it back, see onBleWake)
+        boolean idle = !screenOn && !activePlaying && System.currentTimeMillis() > wokeUntilMs;
+        if (c != null) BleOverride.setIdle(c, idle);
         // Screen off and nothing playing: TCP server + BLE passive wake stay listening with zero periodic wakeups.
         if (!foreground && !screenOn && !activePlaying) return;
         long now = android.os.SystemClock.elapsedRealtime();
@@ -1107,7 +1111,9 @@ final class OverrideService {
         sendBeacon();
         if (foreground && screenOn || System.currentTimeMillis() - lastDirectProbeMs >= PROBE_HIDDEN_MS) probeDirectHostsAsync();
         if (screenOn) maybeSweepLan(foreground);
-        long bleEvery = foreground && screenOn ? 20_000L : (screenOn || activePlaying ? 90_000L : 0L);
+        // scanning costs more than advertising: only while the screen is on (a playing phone in a pocket is the one
+        // being pulled, it only needs to be visible)
+        long bleEvery = foreground && screenOn ? 20_000L : (screenOn ? 120_000L : 0L);
         if (bleEvery > 0 && System.currentTimeMillis() - lastBleScanMs >= bleEvery && c != null) {
             scanBleForPeers(c);
             String tag;
@@ -1124,6 +1130,29 @@ final class OverrideService {
                 else if (!on && multicastLock.isHeld()) multicastLock.release();
             }
         } catch (Throwable ignored) {}
+    }
+
+    private static long lastWakeBurstMs = 0L;
+    private static volatile long wokeUntilMs = 0L, lastBleWakeMs = 0L;
+
+    /**
+     * A nearby Prism asked us to wake (its user opened the device list or is sending us something). Advertise for
+     * 90 s so it can connect over BLE, and refresh our addresses - but never answer with a wake burst of our own:
+     * two phones used to keep waking each other that way.
+     */
+    static void onBleWake(Context c) {
+        long now = System.currentTimeMillis();
+        wokeUntilMs = now + 90_000L;
+        if (now - lastBleWakeMs < 15_000L) return;
+        lastBleWakeMs = now;
+        if (c == null) return;
+        if (!running) syncConfig(c); // process was started by the wake itself
+        String tag;
+        synchronized (LOCK) { tag = primaryBleTagLocked(); }
+        BleOverride.startServerAndAdvertise(c, tag, deviceId, activePlaying, detectFormFactor(c));
+        OVERRIDE_IO.execute(() -> {
+            try { sendBeacon(); probeDirectHostsNow(); } catch (Throwable ignored) {}
+        });
     }
 
     private static final Map<String, Long> BLE_HELLO_AT = new HashMap<>();
@@ -1479,7 +1508,11 @@ final class OverrideService {
                 if (appCtx != null && !KEYS_BY_TAG.isEmpty()) {
                     String firstTag;
                     synchronized (LOCK) { firstTag = primaryBleTagLocked(); }
-                    BleOverride.emitWakeBurst(appCtx, firstTag, deviceId, detectFormFactor(appCtx));
+                    long nowMs = System.currentTimeMillis();
+                    if (nowMs - lastWakeBurstMs > 60_000L) {
+                        lastWakeBurstMs = nowMs;
+                        BleOverride.emitWakeBurst(appCtx, firstTag, deviceId, detectFormFactor(appCtx));
+                    }
                     scanBleForPeers(appCtx);
                 }
             } catch (Throwable ignored) {}

@@ -247,8 +247,13 @@ final class BleOverride {
         BluetoothLeScanner sc = ad.getBluetoothLeScanner();
         if (sc == null || passiveScanRegistered) return;
         try {
+            // B1A5: match ONLY wake requests (flag bit 2) of our protocol version, in the Bluetooth chip. Matching every
+            // Prism advertisement woke the phone once a second whenever another Prism was nearby.
+            byte[] fData = new byte[MFG_LEN], fMask = new byte[MFG_LEN];
+            fData[12] = 0x02; fMask[12] = 0x02;
+            fData[13] = PROTO_VER; fMask[13] = (byte) 0xff;
             List<ScanFilter> filters = Collections.singletonList(
-                    new ScanFilter.Builder().setManufacturerData(MANUFACTURER_ID, new byte[0], new byte[0]).build()
+                    new ScanFilter.Builder().setManufacturerData(MANUFACTURER_ID, fData, fMask).build()
             );
             ScanSettings settings = new ScanSettings.Builder()
                     .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
@@ -257,6 +262,7 @@ final class BleOverride {
             int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
             PendingIntent pi = PendingIntent.getBroadcast(c.getApplicationContext(), 7052,
                     new Intent(c.getApplicationContext(), PrismWakeReceiver.class).setAction(ACTION_BLE_WAKE), flags);
+            try { sc.stopScan(pi); } catch (Throwable ignored) {} // replace a filter registered by an older version
             sc.startScan(filters, settings, pi);
             passiveScanRegistered = true;
         } catch (Throwable ignored) {}
@@ -397,6 +403,23 @@ final class BleOverride {
             adv.startAdvertising(settings, data, scanResp, activeAdvCb);
         } catch (Throwable ignored) {}
     }
+
+    /**
+     * Idle (screen off, nothing playing): stop the always-on advertisement. A device that wants us sends a wake burst,
+     * the chip-level filter above wakes us, and we advertise again. Not idle: make sure we are advertising.
+     */
+    static synchronized void setIdle(Context c, boolean idle) {
+        if (c == null || "robolectric".equals(Build.FINGERPRINT)) return;
+        if (idle) {
+            if (activeAdvCb == null) return;
+            try { if (advertiser != null && hasAdvPerm(c)) advertiser.stopAdvertising(activeAdvCb); } catch (Throwable ignored) {}
+            activeAdvCb = null;
+        } else if (activeAdvCb == null && advTag != null) {
+            advertiseOnce(c, advTag, advDev, advPlaying, false, advFf);
+        }
+    }
+
+    static synchronized boolean advertising() { return activeAdvCb != null; }
 
     static void emitWakeBurst(Context c, String tagHex, String deviceId, String formFactor) {
         advertiseOnce(c, tagHex, deviceId, false, true, formFactor);

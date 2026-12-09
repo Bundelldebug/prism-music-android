@@ -17,6 +17,12 @@ public final class PrismWakeReceiver extends BroadcastReceiver {
             BleOverride.unregisterPassiveWake(app);
             return;
         }
+        if (BleOverride.ACTION_BLE_WAKE.equals(intent == null ? null : intent.getAction())) {
+            // B1A5: a nearby device's wake burst. Light answer only (no probe: probe sends a wake burst back)
+            OverrideService.attachBackgroundListener(app);
+            OverrideService.onBleWake(app);
+            return;
+        }
         OverrideService.attachBackgroundListener(app);
         OverrideService.syncConfig(app);
         BleOverride.registerPassiveWake(app);
