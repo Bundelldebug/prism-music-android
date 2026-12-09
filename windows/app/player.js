@@ -324,7 +324,10 @@
       }
     }).catch(function (e) {
       pullingOverride = false;
-      window.Bridge.toast('이어받기 실패: ' + ((e && e.message) || '연결 오류'));
+      var em = String((e && e.message) || '');
+      // a reset / unanswered connection: the other device's Prism is asleep in the background (Android 15+ freezes it)
+      if (/강제로 끊|forcibly closed|응답이 늦|timed out|연결할 수 없|refused|Unreachable/i.test(em)) em = '상대 기기의 프리즘이 응답하지 않아요. 그 기기에서 프리즘을 한 번 열어 주세요 (9.5 B1A3 이상은 백그라운드에서도 받아요)';
+      window.Bridge.toast('이어받기 실패: ' + (em || '연결 오류'));
     });
   }
 
@@ -607,12 +610,15 @@
   function syncOverrideConfig() {
     var en = !!(window.Bridge.prefs && window.Bridge.prefs.overrideEnabled === true);
     var acc = en ? collectOverrideAccounts() : [];
-    var devName = (window.Bridge.info && window.Bridge.info.machine) || 'Prism PC';
+    var devName = (window.Bridge.prefs && window.Bridge.prefs.overrideDeviceName) || (window.Bridge.info && window.Bridge.info.machine) || 'Prism PC';
+    var ownFf = (window.Bridge.prefs && window.Bridge.prefs.overrideDeviceIcon) || 'pc';
     var ch = (window.Bridge.prefs && window.Bridge.prefs.overrideCustomHosts) || '';
     window.Bridge.invoke('override.config', {
       enabled: en,
       accounts: acc,
       deviceName: devName,
+      ff: ownFf,
+      ownName: (window.Bridge.prefs && window.Bridge.prefs.overrideDeviceName) || '',
       src: (currentTrack && currentTrack.source) || '',
       playing: !!playing,
       customHosts: ch

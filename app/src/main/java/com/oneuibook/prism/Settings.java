@@ -963,6 +963,11 @@ final class Settings {
             ovG.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.override_passkey_title),
                     m.getString(OverrideService.hasValidPasskey(m) ? R.string.override_passkey_set : R.string.override_passkey_unset),
                     true, v -> promptOverridePasskey(m, false));
+            // B1A3: how this device appears on the others — its own name and icon
+            ovG.row(AudioInfo.connectDeviceIcon(DeviceNames.localDeviceName(m), "android", OverrideService.detectFormFactor(m)), Ui.ACCENT,
+                    m.getString(R.string.override_own_name), DeviceNames.localDeviceName(m), true, v -> promptOwnName(m));
+            ovG.row(Icons.SPARKLE, Ui.ACCENT, m.getString(R.string.override_own_icon),
+                    ownIconLabel(m, MainActivity.prefs(m).getString(OverrideService.PREF_OWN_ICON, "")), true, v -> promptOwnIcon(m));
             toggleRow(ovG, Icons.CHEVRON_UP, m.getString(R.string.override_bg_open), OverrideService.PREF_BG_OPEN, false, () -> {
                 if (OverrideService.bgOpenEnabled(m)) m.requestBgOverridePermissions();
                 OverrideKeepAliveService.clearLegacyNotifications(m);
@@ -1039,6 +1044,58 @@ final class Settings {
                         OverrideService.probe();
                         rebuild();
                         m.promptBgOverrideOnce();
+                    })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+        }
+
+        private static String ownIconLabel(MainActivity m, String key) {
+            int[] ids = {R.string.override_icon_auto, R.string.override_icon_phone, R.string.override_icon_foldable,
+                    R.string.override_icon_tablet, R.string.override_icon_pc, R.string.override_icon_watch};
+            for (int i = 0; i < OverrideService.OWN_ICONS.length; i++) if (OverrideService.OWN_ICONS[i].equals(key)) return m.getString(ids[i]);
+            return m.getString(R.string.override_icon_auto);
+        }
+
+        private void promptOwnName(MainActivity m) {
+            EditText e = new EditText(m);
+            e.setSingleLine(true);
+            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+            e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
+            e.setText(MainActivity.prefs(m).getString(OverrideService.PREF_OWN_NAME, ""));
+            e.setHint(DeviceNames.localDeviceNameAuto(m));
+            FrameLayout f = new FrameLayout(m);
+            f.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
+            f.addView(e);
+            new AlertDialog.Builder(m)
+                    .setTitle(R.string.override_own_name)
+                    .setMessage(R.string.override_own_name_hint)
+                    .setView(f)
+                    .setPositiveButton(R.string.save, (d, w) -> {
+                        MainActivity.prefs(m).edit().putString(OverrideService.PREF_OWN_NAME, e.getText().toString().trim()).apply();
+                        OverrideService.syncConfig(m);
+                        OverrideService.probe();
+                        rebuild();
+                    })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+        }
+
+        private void promptOwnIcon(MainActivity m) {
+            String cur = MainActivity.prefs(m).getString(OverrideService.PREF_OWN_ICON, "");
+            String[] labels = new String[OverrideService.OWN_ICONS.length];
+            int sel = 0;
+            for (int i = 0; i < labels.length; i++) {
+                labels[i] = ownIconLabel(m, OverrideService.OWN_ICONS[i]);
+                if (OverrideService.OWN_ICONS[i].equals(cur)) sel = i;
+            }
+            new AlertDialog.Builder(m)
+                    .setTitle(R.string.override_own_icon)
+                    .setSingleChoiceItems(labels, sel, (d, w) -> {
+                        MainActivity.prefs(m).edit().putString(OverrideService.PREF_OWN_ICON, OverrideService.OWN_ICONS[w]).apply();
+                        OverrideService.syncConfig(m);
+                        OverrideService.probe();
+                        d.dismiss();
+                        rebuild();
                     })
                     .setNegativeButton(R.string.cancel, null)
                     .show();

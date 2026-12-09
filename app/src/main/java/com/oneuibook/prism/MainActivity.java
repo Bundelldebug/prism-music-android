@@ -451,6 +451,20 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         }
     }
 
+    private void maybeAskBatteryForOverride() {
+        if ("robolectric".equals(android.os.Build.FINGERPRINT) || !OverrideKeepAliveService.wanted(this)) return;
+        try {
+            android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+            if (pm == null || pm.isIgnoringBatteryOptimizations(getPackageName())) return;
+            android.content.SharedPreferences sp = prefs(this);
+            if (sp.getBoolean("ov_batt_asked", false)) return;
+            sp.edit().putBoolean("ov_batt_asked", true).apply();
+            Player.toast(R.string.override_battery_ask);
+            startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    android.net.Uri.parse("package:" + getPackageName())));
+        } catch (Throwable ignored) {}
+    }
+
     @Override protected void onResume() {
         super.onResume();
         activeInstance = this;
@@ -458,6 +472,10 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         YouTubeMusic.setBackground(false);
         SpotifyWeb.setBackground(false);
         TidalWeb.setBackground(false);
+        // Override must stay reachable in the background: keep its listener service up and, once,
+        // ask to leave battery optimisation so deep sleep (Doze) does not cut its network either
+        OverrideKeepAliveService.sync(this);
+        maybeAskBatteryForOverride();
         Player.activity = this;
         Player.start(this);
         root.post(() -> {

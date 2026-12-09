@@ -1665,13 +1665,18 @@ final class Tidal {
             Spotify.MAIN.post(() -> cb.accept(new DetailData()));
             return;
         }
+        final String rawId = id.replaceFirst("^tidal:(?:album|artist|playlist|track):", "").replaceFirst("^tidal:", "").trim();
+        if (rawId.isEmpty()) {
+            Spotify.MAIN.post(() -> cb.accept(new DetailData()));
+            return;
+        }
         IO.execute(() -> {
             DetailData d = new DetailData();
-            d.id = id;
+            d.id = rawId;
             d.type = type;
             try {
                 if ("tidal_album".equals(type)) {
-                    JSONObject res = apiSync("GET", "/albums/" + encPath(id) + "?countryCode=" + enc(country)
+                    JSONObject res = apiSync("GET", "/albums/" + encPath(rawId) + "?countryCode=" + enc(country)
                             + "&include=artists,coverArt,items", null);
                     Map<String, JSONObject> inc = indexIncluded(res);
                     JSONObject data = res.optJSONObject("data");
@@ -1700,7 +1705,7 @@ final class Tidal {
                         }
                     }
                     if (d.tracks.isEmpty()) {
-                        JSONObject itRes = apiSync("GET", "/albums/" + encPath(id) + "/relationships/items?countryCode=" + enc(country)
+                        JSONObject itRes = apiSync("GET", "/albums/" + encPath(rawId) + "/relationships/items?countryCode=" + enc(country)
                                 + "&include=items", null);
                         Map<String, JSONObject> inc2 = indexIncluded(itRes);
                         JSONArray arr = itRes.optJSONArray("data");
@@ -1721,7 +1726,7 @@ final class Tidal {
                     }
                     hydrateTrackArtworkSync(d.tracks);
                 } else if ("tidal_playlist".equals(type)) {
-                    JSONObject res = apiSync("GET", "/playlists/" + encPath(id) + "?countryCode=" + enc(country)
+                    JSONObject res = apiSync("GET", "/playlists/" + encPath(rawId) + "?countryCode=" + enc(country)
                             + "&include=coverArt,items", null);
                     Map<String, JSONObject> inc = indexIncluded(res);
                     JSONObject data = res.optJSONObject("data");
@@ -1739,30 +1744,54 @@ final class Tidal {
                     }
                     hydrateTrackArtworkSync(d.tracks);
                 } else if ("tidal_artist".equals(type)) {
-                    JSONObject res = apiSync("GET", "/artists/" + encPath(id) + "?countryCode=" + enc(country)
-                            + "&include=profileArt,albums,tracks", null);
-                    Map<String, JSONObject> inc = indexIncluded(res);
-                    JSONObject data = res.optJSONObject("data");
-                    if (data != null) {
-                        Widgets.Item meta = parseArtistItem(data, inc);
-                        if (meta != null) {
-                            d.title = meta.title;
-                            d.subtitle = "TIDAL";
-                            d.image = meta.image;
+                    try {
+                        JSONObject res = apiSync("GET", "/artists/" + encPath(rawId) + "?countryCode=" + enc(country)
+                                + "&include=profileArt", null);
+                        Map<String, JSONObject> inc = indexIncluded(res);
+                        JSONObject data = res.optJSONObject("data");
+                        if (data != null) {
+                            Widgets.Item meta = parseArtistItem(data, inc);
+                            if (meta != null) {
+                                d.title = meta.title;
+                                d.subtitle = "TIDAL";
+                                d.image = meta.image;
+                            }
                         }
-                        for (JSONObject tr : relatedResources(data, "tracks", inc)) {
-                            Widgets.Item ti = parseTrackItem(tr, inc);
-                            if (ti != null) d.tracks.add(ti);
+                    } catch (Throwable ignored) {}
+                    try {
+                        JSONObject trRes = apiSync("GET", "/artists/" + encPath(rawId)
+                                + "/relationships/tracks?collapseBy=FINGERPRINT&countryCode=" + enc(country)
+                                + "&include=tracks", null);
+                        Map<String, JSONObject> inc = indexIncluded(trRes);
+                        JSONArray refs = trRes.optJSONArray("data");
+                        if (refs != null) {
+                            for (int i = 0; i < refs.length() && d.tracks.size() < 20; i++) {
+                                JSONObject ref = refs.optJSONObject(i);
+                                JSONObject tr = ref == null ? null : inc.get(ref.optString("type") + ":" + ref.optString("id"));
+                                Widgets.Item ti = parseTrackItem(tr, inc);
+                                if (ti != null) d.tracks.add(ti);
+                            }
                         }
-                        List<Widgets.Item> als = new ArrayList<>();
-                        for (JSONObject al : relatedResources(data, "albums", inc)) {
-                            Widgets.Item ai = parseAlbumItem(al, inc);
-                            if (ai != null) als.add(ai);
+                    } catch (Throwable ignored) {}
+                    List<Widgets.Item> als = new ArrayList<>();
+                    try {
+                        JSONObject alRes = apiSync("GET", "/artists/" + encPath(rawId)
+                                + "/relationships/albums?countryCode=" + enc(country)
+                                + "&include=albums", null);
+                        Map<String, JSONObject> inc = indexIncluded(alRes);
+                        JSONArray refs = alRes.optJSONArray("data");
+                        if (refs != null) {
+                            for (int i = 0; i < refs.length() && als.size() < 24; i++) {
+                                JSONObject ref = refs.optJSONObject(i);
+                                JSONObject al = ref == null ? null : inc.get(ref.optString("type") + ":" + ref.optString("id"));
+                                Widgets.Item ai = parseAlbumItem(al, inc);
+                                if (ai != null) als.add(ai);
+                            }
                         }
-                        hydrateTrackArtworkSync(d.tracks);
-                        hydrateAlbumArtworkSync(als);
-                        if (!als.isEmpty()) d.shelves.put("Albums", als);
-                    }
+                    } catch (Throwable ignored) {}
+                    hydrateTrackArtworkSync(d.tracks);
+                    hydrateAlbumArtworkSync(als);
+                    if (!als.isEmpty()) d.shelves.put("Albums", als);
                 }
             } catch (Throwable ignored) {}
             Spotify.MAIN.post(() -> cb.accept(d));

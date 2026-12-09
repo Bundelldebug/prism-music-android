@@ -562,7 +562,7 @@
     <string name="override_sent_to">Sent to %1$s</string>
     <string name="override_received_from">Continued from %1$s</string>
     <string name="override_bg_open">Auto-open on incoming Override</string>
-    <string name="override_bg_open_sub">Quietly listen for Overrides in the background without any persistent notification, and automatically open Prism when another device hands off playback.</string>
+    <string name="override_bg_open_sub">Automatically open Prism and play when another device hands off playback, even if Prism is closed. (While Override is on, one silent minimized notification keeps it listening.)</string>
     <string name="override_bg_prompt_title">Background Override &amp; Auto-Open</string>
     <string name="override_bg_prompt_msg">Allow Prism to quietly stay ready in the background (with no status bar notification) and automatically open with playback when you send an Override from another device? You can turn this off anytime in Settings → Cross-device handoff.</string>
     <string name="override_bg_prompt_allow">Enable &amp; Grant Permission</string>
@@ -756,4 +756,16 @@
     <string name="output_usb">USB audio</string>
     <string name="output_wired">Wired headphones</string>
     <string name="output_other">Audio output</string>
+    <string name="override_listen_channel">Override listening</string>
+    <string name="override_listen_text">Ready to receive Override from your other devices</string>
+    <string name="override_battery_ask">To receive Override in the background, allow Prism to run without battery restrictions</string>
+    <string name="override_own_name">This device\'s name</string>
+    <string name="override_own_name_hint">Shown on your other devices. Leave empty to use the system device name.</string>
+    <string name="override_own_icon">This device\'s icon</string>
+    <string name="override_icon_auto">Automatic</string>
+    <string name="override_icon_phone">Phone</string>
+    <string name="override_icon_foldable">Foldable</string>
+    <string name="override_icon_tablet">Tablet</string>
+    <string name="override_icon_pc">PC</string>
+    <string name="override_icon_watch">Watch</string>
 </resources>

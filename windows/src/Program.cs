@@ -2863,7 +2863,8 @@ __pSchedule();
                 case "override.config":
                     OverrideService.Configure(Json.Bool(a, "enabled", false), Json.Arr(a, "accounts"),
                         Json.Str(a, "deviceName", DeviceNames.GetLocalOfficialName()), Json.Str(a, "src"), Json.Bool(a, "playing"),
-                        a != null && a.ContainsKey("customHosts") ? Json.Str(a, "customHosts") : null);
+                        a != null && a.ContainsKey("customHosts") ? Json.Str(a, "customHosts") : null,
+                        Json.Str(a, "ff", "pc"), Json.Str(a, "ownName", ""));
                     return OverrideService.SelfInfo();
                 case "hasOverridePasskey":
                     return OverrideService.HasValidPasskey();

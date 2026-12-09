@@ -608,7 +608,7 @@ final class NowPlaying extends FrameLayout {
             int timeW = oneui ? Ui.dp(52) : Ui.dp(70);
             exact(elapsed, timeW, Ui.dp(16));
             exact(remain, timeW, Ui.dp(16));
-            chip.measure(MeasureSpec.makeMeasureSpec(Ui.dp(200), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(Ui.dp(32), MeasureSpec.EXACTLY));
+            measureChip(Math.min(Ui.dp(200), Math.max(Ui.dp(32), colWi - timeW * 2 - Ui.dp(12))));
             int badgeMaxW = oneui ? Math.max(Ui.dp(72), colWi - timeW * 2 - Ui.dp(12)) : Math.max(Ui.dp(140), colWi - Ui.dp(80));
             audioBadge.measure(MeasureSpec.makeMeasureSpec(badgeMaxW, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(Ui.dp(22), MeasureSpec.EXACTLY));
             if (oneui) {
@@ -621,7 +621,7 @@ final class NowPlaying extends FrameLayout {
                 // the wave needs height above the line
                 exact(seek, colWi + Ui.dp(16), Ui.dp(40));
                 int rightBtnsW = Ui.dp(38) * (Player.local() ? 2 : 3) + Ui.dp(38);
-                chip.measure(MeasureSpec.makeMeasureSpec(Math.max(Ui.dp(76), colWi - rightBtnsW), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(Ui.dp(32), MeasureSpec.EXACTLY));
+                measureChip(Math.max(Ui.dp(76), colWi - rightBtnsW));
             } else {
                 int btnS = wide ? Math.min(Ui.dp(64), Math.max(Ui.dp(44), (int) (colWi * 0.22f))) : Ui.dp(72);
                 int playS = wide ? Math.min(Ui.dp(74), Math.max(Ui.dp(52), (int) (colWi * 0.26f))) : Ui.dp(84);
@@ -1573,7 +1573,7 @@ final class NowPlaying extends FrameLayout {
             prev.sizeDp = next.sizeDp = o ? 26 : 40;
             play.sizeDp = o ? 32 : 46;
             chip.setBackground(null);
-            chip.setPadding(Ui.dp(13), Ui.dp(5), Ui.dp(14), Ui.dp(5));
+            chip.setPadding(Ui.dp(13), Ui.dp(5), Ui.dp(14), Ui.dp(5)); chipPadL = Ui.dp(13); chipPadR = Ui.dp(14);
             chip.getChildAt(0).setVisibility(VISIBLE);
             chipText.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, o ? 13f : 12f);
             chipText.setTypeface(o ? Ui.semibold : Ui.medium);
@@ -3760,6 +3760,31 @@ final class NowPlaying extends FrameLayout {
      * When used as {@link #actionPill}, also renders spring-animated active button capsules, sliding panel highlight,
      * and AGSL touch-bloom + refraction swell on button press.
      */
+    private int chipPadL = -1, chipPadR = -1;
+
+    /**
+     * B1A3: the output chip keeps its name only when the whole name fits; otherwise (several devices, a long
+     * custom name) it turns into a round icon-only button instead of a cut-off label.
+     */
+    private void measureChip(int maxW) {
+        int h = Ui.dp(32);
+        if (chipText.getVisibility() == VISIBLE) { chipPadL = chip.getPaddingLeft(); chipPadR = chip.getPaddingRight(); }
+        int pl = chipPadL < 0 ? Ui.dp(12) : chipPadL, pr = chipPadR < 0 ? Ui.dp(13) : chipPadR;
+        float tw = chipText.getPaint().measureText(String.valueOf(chipText.getText()));
+        int full = pl + pr + Ui.dp(15 + 5) + (int) Math.ceil(tw);
+        boolean iconOnly = full > maxW;
+        if (iconOnly) {
+            chipText.setVisibility(GONE);
+            chip.setPadding(0, chip.getPaddingTop(), 0, chip.getPaddingBottom());
+            chip.setContentDescription(chipText.getText());
+            chip.measure(MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+        } else {
+            chipText.setVisibility(VISIBLE);
+            chip.setPadding(pl, chip.getPaddingTop(), pr, chip.getPaddingBottom());
+            chip.measure(MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+        }
+    }
+
     private final class GlassChip extends LinearLayout {
         private final Glass.Surface pill = new Glass.Surface();
         private final Glass.Surface lens = new Glass.Surface();

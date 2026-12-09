@@ -90,6 +90,8 @@
     showTotal: false,
     overrideEnabled: false,
     overrideCustomHosts: '',
+    overrideDeviceName: '',
+    overrideDeviceIcon: '',
     overrideBgOpen: false,
     overrideBgPrompted: false,
     autoUpdate: true,

@@ -657,6 +657,7 @@ final class OverrideService {
         deviceName = DeviceNames.localDeviceName(app);
         ensureDeviceId(app);
         OverrideKeepAliveService.clearLegacyNotifications(app);
+        OverrideKeepAliveService.sync(app);
         boolean en = enabled(app);
         final String pk = passkey(app);
         List<String> keys = (en && pk.length() >= MIN_PASSKEY_LEN) ? collectAccountKeys(app) : Collections.emptyList();
@@ -873,7 +874,16 @@ final class OverrideService {
         return Ui.detectGoogleBook(c) ? "googlebook" : "android";
     }
 
+    static final String PREF_OWN_NAME = "ov_own_name", PREF_OWN_ICON = "ov_own_icon";
+    static final String[] OWN_ICONS = {"", "phone", "foldable", "tablet", "pc", "watch"};
+
     static String detectFormFactor(Context c) {
+        if (c != null) {
+            try {
+                String own = MainActivity.prefs(c).getString(PREF_OWN_ICON, "");
+                if (own != null && !own.isEmpty()) return own;
+            } catch (Throwable ignored) {}
+        }
         if (Ui.detectGoogleBook(c)) return "pc";
         if (c != null && Settings.isFoldable(c)) return "foldable";
         String model = ((Build.MODEL == null ? "" : Build.MODEL) + " " + (Build.DEVICE == null ? "" : Build.DEVICE)).toLowerCase(Locale.US);

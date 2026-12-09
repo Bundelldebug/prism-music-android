@@ -339,7 +339,23 @@ final class DeviceNames {
     private static volatile String cachedLocalLang = "";
 
     /** Official local device name for Android (cached per language to avoid main-thread Settings IPC). */
+    /** The automatic name (system device name / model), ignoring a name the user set for Override. */
+    static String localDeviceNameAuto(Context c) {
+        return autoName(c);
+    }
+
     static String localDeviceName(Context c) {
+        // B1A3: a name the user gave this device for Override wins over everything else
+        if (c != null) {
+            try {
+                String own = MainActivity.prefs(c).getString(OverrideService.PREF_OWN_NAME, "");
+                if (own != null && !own.trim().isEmpty()) return own.trim();
+            } catch (Throwable ignored) {}
+        }
+        return autoName(c);
+    }
+
+    private static String autoName(Context c) {
         String lang = Locale.getDefault().getLanguage();
         if (cachedLocalName != null && lang.equals(cachedLocalLang)) return cachedLocalName;
         String custom = null;

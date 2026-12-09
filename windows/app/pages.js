@@ -1532,7 +1532,14 @@
           return found ? { name: found.name, art: found.art, source: 'local', topTracks: found.tracks, albums: found.albums, singles: [], videos: [] } : null;
         })())
       : (params.source === 'spotify' ? window.Spotify.getArtist(rid, params.name || (params.item && params.item.name))
-      : (params.source === 'tidal' ? window.Tidal.getArtist(rid).then(function (a) { if (a && !a.topTracks) a.topTracks = a.tracks || []; return a; })
+      : (params.source === 'tidal' ? window.Tidal.getArtist(rid).then(function (a) {
+          if (a) {
+            if (!a.topTracks) a.topTracks = a.tracks || [];
+            if ((!a.name || a.name === 'Artist') && (params.name || (params.item && params.item.name))) a.name = params.name || params.item.name;
+            if (!a.art && params.item && params.item.art) a.art = params.item.art;
+          }
+          return a;
+        })
       : window.YouTubeMusic.getArtist(rid)));
     p.then(function (ar) {
       if (!document.body.contains(container)) return;
@@ -2472,6 +2479,23 @@
         window.Bridge.toast('오버라이드 연결 주소를 저장했어요');
       };
       gOv.appendChild(ovHostsWrap);
+      // B1A3: how this PC appears on your other devices
+      var ovIcons = [['', '자동 (PC)'], ['pc', 'PC'], ['phone', '휴대폰'], ['foldable', '폴더블'], ['tablet', '태블릿'], ['watch', '워치']];
+      var ovOwnWrap = document.createElement('div');
+      ovOwnWrap.className = 'set-input-row';
+      ovOwnWrap.innerHTML = '<div class="oneui-row no-icon"><div class="oneui-row-left"><div class="oneui-row-title">이 기기 이름 · 아이콘</div><div class="oneui-row-sub">다른 기기에 이렇게 보여요. 이름을 비워 두면 PC 이름을 써요</div></div></div>'
+        + '<div class="set-input-box"><input id="ov-own-name" class="glass-input" type="text" maxlength="40" placeholder="' + esc((window.Bridge.info && window.Bridge.info.machine) || 'Prism PC') + '" value="' + esc(p.overrideDeviceName || '') + '">'
+        + '<select id="ov-own-icon" class="glass-input" style="max-width:130px">' + ovIcons.map(function (o) { return '<option value="' + o[0] + '"' + ((p.overrideDeviceIcon || '') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>'
+        + '<button class="pill-btn is-accent" id="btn-ov-own-save">적용</button></div>';
+      ovOwnWrap.querySelector('#btn-ov-own-save').onclick = function () {
+        p.overrideDeviceName = ovOwnWrap.querySelector('#ov-own-name').value.trim().slice(0, 40);
+        p.overrideDeviceIcon = ovOwnWrap.querySelector('#ov-own-icon').value;
+        window.Bridge.savePrefs();
+        if (window.Player && window.Player.syncOverrideConfig) window.Player.syncOverrideConfig();
+        window.Bridge.invoke('override.probe').catch(function () {});
+        window.Bridge.toast('이 기기 이름과 아이콘을 저장했어요');
+      };
+      gOv.appendChild(ovOwnWrap);
       wrap.appendChild(gOv);
 
       var gBpa = makeGroup('비트퍼펙트 어시스트');

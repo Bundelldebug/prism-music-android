@@ -431,8 +431,12 @@ namespace PrismPC
             return inner;
         }
 
-        public static void Configure(bool isEnabled, ArrayList accountKeys, string devName, string src, bool playing, string customHosts = null)
+        static volatile string ownFormFactor = "pc";
+
+        public static void Configure(bool isEnabled, ArrayList accountKeys, string devName, string src, bool playing, string customHosts = null, string ff = null, string ownName = null)
         {
+            string ffc = (ff ?? "").Trim().ToLowerInvariant();
+            ownFormFactor = (ffc == "phone" || ffc == "foldable" || ffc == "tablet" || ffc == "watch" || ffc == "pc") ? ffc : "pc";
             EnsureDeviceId();
             bool shouldRun = false;
             bool clearPeers = false;
@@ -440,7 +444,10 @@ namespace PrismPC
             {
                 enabled = isEnabled;
                 string official = DeviceNames.GetLocalOfficialName();
-                deviceName = !string.IsNullOrEmpty(official) ? official : (!string.IsNullOrEmpty(devName) ? devName.Trim() : Environment.MachineName);
+                string own = (ownName ?? "").Trim();
+                if (own.Length > 40) own = own.Substring(0, 40);
+                // a name the user gave this PC for Override wins over the official model name
+                deviceName = own.Length > 0 ? own : (!string.IsNullOrEmpty(official) ? official : (!string.IsNullOrEmpty(devName) ? devName.Trim() : Environment.MachineName));
                 if (!string.IsNullOrEmpty(src) || Json.Obj(lastSnapshot, "track") == null)
                 {
                     activeSource = src ?? "";
@@ -1311,7 +1318,7 @@ namespace PrismPC
                                         { "senderId", deviceId },
                                         { "senderName", nm },
                                         { "senderPlatform", "windows" },
-                                        { "ff", "pc" },
+                                        { "ff", ownFormFactor },
                                         { "senderPort", myPort },
                                         { "src", src },
                                         { "playing", pl },
@@ -1390,7 +1397,7 @@ namespace PrismPC
                     { "id", deviceId },
                     { "name", nm },
                     { "plat", "windows" },
-                    { "ff", "pc" },
+                    { "ff", ownFormFactor },
                     { "port", tcpPort },
                     { "ips", ips },
                     { "src", src },
@@ -1652,7 +1659,7 @@ namespace PrismPC
                     else if (cmd == "hello")
                     {
                         resp["port"] = tcpPort;
-                        resp["ff"] = "pc";
+                        resp["ff"] = ownFormFactor;
                         resp["ips"] = GetLocalIpv4s();
                         resp["src"] = activeSource;
                         resp["playing"] = activePlaying;
@@ -1858,7 +1865,7 @@ namespace PrismPC
             body["senderId"] = deviceId;
             body["senderName"] = deviceName;
             body["senderPlatform"] = "windows";
-            body["ff"] = "pc";
+            body["ff"] = ownFormFactor;
             lock (Sync) { if (tcpPort > 0) body["senderPort"] = tcpPort; }
 
             string env = EncryptEnvelope(dk, body);
@@ -1953,7 +1960,7 @@ namespace PrismPC
             {
                 { "cmd", "pull_override" },
                 { "inline", true },
-                { "ff", "pc" },
+                { "ff", ownFormFactor },
                 { "ips", GetLocalIpv4s() },
                 { "ver", AppInfo.Version }
             };
