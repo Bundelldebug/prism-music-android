@@ -1632,7 +1632,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             if (desktopToolbar != null && desktopToolbar.getVisibility() != View.GONE) desktopToolbar.setVisibility(View.GONE);
             if (header.getVisibility() != vis) header.setVisibility(vis);
         }
-        setLightStatus(p < 0.45f);
+        // the Android style's light theme keeps the player on a light stage: keep dark status / navigation icons there
+        setLightStatus(p < 0.45f || Ui.eStyle);
     }
 
     private Boolean lightStatus;

@@ -318,6 +318,14 @@ final class AiStyle {
 
     /** Text that sharpens out of a soft blur while rising into place. */
     static void blurIn(View v, long delay) {
+        blurIn(v, delay, null);
+    }
+
+    /**
+     * Same, but the rise is handed to {@code rise} instead of being written to the view's translation: for views whose
+     * translation is owned by a layout (the player's title sits translated into the header while lyrics are open).
+     */
+    static void blurIn(View v, long delay, java.util.function.Consumer<Float> rise) {
         if (!ValueAnimator.areAnimatorsEnabled() || "robolectric".equals(android.os.Build.FINGERPRINT)) return;
         v.setAlpha(0f);
         ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
@@ -327,7 +335,8 @@ final class AiStyle {
         a.addUpdateListener(an -> {
             float k = (float) an.getAnimatedValue();
             v.setAlpha(Ui.clamp(k, 0f, 1f));
-            v.setTranslationY(Ui.dpf(18) * (1 - k));
+            if (rise != null) rise.accept(Ui.dpf(18) * (1 - k));
+            else v.setTranslationY(Ui.dpf(18) * (1 - k));
             float blur = Ui.dpf(14) * (1 - k);
             v.setRenderEffect(blur < 0.5f ? null : RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.DECAL));
         });
