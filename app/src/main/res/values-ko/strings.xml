@@ -531,6 +531,14 @@
     <string name="override_reclaim">이 기기로 되돌리기</string>
     <string name="override_reclaimed">이 기기로 재생을 되돌렸어요</string>
     <string name="override_failed">오버라이드를 보내지 못했어요</string>
+    <string name="override_lan_perm">로컬 네트워크 접근</string>
+    <string name="override_lan_perm_needed">보내기·끌어오기에 필요해요 — 눌러서 허용</string>
+    <string name="override_lan_perm_settings">다른 기기로 오버라이드하려면 프리즘에 "근처 기기 / 로컬 네트워크"를 허용해 주세요</string>
+    <string name="override_diag">진단</string>
+    <string name="override_diag_sub">기기를 못 찾을 때 각 단계에서 무슨 일이 있었는지</string>
+    <string name="override_diag_copy">복사</string>
+    <string name="override_diag_copied">복사했어요</string>
+    <string name="override_diag_probe">다시 찾기</string>
     <string name="override_custom_hosts">직접 연결 / Tailscale / VPN IP</string>
     <string name="override_custom_hosts_hint">쉼표로 구분해 입력 (예: 100.64.0.12, 192.168.0.15)</string>
     <string name="override_drag_searching">연결 가능한 프리즘 기기를 찾는 중…</string>

@@ -444,6 +444,7 @@ final class Ui {
             target = t;
             if (!running) {
                 running = true;
+                frames = 0;
                 last = 0;
                 Choreographer.getInstance().postFrameCallback(this);
             }
@@ -457,6 +458,8 @@ final class Ui {
             if (onUpdate != null) onUpdate.run();
         }
 
+        private int frames;
+
         @Override public void doFrame(long now) {
             float dt = last == 0 ? 1f / 120f : Math.min((now - last) / 1e9f, 1f / 30f);
             last = now;
@@ -469,8 +472,13 @@ final class Ui {
                 velocity += a * h;
                 value += velocity * h;
             }
-            if (Math.abs(velocity) < precision * 6 && Math.abs(value - target) < precision) {
-                value = target;
+            // B1A7: a spring that went NaN or never settles would repost itself every frame forever (CPU/battery,
+            // and a hung test): after ~20 s of frames, or on NaN, land on the target
+            frames++;
+            boolean broken = Float.isNaN(value) || Float.isNaN(velocity) || Float.isInfinite(value) || Float.isInfinite(velocity);
+            if (broken || frames > 2400 || (Math.abs(velocity) < precision * 6 && Math.abs(value - target) < precision)) {
+                frames = 0;
+                value = Float.isNaN(target) ? 0f : target;
                 velocity = 0;
                 running = false;
                 if (onUpdate != null) onUpdate.run();

@@ -524,6 +524,14 @@
     <string name="override_reclaim">このデバイスに戻す</string>
     <string name="override_reclaimed">再生をこのデバイスに戻しました</string>
     <string name="override_failed">オーバーライドを送信できませんでした</string>
+    <string name="override_lan_perm">ローカルネットワークへのアクセス</string>
+    <string name="override_lan_perm_needed">送信・取り込みに必要です — タップして許可</string>
+    <string name="override_lan_perm_settings">オーバーライドで他のデバイスに接続するには、プリズムに「付近のデバイス / ローカルネットワーク」を許可してください</string>
+    <string name="override_diag">診断</string>
+    <string name="override_diag_sub">デバイスが見つからないときの各ステップの記録</string>
+    <string name="override_diag_copy">コピー</string>
+    <string name="override_diag_copied">コピーしました</string>
+    <string name="override_diag_probe">再検索</string>
     <string name="override_custom_hosts">直接接続 / Tailscale / VPN IP</string>
     <string name="override_custom_hosts_hint">カンマ区切りで入力 (例: 100.64.0.12, 192.168.0.15)</string>
     <string name="override_drag_searching">接続可能な Prism デバイスを検索中…</string>

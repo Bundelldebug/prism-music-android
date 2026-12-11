@@ -2,8 +2,8 @@
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$version = '9.5 B1A6'
-$asmVer = '9.5.2143.0'
+$version = '9.5 B1A7'
+$asmVer = '9.5.2144.0'
 $dist = Join-Path $root 'dist'
 $build = Join-Path $root 'build'
 $sdk = Join-Path $root 'sdk'

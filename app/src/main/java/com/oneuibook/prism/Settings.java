@@ -978,6 +978,11 @@ final class Settings {
             String curHosts = OverrideService.getCustomHosts(m);
             ovG.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.override_custom_hosts),
                     curHosts.isEmpty() ? m.getString(R.string.not_set) : curHosts, true, v -> promptOverrideHosts(m));
+            if (OverrideService.enabled(m) && OverrideService.needsLocalNetworkPermission(m)) {
+                ovG.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.override_lan_perm), m.getString(R.string.override_lan_perm_needed), true,
+                        v -> m.maybeAskLocalNetworkForOverride(true));
+            }
+            ovG.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.override_diag), m.getString(R.string.override_diag_sub), true, v -> showOverrideDiag(m));
             content.addView(ovG, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.override_bg_open_sub)));
             content.addView(Widgets.caption(m, m.getString(R.string.override_note)));
@@ -1101,7 +1106,38 @@ final class Settings {
                     .show();
         }
 
-        private void promptOverrideHosts(MainActivity m) {
+        /** B1A7: the Override diagnostic log, selectable and copyable so it can be sent back. */
+        private void showOverrideDiag(MainActivity m) {
+            android.widget.TextView tv = new android.widget.TextView(m);
+            tv.setTextIsSelectable(true);
+            tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+            tv.setTextSize(10.5f);
+            tv.setPadding(Ui.dp(18), Ui.dp(8), Ui.dp(18), Ui.dp(8));
+            tv.setText(OverrideService.diagText());
+            android.widget.ScrollView sv = new android.widget.ScrollView(m);
+            sv.addView(tv);
+            android.app.AlertDialog d = new android.app.AlertDialog.Builder(m)
+                    .setTitle(R.string.override_diag)
+                    .setView(sv)
+                    .setPositiveButton(R.string.override_diag_copy, null)
+                    .setNeutralButton(R.string.override_diag_probe, null)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .create();
+            d.setOnShowListener(x -> {
+                d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(b -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) m.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Prism Override", OverrideService.diagText()));
+                    android.widget.Toast.makeText(m, R.string.override_diag_copied, android.widget.Toast.LENGTH_SHORT).show();
+                });
+                d.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener(b -> {
+                    OverrideService.probe();
+                    tv.postDelayed(() -> tv.setText(OverrideService.diagText()), 4000);
+                });
+            });
+            d.show();
+        }
+
+                private void promptOverrideHosts(MainActivity m) {
             EditText e = new EditText(m);
             e.setSingleLine(true);
             e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);

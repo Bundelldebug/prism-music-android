@@ -473,6 +473,27 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         }
     }
 
+    /**
+     * B1A7: Android 17 drops Override connections to other devices until "local network" access is granted. Asked
+     * when Override is on (once on its own; again whenever the user opens Override settings or the device list).
+     */
+    void maybeAskLocalNetworkForOverride(boolean userAction) {
+        if (!OverrideKeepAliveService.wanted(this) || !OverrideService.needsLocalNetworkPermission(this)) return;
+        SharedPreferences sp = prefs(this);
+        if (!userAction && sp.getBoolean("ov_lan_asked", false)) return;
+        sp.edit().putBoolean("ov_lan_asked", true).apply();
+        if (sp.getBoolean("ov_lan_requested", false) && !shouldShowRequestPermissionRationale(OverrideService.PERM_LOCAL_NETWORK)) {
+            // denied for good: only the app's settings page can turn it on
+            Player.toast(R.string.override_lan_perm_settings);
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            } catch (Throwable ignored) {}
+            return;
+        }
+        sp.edit().putBoolean("ov_lan_requested", true).apply();
+        try { requestPermissions(new String[]{OverrideService.PERM_LOCAL_NETWORK}, 43); } catch (Throwable ignored) {}
+    }
+
     private void maybeAskBatteryForOverride() {
         if ("robolectric".equals(android.os.Build.FINGERPRINT) || !OverrideKeepAliveService.wanted(this)) return;
         try {
@@ -497,6 +518,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         // Override must stay reachable in the background: keep its listener service up and, once,
         // ask to leave battery optimisation so deep sleep (Doze) does not cut its network either
         OverrideKeepAliveService.sync(this);
+        maybeAskLocalNetworkForOverride(false);
         maybeAskBatteryForOverride();
         Player.activity = this;
         Player.start(this);
@@ -1532,6 +1554,10 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         super.onRequestPermissionsResult(code, perms, results);
         if (code == 41) LocalMusic.load(this, this::reloadAll);
         if (code == 42) AudioInfo.init(this, true);
+        if (code == 43) {
+            OverrideService.diag("local network permission " + (OverrideService.needsLocalNetworkPermission(this) ? "denied" : "granted"));
+            OverrideService.probe();
+        }
     }
 
     void openAod() {

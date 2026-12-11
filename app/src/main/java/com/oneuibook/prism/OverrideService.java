@@ -165,6 +165,85 @@ final class OverrideService {
     });
     static final int MAX_PROBE_TARGETS = 24, MAX_PEER_HOSTS = 8;
 
+    /*
+     * B1A7: diagnostic log. Override failures between phones could not be seen from outside; every step (listening,
+     * greeting an address, sending, receiving, decrypting) now leaves a line here, shown in Settings > Override >
+     * Diagnostics and in logcat (tag PrismOv). Holds no keys and no message contents.
+     */
+    private static final java.util.ArrayDeque<String> DIAG = new java.util.ArrayDeque<>();
+    private static final java.text.SimpleDateFormat DIAG_TIME = new java.text.SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
+
+    static final String PERM_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK";
+
+    /**
+     * B1A7: Android 17's local network protection. For an app targeting it, every outgoing connection to a LAN /
+     * Tailscale address is silently dropped until the user grants "local network" access, while Bluetooth and
+     * incoming connections still work: the other phone showed up (over Bluetooth) but sending and pulling failed.
+     * True when this OS has the permission and it is not granted.
+     */
+    static boolean needsLocalNetworkPermission(Context c) {
+        if (c == null || "robolectric".equals(Build.FINGERPRINT)) return false;
+        try {
+            c.getPackageManager().getPermissionInfo(PERM_LOCAL_NETWORK, 0);
+        } catch (Throwable unknownOnThisOs) {
+            return false;
+        }
+        return c.checkSelfPermission(PERM_LOCAL_NETWORK) != android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    static void diag(String line) {
+        String t;
+        synchronized (DIAG_TIME) { t = DIAG_TIME.format(new java.util.Date()); }
+        try { android.util.Log.i("PrismOv", line); } catch (Throwable ignored) {}
+        synchronized (DIAG) {
+            DIAG.addLast(t + "  " + line);
+            while (DIAG.size() > 500) DIAG.removeFirst();
+        }
+    }
+
+    private static String errText(Throwable t) {
+        if (t == null) return "?";
+        String m = t.getMessage();
+        return t.getClass().getSimpleName() + (m == null ? "" : ": " + (m.length() > 160 ? m.substring(0, 160) : m));
+    }
+
+    /** Current state and the recent log, for the diagnostics screen (copy and send it). */
+    static String diagText() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Prism ").append(MainActivity.version()).append("  Android ").append(Build.VERSION.RELEASE)
+                .append(" (").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(")\n");
+        synchronized (LOCK) {
+            sb.append("enabled=").append(enabled).append(" running=").append(running).append(" tcpPort=").append(tcpPort)
+                    .append(" udp=").append(udpSocket != null).append(" id=").append(deviceId.length() > 8 ? deviceId.substring(0, 8) : deviceId)
+                    .append(" name=").append(deviceName).append('\n');
+            sb.append("keys:");
+            for (DerivedKey dk : KEYS_BY_TAG.values()) {
+                String kind = dk.rawKey == null ? "?" : dk.rawKey.startsWith("prism:") ? "shared" : dk.rawKey.startsWith("sp:") ? "spotify"
+                        : dk.rawKey.startsWith("ytm") ? "ytm" : dk.rawKey.startsWith("tidal") ? "tidal" : "acct";
+                sb.append(' ').append(kind).append('/').append(dk.tag.length() > 6 ? dk.tag.substring(0, 6) : dk.tag);
+            }
+            sb.append('\n');
+        }
+        sb.append("local-network-permission=").append(appCtx == null ? "?" : needsLocalNetworkPermission(appCtx) ? "MISSING" : "ok").append('\n');
+        sb.append("my ips: ").append(ownIpv4Set()).append("  wifi=").append(findWifiNetwork(appCtx) != null).append('\n');
+        try {
+            android.os.PowerManager pm = appCtx == null ? null : (android.os.PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) sb.append("battery-optimization-exempt=").append(pm.isIgnoringBatteryOptimizations(appCtx.getPackageName())).append('\n');
+        } catch (Throwable ignored) {}
+        long now = System.currentTimeMillis();
+        synchronized (LOCK) {
+            for (Peer p : PEERS.values()) {
+                sb.append("peer ").append(p.name).append(" [").append(p.id == null ? "" : p.id.length() > 8 ? p.id.substring(0, 8) : p.id)
+                        .append("] online=").append(p.online).append(" seen=").append(p.lastSeenMs == 0 ? "never" : ((now - p.lastSeenMs) / 1000) + "s")
+                        .append(" ver=").append(p.version).append(" tag=").append(p.acctTag == null ? "" : p.acctTag.length() > 6 ? p.acctTag.substring(0, 6) : p.acctTag)
+                        .append(" hosts=").append(p.hosts).append(p.bleAddress.isEmpty() ? "" : " ble").append('\n');
+            }
+        }
+        sb.append("----\n");
+        synchronized (DIAG) { for (String l : DIAG) sb.append(l).append('\n'); }
+        return sb.toString();
+    }
+
     private static Context appCtx;
     private static Listener listener;
     private static boolean enabled;
@@ -544,6 +623,29 @@ final class OverrideService {
         if (!acceptReplay(inner.optLong("ts", 0L), inner.optString("nonce"))) return null;
         if (outKey != null && outKey.length > 0) outKey[0] = dk;
         return inner;
+    }
+
+    /** Why an envelope did not open: unknown key tag (different passkey or account), bad MAC, or replay / clock. */
+    private static String whyUnreadable(String raw) {
+        try {
+            JSONObject env = new JSONObject(raw);
+            String tag = env.optString("tag");
+            DerivedKey dk;
+            synchronized (LOCK) { dk = KEYS_BY_TAG.get(tag); }
+            if (dk == null) return "unknown key " + (tag.length() > 6 ? tag.substring(0, 6) : tag) + " - passkey differs?";
+            Mac hmac = Mac.getInstance("HmacSHA256");
+            hmac.init(new SecretKeySpec(dk.macKey, "HmacSHA256"));
+            byte[] expected = hmac.doFinal((tag + "|" + env.optString("iv") + "|" + env.optString("ct")).getBytes(StandardCharsets.UTF_8));
+            if (!MessageDigest.isEqual(expected, android.util.Base64.decode(env.optString("mac"), android.util.Base64.DEFAULT))) return "bad mac";
+            Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
+            c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(dk.encKey, "AES"),
+                    new IvParameterSpec(android.util.Base64.decode(env.optString("iv"), android.util.Base64.DEFAULT)));
+            JSONObject inner = new JSONObject(new String(c.doFinal(android.util.Base64.decode(env.optString("ct"), android.util.Base64.DEFAULT)), StandardCharsets.UTF_8));
+            long skew = (inner.optLong("ts", 0L) - System.currentTimeMillis()) / 1000;
+            return "replay or clock skew " + skew + "s";
+        } catch (Throwable t) {
+            return errText(t);
+        }
     }
 
     private static DerivedKey sharedKeyLocked() {
@@ -989,10 +1091,12 @@ final class OverrideService {
                 tcpServer = new ServerSocket(0);
             }
             tcpPort = tcpServer.getLocalPort();
+            diag("listening tcp " + tcpPort + (tcpPort != DEFAULT_TCP_PORT ? " (48393 busy!)" : ""));
             Thread t = new Thread(OverrideService::tcpAcceptLoop, "prism-override-tcp");
             t.setDaemon(true);
             t.start();
         } catch (Throwable t) {
+            diag("tcp listen failed: " + errText(t));
             stop();
             return;
         }
@@ -1654,6 +1758,7 @@ final class OverrideService {
                                     try {
                                         s.connect(new InetSocketAddress(host, tPort), 1200);
                                     } catch (Throwable unreachable) {
+                                        diag("hello " + host + ":" + tPort + " no connection: " + errText(unreachable));
                                         break; // nothing listens there: the other keys would only wait again
                                     }
                                     connected = true;
@@ -1661,6 +1766,9 @@ final class OverrideService {
                                     writeFrame(s.getOutputStream(), env);
                                     String rawResp = readFrame(s.getInputStream());
                                     JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
+                                    diag("hello " + host + " key " + dk.tag.substring(0, Math.min(6, dk.tag.length())) + ": "
+                                            + (rawResp == null ? "no answer (other passkey/account?)" : dec == null ? "answer unreadable (" + whyUnreadable(rawResp) + ")"
+                                            : "ok " + dec.optString("deviceName") + " [" + dec.optString("deviceId").substring(0, Math.min(8, dec.optString("deviceId").length())) + "]"));
                                     if (dec != null && !deviceId.isEmpty() && deviceId.equals(dec.optString("deviceId"))) break; // that is us
                                     if (dec != null && dec.optBoolean("ok", false)) {
                                         learnHosts(dec.optJSONArray("knownHosts"));
@@ -1805,6 +1913,7 @@ final class OverrideService {
                 existing = new Peer();
                 existing.id = pid;
                 PEERS.put(pid, existing);
+                diag("new device " + nm + " (" + plat + ") at " + (primaryHost.isEmpty() ? "bluetooth" : primaryHost));
                 changed = true;
                 persist = true;
             }
@@ -1956,11 +2065,14 @@ final class OverrideService {
     private static void handleTcpClient(Socket client) {
         try (Socket s = client) {
             s.setSoTimeout(6000);
+            String from = s.getInetAddress().getHostAddress();
             String raw = readFrame(s.getInputStream());
-            if (raw == null) return;
-            String respEnv = handleExternalEnvelope(raw, s.getInetAddress().getHostAddress());
+            if (raw == null) { diag("in " + from + ": empty frame"); return; }
+            String respEnv = handleExternalEnvelope(raw, from);
             if (respEnv != null) writeFrame(s.getOutputStream(), respEnv);
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            diag("in error: " + errText(t));
+        }
     }
 
     /** Decrypts and dispatches an incoming encrypted envelope from either TCP LAN/VPN or BLE GATT. */
@@ -1971,9 +2083,13 @@ final class OverrideService {
             if (!isEn || raw == null) return null;
             DerivedKey[] used = new DerivedKey[1];
             JSONObject msg = decryptEnvelope(raw, used);
-            if (msg == null || used[0] == null) return null;
+            if (msg == null || used[0] == null) {
+                diag("in " + remoteAddr + ": cannot open (" + whyUnreadable(raw) + ")");
+                return null;
+            }
 
             String cmd = msg.optString("cmd");
+            diag("in " + remoteAddr + ": " + cmd + " from " + msg.optString("senderName", "?") + " (" + msg.optString("ver", "") + ")");
             // B1A6: an envelope addressed to another device (it reached us through that device's old address), or
             // one we sent ourselves: do nothing, and say who we are so the sender tries its next address
             String to = msg.optString("to", "");
@@ -2299,9 +2415,12 @@ final class OverrideService {
                 DerivedKey shared;
                 synchronized (LOCK) { shared = sharedKeyLocked(); }
                 boolean sharedTried = shared == null || shared == dk;
+                diag("send " + payload.optString("cmd") + " to " + (targetId == null ? "?" : targetId.substring(0, Math.min(8, targetId.length())))
+                        + " via " + tryHosts + (peerBleAddr.isEmpty() ? "" : " +ble"));
                 while (!candidates.isEmpty()) {
                     Link link = race(candidates);
-                    if (link == null) break;
+                    if (link == null) { diag("send: no address accepted a connection"); break; }
+                    diag("send: connected " + link.host);
                     boolean delivered = false;
                     boolean retryShared = false;
                     try (Socket s = link.socket) {
@@ -2322,6 +2441,7 @@ final class OverrideService {
                             boolean ok = dec.optBoolean("ok", false);
                             String err = ok ? null : dec.optString("error", "Failed");
                             if (ok) rememberHost(link.host);
+                            diag("send: " + link.host + " answered " + (ok ? "ok" : err));
                             if (cb != null) Spotify.MAIN.post(() -> cb.done(ok, dec, err));
                             return;
                         } else {
@@ -2347,6 +2467,7 @@ final class OverrideService {
                         candidates.add(0, InetSocketAddress.createUnresolved(link.host, link.socket.getPort()));
                         continue;
                     }
+                    diag("send: " + link.host + " failed: " + errText(lastErr));
                     final String bad = link.host;
                     candidates.removeIf(a -> a.getHostString().equals(bad));
                 }
@@ -2366,6 +2487,7 @@ final class OverrideService {
                 }
                 throw lastErr != null ? lastErr : new IllegalStateException("Unreachable");
             } catch (Throwable t) {
+                diag("send failed: " + errText(t));
                 String msg = t.getMessage() == null ? "Failed" : t.getMessage();
                 if (cb != null) Spotify.MAIN.post(() -> cb.done(false, null, msg));
             }

@@ -346,10 +346,17 @@ final class OutputSheet extends FrameLayout {
         openSystemSwitcher(c);
     }
 
+    private static boolean lanAskedThisRun;
+
     private void loadOthers() {
         Context c = getContext();
         boolean ovOn = OverrideService.enabled(c);
         if (ovOn) OverrideService.probe();
+        // B1A7: without Android 17's local network access nothing below can be reached; ask once per app run here
+        if (ovOn && main != null && !lanAskedThisRun && OverrideService.needsLocalNetworkPermission(c)) {
+            lanAskedThisRun = true;
+            main.maybeAskLocalNetworkForOverride(true);
+        }
         if (Player.overrideRemote != null) {
             addOther(Icons.OVERRIDE, c.getString(R.string.override_reclaim), Player.overrideRemote.peerName, true, v -> { dismiss(); Player.reclaimOverride(main); });
         }

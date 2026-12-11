@@ -531,6 +531,14 @@
     <string name="override_reclaim">Pull back to this device</string>
     <string name="override_reclaimed">Playback pulled back to this device</string>
     <string name="override_failed">Couldn’t send Override</string>
+    <string name="override_lan_perm">Local network access</string>
+    <string name="override_lan_perm_needed">Needed to send or pull — tap to allow</string>
+    <string name="override_lan_perm_settings">Allow "Nearby devices / local network" for Prism so Override can reach your other devices</string>
+    <string name="override_diag">Diagnostics</string>
+    <string name="override_diag_sub">What each step did, for when devices do not find each other</string>
+    <string name="override_diag_copy">Copy</string>
+    <string name="override_diag_copied">Copied</string>
+    <string name="override_diag_probe">Search again</string>
     <string name="override_custom_hosts">Direct / Tailscale / VPN IPs</string>
     <string name="override_custom_hosts_hint">Comma-separated IPs (e.g. 100.64.0.12, 192.168.0.15)</string>
     <string name="override_drag_searching">Searching nearby / VPN Prism devices…</string>
