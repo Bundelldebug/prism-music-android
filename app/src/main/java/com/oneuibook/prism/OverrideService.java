@@ -157,6 +157,13 @@ final class OverrideService {
         return th;
     });
     private static final java.util.concurrent.atomic.AtomicBoolean PROBING = new java.util.concurrent.atomic.AtomicBoolean();
+    /** BLE hellos block for seconds each: their own thread, so they never wait behind TCP probes (or delay them). */
+    private static final java.util.concurrent.ExecutorService BLE_IO = Executors.newSingleThreadExecutor(r -> {
+        Thread th = new Thread(r, "prism-override-ble");
+        th.setDaemon(true);
+        return th;
+    });
+    static final int MAX_PROBE_TARGETS = 24, MAX_PEER_HOSTS = 8;
 
     private static Context appCtx;
     private static Listener listener;
@@ -841,6 +848,7 @@ final class OverrideService {
                     }
                 }
                 if (!p.host.isEmpty() && !p.hosts.contains(p.host)) p.hosts.add(0, p.host);
+                while (p.hosts.size() > MAX_PEER_HOSTS) p.hosts.remove(p.hosts.size() - 1);
                 PEERS.put(pid, p);
                 added = true;
             }
@@ -1022,7 +1030,7 @@ final class OverrideService {
 
     private static volatile long lastBeaconTickMs;
     /** Beacon spacing while nobody looks at the app; both stay well inside the 35s after which peers call us offline. */
-    static final long BEACON_BACKGROUND_MS = 12_000L, BEACON_SCREEN_OFF_MS = 18_000L, PROBE_HIDDEN_MS = 60_000L;
+    static final long BEACON_BACKGROUND_MS = 12_000L, BEACON_SCREEN_OFF_MS = 18_000L, PROBE_HIDDEN_MS = 180_000L;
 
     /** How long to wait between beacons: 0 = every scheduler tick (the app is on screen). */
     static long beaconSpacing(boolean foreground, boolean screenOn) {
@@ -1109,8 +1117,12 @@ final class OverrideService {
         if (spacing > 0 && now - lastBeaconTickMs < spacing - 500L) return;
         lastBeaconTickMs = now;
         sendBeacon();
-        if (foreground && screenOn || System.currentTimeMillis() - lastDirectProbeMs >= PROBE_HIDDEN_MS) probeDirectHostsAsync();
-        if (screenOn) maybeSweepLan(foreground);
+        // B1A6 battery: knocking on addresses and sweeping the Wi-Fi subnet only help the phone that is looking for
+        // others. Hidden with the screen on: a light probe every few minutes; screen off: none (the TCP server and
+        // the beacons keep this phone reachable); the subnet sweep only while the app is open.
+        boolean fg = foreground && screenOn;
+        if (fg || (screenOn && System.currentTimeMillis() - lastDirectProbeMs >= PROBE_HIDDEN_MS)) probeDirectHostsAsync();
+        if (fg) maybeSweepLan(true);
         // scanning costs more than advertising: only while the screen is on (a playing phone in a pocket is the one
         // being pulled, it only needs to be visible)
         long bleEvery = foreground && screenOn ? 20_000L : (screenOn ? 120_000L : 0L);
@@ -1192,7 +1204,7 @@ final class OverrideService {
             if (changed) { notifyPeers(); saveKnownPeersAsync(); }
             if (!known) {
                 final String tag = info.tagHex;
-                PROBE_IO.execute(() -> bleHello(addr, tag));
+                BLE_IO.execute(() -> bleHello(addr, tag));
             }
         });
     }
@@ -1438,19 +1450,31 @@ final class OverrideService {
         });
     }
 
+    /**
+     * Addresses to greet, most likely first (B1A6): typed-in hosts, each known device's current addresses, the last
+     * hosts that answered, then gossip. Rounds are capped at MAX_PROBE_TARGETS, and gossip (up to 32 addresses)
+     * used to come first and push the real devices out.
+     */
     private static List<String> collectDirectProbeHosts() {
         List<String> out = new ArrayList<>();
         Context c = appCtx;
-        synchronized (LOCK) { for (String h : GOSSIP_HOSTS) if (!out.contains(h)) out.add(h); }
-        if (c != null) {
-            for (String h : parseHostList(getCustomHosts(c))) if (!out.contains(h)) out.add(h);
-            for (String h : parseHostList(MainActivity.prefs(c).getString(PREF_KNOWN_HOSTS, ""))) if (!out.contains(h)) out.add(h);
-        }
+        Set<String> own = ownIpv4Set();
+        if (c != null) for (String h : parseHostList(getCustomHosts(c))) if (!out.contains(h)) out.add(h);
         synchronized (LOCK) {
-            for (Peer p : PEERS.values()) {
-                for (String h : p.hosts) if (h != null && !h.isEmpty() && !out.contains(h)) out.add(h);
+            List<Peer> ps = new ArrayList<>(PEERS.values());
+            Collections.sort(ps, (a, b) -> Long.compare(b.lastSeenMs, a.lastSeenMs));
+            for (int round = 0; round < MAX_PEER_HOSTS; round++) {
+                for (Peer p : ps) {
+                    if (round < p.hosts.size()) {
+                        String h = p.hosts.get(round);
+                        if (h != null && !h.isEmpty() && !out.contains(h)) out.add(h);
+                    }
+                }
             }
         }
+        if (c != null) for (String h : parseHostList(MainActivity.prefs(c).getString(PREF_KNOWN_HOSTS, ""))) if (!out.contains(h)) out.add(h);
+        synchronized (LOCK) { for (String h : GOSSIP_HOSTS) if (!out.contains(h)) out.add(h); }
+        out.removeIf(h -> own.contains(hostPart(h)));
         return out;
     }
 
@@ -1487,6 +1511,46 @@ final class OverrideService {
         cachedIpv4s = Collections.unmodifiableList(out);
         cachedIpv4Ms = now;
         return cachedIpv4s;
+    }
+
+    private static volatile Set<String> cachedOwnIps = Collections.emptySet();
+    private static volatile long cachedOwnIpsMs;
+
+    /**
+     * B1A6: every IPv4 address this phone holds right now, on any interface (VPN and mobile data included). A
+     * peer's address list keeps addresses it had before; after the router hands one of them to THIS phone, the
+     * sender connected to itself, "received" its own Override (the window showed) and reported success.
+     */
+    static Set<String> ownIpv4Set() {
+        long now = System.currentTimeMillis();
+        if (now - cachedOwnIpsMs < 8_000L && !cachedOwnIps.isEmpty()) return cachedOwnIps;
+        Set<String> out = new HashSet<>(localIpv4List());
+        try {
+            Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
+            while (nis != null && nis.hasMoreElements()) {
+                NetworkInterface ni = nis.nextElement();
+                Enumeration<InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress ia = addrs.nextElement();
+                    if (ia instanceof java.net.Inet4Address) out.add(ia.getHostAddress());
+                }
+            }
+        } catch (Throwable ignored) {}
+        cachedOwnIps = Collections.unmodifiableSet(out);
+        cachedOwnIpsMs = now;
+        return cachedOwnIps;
+    }
+
+    /** That address answered as a different device (or as us): it is no longer the peer's. */
+    private static void forgetPeerHost(String peerId, String host) {
+        if (peerId == null || peerId.isEmpty() || host == null || host.isEmpty()) return;
+        synchronized (LOCK) {
+            Peer p = PEERS.get(peerId);
+            if (p == null) return;
+            p.hosts.remove(host);
+            if (host.equals(p.host)) p.host = p.hosts.isEmpty() ? "" : p.hosts.get(0);
+        }
+        saveKnownPeersAsync();
     }
 
     private static long lastDirectProbeMs = 0L;
@@ -1540,10 +1604,16 @@ final class OverrideService {
             nm = deviceName; src = activeSource; pl = activePlaying; port = tcpPort;
         }
         List<String> myIps = localIpv4List();
+        final Set<String> ownIps = ownIpv4Set();
         JSONArray ipsArr = new JSONArray();
         for (String ip : myIps) ipsArr.put(ip);
         final String myFf = detectFormFactor(appCtx);
         final JSONArray shareHosts = shareableHosts();
+        // B1A6: one round at a time. A round used to be cut off after 2.2 s while its tasks kept running, so with
+        // many stale addresses (they pile up over weeks) rounds queued behind each other and a phone that had
+        // just come online was only greeted minutes later.
+        if (targets.size() > MAX_PROBE_TARGETS) targets = new ArrayList<>(targets.subList(0, MAX_PROBE_TARGETS));
+        final java.util.concurrent.atomic.AtomicInteger left = new java.util.concurrent.atomic.AtomicInteger(targets.size());
         final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(targets.size());
         for (String rawTarget : targets) {
             final String targetStr = rawTarget;
@@ -1558,8 +1628,9 @@ final class OverrideService {
                             host = targetStr.substring(0, col);
                         } catch (Throwable ignored) {}
                     }
-                    if (!myIps.contains(host) && !host.startsWith("127.")) {
+                    if (!ownIps.contains(host) && !host.startsWith("127.")) {
                         for (DerivedKey dk : dks) {
+                            boolean connected = false;
                             try {
                                 JSONObject body = new JSONObject()
                                         .put("cmd", "hello")
@@ -1580,11 +1651,17 @@ final class OverrideService {
                                 try (Socket s = new Socket()) {
                                     android.net.Network wifiNet = isPrivateLanIpv4(host) ? findWifiNetwork(appCtx) : null;
                                     if (wifiNet != null) { try { wifiNet.bindSocket(s); } catch (Throwable ignored) {} }
-                                    s.connect(new InetSocketAddress(host, tPort), 1200);
+                                    try {
+                                        s.connect(new InetSocketAddress(host, tPort), 1200);
+                                    } catch (Throwable unreachable) {
+                                        break; // nothing listens there: the other keys would only wait again
+                                    }
+                                    connected = true;
                                     s.setSoTimeout(2000);
                                     writeFrame(s.getOutputStream(), env);
                                     String rawResp = readFrame(s.getInputStream());
                                     JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
+                                    if (dec != null && !deviceId.isEmpty() && deviceId.equals(dec.optString("deviceId"))) break; // that is us
                                     if (dec != null && dec.optBoolean("ok", false)) {
                                         learnHosts(dec.optJSONArray("knownHosts"));
                                         rememberHost(targetStr);
@@ -1605,15 +1682,16 @@ final class OverrideService {
                                     }
                                 }
                             } catch (Throwable ignored) {}
+                            if (!connected) break;
                         }
                     }
                 } finally {
                     latch.countDown();
+                    if (left.decrementAndGet() == 0) PROBING.set(false);
                 }
             });
         }
         try { latch.await(2200, TimeUnit.MILLISECONDS); } catch (Throwable ignored) {}
-        PROBING.set(false);
     }
 
     private static void sendBeacon() {
@@ -1680,6 +1758,8 @@ final class OverrideService {
                 }
             }
             List<String> direct = collectDirectProbeHosts();
+            // B1A6: the likeliest few (the list is ordered); every stale address used to get a packet per key
+            if (direct.size() > 8) direct = direct.subList(0, 8);
             if (!direct.isEmpty()) {
                 for (String rawH : direct) {
                     String host = rawH.contains(":") ? rawH.substring(0, rawH.lastIndexOf(':')) : rawH;
@@ -1718,6 +1798,7 @@ final class OverrideService {
 
         boolean changed = false;
         boolean persist = false;
+        final Set<String> ownIps = ownIpv4Set();
         synchronized (LOCK) {
             Peer existing = PEERS.get(pid);
             if (existing == null) {
@@ -1770,14 +1851,24 @@ final class OverrideService {
                 }
             }
             if (ipsArr != null) {
+                // B1A6: the addresses the peer holds NOW come right after the one it spoke from; older ones go to
+                // the back and fall off past MAX_PEER_HOSTS (the list used to grow for weeks)
+                int at = existing.hosts.isEmpty() ? 0 : 1;
                 for (int i = 0; i < ipsArr.length(); i++) {
                     String ip = cleanIpv4(ipsArr.optString(i));
-                    if (isAllowedPeerAdvertisedIp(ip) && !existing.hosts.contains(ip)) {
-                        existing.hosts.add(ip);
-                        persist = true;
-                    }
+                    if (!isAllowedPeerAdvertisedIp(ip) || ip.equals(primaryHost)) continue;
+                    int was = existing.hosts.indexOf(ip);
+                    if (was == at) { at++; continue; }
+                    if (was >= 0) existing.hosts.remove(was);
+                    else persist = true;
+                    existing.hosts.add(Math.min(at, existing.hosts.size()), ip);
+                    at++;
                 }
             }
+            existing.hosts.removeAll(ownIps);
+            while (existing.hosts.size() > MAX_PEER_HOSTS) { existing.hosts.remove(existing.hosts.size() - 1); persist = true; }
+            if (existing.host != null && !existing.host.isEmpty() && !existing.hosts.contains(existing.host))
+                existing.host = existing.hosts.isEmpty() ? "" : existing.hosts.get(0);
         }
         rememberHost(primaryHost);
         if (persist) saveKnownPeersAsync();
@@ -1883,6 +1974,15 @@ final class OverrideService {
             if (msg == null || used[0] == null) return null;
 
             String cmd = msg.optString("cmd");
+            // B1A6: an envelope addressed to another device (it reached us through that device's old address), or
+            // one we sent ourselves: do nothing, and say who we are so the sender tries its next address
+            String to = msg.optString("to", "");
+            if ((!deviceId.isEmpty() && deviceId.equals(msg.optString("senderId", ""))) || (!to.isEmpty() && !to.equals(deviceId))) {
+                return encryptEnvelope(used[0], new JSONObject()
+                        .put("ok", false).put("error", "wrong_device")
+                        .put("ts", System.currentTimeMillis()).put("nonce", hexNonce(12))
+                        .put("deviceId", deviceId).put("deviceName", deviceName));
+            }
             JSONObject resp = new JSONObject()
                     .put("ok", true)
                     .put("ts", System.currentTimeMillis())
@@ -2099,6 +2199,7 @@ final class OverrideService {
                 }
             }
         }
+        tryHosts.removeAll(ownIpv4Set());
         int[] portsToTry = (port == DEFAULT_TCP_PORT) ? new int[]{port} : new int[]{port, DEFAULT_TCP_PORT};
         List<InetSocketAddress> candidates = new ArrayList<>();
         for (int tp : portsToTry) {
@@ -2136,6 +2237,7 @@ final class OverrideService {
     static void sendPayload(String targetPeerId, String host, int port, String acctTag, JSONObject payload, SendCb cb) {
         SEND_IO.execute(() -> {
             try {
+                String targetId = targetPeerId;
                 DerivedKey dk;
                 synchronized (LOCK) {
                     if (!enabled) throw new IllegalStateException("Override disabled");
@@ -2151,7 +2253,6 @@ final class OverrideService {
                 body.put("senderPlatform", localPlatform(appCtx));
                 if (tcpPort > 0) body.put("senderPort", tcpPort);
 
-                String env = encryptEnvelope(dk, body);
                 List<String> tryHosts = new ArrayList<>();
                 String peerBleAddr = "";
                 if (host != null && !host.isEmpty()) tryHosts.add(host);
@@ -2171,6 +2272,7 @@ final class OverrideService {
                         }
                         if (best != null) {
                             peerBleAddr = best.bleAddress;
+                            targetId = best.id;
                             for (String h : best.hosts) if (h != null && !h.isEmpty() && !tryHosts.contains(h)) tryHosts.add(h);
                         }
                     } else {
@@ -2182,6 +2284,10 @@ final class OverrideService {
                         }
                     }
                 }
+                tryHosts.removeAll(ownIpv4Set());
+                // B1A6: name the device this is for; another device that now holds one of its old addresses refuses it
+                if (targetId != null && !targetId.isEmpty()) body.put("to", targetId);
+                String env = encryptEnvelope(dk, body);
                 Throwable lastErr = null;
                 int[] portsToTry = (port == DEFAULT_TCP_PORT) ? new int[]{port} : new int[]{port, DEFAULT_TCP_PORT};
                 List<InetSocketAddress> candidates = new ArrayList<>();
@@ -2204,16 +2310,24 @@ final class OverrideService {
                         delivered = true;
                         String rawResp = readFrame(s.getInputStream());
                         JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
-                        if (dec != null) {
+                        String answeredBy = dec == null ? "" : dec.optString("deviceId", "");
+                        boolean wrongDevice = dec != null && ((!answeredBy.isEmpty() && deviceId.equals(answeredBy))
+                                || "wrong_device".equals(dec.optString("error"))
+                                || (targetId != null && !targetId.isEmpty() && !answeredBy.isEmpty() && !answeredBy.equals(targetId)));
+                        if (wrongDevice) {
+                            forgetPeerHost(targetId, link.host);
+                            lastErr = new IllegalStateException("Wrong device at " + link.host);
+                        } else if (dec != null) {
                             try { dec.put("_resolvedHost", link.host); } catch (Throwable ignored) {}
                             boolean ok = dec.optBoolean("ok", false);
                             String err = ok ? null : dec.optString("error", "Failed");
                             if (ok) rememberHost(link.host);
                             if (cb != null) Spotify.MAIN.post(() -> cb.done(ok, dec, err));
                             return;
+                        } else {
+                            lastErr = new IllegalStateException("Verify failed");
+                            retryShared = !sharedTried;
                         }
-                        lastErr = new IllegalStateException("Verify failed");
-                        retryShared = !sharedTried;
                         delivered = false; // something else listens there: try the remaining addresses
                     } catch (java.net.SocketTimeoutException slow) {
                         // the command may well have arrived: sending it again would only be rejected as a replay

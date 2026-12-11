@@ -2154,9 +2154,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1A5", MainActivity.version());
-        assertEquals("9.5 B1A6", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1A6", MainActivity.version()));
+        assertEquals("9.5 B1A6", MainActivity.version());
+        assertEquals("9.5 B1A7", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1A7", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2909,8 +2909,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1A5", MainActivity.version());
-        assertEquals("9.5 B1A5", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1A6", MainActivity.version());
+        assertEquals("9.5 B1A6", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3096,8 +3096,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1A5", MainActivity.version());
-        assertEquals("9.5 B1A6", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1A6", MainActivity.version());
+        assertEquals("9.5 B1A7", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -3568,6 +3568,35 @@ public class PrismUiTest {
                 Player.track = null;
                 Player.handleIncomingOverride(a, handoff); idle(300);
                 assertEquals("a repeated handoff is ignored", null, Player.track);
+
+                // B1A6: a pull meant for another device (it reached us at that device's old address) is refused
+                fakeTrack(); idle(400);
+                assertTrue(Player.playing);
+                OverrideService.resetReplayForTest();
+                String wrong = OverrideService.encryptEnvelope(dk, new org.json.JSONObject().put("cmd", "pull_override")
+                        .put("inline", true).put("senderName", "Fold").put("senderId", "phone-b").put("to", "someone-else")
+                        .put("ts", System.currentTimeMillis()).put("nonce", "0011223344556677bb"));
+                org.json.JSONObject wr = OverrideService.decryptEnvelope(OverrideService.handleExternalEnvelope(wrong, ""), map, null);
+                assertTrue("refused", !wr.optBoolean("ok"));
+                assertEquals("wrong_device", wr.optString("error"));
+                assertEquals(OverrideService.myDeviceId(), wr.optString("deviceId"));
+                assertTrue("no track in a refusal", wr.optJSONObject("track") == null);
+                idle(400);
+                assertTrue("this device keeps playing", Player.playing && Player.track != null);
+                // addressed to us: answered normally
+                String right = OverrideService.encryptEnvelope(dk, new org.json.JSONObject().put("cmd", "pull_override")
+                        .put("inline", true).put("senderName", "Fold").put("senderId", "phone-b").put("to", OverrideService.myDeviceId())
+                        .put("ts", System.currentTimeMillis()).put("nonce", "0011223344556677cc"));
+                org.json.JSONObject rr = OverrideService.decryptEnvelope(OverrideService.handleExternalEnvelope(right, ""), map, null);
+                if (!OverrideService.myDeviceId().isEmpty()) assertTrue("addressed pull is ok", rr.optBoolean("ok"));
+                // our own envelope coming back (our address on a peer's list) is refused too
+                if (!OverrideService.myDeviceId().isEmpty()) {
+                    String self = OverrideService.encryptEnvelope(dk, new org.json.JSONObject().put("cmd", "override").put("source", "spotify")
+                            .put("senderId", OverrideService.myDeviceId()).put("ts", System.currentTimeMillis()).put("nonce", "0011223344556677dd"));
+                    org.json.JSONObject sr = OverrideService.decryptEnvelope(OverrideService.handleExternalEnvelope(self, ""), map, null);
+                    assertEquals("wrong_device", sr.optString("error"));
+                }
+                assertTrue(OverrideService.ownIpv4Set() != null);
                 map.clear();
                 en.setBoolean(null, false);
             }
@@ -4050,7 +4079,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1A5", MainActivity.version());
+        assertEquals("9.5 B1A6", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4125,6 +4154,6 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1A6", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1A7", MainActivity.version()));
     }
 }
