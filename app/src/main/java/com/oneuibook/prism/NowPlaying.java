@@ -371,6 +371,22 @@ final class NowPlaying extends FrameLayout {
         post(ticker);
     }
 
+    /** Re-created screen (dark / light switch): the player was up, so it is just there again, without the slide-up. */
+    void openInstant() {
+        open();
+        if (openAnim != null && openAnim.isRunning()) openAnim.end();
+    }
+
+    /**
+     * The pane showing right now (0 = cover, 1 = lyrics, 2 = queue) becomes the one the player comes back with. Called
+     * before the activity is re-created; otherwise only folding the player away recorded it, and a re-created player
+     * reopened lyrics the user had already closed.
+     */
+    void rememberPanelNow() {
+        rememberedPanel = panel;
+        if (main != null) MainActivity.prefs(main).edit().putInt("np_panel", panel).apply();
+    }
+
     void open() {
         if (Player.track == null) { Player.toast(R.string.nothing_playing); return; }
         ovSucking = false;
@@ -850,6 +866,9 @@ final class NowPlaying extends FrameLayout {
         }
     }
 
+    /** Translation applyMode() gives the title / artist, and the Android style's blur-in rise added on top of it. */
+    private float titleTy, artistTy, titleRise, artistRise;
+
     /** Positions that interpolate between the artwork layout and the panel layout. */
     private void applyMode() {
         int wantGrav = oneui ? Gravity.CENTER : (Gravity.START | Gravity.CENTER_VERTICAL);
@@ -861,6 +880,9 @@ final class NowPlaying extends FrameLayout {
                 v.setTranslationX(0); v.setTranslationY(0);
                 if (!GlassMenu.isSourceHidden(v)) { v.setScaleX(1f); v.setScaleY(1f); }
             }
+            titleTy = 0f; artistTy = 0f;
+            title.setTranslationY(titleRise);
+            artist.setTranslationY(artistRise);
             sourceBadge.setAlpha(1f); sourceBadge.setVisibility(VISIBLE);
             if (!GlassMenu.isSourceHidden(chip)) { chip.setAlpha(1f); chip.setVisibility(VISIBLE); }
             if (!GlassMenu.isSourceHidden(aodBtn)) aodBtn.setAlpha(1f);
@@ -922,9 +944,11 @@ final class NowPlaying extends FrameLayout {
         artist.setPivotX(oneui && k < 0.35f ? artist.getWidth() / 2f : 0); artist.setPivotY(0);
         title.setScaleX(s); title.setScaleY(s);
         artist.setScaleX(s); artist.setScaleY(s);
-        title.setTranslationX(tx); title.setTranslationY(ty);
+        titleTy = ty;
+        artistTy = ty - Ui.dpf(6) * k;
+        title.setTranslationX(tx); title.setTranslationY(titleTy + titleRise);
         artist.setTranslationX(oneui ? tx : tx - Ui.dpf(25) * (1f - s));
-        artist.setTranslationY(ty - Ui.dpf(6) * k);
+        artist.setTranslationY(artistTy + artistRise);
         if (!oneui) {
             sourceBadge.setVisibility(VISIBLE);
             sourceBadge.setAlpha(1f);
@@ -1448,8 +1472,9 @@ final class NowPlaying extends FrameLayout {
             // the new title sharpens out of a blur, the way text arrives in the film
             title.setText(t.name);
             artist.setText(t.artist);
-            AiStyle.blurIn(title, 0);
-            AiStyle.blurIn(artist, 70);
+            // the rise rides on top of applyMode()'s translation: lyrics / queue keep the title up in the header
+            AiStyle.blurIn(title, 0, r -> { titleRise = r; title.setTranslationY(titleTy + r); });
+            AiStyle.blurIn(artist, 70, r -> { artistRise = r; artist.setTranslationY(artistTy + r); });
         } else {
             crossfade(title, t.name);
             crossfade(artist, t.artist);
