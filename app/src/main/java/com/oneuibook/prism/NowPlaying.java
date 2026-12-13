@@ -178,11 +178,7 @@ final class NowPlaying extends FrameLayout {
         this.dock = dock;
         setWillNotDraw(false);
         setVisibility(GONE);
-        glass.blurDp = 16;
-        glass.refractDp = 10;
-        glass.edgeDp = 20;
-        glass.rim = 0.25f;
-        glass.shadowAlpha = 0.18f;
+
         shadow.setColor(0x01000000);
 
         content = new Content(m);
@@ -552,8 +548,9 @@ final class NowPlaying extends FrameLayout {
 
     /** The whole music bar turns into the player; in A style its place can still be touched while the player closes. */
     private void hideMini() {
-        if (fluid()) dock.setMiniCarried(true);
-        else dock.setMiniHidden(true);
+        if (!fluid()) { dock.setMiniHidden(true); return; }
+        dock.setMiniCarried(true);
+        if (openP <= 0f) dock.setCarriedCard(miniR, miniR.height() / 2f);
     }
 
     /** dp / s: faster than this and the direction of the flick decides, not how far the sheet has come. */
@@ -629,6 +626,10 @@ final class NowPlaying extends FrameLayout {
 
     private void setOpenP(float v) {
         openP = v;
+        if (fluid() && getWidth() > 0) {
+            float radius = layoutCard(getWidth(), getHeight(), v);
+            dock.setCarriedCard(rect, radius);
+        }
         main.onPlayerProgress(v);
         invalidate();
         content.invalidate();
@@ -1264,13 +1265,13 @@ final class NowPlaying extends FrameLayout {
         float artRadius = layoutArt(W, p, fl);
 
         if (fl && p < 0.999f) c.drawColor(Ui.alpha(0xFF000000, 0.32f * p));
-        // soft shadow of the whole card while it is morphing
         clip.reset();
         clip.addRoundRect(rect, radius, radius, Path.Direction.CW);
+        float bgMix = fl ? Ui.clamp((p - 0.06f) / 0.42f, 0f, 1f) : Ui.clamp((p - 0.12f) / 0.5f, 0f, 1f);
+        // not clipped: the glass has the card's shape itself, and its edge must look like the music bar's
+        drawBarSurface(bgMix, radius, fl, c);
         int save = c.save();
         c.clipPath(clip);
-        float bgMix = fl ? Ui.clamp((p - 0.06f) / 0.42f, 0f, 1f) : Ui.clamp((p - 0.12f) / 0.5f, 0f, 1f);
-        drawBarSurface(bgMix, radius, p, c);
         drawStageSurface(bgMix, fl, c, W, H, artRadius);
         if (fl && barCarried) dock.drawCarriedRow(c, rect.top - miniR.top, 1f - Ui.clamp(p / 0.1f, 0f, 1f));
         c.restoreToCount(save);
@@ -1322,20 +1323,22 @@ final class NowPlaying extends FrameLayout {
         else if (bgMix > 0 && !aodFrozen && isShown() && (Player.playing || palMix < 0.999f)) postInvalidateDelayed(90);
     }
 
-    private void drawBarSurface(float bgMix, float radius, float p, Canvas c) {
-        if (bgMix < 1f) {
-            glass.shapes(rect, radius, null, 0, null, 0);
-            // starts as exactly the music bar's glass and thickens as it grows, instead of switching material
-            float gk = Ui.clamp(p / 0.4f, 0f, 1f);
-            gk = gk * gk * (3f - 2f * gk);
-            glass.tint = Ui.mix(Ui.barTint(), Ui.dark ? 0xA61C1C1E : 0xB8FFFFFF, gk);
-            glass.blurDp = Ui.lerp(Ui.barBlur(), 16f, gk);
-            glass.refractDp = Ui.lerp(17f, 10f, gk);
-            glass.edgeDp = Ui.lerp(24f, 20f, gk);
-            glass.rim = Ui.lerp(0.32f, 0.25f, gk);
-            glass.alpha = 1f;
-            glass.draw(c, this, main.backdrop);
-        }
+    private void drawBarSurface(float bgMix, float radius, boolean fl, Canvas c) {
+        if (bgMix >= 1f) return;
+        glass.shapes(rect, radius, null, 0, null, 0);
+        // the music bar's own glass, thickening only as far as the player's background already covers it: what can
+        // be seen of it changes evenly all the way and is the bar itself, to the last pixel, when the card lands
+        dock.miniMaterial(glass);
+        float gk = bgMix * bgMix * (3f - 2f * bgMix);
+        glass.tint = Ui.mix(glass.tint, Ui.dark ? 0xA61C1C1E : 0xB8FFFFFF, gk);
+        glass.blurDp = Ui.lerp(glass.blurDp, 16f, gk);
+        glass.refractDp = Ui.lerp(glass.refractDp, 10f, gk);
+        glass.edgeDp = Ui.lerp(glass.edgeDp, 20f, gk);
+        glass.rim = Ui.lerp(glass.rim, 0.25f, gk);
+        glass.pressAmt *= 1f - gk;
+        glass.shadowAlpha = fl ? 0f : glass.shadowAlpha * (1f - gk);   // A style: the dock draws it, under the tab bar
+        glass.alpha = 1f;
+        glass.draw(c, this, main.backdrop);
     }
 
     private void drawStageSurface(float bgMix, boolean fl, Canvas c, int W, int H, float artRadius) {
@@ -1526,9 +1529,11 @@ final class NowPlaying extends FrameLayout {
             }
         } else {
             bgPaint.setShader(null);
-            bgPaint.setColor(0x33FFFFFF);
+            // no cover: the empty tile and its note turn into the music bar's as the card lands
+            float k = fluid() ? Ui.clamp((openP - 0.06f) / 0.42f, 0f, 1f) : 1f;
+            bgPaint.setColor(Ui.mix(Ui.placeholder(), 0x33FFFFFF, k));
             c.drawRoundRect(art, radius, radius, bgPaint);
-            Icons.draw(c, Icons.NOTE, art.centerX(), art.centerY(), art.height() * 0.4f, 0x99FFFFFF);
+            Icons.draw(c, Icons.NOTE, art.centerX(), art.centerY(), art.height() * Ui.lerp(0.5f, 0.4f, k), Ui.mix(Ui.text3(), 0x99FFFFFF, k));
         }
     }
 

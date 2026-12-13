@@ -186,7 +186,7 @@
   // p: 0 = only the mini bar, 1 = open. The whole bar turns into the player: its pill grows to the window's size with
   // its title and buttons fading, the player shows inside that growing shape, and the cover travels above both.
   var sheet = (function () {
-    var p = 0, moving = false, flight = null, scrim = null, pill = null, offset = 0, round = 20;
+    var p = 0, moving = false, flight = null, scrim = null, pill = null, pillGlass = null, offset = 0, round = 20;
     var spring = new Spring(195, 1, place, rest);
     spring.eps = 0.0004;
 
@@ -226,12 +226,14 @@
     /** A copy of the bar (glass, title, buttons) that can grow while the real one keeps its place in the layout. */
     function carry(bar) {
       var box = document.createElement('div'), row = bar.cloneNode(true);
-      box.className = 'np-pill';
+      box.className = 'np-pill pg-surface';   // the bar's own glass, tint, rim and shadow
+      pillGlass = window.Glass.growFrom(bar);
       box.setAttribute('aria-hidden', 'true');
       row.removeAttribute('id');
       row.classList.remove('pg-surface');
       Array.prototype.forEach.call(row.querySelectorAll('[id]'), function (n) { n.removeAttribute('id'); });
-      row.style.width = bar.offsetWidth + 'px';
+      row.style.width = bar.clientWidth + 'px';
+      row.style.height = bar.clientHeight + 'px';
       box.appendChild(row);
       return box;
     }
@@ -275,7 +277,8 @@
       var box = bar && bar.width ? shape(bar, screenH) : null;
       offset = box ? box.top : (1 - p) * screenH;
       el.style.transform = 'translate3d(0,' + offset.toFixed(2) + 'px,0)';
-      el.style.opacity = clamp((p - 0.06) / 0.42, 0, 1).toFixed(4);
+      var cover = clamp((p - 0.06) / 0.42, 0, 1);
+      el.style.opacity = cover.toFixed(4);
       if (box) {
         var corner = box.corner.toFixed(2) + 'px';
         el.style.clipPath = 'inset(0 ' + (window.innerWidth - box.right).toFixed(2) + 'px ' + (screenH - box.bottom + offset).toFixed(2) + 'px '
@@ -284,6 +287,11 @@
         pill.style.width = (box.right - box.left).toFixed(2) + 'px';
         pill.style.height = (box.bottom - box.top).toFixed(2) + 'px';
         pill.style.borderRadius = corner;
+        // thickens only as far as the player already covers it, so it lands as the bar itself; fully covered: no glass to draw
+        var heavy = cover * cover * (3 - 2 * cover);
+        pill.style.visibility = cover >= 1 ? 'hidden' : '';
+        pill.style.setProperty('--heavy', (heavy * 100).toFixed(1) + '%');
+        pillGlass(pill, heavy);
         pill.firstChild.style.transform = 'translate3d(' + (bar.left - box.left).toFixed(2) + 'px,0,0)';
         pill.firstChild.style.opacity = (1 - clamp(p / 0.2, 0, 1)).toFixed(3);
       }

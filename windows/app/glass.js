@@ -270,13 +270,22 @@
 
   function applySurfaceFilter(el) {
     if (!el || !el.isConnected) return;
-    var glassOff = document.documentElement.getAttribute('data-glass-off') === '1';
-    if (currentStyle === 'g' || glassOff) {
+    if (plainGlass()) {
       el.style.removeProperty('--pg-filter');
       return;
     }
+    var optics = opticsOf(el);
+    if (optics) el.style.setProperty('--pg-filter', filterText(optics.ref, optics.blur, optics.sat));
+  }
+
+  function plainGlass() { return currentStyle === 'g' || document.documentElement.getAttribute('data-glass-off') === '1'; }
+
+  function filterText(ref, blur, sat) { return ref + ' blur(' + blur.toFixed(1) + 'px) saturate(' + sat + ')'; }
+
+  /** What makes this surface's glass: its refraction filter, blur (px) and saturation; null while it has no size. */
+  function opticsOf(el) {
     var rect = el.getBoundingClientRect();
-    if (rect.width < 12 || rect.height < 12) return;
+    if (rect.width < 12 || rect.height < 12) return null;
     var style = getComputedStyle(el);
     var rad = parseFloat(style.borderTopLeftRadius) || Math.min(rect.width, rect.height) * 0.5;
     var isMini = el.id === 'mini-player';
@@ -286,9 +295,19 @@
       : (isMini ? 3.2 : 4.2);
     var sat = isMini ? 1.70 : 1.42;
     var scale = Math.round(lerp(16, 26, clamp(currentGlassT + 0.25, 0, 1)));
-    var ref = getOpticalFilter(rect.width, rect.height, rad, scale, false);
-    el.style.setProperty('--pg-filter', ref + ' blur(' + blurPx.toFixed(1) + 'px) saturate(' + sat + ')');
+    return { ref: getOpticalFilter(rect.width, rect.height, rad, scale, false), blur: blurPx, sat: sat };
   }
+
+  /**
+   * Glass for a copy of `el` that changes size: returns a function that sets it, from exactly el's own glass (k = 0)
+   * to a heavier blur (k = 1). The refraction map stretches with the copy, so nothing is rebuilt per frame.
+   */
+  Glass.growFrom = function (el) {
+    var optics = plainGlass() ? null : opticsOf(el);
+    return function (copy, k) {
+      if (optics) copy.style.setProperty('--pg-filter', filterText(optics.ref, lerp(optics.blur, 22, k), optics.sat));
+    };
+  };
 
   var resizeTimers = new WeakMap();
   function ensureObserver() {

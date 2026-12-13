@@ -2155,9 +2155,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B1", MainActivity.version());
-        assertEquals("9.5 B1B2", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1B2", MainActivity.version()));
+        assertEquals("9.5 B1B2", MainActivity.version());
+        assertEquals("9.5 B1B3", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B3", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2910,8 +2910,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1B1", MainActivity.version());
-        assertEquals("9.5 B1B1", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1B2", MainActivity.version());
+        assertEquals("9.5 B1B2", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3097,8 +3097,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B1", MainActivity.version());
-        assertEquals("9.5 B1B2", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1B2", MainActivity.version());
+        assertEquals("9.5 B1B3", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4080,7 +4080,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B1", MainActivity.version());
+        assertEquals("9.5 B1B2", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4155,7 +4155,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1B2", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B3", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -4288,9 +4288,28 @@ public class PrismUiTest {
             assertEquals(1f, a.np.openP, 0.001f);
             a.np.close(); idle(1500);
             assertTrue("the bar is back in its place", !a.dock.miniCarried);
+            // 9.5 B1B2: at the bar's place the card is the bar's glass in every respect, so nothing jumps when it lands
+            a.np.pull(Dock.PULL_START, 0f);
+            a.np.pull(Dock.PULL_MOVE, 0.3f * height); shot(a, "b1b2_card_" + night);
+            assertTrue("thicker on the way", glassOf(a.np, "glass")[0] > Ui.barBlur());
+            a.np.pull(Dock.PULL_MOVE, 0f); shot(a, "b1b2_landed_" + night);
+            Glass.Surface bar = new Glass.Surface();
+            a.dock.miniMaterial(bar);
+            org.junit.Assert.assertArrayEquals(material(bar), glassOf(a.np, "glass"), 0.001f);
+            a.np.close(); idle(1500);
             LocalMusic.clearCover("lalbum:9");
             c.pause().stop().destroy();
         }
+    }
+
+    private static float[] glassOf(NowPlaying np, String field) throws Exception {
+        java.lang.reflect.Field f = NowPlaying.class.getDeclaredField(field);
+        f.setAccessible(true);
+        return material((Glass.Surface) f.get(np));
+    }
+
+    private static float[] material(Glass.Surface g) {
+        return new float[]{g.blurDp, g.refractDp, g.edgeDp, g.outerDp, g.outerRefractDp, g.chroma, g.vibrance, g.rim, g.edgeDark, g.alpha, g.tint >>> 24, g.tint & 0xFFFFFF};
     }
 
     // ------------------------------------------------------------------ QA: ways the app fails in everyday use.

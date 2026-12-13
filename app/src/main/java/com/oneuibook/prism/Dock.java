@@ -278,14 +278,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         barGlass.vibrance = 1.35f;
         barGlass.rim = 0.32f;
         // the music bar is far clearer and lets the colours behind come through vividly
-        miniGlass.blurDp = 2f;
-        miniGlass.refractDp = 17f;
-        miniGlass.edgeDp = 24f;
-        miniGlass.outerDp = 7f;
-        miniGlass.outerRefractDp = 12f;
-        miniGlass.chroma = 0f;
-        miniGlass.vibrance = 1.7f;
-        miniGlass.rim = 0.32f;
+        miniMaterial(miniGlass);
         cdGlass.blurDp = 2.2f;
         cdGlass.refractDp = 18f;
         cdGlass.edgeDp = 24f;
@@ -1133,7 +1126,8 @@ final class Dock extends FrameLayout implements Energy.Quiet {
 
     private void drawMini(Canvas c) {
         float show = miniShow * (1f - remoteCdShow);
-        if (show <= 0.01f || miniHidden || miniCarried) return;
+        if (show <= 0.01f || miniHidden) return;
+        if (miniCarried) { drawCarriedShadow(c, show); return; }
         drawMiniSurface(c, show);
         int save = c.save();
         c.clipRect(mini);
@@ -1157,6 +1151,40 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         c.restoreToCount(save);
     }
 
+    /** Everything that makes the music bar's glass look the way it does; the player's card starts from and returns to exactly this. */
+    void miniMaterial(Glass.Surface s) {
+        s.tint = Ui.barTint();
+        s.blurDp = Ui.barBlur();
+        s.refractDp = 17f;
+        s.edgeDp = 24f;
+        s.outerDp = 7f;
+        s.outerRefractDp = 12f;
+        s.chroma = 0f;
+        s.vibrance = 1.7f;
+        s.rim = 0.32f;
+        s.shadowAlpha = 0.16f;
+        s.pressX = touchX;
+        s.pressY = touchY;
+        s.pressR = Ui.dpf(60);
+        s.pressAmt = miniPress.value * 0.85f;
+    }
+
+    /** A style: the player's card right now. Its shadow belongs down here, under the tab bar, where the music bar's own one lies. */
+    private final RectF carriedCard = new RectF();
+    private float carriedRadius;
+    void setCarriedCard(RectF card, float radius) {
+        carriedCard.set(card);
+        carriedRadius = radius;
+    }
+
+    private void drawCarriedShadow(Canvas c, float show) {
+        if (carriedCard.isEmpty()) return;
+        miniMaterial(miniGlass);
+        miniGlass.shapes(carriedCard, carriedRadius, null, 0, null, 0);
+        miniGlass.alpha = show;
+        miniGlass.drawShadowOnly(c);
+    }
+
     private void drawMiniSurface(Canvas c, float show) {
         boolean e = Ui.eStyle;
         if (e) {
@@ -1164,11 +1192,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         } else {
             miniGlass.shapes(mini, mini.height() / 2f, null, 0, null, 0);
             miniGlass.alpha = show;
-            miniGlass.tint = Ui.barTint();
-            miniGlass.blurDp = Ui.barBlur();
-            miniGlass.pressX = touchX; miniGlass.pressY = touchY;
-            miniGlass.pressR = Ui.dpf(60);
-            miniGlass.pressAmt = miniPress.value * 0.85f;
+            miniMaterial(miniGlass);
             miniGlass.draw(c, this, backdrop);
         }
     }
@@ -1663,6 +1687,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     void setMiniCarried(boolean carried) {
         if (miniCarried == carried) return;
         miniCarried = carried;
+        carriedCard.setEmpty();
         if (!carried) invalidateGlassCaches();
         invalidate();
     }

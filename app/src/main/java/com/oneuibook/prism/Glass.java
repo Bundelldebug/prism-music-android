@@ -239,13 +239,7 @@ final class Glass {
                 Energy.drawAura(canvas, tmp, energy * alpha, Energy.clock(), energyAccent != 0 ? energyAccent : Ui.ACCENT);
             }
             // soft drop shadow underneath (hidden inside because glass output is opaque there)
-            float shA = Ui.eStyle ? shadowAlpha * 0.32f : shadowAlpha;
-            if (shA > 0) {
-                fill.setColor(0x01FFFFFF);
-                fill.setShadowLayer(Ui.dpf(14), 0, Ui.dpf(4), Ui.alpha(0xFF000000, shA * alpha * (Ui.dark ? 2.2f : 1f)));
-                canvas.drawPath(path, fill);
-                fill.clearShadowLayer();
-            }
+            drawShadow(canvas);
             boolean backdropReady = backdrop != null && backdrop.recorded && backdrop.node.hasDisplayList();
             // a surface may refract the page (backdrop) and/or its own host content (extra), e.g. a slider thumb over its track
             // the E style is built from solid Material tonal surfaces, not glass
@@ -258,6 +252,22 @@ final class Glass {
                 Energy.drawEdgeGlow(canvas, a, Math.min(ra, a.height() / 2f), eg, Energy.clock(), ea);
                 if (!b.isEmpty()) Energy.drawEdgeGlow(canvas, b, Math.min(rb, b.height() / 2f), eg, Energy.clock(), ea);
             }
+        }
+
+        /** Only the shadow of the shapes, for glass whose body is drawn by another view. */
+        void drawShadowOnly(Canvas canvas) {
+            if (alpha <= 0.001f || a.isEmpty()) return;
+            outline();
+            drawShadow(canvas);
+        }
+
+        private void drawShadow(Canvas canvas) {
+            float shA = Ui.eStyle ? shadowAlpha * 0.32f : shadowAlpha;
+            if (shA <= 0) return;
+            fill.setColor(0x01FFFFFF);
+            fill.setShadowLayer(Ui.dpf(14), 0, Ui.dpf(4), Ui.alpha(0xFF000000, shA * alpha * (Ui.dark ? 2.2f : 1f)));
+            canvas.drawPath(path, fill);
+            fill.clearShadowLayer();
         }
 
         private void drawGlassBody(boolean hw, Glass.Backdrop backdrop, View host, boolean backdropReady, Canvas canvas) {
