@@ -4292,4 +4292,126 @@ public class PrismUiTest {
             c.pause().stop().destroy();
         }
     }
+
+    // ------------------------------------------------------------------ QA: ways the app fails in everyday use.
+    // Written to fail on 9.5 B1A9; each one passes once the behaviour it describes is there.
+
+    /** Every MediaPlayer the app made during the current QA test. */
+    private static final java.util.List<android.media.MediaPlayer> PLAYERS = new java.util.ArrayList<>();
+
+    private static Player.Track qaSong(int n) {
+        Player.Track t = new Player.Track();
+        t.id = "local:qa" + n; t.uri = "content://media/external/audio/media/77" + n; t.name = "QA " + n;
+        t.artist = "Artist " + n; t.album = "QA"; t.albumId = 77; t.albumUri = "lalbum:77"; t.artistUri = "lartist:Artist " + n;
+        t.duration = 200_000L; t.art = t.artSmall = "";
+        return t;
+    }
+
+    /** Plays {@code n} on-device songs through the real engine; only Android's MediaPlayer is simulated. */
+    private static void playQaSongs(int n) {
+        PLAYERS.clear();
+        org.robolectric.shadows.ShadowMediaPlayer.setCreateListener((player, shadow) -> PLAYERS.add(player));
+        org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider(source -> new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(200_000, 5));
+        LocalMusic.app = RuntimeEnvironment.getApplication();
+        Player.repeat = "off"; Player.shuffle = false; Player.track = null; Player.overrideRemote = null;
+        Spotify.prefs.edit().putString("repeat", "off").commit();
+        java.util.List<Player.Track> songs = new java.util.ArrayList<>();
+        for (int i = 1; i <= n; i++) songs.add(qaSong(i));
+        LocalMusic.play(songs, 0, "lalbum:77", "QA");
+        idle(400);
+        assertTrue("set-up: the first song plays", LocalMusic.mp != null && LocalMusic.mp.isPlaying() && Player.playing);
+        assertEquals("set-up: the first song is the current one", "local:qa1", Player.track.id);
+    }
+
+    private static int soundingPlayers() {
+        int n = 0;
+        for (android.media.MediaPlayer p : PLAYERS) if (Shadows.shadowOf(p).isReallyPlaying()) n++;
+        return n;
+    }
+
+    private static void stopQaSongs() {
+        TrackActions.cancelSleep();
+        LocalMusic.stopForOther();
+        LocalMusic.queue.clear();
+        LocalMusic.original.clear();
+        for (android.media.MediaPlayer p : PLAYERS) try { p.release(); } catch (Throwable ignored) {}
+        PLAYERS.clear();
+        org.robolectric.shadows.ShadowMediaPlayer.setCreateListener(null);
+        Player.track = null; Player.playing = false; Player.progress = 0;
+        idle(100);
+    }
+
+    /** 1. Earphones unplugged / Bluetooth gone: Android tells the app, which must pause instead of playing out loud. */
+    @Test public void qa1_unpluggingEarphonesPauses() throws Exception {
+        launch("ko-w393dp-h852dp-mdpi");
+        try {
+            playQaSongs(2);
+            Robolectric.setupService(LocalMusic.PlaybackService.class);
+            RuntimeEnvironment.getApplication().sendBroadcast(new Intent(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+            idle(300);
+            assertEquals("players still sounding after the earphones were unplugged", 0, soundingPlayers());
+        } finally { stopQaSongs(); }
+    }
+
+    /** 2. A phone call or a spoken direction takes the sound for a moment; the music must come back after it. */
+    @Test public void qa2_musicResumesAfterAShortInterruption() throws Exception {
+        launch("ko-w393dp-h852dp-mdpi");
+        try {
+            playQaSongs(2);
+            java.lang.reflect.Field f = LocalMusic.class.getDeclaredField("focus");
+            f.setAccessible(true);
+            Method listener = android.media.AudioFocusRequest.class.getDeclaredMethod("getOnAudioFocusChangeListener");
+            listener.setAccessible(true);
+            android.media.AudioManager.OnAudioFocusChangeListener l =
+                    (android.media.AudioManager.OnAudioFocusChangeListener) listener.invoke(f.get(null));
+            l.onAudioFocusChange(android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT);
+            idle(300);
+            assertEquals("set-up: quiet during the call", 0, soundingPlayers());
+            l.onAudioFocusChange(android.media.AudioManager.AUDIOFOCUS_GAIN);
+            idle(300);
+            assertEquals("players sounding after the call ended", 1, soundingPlayers());
+        } finally { stopQaSongs(); }
+    }
+
+    /** 3. The recap counts a whole year, also for someone who plays more than 600 different songs. */
+    @Test public void qa3_recapKeepsEveryPlayOfTheYear() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        Img.appContext = app;
+        try {
+            Recap.seedForTest(app, new java.util.ArrayList<>());
+            String month = new java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).format(new java.util.Date());
+            for (int i = 1; i <= 600; i++) Recap.seedEntryForTest(app, qaSong(i), month, 1);
+            String year = "year:" + Recap.currentYear();
+            assertEquals("set-up", 600, Recap.summaryForSource(app, year, "all").totalPlays);
+            Recap.recordPlay(app, qaSong(601));
+            for (int i = 0; i < 200 && Recap.playsOf(app, "local:qa601") == 0; i++) Thread.sleep(20);
+            assertEquals("plays this year after the 601st song", 601, Recap.summaryForSource(app, year, "all").totalPlays);
+        } finally { Recap.seedForTest(app, new java.util.ArrayList<>()); }
+    }
+
+    /** 4. Sleep timer "at the end of this song": after the song ends nothing may sound any more. */
+    @Test public void qa4_sleepAtEndOfSongStops() throws Exception {
+        launch("ko-w393dp-h852dp-mdpi");
+        try {
+            playQaSongs(2);
+            TrackActions.setSleepEndOfSong();
+            android.media.MediaPlayer first = LocalMusic.mp;
+            first.pause();
+            Shadows.shadowOf(first).invokeCompletionListener();
+            idle(600);
+            assertEquals("players sounding after the sleep timer ended", 0, soundingPlayers());
+        } finally { stopQaSongs(); }
+    }
+
+    /** 5. A song that can't be played (deleted or damaged file) must not end the whole queue. */
+    @Test public void qa5_aBrokenSongIsSkipped() throws Exception {
+        launch("ko-w393dp-h852dp-mdpi");
+        try {
+            playQaSongs(2);
+            Shadows.shadowOf(LocalMusic.mp).invokeErrorListener(android.media.MediaPlayer.MEDIA_ERROR_UNKNOWN, android.media.MediaPlayer.MEDIA_ERROR_IO);
+            idle(3000);
+            assertEquals("the queue goes on with the next song", "local:qa2", Player.track.id);
+            assertTrue("and it plays", Player.playing);
+        } finally { stopQaSongs(); }
+    }
 }
