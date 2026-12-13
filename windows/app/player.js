@@ -323,6 +323,7 @@
     pullingOverride = true;
     window.Bridge.toast((peer.name || '다른 기기') + '에서 재생을 가져오는 중…');
     window.Bridge.invoke('override.pull', {
+      peerId: peer.id,
       host: peer.host,
       port: peer.port,
       acctTag: peer.acctTag
@@ -917,7 +918,9 @@
       : (plat === 'googlebook' ? 'Googlebook OS'
       : (formFactorName === 'foldable' ? 'Foldable'
       : (formFactorName === 'tablet' ? 'Tablet'
-      : (plat === 'windows' ? 'Windows PC' : 'Android Phone'))));
+      : (formFactorName === 'tv' ? 'TV'
+      : (plat === 'windows' ? 'Windows PC'
+      : (plat === 'linux' ? 'Linux PC' : 'Android Phone'))))));
     return (peer && peer.online === false) ? (platLabel + ' · 앱 꺼짐 (대기)') : (platLabel + ' · ' + (currentTrack && currentTrack.source === 'local' ? 'Music Share' : '오버라이드'));
   }
 
@@ -936,6 +939,7 @@
     return prepShare.then(function (shareMeta) {
       var payload = overridePayload(src, curPos, win, shareMeta);
       return window.Bridge.invoke('override.send', {
+        peerId: peer.id,
         host: peer.host,
         port: peer.port,
         acctTag: peer.acctTag,

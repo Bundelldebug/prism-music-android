@@ -346,7 +346,7 @@ namespace PrismPC
             }
             try
             {
-                Dictionary<string, object> resp = OverrideService.SendPayload(session.Host, session.Port, session.AcctTag, new Dictionary<string, object>
+                Dictionary<string, object> resp = OverrideService.SendPayload(session.PeerId, session.Host, session.Port, session.AcctTag, new Dictionary<string, object>
                 {
                     { "cmd", "local_open" },
                     { "shareToken", session.ShareToken },
@@ -380,7 +380,7 @@ namespace PrismPC
                 if (session.BlockCache.TryGetValue(key, out cached)) return cached;
             }
             long offset = blockIdx * (long)BlockSize;
-            Dictionary<string, object> resp = OverrideService.SendPayload(session.Host, session.Port, session.AcctTag, new Dictionary<string, object>
+            Dictionary<string, object> resp = OverrideService.SendPayload(session.PeerId, session.Host, session.Port, session.AcctTag, new Dictionary<string, object>
             {
                 { "cmd", "local_chunk" },
                 { "shareToken", session.ShareToken },
@@ -463,7 +463,7 @@ namespace PrismPC
             }
             try
             {
-                Dictionary<string, object> resp = OverrideService.SendPayload(session.Host, session.Port, session.AcctTag, new Dictionary<string, object>
+                Dictionary<string, object> resp = OverrideService.SendPayload(session.PeerId, session.Host, session.Port, session.AcctTag, new Dictionary<string, object>
                 {
                     { "cmd", "local_art" },
                     { "shareToken", session.ShareToken },
