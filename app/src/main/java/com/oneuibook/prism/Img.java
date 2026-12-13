@@ -60,6 +60,35 @@ final class Img {
 
     static Bitmap cached(String url) { return url == null ? null : MEM.get(url); }
 
+    /** Shape of a YouTube video's own picture. */
+    static final float VIDEO_ASPECT = 16f / 9f;
+    private static final java.util.regex.Pattern YT_FRAME = java.util.regex.Pattern.compile(
+            "^(https://(?:i\\d*\\.ytimg\\.com|img\\.youtube\\.com)/vi(?:_webp)?/[\\w-]{11}/)[^?]*?(\\.\\w+)(?:\\?.*)?$");
+
+    /**
+     * An ordinary YouTube video's picture (16:9) rather than a song's square cover. YouTube Music serves song covers
+     * from googleusercontent.com and only video frames from ytimg.com, so the address alone tells — it also survives
+     * the queue, saved playlists and Override, which carry nothing but the address.
+     */
+    static boolean isWide(String url) { return url != null && url.contains("/vi") && YT_FRAME.matcher(url).matches(); }
+
+    /** Width of a track thumbnail {@code h} tall: square for a song, 16:9 at the same height for a video. */
+    static int thumbW(String url, int h) { return isWide(url) ? Math.round(h * VIDEO_ASPECT) : h; }
+
+    /** The largest rendition of a video's picture; not every video has one (404), so load it on top of the normal one. */
+    static String videoHiRes(String url) {
+        if (url == null) return null;
+        java.util.regex.Matcher m = YT_FRAME.matcher(url);
+        return m.matches() ? m.group(1) + "maxresdefault" + m.group(2) : null;
+    }
+
+    /** Fills {@code dst} with the middle of the picture (no stretching); for a shader's local matrix. */
+    static void centreCrop(Matrix m, Bitmap b, RectF dst) {
+        float s = Math.max(dst.width() / b.getWidth(), dst.height() / b.getHeight());
+        m.setScale(s, s);
+        m.postTranslate(dst.centerX() - b.getWidth() * s / 2f, dst.centerY() - b.getHeight() * s / 2f);
+    }
+
     /** Warms the cache (background decode) so a later setUrl shows the image at once. */
     static void prefetch(String url) { load(url, b -> {}); }
 
@@ -147,7 +176,8 @@ final class Img {
                 BitmapFactory.Options o = new BitmapFactory.Options();
                 o.inPreferredConfig = Bitmap.Config.ARGB_8888;
                 o.inSampleSize = 1;
-                while (Math.max(probe.outWidth, probe.outHeight) / (o.inSampleSize * 2) >= 640) o.inSampleSize *= 2;
+                int keep = url.contains("/maxresdefault.") ? 1280 : 640;   // a video picture shown across the whole screen
+                while (Math.max(probe.outWidth, probe.outHeight) / (o.inSampleSize * 2) >= keep) o.inSampleSize *= 2;
                 bm = BitmapFactory.decodeFile(f.getAbsolutePath(), o);
             } catch (Exception ignored) {}
             final Bitmap res = bm;

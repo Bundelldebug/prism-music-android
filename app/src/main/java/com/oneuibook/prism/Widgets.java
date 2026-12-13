@@ -219,32 +219,34 @@ final class Widgets {
     /** Square artwork with subtle framed border & refined title / subtitle / count (playlist & album rails). */
     static View squareCard(Context c, Item it, int sizeDp, View.OnClickListener click) {
         int s = Ui.dp(sizeDp);
+        int w = "ytm_track".equals(it.type) ? Img.thumbW(it.image, s) : s;   // a video's card is as tall as the others, but 16:9
         float rad = Ui.gStyle ? 20f : 13f;
         LinearLayout v = new LinearLayout(c);
         v.setOrientation(LinearLayout.VERTICAL);
+        v.setMinimumWidth(w);
         FrameLayout frame = new FrameLayout(c);
         Img.ArtView art = new Img.ArtView(c, rad);
         art.circle = "artist".equals(it.type) || "lartist".equals(it.type) || "ytm_artist".equals(it.type);
         if (art.circle) art.placeholderIcon = Icons.ARTIST;
         art.setUrl(it.image);
-        frame.addView(art, new FrameLayout.LayoutParams(s, s));
+        frame.addView(art, new FrameLayout.LayoutParams(w, s));
         if (!art.circle) {
             View border = new View(c);
             GradientDrawable bd = Ui.round(0x00000000, rad);
             bd.setStroke(Math.max(1, Ui.dp(0.7f)), Ui.dark ? 0x1EFFFFFF : 0x12000000);
             border.setBackground(bd);
-            frame.addView(border, new FrameLayout.LayoutParams(s, s));
+            frame.addView(border, new FrameLayout.LayoutParams(w, s));
         }
-        v.addView(frame, new LinearLayout.LayoutParams(s, s));
+        v.addView(frame, new LinearLayout.LayoutParams(w, s));
         TextView t = Ui.text(c, it.title, 13.5f, Ui.semibold, Ui.text());
         t.setLetterSpacing(-0.012f);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s, ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Ui.dp(8);
         if (art.circle) t.setGravity(Gravity.CENTER);
         v.addView(t, lp);
         if (it.subtitle != null && it.subtitle.length() > 0) {
             TextView st = Ui.text(c, it.subtitle, 11.5f, Ui.regular, Ui.text2());
-            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(s, ViewGroup.LayoutParams.WRAP_CONTENT);
+            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT);
             sl.topMargin = Ui.dp(2);
             v.addView(st, sl);
         }
@@ -270,7 +272,7 @@ final class Widgets {
     }
 
     static void addToRail(LinearLayout row, View card, int widthPx, boolean animate) {
-        row.addView(card, railLp(row, widthPx));
+        row.addView(card, railLp(row, Math.max(widthPx, card.getMinimumWidth())));
         // cards rise in one after another; done per card so a row can't be left half-animated
         int i = row.getChildCount() - 1;
         if (animate && i < 8) {
@@ -502,7 +504,7 @@ final class Widgets {
             RowWaveView rw = new RowWaveView(c, true);
             ov.addView(rw, new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(16), Gravity.CENTER));
             slot.addView(ov, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            r.addView(slot, new LinearLayout.LayoutParams(Ui.dp(46), Ui.dp(46)));
+            r.addView(slot, new LinearLayout.LayoutParams(Img.thumbW(it.image, Ui.dp(46)), Ui.dp(46)));   // a video keeps its 16:9 picture
             indexTv = null;
             waveBox = ov;
             wave = rw;
@@ -557,7 +559,7 @@ final class Widgets {
         RowWaveView rw = new RowWaveView(c, true);
         ov.addView(rw, new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(16), Gravity.CENTER));
         artSlot.addView(ov, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Img.thumbW(it.image, Ui.dp(44)), Ui.dp(44));
         alp.leftMargin = Ui.dp(6);
         r.addView(artSlot, alp);
 

@@ -42,6 +42,8 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         void onQuery(String q, boolean submit);
         /** Tablet: the sidebar button at the start of the tab pill. */
         default void onSidebar() {}
+        /** The music bar is pulled up ({@link #PULL_START}, MOVE, END); false = not handled, the flick opens the player. */
+        default boolean onMiniPull(int phase, float v) { return false; }
         /** Tablet music bar's right-hand buttons: {@link #MINI_MORE}, {@link #MINI_LYRICS}, {@link #MINI_QUEUE}, {@link #MINI_DEVICE}, {@link #MINI_VOLUME}. */
         default void onMiniAction(int which, RectF anchor) {}
         /** Desktop mini progress bar scrub. */
@@ -102,6 +104,10 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     private final Matrix artM = new Matrix();
     private Bitmap artBmp;
     private float artPop = 1f;
+    /** 0 = square cover, 1 = a video's 16:9 picture; glides when the song changes between the two. */
+    private float artWide;
+    private float artWideTo;
+    private ValueAnimator artWideAnim;
     private String artUrl;
 
     // Remote active-peer rotating CD Liquid Glass pill
@@ -439,6 +445,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
                     // brief scale-through so the mini cover visibly changes with the song
                     Ui.animate(0f, 1f, 360, Ui.EMPHASIZED, an -> { artPop = (float) an.getAnimatedValue(); invalidate(); });
                 }
+                setArtWide(!Ui.eStyle && Img.isWide(u), artBmp != null && isShown());
                 artBmp = b;
                 if (b != null) art.setShader(new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
                 invalidate();
@@ -446,6 +453,18 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         }
         invalidate();
     }
+
+    private void setArtWide(boolean wide, boolean animate) {
+        float to = wide ? 1f : 0f;
+        if (artWideTo == to) return;
+        artWideTo = to;
+        if (artWideAnim != null) artWideAnim.cancel();
+        if (!animate) { artWide = to; return; }
+        artWideAnim = Ui.animate(artWide, to, 360, Ui.FLUID, a -> { artWide = (float) a.getAnimatedValue(); invalidate(); });
+    }
+
+    /** Width of the music bar's cover, {@code h} tall. */
+    private float miniArtW(float h) { return Ui.eStyle ? h : h * Ui.lerp(1f, Img.VIDEO_ASPECT, artWide); }
 
     /** Height of the chrome above the bottom edge, for page bottom padding. */
     int chromeHeight() { return Ui.navInset + (int) raise() + Ui.dp(64 + 7 + 50 + 16); }
@@ -1122,30 +1141,31 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             }
             ax = miniArtX();
         }
-        if (artBmp != null) {
+        float artW = miniArtW(artS);
+        if (miniArtHidden) {
+            // the player's own cover is on its way to or from this spot
+        } else if (artBmp != null) {
             float pop = 0.82f + 0.18f * artPop;
-            float ps = artS * pop, pax = ax + (artS - ps) / 2f, pay = ay + (artS - ps) / 2f;
-            float sc = Math.max(ps / artBmp.getWidth(), ps / artBmp.getHeight());
-            artM.setScale(sc, sc);
-            artM.postTranslate(pax, pay);
+            float pw = artW * pop, ps = artS * pop, pax = ax + (artW - pw) / 2f, pay = ay + (artS - ps) / 2f;
+            tmp.set(pax, pay, pax + pw, pay + ps);
+            Img.centreCrop(artM, artBmp, tmp);
             art.getShader().setLocalMatrix(artM);
             art.setAlpha((int) (255 * show * Math.min(1f, 0.3f + artPop)));
-            tmp.set(pax, pay, pax + ps, pay + ps);
             if (e) c.drawPath(ai().coverShape(tmp, playK), art);
             else c.drawRoundRect(tmp, Ui.dpf(7), Ui.dpf(7), art);
         } else {
             fill.setColor(Ui.alpha(e ? Ui.primaryContainer() : Ui.placeholder(), show));
-            tmp.set(ax, ay, ax + artS, ay + artS);
+            tmp.set(ax, ay, ax + artW, ay + artS);
             if (e) c.drawPath(ai().coverShape(tmp, playK), fill);
             else c.drawRoundRect(tmp, Ui.dpf(7), Ui.dpf(7), fill);
             Icons.draw(c, Icons.NOTE, tmp.centerX(), tmp.centerY(), artS * 0.5f, Ui.alpha(Ui.text3(), show));
         }
-        drawMiniSpinner(c, tmp, e, show);
+        if (!miniArtHidden) drawMiniSpinner(c, tmp, e, show);
         float nextA = rail || tablet ? 1f : 1f - miniK();
         float btnW = Ui.dpf(40);
         if (wideBar()) {
             // PC-like wide bottom bar: title + artist + compact elapsed/total time readout + hairline progress indicator
-            float tx = ax + artS + Ui.dpf(10), rightLimit = tabletRBtn(rCount() - 1) - Ui.dpf(26);
+            float tx = ax + artW + Ui.dpf(10), rightLimit = tabletRBtn(rCount() - 1) - Ui.dpf(26);
             float avail = rightLimit - tx;
             if (Player.track != null && avail >= Ui.dpf(24)) {
                 int slide = c.save();
@@ -1200,7 +1220,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         if (e) ai().drawPlayChip(c, playCx, mini.centerY(), Ui.dpf(36) * taps[B_PLAY].scale(), playK, show);
         transport(c, B_PLAY, playCx, mini.centerY(), Ui.dpf(e ? 20 : 22), Ui.alpha(e ? 0xFFFFFFFF : Ui.text(), show), show);
         if (nextA > 0.01f) transport(c, B_NEXT, nextCx, mini.centerY(), Ui.dpf(25), Ui.alpha(Ui.text(), show * nextA), show * nextA);
-        float tx = ax + artS + Ui.dpf(10);
+        float tx = ax + artW + Ui.dpf(10);
         float avail = playCx - btnW / 2f - tx - Ui.dpf(4);
         if (avail > Ui.dpf(20) && Player.track != null) {
             int slide = c.save();
@@ -1235,6 +1255,10 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     }
 
     // ---- touch ----
+    /** Pulling the player up out of the music bar; the value is the distance (MOVE) or speed (END) upwards in px. */
+    static final int PULL_START = 0, PULL_MOVE = 1, PULL_END = 2;
+    private boolean pulling;
+
     @Override public boolean onTouchEvent(MotionEvent e) {
         float x = e.getX(), y = e.getY();
         switch (e.getActionMasked()) {
@@ -1271,6 +1295,14 @@ final class Dock extends FrameLayout implements Energy.Quiet {
                     invalidate();
                 } else if (touch == T_MINI_SEEK && Ui.desktopUi && Player.track != null && Player.track.duration > 0) {
                     seekMiniAt(x);
+                } else if (touch == T_MINI && pulling) {
+                    listener.onMiniPull(PULL_MOVE, downY - y);
+                } else if (touch == T_MINI && listener != null && downY - y > Ui.dpf(8) && downY - y > Math.abs(x - downX)
+                        && listener.onMiniPull(PULL_START, 0f)) {
+                    // A style: the player comes up under the finger instead of playing an opening animation
+                    miniPress.to(0f);
+                    pulling = true;
+                    downY = y;
                 } else if (touch == T_MINI && downY - y > Ui.dpf(24)) {
                     miniPress.to(0f);
                     touch = T_NONE;
@@ -1310,6 +1342,11 @@ final class Dock extends FrameLayout implements Energy.Quiet {
                         postDelayed(() -> lift.to(0f), dragging ? 60 : 200);
                         if (up && listener != null) listener.onTab(target, re);
                     }
+                } else if (t == T_MINI && pulling) {
+                    pulling = false;
+                    float vy = 0f;
+                    if (vt != null) { vt.computeCurrentVelocity(1000); vy = vt.getYVelocity(); }
+                    listener.onMiniPull(PULL_END, up ? -vy : 0f);
                 } else if (t == T_MINI) {
                     miniPress.to(0f);
                     if (up && Math.hypot(x - downX, y - downY) < Ui.dpf(12) && listener != null) listener.onMini();
@@ -1476,7 +1513,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         spinP.setColor(Ui.alpha(0xFF000000, 0.38f * a));
         if (e) c.drawPath(ai().coverShape(r, playK), spinP);
         else c.drawRoundRect(r, Ui.dpf(7), Ui.dpf(7), spinP);
-        float sz = r.width() * 0.5f;
+        float sz = Math.min(r.width(), r.height()) * 0.5f;
         spinR.set(r.centerX() - sz / 2f, r.centerY() - sz / 2f, r.centerX() + sz / 2f, r.centerY() + sz / 2f);
         spinP.setStyle(Paint.Style.STROKE);
         spinP.setStrokeCap(Paint.Cap.ROUND);
@@ -1495,7 +1532,15 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         RectF m = miniRect();
         float s = m.height() - Ui.dpf(20);
         float ax = miniArtX(), ay = m.centerY() - s / 2f;
-        return new RectF(ax, ay, ax + s, ay + s);
+        return new RectF(ax, ay, ax + miniArtW(s), ay + s);
+    }
+
+    /** A style: the music bar stays put under the rising player and only its cover steps aside. */
+    private boolean miniArtHidden;
+    void setMiniArtHidden(boolean hidden) {
+        if (miniArtHidden == hidden) return;
+        miniArtHidden = hidden;
+        invalidate();
     }
 
     void setMiniHidden(boolean hidden) {

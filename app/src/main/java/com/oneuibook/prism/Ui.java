@@ -41,6 +41,9 @@ final class Ui {
             R.string.accent_green, R.string.accent_orange, R.string.accent_pink, R.string.accent_dynamic};
     static final TimeInterpolator EMPHASIZED = new PathInterpolator(0.2f, 0f, 0f, 1f);
     static final TimeInterpolator DECEL = new PathInterpolator(0.05f, 0.7f, 0.1f, 1f);
+    /** Ease in and out (Material's fast-out-slow-in) and its decelerating half: the A style player's timed moves. */
+    static final TimeInterpolator FLUID = new PathInterpolator(0.4f, 0f, 0.2f, 1f);
+    static final TimeInterpolator FLUID_OUT = new PathInterpolator(0f, 0f, 0.2f, 1f);
     static final TimeInterpolator STANDARD = new PathInterpolator(0.2f, 0f, 0f, 1f);
     static final TimeInterpolator ACCEL = new PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
     // Flat G-style motion curves
@@ -458,6 +461,13 @@ final class Ui {
             if (onUpdate != null) onUpdate.run();
         }
 
+        /** Stops where it is (a finger takes over); nothing is called back. */
+        void halt() {
+            if (running) Choreographer.getInstance().removeFrameCallback(this);
+            running = false;
+            velocity = 0;
+        }
+
         private int frames;
 
         @Override public void doFrame(long now) {
@@ -486,7 +496,7 @@ final class Ui {
                 return;
             }
             if (onUpdate != null) onUpdate.run();
-            Choreographer.getInstance().postFrameCallback(this);
+            if (running) Choreographer.getInstance().postFrameCallback(this);   // onUpdate may have halted it
         }
     }
 }

@@ -60,6 +60,21 @@ final class NowPlaying extends FrameLayout {
     private int panel;    // 0 none, 1 lyrics, 2 queue
     private ValueAnimator openAnim, modeAnim, dragAnim;
     private final Ui.Spring artScale = new Ui.Spring(260f, 0.62f, 0.001f);
+    /**
+     * A style: the player is a sheet sliding over the app, and this one spring moves it however it was started (tap,
+     * pull, flick, back). It takes over at the speed the finger or the previous move left it with, so there is no
+     * moment where one animation ends and another begins.
+     */
+    private final Ui.Spring sheet = new Ui.Spring(195f, 1f, 0.0003f);
+    /** Speed (screens / s, up = +) the finger let go with; used by the next {@link #animateOpen}. */
+    private float flingV;
+    private float grabP;
+    /** 0 = square cover, 1 = a video's 16:9 picture. */
+    private float wideK, wideTo;
+    private ValueAnimator wideAnim;
+
+    /** The A (glass) look; G and the Android style keep their own motion. */
+    boolean fluid() { return !oneui && !Ui.eStyle; }
 
     // layout slots (full-screen coordinates)
     private final RectF artBig = new RectF(), artSmall = new RectF(), panelRect = new RectF();
@@ -275,7 +290,23 @@ final class NowPlaying extends FrameLayout {
         lyrics = new LyricsView(m);
         lyricsPage.addView(lyrics, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         panelHost.addView(lyricsPage, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        queueScroll = new ScrollView(m);
+        queueScroll = new ScrollView(m) {
+            private float lastY, acc;
+            // seen here, before the rows: same rule as the lyrics — scrolling on hands the screen to the list, back brings the player back
+            @Override public boolean dispatchTouchEvent(MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    lastY = e.getY();
+                    acc = 0f;
+                } else if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                    float d = lastY - e.getY();
+                    lastY = e.getY();
+                    acc = (acc > 0) == (d > 0) ? acc + d : d;
+                    if (acc > Ui.dpf(26) && !immOn && canScrollVertically(1)) setImmersive(true);
+                    else if (acc < -Ui.dpf(26) && immOn) setImmersive(false);
+                }
+                return super.dispatchTouchEvent(e);
+            }
+        };
         queueScroll.setVerticalScrollBarEnabled(false);
         queueScroll.setVerticalFadingEdgeEnabled(true);
         queueScroll.setFadingEdgeLength(Ui.dp(24));
@@ -287,6 +318,11 @@ final class NowPlaying extends FrameLayout {
 
         artScale.value = artScale.target = 1f;
         artScale.onUpdate = this::invalidate;
+        sheet.onUpdate = () -> {
+            setOpenP(Ui.clamp(sheet.value, 0f, 1f));
+            if (openTarget < 0.5f && sheet.value <= 0.0003f) { sheet.halt(); finishClosed(); }
+        };
+        nudge.onUpdate = this::invalidate;
         ovHoverSpring.onUpdate = this::invalidate;
 
         Player.listeners.add(playerL);
@@ -307,12 +343,12 @@ final class NowPlaying extends FrameLayout {
     private void popButton(View v) {
         if (v == null || !isAttachedToWindow()) return;
         v.animate().cancel();
-        v.setScaleX(0.92f);
-        v.setScaleY(0.92f);
+        if (!fluid()) { v.setScaleX(0.92f); v.setScaleY(0.92f); }
         v.animate().scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(Ui.EMPHASIZED).start();
     }
 
-    boolean isOpen() { return getVisibility() == VISIBLE && (openAnim == null || !openAnim.isRunning() || openTarget > 0.5f); }
+    boolean isOpen() { return getVisibility() == VISIBLE && !closing(); }
+    private boolean closing() { return openTarget < 0.5f && (sheet.running || (openAnim != null && openAnim.isRunning())); }
     private float openTarget;
 
     /** Freezes the moving background in place and fades live controls out while full-screen AOD is active. */
@@ -347,7 +383,7 @@ final class NowPlaying extends FrameLayout {
         miniR.set((W - w) / 2f, H + Ui.dpf(24), (W + w) / 2f, H + Ui.dpf(24) + h);
         float s = Ui.dpf(44);
         miniArt.set(miniR.left + Ui.dpf(14), miniR.centerY() - s / 2f, miniR.left + Ui.dpf(14) + s, miniR.centerY() + s / 2f);
-        dock.setMiniHidden(true);
+        hideMini();
         Player.setFast(true);
         View host = (View) getParent();
         if (sideAnim != null) sideAnim.cancel();
@@ -375,6 +411,7 @@ final class NowPlaying extends FrameLayout {
     void openInstant() {
         open();
         if (openAnim != null && openAnim.isRunning()) openAnim.end();
+        if (sheet.running) { sheet.halt(); setOpenP(1f); }
     }
 
     /**
@@ -400,7 +437,7 @@ final class NowPlaying extends FrameLayout {
         }
         miniR.set(dock.miniRect());
         miniArt.set(dock.miniArtRect());
-        dock.setMiniHidden(true);
+        hideMini();
         Player.setFast(true);
         // tablet / unfolded: the right pane is part of the layout and opens on the queue
         View host = (View) getParent();   // this view is still GONE (0×0) on the first open
@@ -464,8 +501,36 @@ final class NowPlaying extends FrameLayout {
         GlassMenu.show(main, anchor, e);
     }
 
+    /** The cover flies out of the music bar; in A style the rest of the bar stays where it is, under the sheet. */
+    private void hideMini() {
+        if (fluid()) dock.setMiniArtHidden(true);
+        else dock.setMiniHidden(true);
+    }
+
+    /** dp / s: faster than this and the direction of the flick decides, not how far the sheet has come. */
+    private static final float FLICK = 125f;
+
+    /** A style: the music bar is being pulled up; the player follows the finger and its speed decides the rest. */
+    boolean pull(int phase, float v) {
+        float H = getHeight() > 0 ? getHeight() : Ui.screenH;
+        if (phase == Dock.PULL_START) {
+            if (Player.track == null || !fluid()) return false;
+            open();
+            sheet.halt();
+            grabP = openP;
+        } else if (phase == Dock.PULL_MOVE) {
+            setOpenP(Ui.clamp(grabP + v / H, 0f, 1f));
+        } else {
+            boolean up = Math.abs(v) > Ui.dpf(FLICK) ? v > 0 : openP > 0.5f;
+            flingV = v / H;
+            if (up) animateOpen(1f, 0, null);
+            else close();
+        }
+        return true;
+    }
+
     void close() {
-        if (getVisibility() != VISIBLE) return;
+        if (getVisibility() != VISIBLE || closing()) return;
         if (dragAnim != null) { dragAnim.cancel(); dragAnim = null; }
         miniR.set(dock.miniRect());
         miniArt.set(dock.miniArtRect());
@@ -476,30 +541,42 @@ final class NowPlaying extends FrameLayout {
     private void animateOpen(float to, long ms, android.animation.TimeInterpolator in) {
         if (openAnim != null) openAnim.cancel();
         openTarget = to;
+        if (fluid()) {
+            if (!sheet.running) { sheet.value = openP; sheet.velocity = flingV; }
+            flingV = 0f;
+            sheet.to(to);
+            return;
+        }
+        sheet.halt();
         openAnim = Ui.animate(openP, to, ms, in, a -> setOpenP((float) a.getAnimatedValue()));
         openAnim.addListener(new android.animation.AnimatorListenerAdapter() {
             boolean canceled;
             @Override public void onAnimationCancel(android.animation.Animator a) { canceled = true; }
             @Override public void onAnimationEnd(android.animation.Animator a) {
                 if (canceled) return;
-                if (to == 0f) {
-                    dragY = 0;
-                    setOpenP(0f);
-                    setVisibility(GONE);
-                    dock.setMiniHidden(false);
-                    dock.invalidateGlassCaches();
-                    if (main.backdrop != null) main.backdrop.invalidate();
-                    dock.invalidate();
-                    rememberedPanel = panel;
-                    if (main != null) MainActivity.prefs(main).edit().putInt("np_panel", panel).apply();
-                    immOn = false;
-                    immK = 0f;
-                    if (immAnim != null) immAnim.cancel();
-                    applyImmersion();
-                    if (panel != 0) { panel = 0; mode = 0; updatePanelVisibility(); }
-                }
+                if (to == 0f) finishClosed();
             }
         });
+    }
+
+    private void finishClosed() {
+        dragY = 0;
+        dragging = false;
+        setOpenP(0f);
+        setVisibility(GONE);
+        endSkip(false);
+        dock.setMiniHidden(false);
+        dock.setMiniArtHidden(false);
+        dock.invalidateGlassCaches();
+        if (main.backdrop != null) main.backdrop.invalidate();
+        dock.invalidate();
+        rememberedPanel = panel;
+        if (main != null) MainActivity.prefs(main).edit().putInt("np_panel", panel).apply();
+        immOn = false;
+        immK = 0f;
+        if (immAnim != null) immAnim.cancel();
+        applyImmersion();
+        if (panel != 0) { panel = 0; mode = 0; updatePanelVisibility(); }
     }
 
     private void setOpenP(float v) {
@@ -596,6 +673,33 @@ final class NowPlaying extends FrameLayout {
         float minCtrl = timesY + Ui.dpf(Ui.cover() ? 46 : 54);
         ctrlY = Math.max(minCtrl, (timesY + Ui.dpf(12) + bottomY - Ui.dpf(8)) / 2f - Ui.dpf(6));
         panelRect.set(0, artSmall.bottom + Ui.dpf(18), W, stripY - Ui.dpf(2));
+    }
+
+    /** Where the cover is for the current layout: square, or (videos) 16:9 across the content width, centred in the same slot. */
+    private void coverBox(RectF out) {
+        float bw = artBig.width(), bh = artBig.height();
+        if (wideK > 0f) {
+            float full = wide ? colW : getWidth() - Ui.dpf(28) * 2f;
+            float ww = Math.min(full, bh * Img.VIDEO_ASPECT);
+            bw = Ui.lerp(bw, ww, wideK);
+            bh = Ui.lerp(bh, ww / Img.VIDEO_ASPECT, wideK);
+        }
+        float l = artBig.centerX() - bw / 2f, t = artBig.centerY() - bh / 2f;
+        if (wide) { out.set(l, t, l + bw, t + bh); return; }
+        out.set(Ui.lerp(l, artSmall.left, mode), Ui.lerp(t, artSmall.top, mode),
+                Ui.lerp(l + bw, artSmall.left + smallArtW(), mode), Ui.lerp(t + bh, artSmall.bottom, mode));
+    }
+
+    /** Width of the cover in the lyrics / queue header. */
+    private float smallArtW() { return artSmall.height() * Ui.lerp(1f, Img.VIDEO_ASPECT, wideK); }
+
+    private void setWideArt(boolean on) {
+        float to = on ? 1f : 0f;
+        if (wideTo == to) return;
+        wideTo = to;
+        if (wideAnim != null) wideAnim.cancel();
+        if (getVisibility() != VISIBLE || openP < 0.5f) { wideK = to; applyMode(); return; }
+        wideAnim = Ui.animate(wideK, to, 420, Ui.FLUID, a -> { wideK = (float) a.getAnimatedValue(); applyMode(); });
     }
 
     /** Lays out the controls; positions depend on {@link #mode} so the lyrics/queue morph is animated. */
@@ -836,6 +940,16 @@ final class NowPlaying extends FrameLayout {
             // follow the container: uniform scale + translation (only visible when content alpha > 0)
             float W = getWidth();
             float s = W > 0 ? rect.width() / W : 1f;
+            if (fluid()) {
+                // the sheet carries its controls up with it, unscaled, and they fade in with its background
+                float fa = sheetAlpha(openP);
+                if (fa <= 0.004f) return;
+                int fs = fa >= 0.999f ? c.save() : c.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (255 * fa));
+                c.translate(0, rect.top);
+                super.dispatchDraw(c);
+                c.restoreToCount(fs);
+                return;
+            }
             float a = Ui.clamp((openP - 0.55f) / 0.45f, 0f, 1f);
             if (a <= 0.01f) return;
             int sc = c.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (255 * a));
@@ -869,8 +983,13 @@ final class NowPlaying extends FrameLayout {
     /** Translation applyMode() gives the title / artist, and the Android style's blur-in rise added on top of it. */
     private float titleTy, artistTy, titleRise, artistRise;
 
-    /** Positions that interpolate between the artwork layout and the panel layout. */
     private void applyMode() {
+        layoutMode();
+        applySlide();
+    }
+
+    /** Positions that interpolate between the artwork layout and the panel layout. */
+    private void layoutMode() {
         int wantGrav = oneui ? Gravity.CENTER : (Gravity.START | Gravity.CENTER_VERTICAL);
         if (wide) {
             applyTitleBoundsWidth(baseTitleW);
@@ -918,7 +1037,7 @@ final class NowPlaying extends FrameLayout {
             title.setGravity(curGrav);
             artist.setGravity(curGrav);
         }
-        float tx = Ui.lerp(0, artSmall.right + Ui.dpf(14) - Ui.dpf(28), k);
+        float tx = Ui.lerp(0, artSmall.left + smallArtW() + Ui.dpf(14) - Ui.dpf(28), k);
         float ty = Ui.lerp(0, titleSmallY - titleBigY, k);
         float s = Ui.lerp(1f, oneui ? 0.84f : 0.82f, k);
         int W = getWidth();
@@ -964,8 +1083,14 @@ final class NowPlaying extends FrameLayout {
             star.setTranslationY(0);
             more.setTranslationY(0);
         }
-        panelHost.setAlpha(Ui.clamp((k - 0.35f) / 0.65f, 0f, 1f));
-        panelHost.setTranslationY((1f - k) * Ui.dpf(30));
+        if (fluid()) {
+            // the list arrives once the cover has reached the header, and is gone before it leaves
+            panelHost.setAlpha(Ui.clamp(panel == 0 ? (k - 0.88f) / 0.12f : (k - 0.8f) / 0.2f, 0f, 1f));
+            panelHost.setTranslationY(0f);
+        } else {
+            panelHost.setAlpha(Ui.clamp((k - 0.35f) / 0.65f, 0f, 1f));
+            panelHost.setTranslationY((1f - k) * Ui.dpf(30));
+        }
         strip.setSourceMode(panel == 1 && k > 0.5f);
         applyImmersion();
         invalidate();
@@ -989,9 +1114,9 @@ final class NowPlaying extends FrameLayout {
         if (oneui && audioBadge != null) audioBadge.setTranslationY(dist * k);
     }
 
-    /** Lyrics pane only, phone layout: slide the controls away (true) or bring them back (false). */
+    /** Lyrics / queue pane, phone layout: slide the controls away (true) or bring them back (false). */
     void setImmersive(boolean on) {
-        if (wide || panel != 1) on = false;
+        if (wide || panel == 0) on = false;
         if (on == immOn && (immAnim == null || !immAnim.isRunning())) {
             if ((on ? 1f : 0f) == immK) return;
         }
@@ -1024,10 +1149,14 @@ final class NowPlaying extends FrameLayout {
         canvas.drawRenderNode(node);
     }
 
+    /** A style: how solid the sheet (background and controls) is; the cover is already on its way before it shows. */
+    private static float sheetAlpha(float p) { return Ui.clamp((p - 0.15f) / 0.85f, 0f, 1f); }
+
     @Override protected void dispatchDraw(Canvas c) {
         int W = getWidth(), H = getHeight();
         if (W == 0) return;
         float p = openP;
+        boolean fl = fluid();
         // dragged full-screen rect
         float dragK = Ui.clamp(dragY / H, 0f, 1f);
         float s = 1f - 0.12f * dragK;
@@ -1037,27 +1166,41 @@ final class NowPlaying extends FrameLayout {
         float endRadius = Ui.clamp(dragY / Ui.dpf(40), 0f, 1f) * Ui.dpf(38);
         float radius = Ui.lerp(miniR.height() / 2f, Math.max(endRadius, Ui.dpf(38) * (1f - p) * 1.4f), Ui.clamp(p * 1.2f, 0f, 1f));
         if (p >= 0.999f) radius = endRadius;
+        if (fl) {
+            float off = (1f - p) * H;
+            rect.set(0, off, W, off + H);
+            radius = 0f;
+        }
 
         // artwork target in full-screen coordinates, then mapped into the (possibly dragged) container
         float sc = W > 0 ? rect.width() / W : 1f;
-        tmp.set(Ui.lerp(artBig.left, artSmall.left, mode), Ui.lerp(artBig.top, artSmall.top, mode),
-                Ui.lerp(artBig.right, artSmall.right, mode), Ui.lerp(artBig.bottom, artSmall.bottom, mode));
-        float ps = Ui.lerp(artScale.value, 1f, mode);
+        coverBox(tmp);
+        float ps = Ui.lerp(artScale.value, 1f, Math.max(mode, wideK));   // a paused video's picture keeps its size
         float cx = tmp.centerX(), cy = tmp.centerY(), hw = tmp.width() / 2f * ps, hh = tmp.height() / 2f * ps;
         tmp.set(cx - hw, cy - hh, cx + hw, cy + hh);
+        tmp.offset(nudge.value, 0f);
         RectF mapped = new RectF(rect.left + tmp.left * sc, rect.top + tmp.top * sc, rect.left + tmp.right * sc, rect.top + tmp.bottom * sc);
         float ap = Ui.clamp(p * 1.08f, 0f, 1f);
+        if (fl) {
+            // the cover rides only as much of the sheet's travel as it needs to leave from the bar's own height, so it
+            // glides in one line from the bar to its place instead of dipping below first
+            float ride = Ui.clamp((miniArt.top - tmp.top) / H, 0f, 1f);
+            mapped.set(tmp);
+            mapped.offset(0f, rect.top * ride);
+            ap = p;
+        }
         art.set(Ui.lerp(miniArt.left, mapped.left, ap), Ui.lerp(miniArt.top, mapped.top, ap),
                 Ui.lerp(miniArt.right, mapped.right, ap), Ui.lerp(miniArt.bottom, mapped.bottom, ap));
-        float artRadius = Ui.lerp(Ui.dpf(7), Ui.dpf(mode > 0.5f ? 8 : (oneui && !wide ? 30 : 12)), ap);
+        float artRadius = Ui.lerp(Ui.dpf(7), fl ? Ui.lerp(Ui.dpf(12), Ui.dpf(8), mode) : Ui.dpf(mode > 0.5f ? 8 : (oneui && !wide ? 30 : 12)), ap);
 
+        if (fl && p < 0.999f) c.drawColor(Ui.alpha(0xFF000000, 0.32f * p));
         // soft shadow of the whole card while it is morphing
         clip.reset();
         clip.addRoundRect(rect, radius, radius, Path.Direction.CW);
         int save = c.save();
-        c.clipPath(clip);
-        float bgMix = Ui.clamp((p - 0.12f) / 0.5f, 0f, 1f);
-        if (bgMix < 1f) {
+        if (!fl) c.clipPath(clip);
+        float bgMix = fl ? sheetAlpha(p) : Ui.clamp((p - 0.12f) / 0.5f, 0f, 1f);
+        if (bgMix < 1f && !fl) {
             glass.shapes(rect, radius, null, 0, null, 0);
             // starts as exactly the music bar's glass and thickens as it grows, instead of switching material
             float gk = Ui.clamp(p / 0.4f, 0f, 1f);
@@ -1070,16 +1213,17 @@ final class NowPlaying extends FrameLayout {
             glass.alpha = 1f;
             glass.draw(c, this, main.backdrop);
         }
-        if (bgMix > 0f && c.isHardwareAccelerated()) {
+        if ((bgMix > 0f || fl) && c.isHardwareAccelerated()) {
             bgNode.setPosition(0, 0, W, H);
             android.graphics.RecordingCanvas brc = bgNode.beginRecording(W, H);
             try {
                 int bsave = brc.save();
                 brc.clipPath(clip);
-                drawBackground(brc, bgMix);
+                if (bgMix > 0f) drawBackground(brc, bgMix);
+                if (fl) brc.restoreToCount(bsave);   // the cover flies over the sheet's edge
                 if (aodHideControls < 0.99f && !ovDragActive) drawArt(brc, artRadius);
                 if (ovWaveP > 0.01f && ovWaveP < 0.99f) drawOverrideBorderWave(brc, artRadius);
-                brc.restoreToCount(bsave);
+                if (!fl) brc.restoreToCount(bsave);
             } finally {
                 bgNode.endRecording();
             }
@@ -1150,7 +1294,13 @@ final class NowPlaying extends FrameLayout {
         artBgM.postTranslate(rect.left + w * 0.42f + (float) Math.cos(time * 0.07) * w * 0.08f,
                 rect.top + h * 0.4f + (float) Math.sin(time * 0.05) * h * 0.06f);
         c.drawColor(pal[0]);
-        c.drawBitmap(src, artBgM, artBgPaint);
+        if (bgSwap < 1f && prevSoft != null) {
+            // A style: one song's colours melt into the next one's
+            c.drawBitmap(prevSoft, artBgM, artBgPaint);
+            artBgPaint.setAlpha((int) (255 * bgSwap));
+            c.drawBitmap(src, artBgM, artBgPaint);
+            artBgPaint.setAlpha(255);
+        } else c.drawBitmap(src, artBgM, artBgPaint);
         drawPrismLight(c, time);
         if (vignette == null || vignetteW != w || vignetteH != h) {
             vignetteW = w; vignetteH = h;
@@ -1164,7 +1314,7 @@ final class NowPlaying extends FrameLayout {
         c.drawRect(0, 0, w, h, bgPaint);
         c.restore();
         bgPaint.setShader(null);
-        bgPaint.setColor(lightArt ? 0x40000000 : 0x1F000000);
+        bgPaint.setColor(Ui.mix(0x1F000000, 0x40000000, lightK));
         c.drawRect(rect, bgPaint);
         c.restoreToCount(sc);
         return true;
@@ -1226,8 +1376,14 @@ final class NowPlaying extends FrameLayout {
         }
         if (artBmp != null) {
             if (swap < 1f && prevBmp != null && prevPaint.getShader() != null) {
-                drawCover(c, prevBmp, prevPaint, Ui.lerp(1f, 0.88f, swap), 1f - swap, radius);
-                drawCover(c, artBmp, artPaint, Ui.lerp(1.08f, 1f, swap), swap, radius);
+                if (fluid()) {
+                    // plain cross-fade in place: the old cover stays solid underneath, so nothing shines through
+                    drawCover(c, prevBmp, prevPaint, 1f, 1f, radius);
+                    drawCover(c, artBmp, artPaint, 1f, swap, radius);
+                } else {
+                    drawCover(c, prevBmp, prevPaint, Ui.lerp(1f, 0.88f, swap), 1f - swap, radius);
+                    drawCover(c, artBmp, artPaint, Ui.lerp(1.08f, 1f, swap), swap, radius);
+                }
             } else {
                 drawCover(c, artBmp, artPaint, 1f, 1f, radius);
             }
@@ -1235,7 +1391,7 @@ final class NowPlaying extends FrameLayout {
             bgPaint.setShader(null);
             bgPaint.setColor(0x33FFFFFF);
             c.drawRoundRect(art, radius, radius, bgPaint);
-            Icons.draw(c, Icons.NOTE, art.centerX(), art.centerY(), art.width() * 0.4f, 0x99FFFFFF);
+            Icons.draw(c, Icons.NOTE, art.centerX(), art.centerY(), art.height() * 0.4f, 0x99FFFFFF);
         }
         drawCoverSpinner(c, radius);
         // One UI card: a soft dark fade at the bottom of the cover so the title on it stays readable
@@ -1265,7 +1421,7 @@ final class NowPlaying extends FrameLayout {
         spinPaint.setStyle(Paint.Style.FILL);
         spinPaint.setColor(Ui.alpha(0xFF000000, 0.32f * a));
         c.drawRoundRect(art, radius, radius, spinPaint);
-        float s = Math.min(Ui.dpf(44), art.width() * 0.22f);
+        float s = Math.min(Ui.dpf(44), Math.min(art.width(), art.height()) * 0.22f);
         spinR.set(art.centerX() - s / 2f, art.centerY() - s / 2f, art.centerX() + s / 2f, art.centerY() + s / 2f);
         spinPaint.setStyle(Paint.Style.STROKE);
         spinPaint.setStrokeCap(Paint.Cap.ROUND);
@@ -1387,7 +1543,7 @@ final class NowPlaying extends FrameLayout {
         prismPaint.setShader(prismSweep);
         boolean glowOn = NpuAudio.glowEnabled(getContext());
         float boost = !glowOn ? 1f : (hiResTier == AudioInfo.TIER_MASTER ? 1.55f : (hiResTier == AudioInfo.TIER_BLUE ? 1.25f : (hiResTier == AudioInfo.TIER_GOLD ? 1.12f : 1f)));
-        prismPaint.setAlpha(Math.min(255, (int) ((lightArt ? 40 : 56) * boost)));
+        prismPaint.setAlpha(Math.min(255, (int) (Ui.lerp(56f, 40f, lightK) * boost)));
         c.drawRect(rect, prismPaint);
         // 3-condition / Bit-Perfect Master exclusive: smooth animated luxury royal velvet + champagne-gold aurora wash
         if (masterBgP > 0.01f) {
@@ -1429,7 +1585,7 @@ final class NowPlaying extends FrameLayout {
             beamPath.close();
             // colour runs across the beam (red edge → violet edge), fading out along its length
             prismPaint.setShader(new LinearGradient(ex1, ey1, ex2, ey2, SPECTRUM, null, Shader.TileMode.CLAMP));
-            prismPaint.setAlpha((int) ((lightArt ? 36 : 54) * (0.75f + 0.25f * (float) Math.sin(time * 0.5 + i * 2.1))));
+            prismPaint.setAlpha((int) (Ui.lerp(54f, 36f, lightK) * (0.75f + 0.25f * (float) Math.sin(time * 0.5 + i * 2.1))));
             c.save();
             c.clipPath(beamPath);
             c.drawRect(rect, prismPaint);
@@ -1457,9 +1613,28 @@ final class NowPlaying extends FrameLayout {
         prevPaint.setShader(null);
         palFrom = currentPalette();
         pal = Img.palette(null);
-        lightArt = false;
+        setLight(false);
+        prevSoft = null;
+        setWideArt(Img.isWide(artUrl));
         palMix = 0f;
         invalidate();
+    }
+
+    /** A style: the blurred background of the previous song under the new one, and how far the change has come. */
+    private Bitmap prevSoft;
+    private float bgSwap = 1f;
+    private ValueAnimator bgSwapAnim;
+    /** {@link #lightArt} as 0..1, so the veil over a bright cover's background doesn't snap on and off. */
+    private float lightK;
+    private ValueAnimator lightAnim;
+
+    private void setLight(boolean light) {
+        if (light == lightArt) return;
+        lightArt = light;
+        float to = light ? 1f : 0f;
+        if (lightAnim != null) lightAnim.cancel();
+        if (!fluid() || getVisibility() != VISIBLE || openP < 0.5f) { lightK = to; return; }
+        lightAnim = Ui.animate(lightK, to, 900, Ui.FLUID, a -> { lightK = (float) a.getAnimatedValue(); invalidate(); });
     }
 
     private void onTrack() {
@@ -1468,6 +1643,7 @@ final class NowPlaying extends FrameLayout {
         refreshSourceBadge();
         if (Settings.pref(getContext(), "lyrics", true)) Lyrics.prefetch(t);
         if (Player.track != null && !ovSucking) ovDestShown = 0f;
+        skipArrived(t);
         if (Ui.eStyle && getVisibility() == VISIBLE && !t.name.contentEquals(title.getText())) {
             // the new title sharpens out of a blur, the way text arrives in the film
             title.setText(t.name);
@@ -1488,7 +1664,8 @@ final class NowPlaying extends FrameLayout {
             Bitmap small = Img.cached(t.artSmall);
             Bitmap cachedFull = Img.cached(u);
             if (small != null && (artBmp == null || !u.equals(prevUrl))) setArt(small);
-            else if (cachedFull == null && !u.equals(prevUrl)) clearArt();
+            // A style keeps the old cover until the new one is here, then cross-fades: no empty square in between
+            else if (cachedFull == null && !u.equals(prevUrl) && !(fluid() && artBmp != null)) clearArt();
             Img.load(u, b -> {
                 if (!u.equals(artUrl)) return;
                 if (b == null) {
@@ -1498,9 +1675,13 @@ final class NowPlaying extends FrameLayout {
                 setArt(b);
                 palFrom = currentPalette();
                 pal = Img.palette(b);
-                lightArt = !Img.isDark(b);
+                setLight(!Img.isDark(b));
                 palMix = 0f;
                 invalidate();
+                if (Img.isWide(u)) Img.load(Img.videoHiRes(u), hi -> {
+                    // across the whole width the list-sized picture is soft; not every video has this one
+                    if (hi != null && hi.getWidth() > b.getWidth() && u.equals(artUrl)) setArt(hi);
+                });
             });
         }
         if (panel == 1) loadLyrics();
@@ -1542,10 +1723,21 @@ final class NowPlaying extends FrameLayout {
             prevBmp = artBmp;
             prevPaint.setShader(artPaint.getShader());
             if (swapAnim != null) swapAnim.cancel();
-            swapAnim = Ui.animate(0f, 1f, 520, Ui.EMPHASIZED, a -> { swap = (float) a.getAnimatedValue(); invalidate(); });
+            boolean fl = fluid();
+            swap = 0f;
+            swapAnim = Ui.animate(0f, 1f, fl ? 420 : 520, fl ? Ui.FLUID : Ui.EMPHASIZED, a -> { swap = (float) a.getAnimatedValue(); invalidate(); });
+            if (bgSwapAnim != null) bgSwapAnim.cancel();
+            prevSoft = fl ? soft() : null;
+            bgSwap = fl ? 0f : 1f;
+            if (fl) bgSwapAnim = Ui.animate(0f, 1f, 900, Ui.FLUID, a -> {
+                bgSwap = (float) a.getAnimatedValue();
+                if (bgSwap >= 1f) prevSoft = null;
+                invalidate();
+            });
         }
         artTrackId = id;
         artBmp = b;
+        setWideArt(Img.isWide(artUrl));
         artPaint.setShader(new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
         invalidate();
     }
@@ -1553,9 +1745,7 @@ final class NowPlaying extends FrameLayout {
     private void drawCover(Canvas c, Bitmap bmp, Paint paint, float scale, float alpha, float radius) {
         float cx = art.centerX(), cy = art.centerY();
         tmp.set(cx - art.width() / 2f * scale, cy - art.height() / 2f * scale, cx + art.width() / 2f * scale, cy + art.height() / 2f * scale);
-        float s = Math.max(tmp.width() / bmp.getWidth(), tmp.height() / bmp.getHeight());
-        artM.setScale(s, s);
-        artM.postTranslate(tmp.left, tmp.top);
+        Img.centreCrop(artM, bmp, tmp);
         paint.getShader().setLocalMatrix(artM);
         paint.setAlpha((int) (255 * alpha));
         c.drawRoundRect(tmp, radius * scale, radius * scale, paint);
@@ -1752,6 +1942,8 @@ final class NowPlaying extends FrameLayout {
         refreshAudioBadge();
         showTotal = Settings.pref(getContext(), "show_total", false);
         boolean shrink = Settings.pref(getContext(), "shrink_paused", true);
+        artScale.stiffness = fluid() ? 200f : 260f;
+        artScale.damping = fluid() ? 0.75f : 0.62f;
         artScale.to(Player.playing || !shrink ? 1f : 0.86f);
         lastElapsedSec = -1L;
         lastRemainSec = -1L;
@@ -1913,7 +2105,7 @@ final class NowPlaying extends FrameLayout {
         int old = panel;
         panel = p;
         lyricActivity();
-        if (p != 1) setImmersive(false);
+        if (p == 0 || p != old) setImmersive(false);
         syncActionButtons(getVisibility() == VISIBLE && openP > 0.5f);
         if (p == 1) loadLyrics();
         if (p == 2) loadQueue();
@@ -1928,7 +2120,7 @@ final class NowPlaying extends FrameLayout {
                 if (p == 0) panelHost.setVisibility(VISIBLE);   // keep it on screen while it slides away
                 float from = sideK, to = p == 0 ? 0f : 1f;
                 if (sideAnim != null) sideAnim.cancel();
-                sideAnim = Ui.animate(from, to, 520, Ui.EMPHASIZED, a -> {
+                sideAnim = Ui.animate(from, to, fluid() ? 420 : 520, fluid() ? Ui.FLUID : Ui.EMPHASIZED, a -> {
                     sideK = (float) a.getAnimatedValue();
                     panelHost.setAlpha(Ui.clamp((sideK - 0.35f) / 0.65f, 0f, 1f));
                     panelHost.setTranslationX(Ui.dpf(56) * (1f - sideK));
@@ -1955,7 +2147,7 @@ final class NowPlaying extends FrameLayout {
             panelHost.animate().alpha(1f).setDuration(220).start();
             return;
         }
-        modeAnim = Ui.animate(mode, to, 520, Ui.EMPHASIZED, a -> { mode = (float) a.getAnimatedValue(); applyMode(); });
+        modeAnim = Ui.animate(mode, to, fluid() ? 420 : 520, fluid() ? Ui.FLUID : Ui.EMPHASIZED, a -> { mode = (float) a.getAnimatedValue(); applyMode(); });
         modeAnim.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator a) { if (panel == 0) updatePanelVisibility(); }
         });
@@ -1979,7 +2171,7 @@ final class NowPlaying extends FrameLayout {
             mode = panel == 0 ? 0f : 1f;
             sideK = 1f;
             panelHost.setAlpha(1f);
-            if (panel != 1) setImmersive(false);
+            if (panel == 0) setImmersive(false);
         }
         updatePanelVisibility();
         applyMode();
@@ -2544,7 +2736,7 @@ final class NowPlaying extends FrameLayout {
         r.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(14), Ui.dp(8));
         Img.ArtView a = new Img.ArtView(c, 7);
         a.setUrl(art);
-        r.addView(a, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
+        r.addView(a, new LinearLayout.LayoutParams(Img.thumbW(art, Ui.dp(44)), Ui.dp(44)));
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(Ui.dp(12), 0, Ui.dp(8), 0);
@@ -3512,9 +3704,7 @@ final class NowPlaying extends FrameLayout {
             float rad = Ui.dpf(16) * Ui.lerp(0.8f, 0.2f, ease);
             int sc = c.saveLayerAlpha(ovSuckTmp.left - 8, ovSuckTmp.top - 8, ovSuckTmp.right + 8, ovSuckTmp.bottom + 8, Math.round(255 * (1f - ease * 0.88f)));
             if (artBmp != null && artPaint.getShader() != null) {
-                float bmpSc = Math.max(ovSuckTmp.width() / artBmp.getWidth(), ovSuckTmp.height() / artBmp.getHeight());
-                artM.setScale(bmpSc, bmpSc);
-                artM.postTranslate(ovSuckTmp.left, ovSuckTmp.top);
+                Img.centreCrop(artM, artBmp, ovSuckTmp);
                 artPaint.getShader().setLocalMatrix(artM);
                 c.drawRoundRect(ovSuckTmp, rad, rad, artPaint);
             } else {
@@ -3537,15 +3727,13 @@ final class NowPlaying extends FrameLayout {
             c.drawRoundRect(dragRect, rad, rad, shadow);
             shadow.clearShadowLayer();
             if (artBmp != null) {
-                float sc = Math.max(dragRect.width() / artBmp.getWidth(), dragRect.height() / artBmp.getHeight());
-                artM.setScale(sc, sc);
-                artM.postTranslate(dragRect.left, dragRect.top);
+                Img.centreCrop(artM, artBmp, dragRect);
                 artPaint.getShader().setLocalMatrix(artM);
                 c.drawRoundRect(dragRect, rad, rad, artPaint);
             } else {
                 ovPaint.setColor(0xE0252730);
                 c.drawRoundRect(dragRect, rad, rad, ovPaint);
-                Icons.draw(c, Icons.NOTE, dragRect.centerX(), dragRect.centerY(), dragRect.width() * 0.4f, 0xCCFFFFFF);
+                Icons.draw(c, Icons.NOTE, dragRect.centerX(), dragRect.centerY(), dragRect.height() * 0.4f, 0xCCFFFFFF);
             }
         }
     }
@@ -3555,6 +3743,12 @@ final class NowPlaying extends FrameLayout {
     private boolean dragging;
     private VelocityTracker vt;
     private final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        // a sheet on its way out no longer catches touches: the app underneath can be used (or the bar grabbed) at once
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN && fluid() && closing()) return false;
+        return super.dispatchTouchEvent(e);
+    }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
@@ -3574,9 +3768,9 @@ final class NowPlaying extends FrameLayout {
                 float dy = e.getY() - downY, dx = e.getX() - downX;
                 if (Math.hypot(dx, dy) > slop) removeCallbacks(ovLongPressRun);
                 boolean inPanel = panel != 0 && panelRect.contains(downX, downY);
-                if (!dragging && !seek.scrubbing && !inPanel && dy > slop * 1.5f && dy > Math.abs(dx) * 1.3f && openP > 0.95f) {
-                    dragging = true;
-                    downY = e.getY();
+                if (tryStartSkip(e)) return true;
+                if (!dragging && !seek.scrubbing && !inPanel && dy > slop * 1.5f && dy > Math.abs(dx) * 1.3f && openP > (fluid() ? 0.5f : 0.95f)) {
+                    startDismiss(e);
                     return true;
                 }
                 return false;
@@ -3617,8 +3811,12 @@ final class NowPlaying extends FrameLayout {
                     return true;
                 }
                 if (Math.hypot(e.getX() - downX, e.getY() - downY) > slop) removeCallbacks(ovLongPressRun);
-                if (!dragging && e.getY() - downY > slop) { dragging = true; downY = e.getY(); }
-                if (dragging) {
+                tryStartSkip(e);
+                if (skipping) { dragSkip(e.getX() - downX); return true; }
+                if (!dragging && e.getY() - downY > slop) startDismiss(e);
+                if (dragging && fluid()) {
+                    setOpenP(Ui.clamp(grabP - (e.getY() - downY) / getHeight(), 0f, 1f));
+                } else if (dragging) {
                     if (dragAnim != null) dragAnim.cancel();
                     dragY = Math.max(0, e.getY() - downY);
                     main.onPlayerProgress(openP * (1f - Ui.clamp(dragY / getHeight(), 0f, 1f) * 0.6f));
@@ -3634,11 +3832,18 @@ final class NowPlaying extends FrameLayout {
                     if (vt != null) { vt.recycle(); vt = null; }
                     return true;
                 }
-                if (dragging) {
+                if (skipping) {
+                    releaseSkip(e.getActionMasked() == MotionEvent.ACTION_UP);
+                } else if (dragging) {
                     float vy = 0;
                     if (vt != null) { vt.computeCurrentVelocity(1000); vy = vt.getYVelocity(); }
                     dragging = false;
-                    if (dragY > getHeight() * 0.16f || vy > 1400) {
+                    if (fluid()) {
+                        boolean down = Math.abs(vy) > Ui.dpf(FLICK) ? vy > 0 : (1f - openP) * getHeight() > Ui.dpf(56);
+                        flingV = -vy / getHeight();
+                        if (down) close();
+                        else animateOpen(1f, 0, null);
+                    } else if (dragY > getHeight() * 0.16f || vy > 1400) {
                         close();
                     } else {
                         dragAnim = Ui.animate(dragY, 0f, 380, Ui.EMPHASIZED, a -> { dragY = (float) a.getAnimatedValue(); main.onPlayerProgress(openP); invalidate(); content.invalidate(); });
@@ -3660,6 +3865,211 @@ final class NowPlaying extends FrameLayout {
             }
         }
         return true;
+    }
+
+    private void startDismiss(MotionEvent e) {
+        dragging = true;
+        downY = e.getY();
+        if (fluid()) { sheet.halt(); grabP = openP; }
+    }
+
+    // ---------------------------------------------------------------- swipe the title sideways: next / previous song
+    private static final int SKIP_NONE = 0, SKIP_DRAG = 1, SKIP_SETTLE = 2, SKIP_WAIT = 3, SKIP_BACK = 4;
+    private int skipState;
+    private boolean skipping;
+    /** Title offset in px (negative = towards the next song), where the current drag started from, and how far it has gone. */
+    private float skipX, skipBase, skipPull;
+    private Player.Track skipNext, skipPrev, skipTo;
+    private String skipFromId;
+    private ValueAnimator skipAnim;
+    /** Neighbour's title row, created on the first swipe. */
+    private TextView title2, artist2;
+    private Icons.IconView badge2;
+    /** The cover leans a little after the finger and swings back. */
+    private final Ui.Spring nudge = new Ui.Spring(400f, 1f, 0.2f);
+    private final Runnable skipTimeout = this::skipTimedOut;
+
+    private boolean tryStartSkip(MotionEvent e) {
+        if (skipping || dragging || ovDragActive || seek.scrubbing || openP < 0.95f || closing()) return false;
+        if (Player.track == null || Player.adPlaying || skipState == SKIP_SETTLE || skipState == SKIP_WAIT) return false;
+        float dx = e.getX() - downX, dy = e.getY() - downY;
+        if (Math.abs(dx) < slop || Math.abs(dx) < Math.abs(dy) * 1.2f) return false;
+        boolean in = wide ? downX < artBig.right + Ui.dpf(20) && downX > artBig.left - Ui.dpf(20) && downY < seekY - Ui.dpf(14)
+                : panel == 0 || downY < panelRect.top;
+        if (!in) return false;
+        removeCallbacks(ovLongPressRun);
+        if (skipAnim != null) skipAnim.cancel();
+        ensureSkipViews();
+        skipping = true;
+        skipState = SKIP_DRAG;
+        skipBase = skipX;
+        skipPull = 0f;
+        downX += Math.signum(dx) * slop;   // no jump at the start, and a quick flick's first big step still counts
+        skipFromId = Player.track.id;
+        skipNext = Player.neighbour(true);
+        // past the first seconds "previous" starts this song over, so there is no other title to show
+        skipPrev = Player.position() > 3000 ? null : Player.neighbour(false);
+        return true;
+    }
+
+    private void ensureSkipViews() {
+        if (title2 != null) return;
+        title2 = Ui.text(getContext(), "", 21, Ui.bold, 0xFFFFFFFF);
+        artist2 = Ui.text(getContext(), "", 19, Ui.regular, 0xB3FFFFFF);
+        badge2 = new Icons.IconView(getContext(), Icons.SPOTIFY, 13.5f, 0xFF1DB954);
+        badge2.setBackground(Ui.round(0x2EFFFFFF, 100));
+        for (TextView tv : new TextView[]{title2, artist2}) {
+            // cut off long names the way the title itself does, so nothing changes when it takes over
+            tv.setSingleLine(true);
+            tv.setEllipsize(android.text.TextUtils.TruncateAt.MARQUEE);
+            tv.setHorizontalFadingEdgeEnabled(true);
+            tv.setFadingEdgeLength(Ui.dp(18));
+        }
+        int at = content.indexOfChild(title);
+        for (View v : new View[]{badge2, artist2, title2}) {
+            v.setVisibility(INVISIBLE);
+            v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            content.addView(v, at);
+        }
+    }
+
+    /** Width of the title column on screen: how far the titles travel. */
+    private float skipSpan() { return Math.max(1f, title.getWidth() * title.getScaleX()); }
+
+    private void dragSkip(float dx) {
+        float span = skipSpan(), x = Ui.clamp(skipBase + dx, -span, span);
+        setSkipTo(x < 0 ? skipNext : skipPrev);
+        // with nobody to show on that side the title only gives a little
+        skipX = skipTo != null ? x : x * 0.35f;
+        skipPull = x;
+        nudge.to(x * 0.35f);
+        applyMode();
+    }
+
+    private void setSkipTo(Player.Track t) {
+        if (t == skipTo) return;
+        skipTo = t;
+        if (t == null) return;
+        title2.setText(t.name);
+        artist2.setText(t.artist);
+        String src = UnifiedPlaylist.sourceOf(t);
+        badge2.set(UnifiedPlaylist.sourceIcon(src), false);
+        badge2.setColor(UnifiedPlaylist.sourceColor(src));
+    }
+
+    private void releaseSkip(boolean up) {
+        skipping = false;
+        nudge.to(0f);
+        if (!up || Math.abs(skipPull) < Ui.dpf(72) || Player.track == null) { skipBack(); return; }
+        final boolean next = skipPull < 0;
+        try { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
+        if (skipTo == null) {
+            skipBack();
+            if (next) Player.next(); else Player.prev();
+            return;
+        }
+        skipState = SKIP_SETTLE;
+        skipAnim = Ui.animate(skipX, next ? -skipSpan() : skipSpan(), 280, Ui.FLUID_OUT, a -> { skipX = (float) a.getAnimatedValue(); applyMode(); });
+        skipAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+            boolean canceled;
+            @Override public void onAnimationCancel(android.animation.Animator a) { canceled = true; }
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (canceled || skipState != SKIP_SETTLE) return;
+                skipState = SKIP_WAIT;   // the neighbour's title stays until the song is really there
+                boolean remote = !UnifiedPlaylist.isActive() && !Player.local() && !Player.ytm() && !Player.tidal();
+                postDelayed(skipTimeout, remote ? 2500 : 1000);
+                if (next) Player.next(); else Player.prev();
+            }
+        });
+    }
+
+    private void skipTimedOut() { if (skipState == SKIP_WAIT) skipBack(); }
+
+    private void skipBack() {
+        removeCallbacks(skipTimeout);
+        skipState = SKIP_BACK;
+        skipAnim = Ui.animate(skipX, 0f, 280, Ui.FLUID_OUT, a -> { skipX = (float) a.getAnimatedValue(); applyMode(); });
+        skipAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+            boolean canceled;
+            @Override public void onAnimationCancel(android.animation.Animator a) { canceled = true; }
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (canceled || skipState != SKIP_BACK) return;
+                skipState = SKIP_NONE;
+                skipTo = null;
+                skipX = 0f;
+                applyMode();
+            }
+        });
+    }
+
+    /** The song changed: the title that slid in becomes the title, without fading once more. */
+    private void skipArrived(Player.Track t) {
+        if (skipState == SKIP_NONE || java.util.Objects.equals(t.id, skipFromId)) return;
+        if (skipState == SKIP_BACK && skipTo == null) return;   // only the small give swinging back: let it finish
+        endSkip(skipState == SKIP_WAIT || skipState == SKIP_SETTLE);
+    }
+
+    private void endSkip(boolean keepNew) {
+        removeCallbacks(skipTimeout);
+        if (skipState == SKIP_NONE) return;
+        skipState = SKIP_NONE;
+        skipping = false;
+        if (skipAnim != null) skipAnim.cancel();
+        if (keepNew && skipTo != null) {
+            for (TextView v : new TextView[]{title, artist}) { v.animate().cancel(); v.setAlpha(1f); }
+            title.setText(skipTo.name);
+            artist.setText(skipTo.artist);
+            title.setSelected(true);
+            artist.setSelected(true);
+        }
+        nudge.to(0f);
+        skipX = 0f;
+        skipTo = null;
+        applyMode();
+    }
+
+    /** Puts the title row and the neighbour's at the swipe's offset, both cut off at the edges of the title column. */
+    private void applySlide() {
+        if (title2 == null) return;
+        boolean on = skipX != 0f, two = on && skipTo != null;
+        View[] mine = {title, artist, sourceBadge}, theirs = {title2, artist2, badge2};
+        int n = oneui ? 2 : 3;   // G style: the source badge sits in the row above, not with the artist
+        for (int i = 0; i < 3; i++) theirs[i].setVisibility(two && i < n ? VISIBLE : INVISIBLE);
+        if (!on) {
+            for (View v : mine) v.setClipBounds(null);
+            return;
+        }
+        float span = skipSpan(), x0 = visualLeft(title), x1 = x0 + span;
+        for (int i = 0; i < n; i++) {
+            View a = mine[i], b = theirs[i];
+            if (two) {
+                if (i < 2) {
+                    TextView ta = (TextView) a, tb = (TextView) b;
+                    if (tb.getTextSize() != ta.getTextSize()) tb.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ta.getTextSize());
+                    if (tb.getCurrentTextColor() != ta.getCurrentTextColor()) tb.setTextColor(ta.getCurrentTextColor());
+                    if (tb.getGravity() != ta.getGravity()) tb.setGravity(ta.getGravity());
+                }
+                b.measure(MeasureSpec.makeMeasureSpec(a.getWidth(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(a.getHeight(), MeasureSpec.EXACTLY));
+                b.layout(a.getLeft(), a.getTop(), a.getRight(), a.getBottom());
+                b.setPivotX(a.getPivotX()); b.setPivotY(a.getPivotY());
+                b.setScaleX(a.getScaleX()); b.setScaleY(a.getScaleY());
+                b.setTranslationY(a.getTranslationY());
+                b.setTranslationX(a.getTranslationX() + skipX + (skipX < 0 ? span : -span));
+                clipTo(b, x0, x1);
+            }
+            a.setTranslationX(a.getTranslationX() + skipX);
+            clipTo(a, x0, x1);
+        }
+    }
+
+    private static float visualLeft(View v) { return v.getLeft() + v.getTranslationX() + v.getPivotX() * (1f - v.getScaleX()); }
+
+    private final android.graphics.Rect clipR = new android.graphics.Rect();
+    private void clipTo(View v, float x0, float x1) {
+        float l = visualLeft(v), s = Math.max(0.01f, v.getScaleX());
+        int a = Math.max(0, Math.round((x0 - l) / s)), b = Math.min(v.getWidth(), Math.round((x1 - l) / s));
+        clipR.set(a, 0, Math.max(a, b), v.getHeight());
+        v.setClipBounds(clipR);
     }
 
     private final BroadcastReceiver volumeRx = new BroadcastReceiver() {
@@ -3921,7 +4331,7 @@ final class NowPlaying extends FrameLayout {
                 localBg.setPosition((int) -pad, (int) -pad, (int) -pad + rw, (int) -pad + rh);
                 android.graphics.RecordingCanvas brc = localBg.beginRecording(rw, rh);
                 try {
-                    brc.translate(-getLeft() + pad, -getTop() + pad);
+                    brc.translate(-getLeft() + pad, -getTop() + pad - (fluid() ? rect.top : 0f));
                     brc.drawRenderNode(bgNode);
                 } finally {
                     localBg.endRecording();

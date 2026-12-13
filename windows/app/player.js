@@ -470,6 +470,18 @@
 
     bindCoverOverrideDrag();
 
+    window.Motion.bind({
+      isOpen: function () { return npOpen; },
+      canOpen: function () { return !npOpen && !!currentTrack; },
+      hold: function () { openNowPlaying(null, true); },
+      release: function (open, speed) { if (open) runSheetTransition(true, speed); else closeNowPlaying(speed); },
+      canSwipe: function () { return !!currentTrack && !adShowing && !waveDragging; },
+      neighbour: neighbour,
+      skip: function (forward) { if (forward) next(); else prev(); },
+      slow: function () { return !!currentTrack && currentTrack.source === 'spotify'; },
+      badge: function (el, src) { renderSourceBadge(el, src); }
+    });
+
     $('np-pane-seg').addEventListener('click', function (e) {
       var btn = e.target.closest('.np-bp-btn');
       if (!btn) return;
@@ -490,7 +502,24 @@
     (function () {
       var np = $('now-playing');
       if (!np) return;
-      ['mousemove', 'mousedown', 'keydown'].forEach(function (ev) { np.addEventListener(ev, function () { lyricActivity(); }, { passive: true }); });
+      ['mousemove', 'mousedown', 'keydown'].forEach(function (ev) {
+        np.addEventListener(ev, function (e) {
+          // in the queue the pointer is needed to pick a song: only scrolling back, or leaving the list, calls the controls
+          if (npPane === 'queue' && immersive && e.target.closest && e.target.closest('#np-queue-panel')) return;
+          lyricActivity();
+        }, { passive: true });
+      });
+      // queue: scrolling on lowers the controls, scrolling back raises them (wheel, touch and scroll bar alike)
+      var qp = $('np-queue-panel'), qTop = 0, qAcc = 0, qH = 0;
+      if (qp) qp.addEventListener('scroll', function () {
+        var d = qp.scrollTop - qTop;
+        qTop = qp.scrollTop;
+        if (qH !== qp.clientHeight) { qH = qp.clientHeight; qAcc = 0; return; }   // the list itself is growing or shrinking
+        if (npPane !== 'queue' || !npOpen || !d) return;
+        qAcc = (qAcc > 0) === (d > 0) ? qAcc + d : d;
+        if (qAcc > 26) setImmersive(true);
+        else if (qAcc < -26) setImmersive(false);
+      }, { passive: true });
       var lp = $('np-lyrics-panel');
       if (lp) lp.addEventListener('wheel', function (e) {
         if (e.deltaY > 4) setImmersive(true);      // reading on: the controls step aside
@@ -1159,6 +1188,7 @@
       trackTransitionDir = 1;
     }
     queueIdx = idx;
+    shufflePicked = null;
     var track = queue[idx];
     if (!track) return;
     currentTrack = track;
@@ -1292,15 +1322,31 @@
     pushOverrideSnapshot();
   }
 
+  var shufflePicked = null;
+  function shufflePick() {
+    if (!shufflePicked || shufflePicked === currentTrack || queue.indexOf(shufflePicked) < 0 || queue.indexOf(shufflePicked) === queueIdx) {
+      var rnd = queueIdx;
+      while (rnd === queueIdx) rnd = Math.floor(Math.random() * queue.length);
+      shufflePicked = queue[rnd];
+    }
+    return queue.indexOf(shufflePicked);
+  }
+
+  /** The song next() / prev() would go to, or null when it is not known or the same song restarts. */
+  function neighbour(forward) {
+    if (overrideRemote || !currentTrack || queue.length < 2) return null;
+    if (!forward) return posMs > 3500 ? null : queue[queueIdx > 0 ? queueIdx - 1 : queue.length - 1];
+    if (window.Bridge.prefs.shuffle) return queue[shufflePick()];
+    return queue[queueIdx + 1 < queue.length ? queueIdx + 1 : 0];
+  }
+
   function next(fromAuto) {
     if (overrideRemote) { sendRemoteControl('next', 0); return; }
     if (!queue.length) return;
     var shuf = !!window.Bridge.prefs.shuffle;
     var rep = Number(window.Bridge.prefs.repeat || 0);
     if (shuf && queue.length > 1) {
-      var rnd = queueIdx;
-      while (rnd === queueIdx) rnd = Math.floor(Math.random() * queue.length);
-      playAt(rnd, 1);
+      playAt(shufflePick(), 1);
       return;
     }
     if (queueIdx + 1 < queue.length) playAt(queueIdx + 1, 1);
@@ -1415,17 +1461,33 @@
 
   // ---- Cover & Palette Extraction for Exact Prism Light Rays ----
   var coverReqGen = 0;
+  var bgArtUrl = null;
+  function bgFadeMs() { return window.Motion.fluid() ? 900 : 520; }
+  /** What the background shows right now, as one picture (a fade may still be running). */
+  function snapshotBg() {
+    if (!coverLoaded || !blurredCoverCanvas) return prevBlurredCoverCanvas;
+    var k = coverFadeStart ? Math.min(1, (performance.now() - coverFadeStart) / bgFadeMs()) : 1;
+    if (k >= 1 || !prevBlurredCoverCanvas) return blurredCoverCanvas;
+    var c = document.createElement('canvas');
+    c.width = blurredCoverCanvas.width; c.height = blurredCoverCanvas.height;
+    var g = c.getContext('2d');
+    g.drawImage(prevBlurredCoverCanvas, 0, 0, c.width, c.height);
+    g.globalAlpha = k;
+    g.drawImage(blurredCoverCanvas, 0, 0, c.width, c.height);
+    return c;
+  }
   function loadCoverForBg(artUrl) {
+    if (artUrl && artUrl === bgArtUrl && coverLoaded) return;
+    bgArtUrl = artUrl;
     var reqId = ++coverReqGen;
-    if (coverLoaded && blurredCoverCanvas) {
-      prevBlurredCoverCanvas = blurredCoverCanvas;
-      coverFadeStart = performance.now();
-    }
+    prevBlurredCoverCanvas = snapshotBg();
+    coverFadeStart = 0;
     coverLoaded = false;
     coverImg = null;
     blurredCoverCanvas = null;
     pausedSettled = false;
     if (!artUrl) {
+      coverFadeStart = performance.now();
       coverPalette = ['#7d3c64', '#4e3c78', '#3c4d7a', '#241b35'];
       targetPaletteRgb = [[125, 60, 100], [78, 60, 120], [60, 77, 122], [36, 27, 53]];
       return;
@@ -1437,6 +1499,9 @@
       coverLoaded = false;
       coverImg = null;
       blurredCoverCanvas = null;
+      coverFadeStart = performance.now();
+      pausedSettled = false;
+      syncLoops();
       coverPalette = ['#7d3c64', '#4e3c78', '#3c4d7a', '#241b35'];
       targetPaletteRgb = [[125, 60, 100], [78, 60, 120], [60, 77, 122], [36, 27, 53]];
     };
@@ -1465,7 +1530,7 @@
     im.src = artUrl;
   }
 
-  function animateTrackSwitch(dir, prevArt) {
+  function animateTrackSwitch(dir, prevArt, metaOnly) {
     var dStr = dir < 0 ? '-1' : '1';
     var pairs = [
       { wrapSel: '#mini-player .mini-art-wrap', imgId: 'mini-art', phId: 'mini-art-ph', metaSel: '#mini-player .mini-meta', outCls: 'mini-art-outgoing', ms: 290 },
@@ -1473,7 +1538,7 @@
     ];
     pairs.forEach(function (cfg) {
       var wrap = document.querySelector(cfg.wrapSel);
-      if (wrap) {
+      if (wrap && !metaOnly) {
         Array.prototype.forEach.call(wrap.querySelectorAll('.' + cfg.outCls), function (n) { n.remove(); });
         var out = document.createElement('div');
         out.className = cfg.outCls;
@@ -1493,7 +1558,7 @@
         });
       }
       var meta = document.querySelector(cfg.metaSel);
-      if (meta) {
+      if (meta && !(window.Motion.swipe.waiting && cfg.imgId === 'np-art')) {   // dragged in by hand: already there
         meta.classList.remove('track-meta-in');
         meta.style.setProperty('--td', dStr);
         void meta.offsetWidth;
@@ -1579,6 +1644,11 @@
     [['mini-art', 'mini-art-ph'], ['np-art', 'np-art-ph']].forEach(function (pair) {
       var img = $(pair[0]), ph = $(pair[1]);
       if (!img) return;
+      var wrap = img.parentNode, wide = window.Motion.isWide(art), isBig = pair[0] === 'np-art';
+      if (img.dataset.art === art && img.classList.contains('has-img') === !!art) return;
+      img.dataset.art = art;
+      var fade = window.Motion.fluid();
+      if (fade) window.Motion.holdCover(wrap); else wrap.classList.toggle('is-wide', wide);
       var retried = false;
       img.onerror = function () {
         if (!retried && art && art.indexOf('/share-art/') >= 0) {
@@ -1592,6 +1662,7 @@
         }
         img.removeAttribute('src');
         img.classList.remove('has-img');
+        wrap.classList.remove('is-wide');
         if (ph) ph.classList.remove('is-hidden');
       };
       if (art) {
@@ -1601,8 +1672,11 @@
         img.removeAttribute('src'); img.classList.remove('has-img');
         if (ph) ph.classList.remove('is-hidden');
       }
+      var sharpen = function () { if (isBig && wide) window.Motion.sharpen(wrap, img, art); };
+      if (fade) window.Motion.revealCover(wrap, img, wide, sharpen); else sharpen();
     });
-    if (switched) animateTrackSwitch(trackTransitionDir, prevArt);
+    if (switched) animateTrackSwitch(trackTransitionDir, prevArt, window.Motion.fluid());
+    window.Motion.swipe.landed();
     loadCoverForBg(art);
 
     updateDevicePillLabel();
@@ -1837,7 +1911,8 @@
     g.fillStyle = baseGrad;
     g.fillRect(0, 0, rw, rh);
 
-    var fadeK = coverFadeStart ? Math.min(1, (now - coverFadeStart) / 520) : 1;
+    // no start yet: the new cover is still loading, the old one stays
+    var fadeK = coverFadeStart ? Math.max(0, Math.min(1, (now - coverFadeStart) / bgFadeMs())) : (prevBlurredCoverCanvas ? 0 : 1);
     if (prevBlurredCoverCanvas && fadeK < 1) {
       g.save();
       g.globalAlpha = 0.42 * (1 - fadeK);
@@ -1932,7 +2007,7 @@
     var top = artR.top - stageR.top;
     var aw = artR.width;
     var ah = artR.height;
-    var rad = 20;
+    var rad = parseFloat(getComputedStyle(wrap).borderTopLeftRadius) || 20;
     var time = (now - t0) / 1000;
     var pulse = 0.78 + 0.22 * Math.sin(time * 1.9);
 
@@ -2015,6 +2090,7 @@
       var eDt = waveLastTs ? Math.min(0.05, (now - waveLastTs) / 1000) : 0.016;
       waveLastTs = now;
       waveK += (((playing && !waveDragging) ? 1 : 0) - waveK) * Math.min(1, eDt * 6.2);
+      var eLight = document.documentElement.getAttribute('data-theme') !== 'dark';   // the light theme has a light stage
       var eL = 8, eR = w - 8, eY = h * 0.5, head = eL + (eR - eL) * f, th = 5, gap = 9;
       var eGrad = g.createLinearGradient(eL, 0, Math.max(eL + 1, head), 0);
       var eStops = window.Bridge.eStops;
@@ -2022,7 +2098,7 @@
       g.lineCap = 'round'; g.lineWidth = th;
       if (head + gap < eR) {
         g.beginPath(); g.moveTo(head + gap, eY); g.lineTo(eR, eY);
-        g.strokeStyle = 'rgba(255, 255, 255, 0.28)'; g.stroke();
+        g.strokeStyle = eLight ? 'rgba(31, 31, 31, 0.16)' : 'rgba(255, 255, 255, 0.28)'; g.stroke();
         g.beginPath(); g.arc(eR, eY, 2.4, 0, Math.PI * 2); g.fillStyle = eStops[2]; g.fill();
       }
       var stop = head - gap * 0.6;
@@ -2038,7 +2114,7 @@
       }
       var hw = waveDragging ? 2.5 : 4.5;
       g.beginPath(); g.roundRect(head - hw / 2, eY - 11, hw, 22, hw / 2);
-      g.fillStyle = '#ffffff'; g.fill();
+      g.fillStyle = eLight ? '#1f1f1f' : '#ffffff'; g.fill();
       g.restore();
       return;
     }
@@ -2143,7 +2219,7 @@
     if ($('np-q-save')) $('np-q-save').classList.toggle('is-hidden', !queue.length);
     if ($('np-q-clear')) $('np-q-clear').classList.toggle('is-hidden', !queue.length);
     if (!queue.length) {
-      panel.innerHTML = '<div style="padding:36px 4px;color:rgba(255,255,255,0.52);font-size:16px;font-weight:700">대기 목록에 항목이 없습니다.</div>';
+      panel.innerHTML = '<div style="padding:36px 4px;color:var(--np-dim,rgba(255,255,255,0.52));font-size:16px;font-weight:700">대기 목록에 항목이 없습니다.</div>';
       return;
     }
     var frag = document.createDocumentFragment();
@@ -2151,12 +2227,12 @@
       var isCur = i === queueIdx;
       var row = document.createElement('div');
       row.className = 'q-item' + (isCur ? ' is-current' : '');
-      row.innerHTML = '<div class="q-art">' + (t.art ? '<img src="' + window.Bridge.escapeHtml(t.art) + '">' : '<div class="m-art-ph" style="background:rgba(255,255,255,0.12);color:rgba(255,255,255,0.55)">' + window.Icons.svg('music') + '</div>') + '</div>'
+      row.innerHTML = '<div class="q-art' + window.Motion.wideCls(t.art) + '">' + (t.art ? '<img src="' + window.Bridge.escapeHtml(t.art) + '">' : '<div class="m-art-ph" style="background:rgba(255,255,255,0.12);color:var(--np-dim,rgba(255,255,255,0.55))">' + window.Icons.svg('music') + '</div>') + '</div>'
         + '<div class="q-meta"><div class="q-title">' + window.Bridge.escapeHtml(t.title) + '</div>'
         + '<div class="q-sub">' + window.Bridge.escapeHtml(t.artist) + '</div></div>'
         + window.Unified.badgeHtml(t.source)
         + (isCur ? '<div class="eq-bars' + (playing ? ' is-anim' : '') + '"><i></i><i></i><i></i><i></i></div>'
-          : '<span style="font-size:12px;color:rgba(255,255,255,0.52);min-width:34px;text-align:right">' + window.Bridge.fmtTime(t.duration) + '</span>');
+          : '<span style="font-size:12px;color:var(--np-dim,rgba(255,255,255,0.52));min-width:34px;text-align:right">' + window.Bridge.fmtTime(t.duration) + '</span>');
       if (!isCur) {
         var rm = document.createElement('button'); rm.className = 'q-rm'; rm.title = '대기열에서 제거';
         rm.innerHTML = window.Icons.svg('close');
@@ -2181,7 +2257,7 @@
     if (!panel) return;
     if (!currentTrack) {
       if ($('np-lyrics-provider')) $('np-lyrics-provider').textContent = '';
-      panel.innerHTML = '<div style="padding:36px 4px;color:rgba(255,255,255,0.52);font-size:16px;font-weight:700">여기에서 가사를 보려면 노래를 재생하십시오.</div>';
+      panel.innerHTML = '<div style="padding:36px 4px;color:var(--np-dim,rgba(255,255,255,0.52));font-size:16px;font-weight:700">여기에서 가사를 보려면 노래를 재생하십시오.</div>';
       return;
     }
     lyricsTrackId = currentTrack.id;
@@ -2192,7 +2268,7 @@
     syncLyricStrip(true);
     $('np-lyrics-provider').textContent = '검색 중…';
     $('np-sync-val').textContent = window.Lyrics.getOffset(currentTrack).toFixed(1) + 's';
-    panel.innerHTML = '<div style="padding:28px 4px;color:rgba(255,255,255,0.58)">가사를 찾는 중…</div>';
+    panel.innerHTML = '<div style="padding:28px 4px;color:var(--np-dim,rgba(255,255,255,0.58))">가사를 찾는 중…</div>';
     var tid = currentTrack.id;
     window.Lyrics.fetch(currentTrack, force).then(function (res) {
       if (!currentTrack || currentTrack.id !== tid) return;
@@ -2206,13 +2282,13 @@
     if (!panel) return;
     if (!currentTrack) {
       if ($('np-lyrics-provider')) $('np-lyrics-provider').textContent = '';
-      panel.innerHTML = '<div style="padding:36px 4px;color:rgba(255,255,255,0.52);font-size:16px;font-weight:700">여기에서 가사를 보려면 노래를 재생하십시오.</div>';
+      panel.innerHTML = '<div style="padding:36px 4px;color:var(--np-dim,rgba(255,255,255,0.52));font-size:16px;font-weight:700">여기에서 가사를 보려면 노래를 재생하십시오.</div>';
       return;
     }
     if (!lyricsData || !lyricsData.lines || !lyricsData.lines.length) {
       $('np-lyrics-provider').textContent = '가사 없음';
       panel.innerHTML = '<div style="padding:28px 4px;display:flex;flex-direction:column;gap:14px;align-items:flex-start">'
-        + '<div style="color:rgba(255,255,255,0.62);font-size:15px;font-weight:600">일치하는 가사를 찾지 못했어요.</div>'
+        + '<div style="color:var(--np-dim,rgba(255,255,255,0.62));font-size:15px;font-weight:600">일치하는 가사를 찾지 못했어요.</div>'
         + '<button class="np-sync-btn" id="np-lyr-empty-add" style="padding:8px 14px;font-size:13px">나무위키 템플릿 / 로컬 가사 추가</button></div>';
       var emptyAddBtn = $('np-lyr-empty-add');
       if (emptyAddBtn) emptyAddBtn.addEventListener('click', function () { openLocalLyricsSheet(currentTrack); });
@@ -2288,10 +2364,12 @@
     rafId = 0;
     if (!npOpen || document.hidden || window.__prismWinHidden) return;
     advancePlaybackClock(now);
-    var fading = coverFadeStart && (now - coverFadeStart) < 580;
+    var fading = coverFadeStart && (now - coverFadeStart) < bgFadeMs() + 60;
     var activeCanvas = playing || waveDragging || seekHover || fading;
     if (activeCanvas || !pausedSettled) {
-      if (now - lastBgFrameTs >= 30 || fading || waveDragging || !pausedSettled) {
+      // while the sheet moves its frames come first: the slow light behind it can wait
+      var bgGap = window.Motion.sheet.moving ? 400 : 30;
+      if (now - lastBgFrameTs >= bgGap || (bgGap === 30 && (fading || waveDragging || !pausedSettled))) {
         lastBgFrameTs = now;
         drawPrismBg(now);
         drawHiResAura(now);
@@ -2300,7 +2378,7 @@
       syncTimeDisplays(false);
       updateLyricsHighlight(posMs);
       syncLyricStrip(false);
-      pausedSettled = !activeCanvas && !prevBlurredCoverCanvas;
+      pausedSettled = !activeCanvas && (!prevBlurredCoverCanvas || !coverFadeStart);
     }
     if (npOpen && !document.hidden && !window.__prismWinHidden && (playing || waveDragging || seekHover || fading || !pausedSettled)) {
       rafId = requestAnimationFrame(tickNp);
@@ -2327,9 +2405,11 @@
   // ---- macOS 26 Tahoe NowPlaying Sheet Slide-Up / Slide-Down ----
   var sheetTimer = 0;
 
-  function runSheetTransition(opening) {
+  function runSheetTransition(opening, speed) {
     if (sheetTimer) { clearTimeout(sheetTimer); sheetTimer = 0; }
     var el = $('now-playing');
+    if (el && window.Motion.fluid()) { window.Motion.sheet.go(!!opening, speed); return; }
+    window.Motion.sheet.stop(!!opening);
     document.body.classList.toggle('np-is-open', !!opening);
     if (!el) return;
     el.classList.remove('is-dragging');
@@ -2354,7 +2434,7 @@
     if (!handle || !el) return;
     var down = false, startY = 0, curDy = 0;
     handle.addEventListener('pointerdown', function (e) {
-      if (e.target.closest('button, input, .np-top-vol-pill')) return;
+      if (window.Motion.fluid() || e.target.closest('button, input, .np-top-vol-pill')) return;
       down = true; startY = e.clientY; curDy = 0;
       el.classList.add('is-dragging');
       try { handle.setPointerCapture(e.pointerId); } catch (_) {}
@@ -2385,7 +2465,7 @@
   })();
 
   var npPaneRestored = false;
-  function openNowPlaying(pane) {
+  function openNowPlaying(pane, held) {
     if (!npPaneRestored) { npPaneRestored = true; if (window.Bridge.prefs && window.Bridge.prefs.npPane) npPane = window.Bridge.prefs.npPane; }
     if (pane) setNpPane(pane);
     else setNpPane(npPane);
@@ -2394,7 +2474,8 @@
     renderQueuePanel();
     if (!currentTrack || lyricsTrackId !== currentTrack.id) loadLyrics(false);
     updateTrackVisuals();
-    if (!already) runSheetTransition(true);
+    if (!already && !held) runSheetTransition(true);
+    if (!already) lyricActivity();
     syncLoops();
   }
 
@@ -2427,10 +2508,10 @@
     }
   }
 
-  function closeNowPlaying() {
+  function closeNowPlaying(speed) {
     if (!npOpen) return;
     npOpen = false;
-    runSheetTransition(false);
+    runSheetTransition(false, speed);
     syncLoops();
   }
 
@@ -2438,7 +2519,7 @@
     npPane = pane === 'lyrics' ? 'lyrics' : 'queue';
     // B1A1: the pane that was open comes back the next time the player opens
     if (window.Bridge.prefs && window.Bridge.prefs.npPane !== npPane) { window.Bridge.prefs.npPane = npPane; window.Bridge.savePrefs(); }
-    if (npPane !== 'lyrics') setImmersive(false); else lyricActivity();
+    lyricActivity();
     syncLyricStrip(true);
     var seg = $('np-pane-seg');
     if (seg) seg.setAttribute('data-pane', npPane);
@@ -2775,10 +2856,10 @@
     renderLyricsPanel();
   }
 
-  // immersion: while reading lyrics, the controls step aside after a while (or on scrolling down)
+  // immersion: the controls step aside while reading lyrics (after a while, or on scrolling down) and on scrolling down the queue
   var immersive = false, immTimer = 0;
   function setImmersive(on) {
-    on = !!on && npPane === 'lyrics' && npOpen;
+    on = !!on && npOpen;
     if (immTimer && !on) { clearTimeout(immTimer); immTimer = 0; }
     if (on === immersive) return;
     immersive = on;

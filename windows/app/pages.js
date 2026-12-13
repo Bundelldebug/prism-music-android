@@ -190,7 +190,7 @@
         var realIdx = i + j;
         var r = document.createElement('div');
         r.className = 'tc-row';
-        r.innerHTML = '<div class="tc-art">' + (t.art ? '<img loading="lazy" decoding="async" src="' + esc(t.art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('music') + '</div>') + '</div>'
+        r.innerHTML = '<div class="tc-art' + window.Motion.wideCls(t.art) + '">' + (t.art ? '<img loading="lazy" decoding="async" src="' + esc(t.art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('music') + '</div>') + '</div>'
           + '<div class="tc-meta"><div class="tc-title">' + esc(t.title) + '</div>'
           + '<div class="tc-sub">' + esc(t.artist) + '</div></div>';
         r.addEventListener('click', function () { window.Player.playQueue(tracks, realIdx, ctxLabel); });
@@ -229,7 +229,7 @@
     var badge = opts.showSource ? window.Unified.badgeHtml(track.source) : '';
     var eqHtml = '<span class="t-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>';
     row.innerHTML = (opts.numbered ? '<div class="t-idx"><span class="t-idx-num">' + (idx + 1) + '</span>' + eqHtml + '</div>' : '')
-      + '<div class="t-art">' + (track.art ? '<img loading="lazy" decoding="async" src="' + esc(track.art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('music') + '</div>')
+      + '<div class="t-art' + window.Motion.wideCls(track.art) + '">' + (track.art ? '<img loading="lazy" decoding="async" src="' + esc(track.art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('music') + '</div>')
       + (opts.numbered ? '' : '<span class="t-art-eq" aria-hidden="true">' + eqHtml + '</span>') + '</div>'
       + '<div class="t-meta"><div class="t-title">' + esc(track.title) + '</div>'
       + '<div class="t-sub">' + esc(track.artist) + '</div></div>'
@@ -1094,7 +1094,7 @@
         tr.dataset.trackUri = t.uri || '';
         tr.dataset.rawId = t.rawId || '';
         var srcName = t.source === 'spotify' ? 'Spotify' : (t.source === 'ytm' ? 'YouTube Music' : (t.source === 'tidal' ? 'TIDAL' : '내 기기'));
-        tr.innerHTML = '<td><div class="st-title-cell"><div class="st-thumb">'
+        tr.innerHTML = '<td><div class="st-title-cell"><div class="st-thumb' + window.Motion.wideCls(t.art) + '">'
           + (t.art ? '<img loading="lazy" decoding="async" src="' + esc(t.art) + '">' : window.Icons.svg('music'))
           + '<span class="t-art-eq" aria-hidden="true"><span class="t-eq"><i></i><i></i><i></i><i></i></span></span>'
           + '</div><span class="st-title-txt">' + esc(t.title) + '</span></div></td>'

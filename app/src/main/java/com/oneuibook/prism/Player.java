@@ -900,6 +900,36 @@ final class Player {
         command("PUT", wasPlaying ? "/me/player/pause" : "/me/player/play", null, null);
     }
 
+    /**
+     * The song {@link #next()} / {@link #prev()} would play, for showing its title while the player's title is dragged;
+     * null when only the service knows (Spotify outside the known queue or shuffled, a device under Override).
+     */
+    static Track neighbour(boolean next) {
+        if (track == null || overrideRemote != null) return null;
+        List<Track> q;
+        int i;
+        boolean wrap = true;
+        if (UnifiedPlaylist.isActive()) { q = UnifiedPlaylist.fullQueue(); i = UnifiedPlaylist.currentIndex(); }
+        else if (local()) { q = LocalMusic.fullQueue(); i = LocalMusic.currentIndex(); }
+        else if (ytm()) { q = YouTubeMusic.fullQueue(); i = YouTubeMusic.currentIndex(); }
+        else if (tidal()) { q = Tidal.fullQueue(); i = Tidal.currentIndex(); }
+        else {
+            if (shuffle) return null;
+            q = new ArrayList<>(activeQueue);
+            i = -1;
+            for (int k = 0; k < q.size() && i < 0; k++) {
+                Track t = q.get(k);
+                if ((t.uri != null && t.uri.equals(track.uri)) || (t.id != null && !t.id.isEmpty() && t.id.equals(track.id))) i = k;
+            }
+            wrap = false;
+        }
+        int n = q.size();
+        if (n < 2 || i < 0 || i >= n) return null;
+        int to = i + (next ? 1 : -1);
+        if (wrap) to = (to + n) % n;
+        return to < 0 || to >= n ? null : q.get(to);
+    }
+
     static void next() {
         beginLoading();
         if (overrideRemote != null) { sendOverrideControl("next", 0); return; }

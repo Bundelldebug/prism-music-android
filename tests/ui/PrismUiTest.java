@@ -2154,9 +2154,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1A7", MainActivity.version());
-        assertEquals("9.5 B1A8", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1A8", MainActivity.version()));
+        assertEquals("9.5 B1A8", MainActivity.version());
+        assertEquals("9.5 B1A9", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1A9", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2909,8 +2909,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1A7", MainActivity.version());
-        assertEquals("9.5 B1A7", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1A8", MainActivity.version());
+        assertEquals("9.5 B1A8", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3096,8 +3096,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1A7", MainActivity.version());
-        assertEquals("9.5 B1A8", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1A8", MainActivity.version());
+        assertEquals("9.5 B1A9", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4079,7 +4079,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1A7", MainActivity.version());
+        assertEquals("9.5 B1A8", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4154,6 +4154,44 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1A8", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1A9", MainActivity.version()));
+    }
+    /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
+    @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
+        String video = "https://i.ytimg.com/vi/dQw4w9WgXcQ/hq720.jpg?sqp=abc", song = "https://lh3.googleusercontent.com/abc=w544-h544-l90-rj";
+        assertTrue(Img.isWide(video));
+        assertTrue(!Img.isWide(song));
+        assertTrue(!Img.isWide(null));
+        assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg", Img.videoHiRes(video));
+        assertEquals(44, Img.thumbW(song, 44));
+        assertEquals(78, Img.thumbW(video, 44));
+
+        ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
+        MainActivity a = c.get();
+        fakeTrack();
+        assertTrue("A style by default", a.np.fluid());
+        java.lang.reflect.Field pf = NowPlaying.class.getDeclaredField("openP");
+        pf.setAccessible(true);
+        float H = Ui.screenH;
+
+        // pulled up a little and let go without speed: back down, nothing left hidden
+        assertTrue(a.np.pull(Dock.PULL_START, 0f));
+        a.np.pull(Dock.PULL_MOVE, H * 0.3f);
+        assertEquals("follows the finger", 0.3f, pf.getFloat(a.np), 0.02f);
+        idle(50);
+        shot(a, "b1a8_01_pull");
+        a.np.pull(Dock.PULL_END, 0f); idle(1500);
+        assertEquals(View.GONE, a.np.getVisibility());
+        assertTrue(!a.np.isOpen());
+
+        // past the middle: it opens by itself
+        assertTrue(a.np.pull(Dock.PULL_START, 0f));
+        a.np.pull(Dock.PULL_MOVE, H * 0.7f);
+        a.np.pull(Dock.PULL_END, 0f); idle(1500);
+        assertTrue(a.np.isOpen());
+        assertEquals(1f, pf.getFloat(a.np), 0.001f);
+
+        a.np.close(); idle(1500);
+        assertEquals(View.GONE, a.np.getVisibility());
     }
 }

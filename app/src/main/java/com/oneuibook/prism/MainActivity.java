@@ -1041,6 +1041,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     @Override public void onMini() { np.open(); }
 
+    @Override public boolean onMiniPull(int phase, float v) { return np != null && np.pull(phase, v); }
+
     @Override public void onMiniAction(int which, RectF anchor) {
         if (which == Dock.MINI_MORE) np.trackMenuAt(anchor);
         else if (which == Dock.MINI_DEVICE) np.deviceMenuAt(anchor);
@@ -1662,10 +1664,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     void onPlayerProgress(float p) {
         if (p <= 0.001f) p = 0f;
         playerP = p;
-        header.setContentAlpha(Ui.clamp(1f - p * 1.6f, 0f, 1f));
-        float da = Ui.clamp(1f - p * 1.8f, 0f, 1f);
+        // A style: the player is a sheet that slides over the app, so what it covers stays exactly as it is
+        boolean sheet = np != null && np.fluid();
+        header.setContentAlpha(sheet ? 1f : Ui.clamp(1f - p * 1.6f, 0f, 1f));
+        float da = sheet ? 1f : Ui.clamp(1f - p * 1.8f, 0f, 1f);
         dock.setAlpha(da);
-        dock.setTranslationY(Ui.dpf(30) * Ui.clamp(p * 1.4f, 0f, 1f));
+        dock.setTranslationY(sheet ? 0f : Ui.dpf(30) * Ui.clamp(p * 1.4f, 0f, 1f));
         dock.invalidate(); // moved: its glass must re-sample at the new offset
         header.invalidate();
         int vis = p >= 0.999f ? View.INVISIBLE : View.VISIBLE;
@@ -1673,7 +1677,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (Ui.desktopUi) {
             if (header.getVisibility() != View.GONE) header.setVisibility(View.GONE);
             if (desktopToolbar != null) {
-                desktopToolbar.setAlpha(Ui.clamp(1f - p * 1.6f, 0f, 1f));
+                desktopToolbar.setAlpha(sheet ? 1f : Ui.clamp(1f - p * 1.6f, 0f, 1f));
                 if (desktopToolbar.getVisibility() != vis) desktopToolbar.setVisibility(vis);
             }
         } else {
@@ -1681,7 +1685,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             if (header.getVisibility() != vis) header.setVisibility(vis);
         }
         // the Android style's light theme keeps the player on a light stage: keep dark status / navigation icons there
-        setLightStatus(p < 0.45f || Ui.eStyle);
+        setLightStatus(p < (sheet ? 0.9f : 0.45f) || Ui.eStyle);
     }
 
     private Boolean lightStatus;
