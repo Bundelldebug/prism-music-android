@@ -4,9 +4,9 @@
 
 # Prism
 
-**A Liquid Glass music player for Android & Windows PC — unifying Spotify, YouTube Music, TIDAL, and local audio with cross-device Override handoff (Wi-Fi, Tailscale, or Bluetooth), mixed playlists, synced lyrics, Bit-Perfect DSP, and hardware-matched device icons**
+**A Liquid Glass music player for Android, Android TV, Wear OS, Windows & Linux — unifying Spotify, YouTube Music, TIDAL, and local audio with cross-device Override handoff (Wi-Fi, Tailscale, or Bluetooth), mixed playlists, synced lyrics, Bit-Perfect DSP, and hardware-matched device icons**
 
-Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / Shader Liquid Glass · Encrypted LAN / Bluetooth Override
+Android · Android TV · Wear OS (Java · API 31+) · Windows PC (WinForms · WebView2) · Linux (Electron) · AGSL / Shader Liquid Glass · Encrypted LAN / Bluetooth Override
 
 [![Latest release](https://img.shields.io/github/v/release/Bundelldebug/prism-music-android?label=latest)](https://github.com/Bundelldebug/prism-music-android/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Bundelldebug/prism-music-android/total)](https://github.com/Bundelldebug/prism-music-android/releases)
@@ -48,9 +48,23 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / Shader 
 
 ## Contents
 
-[What's New in 9.5 B1A5](#whats-new-in-95-b1a5) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
+[What's New in 9.5 B1B3](#whats-new-in-95-b1b3) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
 
-## What's New in 9.5 B1A5
+## What's New in 9.5 B1B3
+
+Prism now runs on your phone, TV, watch, Windows PC and Linux PC, and Override moves the music between all of them.
+
+- **Android TV / Google TV**: a ten-foot interface for the remote control with home rows, search, library, a full-screen player, synced lyrics and the queue. The same APK as on the phone.
+- **Wear OS, rebuilt**: player, library, queue, lyrics and the output picker made for a round screen and the crown. The watch controls the phone, plays songs from the watch itself, or takes over what another device is playing. Also the same APK.
+- **Linux (x86_64)**: the interface and features of the Windows version, with Widevine for Spotify and TIDAL, desktop media controls (MPRIS), the sound output shown by name, tray and automatic updates.
+- **Set up a TV or watch from your phone**: on the TV open **Settings → Get from phone**, then scan the code or pick the TV on the phone. Both screens show the same six digits; after you confirm on both, the TV receives the Override passkey, the YouTube Music sign-in and your Prism settings over an encrypted connection. For Spotify and TIDAL the phone opens the sign-in page and only the TV keeps the result, so neither service signs the other device out. The watch gets the same from the phone it is paired with.
+- **Override**: when an old address of a device belongs to another one now, the song is fetched from the right device instead of failing. Messages name the device they are meant for on Windows and Linux too.
+
+**What the watch cannot do:** Spotify and TIDAL do not play on the watch itself, only as a remote for the phone. YouTube Music plays on the watch only for songs whose stream YouTube hands out directly.
+
+**Not yet tried on real hardware:** the TV, watch and Linux versions were checked on emulators and in a virtual machine: the interface, local playback, TV pairing and Override between phone, TV, watch and Linux. Signing in to the music services on the TV, watch and Linux, pairing a real watch with a real phone, and Bluetooth Override on Linux are untested. Google may refuse its sign-in page inside the Linux app.
+
+## Previously in 9.5 B1A5
 
 Covers `9.5 B1A1`–`9.5 B1A5` (Android and Windows PC are released together under the same version).
 
@@ -183,6 +197,16 @@ Displays current track artwork, platform badge, progress scrubber, 5-button tran
 - **Portable:** Extract `Prism_Windows_Portable.zip` and launch `Prism.exe`.
 - Both Android & PC check `Bundelldebug/prism-music-android` GitHub Releases for updates under **Settings → About**.
 
+### Android TV and Wear OS (`PrismMusic_Android.apk`)
+**Requires:** Android TV / Google TV 12 or newer, Wear OS 4 or newer
+- Install the same APK on the TV or watch (for example with `adb install PrismMusic_Android.apk`, or a file manager on the TV), then connect it to your phone from its settings.
+
+### Linux (`Prism_Linux_amd64.deb` / `Prism_Linux_x86_64.tar.gz`)
+**Requires:** a 64-bit PC (x86_64). Debian 12, Ubuntu 22.04 or newer, or another current desktop distribution
+- **Debian, Ubuntu, Mint:** `sudo apt install ./Prism_Linux_amd64.deb`. New versions are installed the same way.
+- **Others:** extract `Prism_Linux_x86_64.tar.gz` and run `./prism-music/install.sh` (no administrator rights; `--remove` uninstalls). This copy updates itself.
+- Ubuntu 23.10 and newer lets only packaged programs use a sandbox: use the `.deb` there.
+
 ## Music Services
 
 <details>
@@ -214,14 +238,16 @@ Displays current track artwork, platform badge, progress scrubber, 5-button tran
 ## Build
 
 ### Android
-Requires JDK 21 and Android SDK Build-Tools 35 (`aapt2`, `d8`, `zipalign`, `apksigner`). Zero Gradle dependencies.
+Requires JDK 21 and Android SDK Build-Tools 35 (`aapt2`, `d8`, `zipalign`, `apksigner`). No Gradle. One APK serves phone, tablet, TV and watch.
+
+The connection between phone and watch needs these files from [Google's Maven repository](https://maven.google.com) in `<toolchain>\gms`: `play-services-wearable-20.0.1.aar`, `play-services-base-18.5.0.aar`, `play-services-basement-18.9.0.aar`, `play-services-tasks-18.2.0.aar`, `collection-1.0.0.jar`.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
 powershell -ExecutionPolicy Bypass -File tests\ui\run.ps1
 ```
 
-Outputs `dist/PrismMusic_Android.apk` and executes 40 Robolectric UI/unit checks.
+Outputs `dist/PrismMusic_Android.apk` and executes 61 Robolectric UI/unit checks.
 
 ### Windows PC
 Requires Windows .NET Framework 4.8 (`csc.exe` bundled with Windows) and PowerShell 5.1+:
@@ -232,6 +258,16 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
 Outputs `windows\dist\Prism.exe` (`-Installer` additionally builds `Prism_Setup.exe` when the companion installer stub is present).
+
+### Linux
+Requires `node`, `npm`, `curl`, `unzip` and `dpkg-deb`:
+
+```bash
+cd linux
+./build.sh
+```
+
+Outputs `linux/dist/Prism_Linux_x86_64.tar.gz` and `linux/dist/Prism_Linux_amd64.deb`. The interface comes from `windows/app` and the page scripts are read from the Windows sources, so a change there reaches both versions.
 
 ## License
 
