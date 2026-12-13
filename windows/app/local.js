@@ -62,51 +62,19 @@
     var artistMap = new Map();
 
     tracks.forEach(function (t) {
-      var albumTitle = merge ? stripDiscSuffix(t.album) : t.album;
-      var aKey = (albumTitle + '||' + t.albumArtist).toLowerCase();
-      if (!albumMap.has(aKey)) {
-        albumMap.set(aKey, {
-          id: 'local_album:' + aKey,
-          source: 'local',
-          title: albumTitle,
-          artist: t.albumArtist,
-          year: t.year || 0,
-          added: t.added || 0,
-          art: t.art,
-          coverKey: 'album:' + albumTitle + '|' + t.albumArtist,
-          tracks: []
-        });
-      }
-      var al = albumMap.get(aKey);
-      al.tracks.push(t);
-      if (!al.art && t.art) al.art = t.art;
-      if (t.year > al.year) al.year = t.year;
-      if (t.added > al.added) al.added = t.added;
+      indexAlbum(merge, albumMap, t);
 
-      var arKey = t.artist.toLowerCase();
-      if (!artistMap.has(arKey)) {
-        artistMap.set(arKey, {
-          id: 'local_artist:' + arKey,
-          source: 'local',
-          name: t.artist,
-          art: t.art,
-          tracks: [],
-          albums: []
-        });
-      }
-      var ar = artistMap.get(arKey);
-      ar.tracks.push(t);
-      if (!ar.art && t.art) ar.art = t.art;
+      indexArtist(artistMap, t);
     });
 
     albums = Array.from(albumMap.values());
-    albums.forEach(function (al) {
-      al.tracks.sort(function (a, b) {
+    albums.forEach(function (album) {
+      album.tracks.sort(function (a, b) {
         if (a.album !== b.album) return a.album.localeCompare(b.album);
         return (a.trackNo || 999) - (b.trackNo || 999) || a.title.localeCompare(b.title);
       });
-      var ar = artistMap.get(al.artist.toLowerCase());
-      if (ar) ar.albums.push(al);
+      var artist = artistMap.get(album.artist.toLowerCase());
+      if (artist) artist.albums.push(album);
     });
 
     var sort = window.Bridge.prefs.albumSort || 'name';
@@ -118,6 +86,46 @@
     });
 
     artists = Array.from(artistMap.values()).sort(function (a, b) { return a.name.localeCompare(b.name); });
+  }
+
+  function indexAlbum(merge, albumMap, track) {
+    var albumTitle = merge ? stripDiscSuffix(track.album) : track.album;
+    var aKey = (albumTitle + '||' + track.albumArtist).toLowerCase();
+    if (!albumMap.has(aKey)) {
+      albumMap.set(aKey, {
+        id: 'local_album:' + aKey,
+        source: 'local',
+        title: albumTitle,
+        artist: track.albumArtist,
+        year: track.year || 0,
+        added: track.added || 0,
+        art: track.art,
+        coverKey: 'album:' + albumTitle + '|' + track.albumArtist,
+        tracks: []
+      });
+    }
+    var album = albumMap.get(aKey);
+    album.tracks.push(track);
+    if (!album.art && track.art) album.art = track.art;
+    if (track.year > album.year) album.year = track.year;
+    if (track.added > album.added) album.added = track.added;
+  }
+
+  function indexArtist(artistMap, track) {
+    var arKey = track.artist.toLowerCase();
+    if (!artistMap.has(arKey)) {
+      artistMap.set(arKey, {
+        id: 'local_artist:' + arKey,
+        source: 'local',
+        name: track.artist,
+        art: track.art,
+        tracks: [],
+        albums: []
+      });
+    }
+    var artist = artistMap.get(arKey);
+    artist.tracks.push(track);
+    if (!artist.art && track.art) artist.art = track.art;
   }
 
   function init(callbacks) {
@@ -142,9 +150,9 @@
     }
 
     // Instant cached load, then background scan
-    return window.Bridge.invoke('lib.cached').then(function (res) {
-      if (res && Array.isArray(res.tracks) && res.tracks.length) {
-        tracks = res.tracks.map(normalizeTrack);
+    return window.Bridge.invoke('lib.cached').then(function (result) {
+      if (result && Array.isArray(result.tracks) && result.tracks.length) {
+        tracks = result.tracks.map(normalizeTrack);
         rebuildIndexes();
         window.Bridge.emit('local.updated');
       }
@@ -154,9 +162,9 @@
 
   function scan(force) {
     var folders = window.Bridge.prefs.localFolders || [];
-    return window.Bridge.invoke('lib.scan', { folders: folders, rescan: !!force }).then(function (res) {
-      if (res && Array.isArray(res.tracks)) {
-        tracks = res.tracks.map(normalizeTrack);
+    return window.Bridge.invoke('lib.scan', { folders: folders, rescan: !!force }).then(function (result) {
+      if (result && Array.isArray(result.tracks)) {
+        tracks = result.tracks.map(normalizeTrack);
         rebuildIndexes();
         window.Bridge.emit('local.updated');
       }
@@ -168,11 +176,11 @@
     if (!Array.isArray(rawList) || !rawList.length) return [];
     var added = [];
     rawList.forEach(function (r) {
-      var nt = normalizeTrack(r);
-      var idx = tracks.findIndex(function (x) { return x.id === nt.id; });
-      if (idx >= 0) tracks[idx] = nt;
-      else tracks.unshift(nt);
-      added.push(nt);
+      var track = normalizeTrack(r);
+      var index = tracks.findIndex(function (x) { return x.id === track.id; });
+      if (index >= 0) tracks[index] = track;
+      else tracks.unshift(track);
+      added.push(track);
     });
     rebuildIndexes();
     window.Bridge.emit('local.updated');
@@ -192,8 +200,8 @@
     if (!audioEl || !track) return;
     window.DSP.attachAudio(audioEl);
     pendingSeekSec = (seekMs && Number(seekMs) > 800) ? (Number(seekMs) / 1000) : 0;
-    var tok = (window.Bridge.info && window.Bridge.info.token) ? ('?t=' + encodeURIComponent(window.Bridge.info.token)) : '';
-    var url = track.shareUrl || (window.Bridge.mediaBase() + '/audio/' + encodeURIComponent(track.rawId || track.id.replace(/^local:/, '')) + tok);
+    var token = (window.Bridge.info && window.Bridge.info.token) ? ('?t=' + encodeURIComponent(window.Bridge.info.token)) : '';
+    var url = track.shareUrl || (window.Bridge.mediaBase() + '/audio/' + encodeURIComponent(track.rawId || track.id.replace(/^local:/, '')) + token);
     audioEl.src = url;
     audioEl.volume = Math.max(0, Math.min(1, Number(window.Bridge.prefs.volume || 0.85)));
     audioEl.play().catch(function (e) {
@@ -213,8 +221,8 @@
       return window.Bridge.invoke('lib.setCover', { key: album.coverKey, path: imgPath }).then(function (ok) {
         if (ok) {
           coverVer = Date.now();
-          var tok = (window.Bridge.info && window.Bridge.info.token) ? ('&t=' + encodeURIComponent(window.Bridge.info.token)) : '';
-          var url = window.Bridge.mediaBase() + '/cover/' + encodeURIComponent(album.coverKey) + '?v=' + coverVer + tok;
+          var token = (window.Bridge.info && window.Bridge.info.token) ? ('&t=' + encodeURIComponent(window.Bridge.info.token)) : '';
+          var url = window.Bridge.mediaBase() + '/cover/' + encodeURIComponent(album.coverKey) + '?v=' + coverVer + token;
           album.art = url;
           album.tracks.forEach(function (t) { t.customCover = true; t.art = url; });
           window.Bridge.emit('local.updated');
@@ -229,8 +237,8 @@
     var q = String(query || '').trim().toLowerCase();
     if (!q) return { tracks: [], albums: [], artists: [] };
     return {
-      tracks: tracks.filter(function (t) {
-        return t.title.toLowerCase().indexOf(q) >= 0 || t.artist.toLowerCase().indexOf(q) >= 0 || t.album.toLowerCase().indexOf(q) >= 0;
+      tracks: tracks.filter(function (track) {
+        return track.title.toLowerCase().indexOf(q) >= 0 || track.artist.toLowerCase().indexOf(q) >= 0 || track.album.toLowerCase().indexOf(q) >= 0;
       }).slice(0, 30),
       albums: albums.filter(function (a) {
         return a.title.toLowerCase().indexOf(q) >= 0 || a.artist.toLowerCase().indexOf(q) >= 0;
@@ -243,6 +251,7 @@
 
   window.LocalMusic = {
     init: init,
+    normalizeTrack: normalizeTrack,
     scan: scan,
     rebuildIndexes: rebuildIndexes,
     addDroppedTracks: addDroppedTracks,

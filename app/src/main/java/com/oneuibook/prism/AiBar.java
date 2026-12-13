@@ -136,59 +136,67 @@ final class AiBar {
     void drawItems(Canvas c, RectF bar, int[] icons, String[] names, float alpha, float folded, boolean textOnly) {
         float inset = Ui.dpf(6);
         for (int i = 0; i < count; i++) {
-            float s = sel[i].value, p = Ui.clamp(press[i].value, 0f, 1.2f);
-            float on = Ui.clamp(s, 0f, 1f);
-            float a = alpha * Ui.clamp(i == target ? 1f : 1f - folded * 1.6f, 0f, 1f);
-            if (a <= 0.01f) continue;
-            float mid = center(i);
-            float len = end[i] - start[i];
-            if (!vertical && folded > 0f && i == target) {
-                mid = Ui.lerp(mid, bar.centerX(), folded);
-                len = Ui.lerp(len, bar.height() - inset * 2, folded);
-            }
-            if (vertical) r.set(bar.left + inset, mid - len / 2f + Ui.dpf(2), bar.right - inset, mid + len / 2f - Ui.dpf(2));
-            else r.set(mid - len / 2f + Ui.dpf(2), bar.top + inset, mid + len / 2f - Ui.dpf(2), bar.bottom - inset);
-            // pressing squares the pill off (shape morph), releasing lets it round out again
-            float full = Math.min(r.width(), r.height()) / 2f;
-            float rad = Ui.lerp(full, Ui.dpf(12), Math.min(1f, p));
-            if (on > 0.01f) {
-                float grow = Ui.lerp(0.55f, 1f, on);
-                float cx = r.centerX(), cy = r.centerY(), hw = r.width() / 2f * grow, hh = r.height() / 2f * Ui.lerp(0.8f, 1f, on);
-                RectF pill = new RectF(cx - hw, cy - hh, cx + hw, cy + hh);
-                gradient(c, pill, Math.min(rad, pill.height() / 2f), TAB_HUE[i], on * a);
-            }
-            if (p > 0.01f && on < 0.9f) flat(c, r, rad, Ui.alpha(Ui.text(), 0.09f * Math.min(1f, p) * a));
-            int col = Ui.alpha(Ui.mix(Ui.text2(), GFx.ink(TAB_HUE[i]), on), a);
-            float pop = 1f + 0.10f * Math.max(0f, s - 0.9f) * 4f - 0.08f * Math.min(1f, p);
-            if (textOnly) {
-                label.setTypeface(on > 0.5f ? Ui.bold : Ui.medium);
-                label.setTextSize(Ui.sp(14.5f));
-                label.setColor(col);
-                c.drawText(names[i], r.centerX() - label.measureText(names[i]) / 2f, r.centerY() + label.getTextSize() * 0.36f, label);
-                continue;
-            }
-            label.setTypeface(Ui.semibold);
-            label.setColor(Ui.alpha(col, Ui.clamp((on - 0.35f) / 0.65f, 0f, 1f)));
-            if (vertical) {
-                label.setTextSize(Ui.sp(10.5f));
-                float shift = Ui.dpf(8) * on;
-                Icons.draw(c, icons[i], r.centerX(), r.centerY() - shift, Ui.dpf(24) * pop, col);
-                if (on > 0.35f) c.drawText(names[i], r.centerX() - label.measureText(names[i]) / 2f, r.centerY() + Ui.dpf(17), label);
-            } else {
-                label.setTextSize(Ui.sp(13f));
-                float icon = Ui.dpf(23);
-                float tw = label.measureText(names[i]);
-                float room = Math.max(0f, r.width() - icon - Ui.dpf(26));
-                float shown = Math.min(tw, room) * Ui.clamp(on * (1f - folded * 2f), 0f, 1f);
-                float gap = shown > 1f ? Ui.dpf(6) : 0f;
-                float left = r.centerX() - (icon + gap + shown) / 2f;
-                Icons.draw(c, icons[i], left + icon / 2f, r.centerY(), icon * pop, col);
-                if (shown > 1f) {
-                    c.save();
-                    c.clipRect(left + icon + gap, r.top, left + icon + gap + shown + Ui.dpf(1), r.bottom);
-                    c.drawText(names[i], left + icon + gap, r.centerY() + label.getTextSize() * 0.36f, label);
-                    c.restore();
-                }
+            drawItem(i, alpha, folded, bar, inset, c, textOnly, names, icons);
+        }
+    }
+
+    private void drawItem(int i, float alpha, float folded, RectF bar, float inset, Canvas c, boolean textOnly, String[] names, int[] icons) {
+        float s = sel[i].value, p = Ui.clamp(press[i].value, 0f, 1.2f);
+        float on = Ui.clamp(s, 0f, 1f);
+        float a = alpha * Ui.clamp(i == target ? 1f : 1f - folded * 1.6f, 0f, 1f);
+        if (a <= 0.01f) return;
+        float mid = center(i);
+        float len = end[i] - start[i];
+        if (!vertical && folded > 0f && i == target) {
+            mid = Ui.lerp(mid, bar.centerX(), folded);
+            len = Ui.lerp(len, bar.height() - inset * 2, folded);
+        }
+        if (vertical) r.set(bar.left + inset, mid - len / 2f + Ui.dpf(2), bar.right - inset, mid + len / 2f - Ui.dpf(2));
+        else r.set(mid - len / 2f + Ui.dpf(2), bar.top + inset, mid + len / 2f - Ui.dpf(2), bar.bottom - inset);
+        // pressing squares the pill off (shape morph), releasing lets it round out again
+        float full = Math.min(r.width(), r.height()) / 2f;
+        float rad = Ui.lerp(full, Ui.dpf(12), Math.min(1f, p));
+        if (on > 0.01f) {
+            float grow = Ui.lerp(0.55f, 1f, on);
+            float cx = r.centerX(), cy = r.centerY(), hw = r.width() / 2f * grow, hh = r.height() / 2f * Ui.lerp(0.8f, 1f, on);
+            RectF pill = new RectF(cx - hw, cy - hh, cx + hw, cy + hh);
+            gradient(c, pill, Math.min(rad, pill.height() / 2f), TAB_HUE[i], on * a);
+        }
+        if (p > 0.01f && on < 0.9f) flat(c, r, rad, Ui.alpha(Ui.text(), 0.09f * Math.min(1f, p) * a));
+        int col = Ui.alpha(Ui.mix(Ui.text2(), GFx.ink(TAB_HUE[i]), on), a);
+        float pop = 1f + 0.10f * Math.max(0f, s - 0.9f) * 4f - 0.08f * Math.min(1f, p);
+        drawItemLabel(textOnly, on, col, c, names, i, icons, pop, folded);
+    }
+
+    private void drawItemLabel(boolean textOnly, float on, int col, Canvas c, String[] names, int i, int[] icons, float pop, float folded) {
+        if (textOnly) {
+            label.setTypeface(on > 0.5f ? Ui.bold : Ui.medium);
+            label.setTextSize(Ui.sp(14.5f));
+            label.setColor(col);
+            c.drawText(names[i], r.centerX() - label.measureText(names[i]) / 2f, r.centerY() + label.getTextSize() * 0.36f, label);
+            return;
+        }
+        label.setTypeface(Ui.semibold);
+        label.setColor(Ui.alpha(col, Ui.clamp((on - 0.35f) / 0.65f, 0f, 1f)));
+        if (vertical) {
+            label.setTextSize(Ui.sp(10.5f));
+            float shift = Ui.dpf(8) * on;
+            Icons.draw(c, icons[i], r.centerX(), r.centerY() - shift, Ui.dpf(24) * pop, col);
+            if (on > 0.35f) c.drawText(names[i], r.centerX() - label.measureText(names[i]) / 2f, r.centerY() + Ui.dpf(17), label);
+        } else {
+            label.setTextSize(Ui.sp(13f));
+            float icon = Ui.dpf(23);
+            float tw = label.measureText(names[i]);
+            float room = Math.max(0f, r.width() - icon - Ui.dpf(26));
+            float shown = Math.min(tw, room) * Ui.clamp(on * (1f - folded * 2f), 0f, 1f);
+            float gap = shown > 1f ? Ui.dpf(6) : 0f;
+            float left = r.centerX() - (icon + gap + shown) / 2f;
+            Icons.draw(c, icons[i], left + icon / 2f, r.centerY(), icon * pop, col);
+            if (shown > 1f) {
+                c.save();
+                c.clipRect(left + icon + gap, r.top, left + icon + gap + shown + Ui.dpf(1), r.bottom);
+                c.drawText(names[i], left + icon + gap, r.centerY() + label.getTextSize() * 0.36f, label);
+                c.restore();
             }
         }
     }
@@ -316,6 +324,14 @@ final class AiBar {
             wavePaint.setColor(Ui.alpha(track, alpha));
             c.drawLine(head + gap, cy, right - thickness / 2f, cy, wavePaint);
         }
+        drawWave(head, left, thickness, gap, length, cy, amp, t, colors, alpha, c);
+        wavePaint.setStyle(Paint.Style.FILL);
+        wavePaint.setColor(Ui.alpha(colors[colors.length - 1], alpha));
+        c.drawCircle(right - thickness / 2f, cy, thickness * 0.5f, wavePaint);
+    }
+
+    private static void drawWave(float head, float left, float thickness, float gap, float length, float cy, float amp, float t,
+            int[] colors, float alpha, Canvas c) {
         if (head - left > thickness) {
             wavePath.reset();
             float x = left + thickness / 2f;
@@ -339,9 +355,6 @@ final class AiBar {
             wavePaint.setShader(null);
             wavePaint.setAlpha(255);
         }
-        wavePaint.setStyle(Paint.Style.FILL);
-        wavePaint.setColor(Ui.alpha(colors[colors.length - 1], alpha));
-        c.drawCircle(right - thickness / 2f, cy, thickness * 0.5f, wavePaint);
     }
 
     // ---------------------------------------------------------------- player buttons

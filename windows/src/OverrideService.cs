@@ -75,9 +75,9 @@ namespace PrismPC
 
         public static bool SetPasskey(string value)
         {
-            string v = (value ?? "").Trim();
-            if (v.Length > 0 && (v.Length < MinPasskeyLen || v.Length > 128)) return false;
-            Vault.SetSecret(PasskeySecret, v);
+            string passkey = (value ?? "").Trim();
+            if (passkey.Length > 0 && (passkey.Length < MinPasskeyLen || passkey.Length > 128)) return false;
+            Vault.SetSecret(PasskeySecret, passkey);
             lock (Sync) { KeyCache.Clear(); }
             return true;
         }
@@ -139,9 +139,9 @@ namespace PrismPC
             string saved = Vault.GetSecret("override_device_id");
             if (string.IsNullOrEmpty(saved))
             {
-                byte[] b = new byte[12];
-                using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider()) rng.GetBytes(b);
-                saved = "pc-" + BitConverter.ToString(b).Replace("-", "").ToLowerInvariant();
+                byte[] random = new byte[12];
+                using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider()) rng.GetBytes(random);
+                saved = "pc-" + BitConverter.ToString(random).Replace("-", "").ToLowerInvariant();
                 Vault.SetSecret("override_device_id", saved);
             }
             deviceId = saved;
@@ -149,25 +149,25 @@ namespace PrismPC
 
         static byte[] Hmac(byte[] key, string data)
         {
-            using (HMACSHA256 h = new HMACSHA256(key)) return h.ComputeHash(Encoding.UTF8.GetBytes(data));
+            using (HMACSHA256 hmac = new HMACSHA256(key)) return hmac.ComputeHash(Encoding.UTF8.GetBytes(data));
         }
 
         // Single-block PBKDF2-HMAC-SHA256 (dkLen 32); identical to the Android implementation byte for byte.
         static byte[] Pbkdf2Sha256(byte[] password, byte[] salt, int iterations)
         {
-            using (HMACSHA256 h = new HMACSHA256(password))
+            using (HMACSHA256 hmac = new HMACSHA256(password))
             {
-                byte[] s1 = new byte[salt.Length + 4];
-                Buffer.BlockCopy(salt, 0, s1, 0, salt.Length);
-                s1[salt.Length + 3] = 1;
-                byte[] u = h.ComputeHash(s1);
-                byte[] t = (byte[])u.Clone();
+                byte[] firstInput = new byte[salt.Length + 4];
+                Buffer.BlockCopy(salt, 0, firstInput, 0, salt.Length);
+                firstInput[salt.Length + 3] = 1;
+                byte[] block = hmac.ComputeHash(firstInput);
+                byte[] result = (byte[])block.Clone();
                 for (int i = 1; i < iterations; i++)
                 {
-                    u = h.ComputeHash(u);
-                    for (int j = 0; j < t.Length; j++) t[j] ^= u[j];
+                    block = hmac.ComputeHash(block);
+                    for (int j = 0; j < result.Length; j++) result[j] ^= block[j];
                 }
-                return t;
+                return result;
             }
         }
 
@@ -179,20 +179,20 @@ namespace PrismPC
 
         static DerivedKey DeriveKeyIter(string rawKey, string passkey, int iterations)
         {
-            string k = (rawKey ?? "").Trim().ToLowerInvariant();
-            string pk = (passkey ?? "").Trim();
-            if (k.Length == 0 || pk.Length < MinPasskeyLen) return null;
-            string cacheKey = k + "|" + iterations + "|" + pk;
+            string account = (rawKey ?? "").Trim().ToLowerInvariant();
+            string secret = (passkey ?? "").Trim();
+            if (account.Length == 0 || secret.Length < MinPasskeyLen) return null;
+            string cacheKey = account + "|" + iterations + "|" + secret;
             lock (Sync)
             {
-                DerivedKey hit;
-                if (KeyCache.TryGetValue(cacheKey, out hit)) return hit;
+                DerivedKey cached;
+                if (KeyCache.TryGetValue(cacheKey, out cached)) return cached;
             }
-            byte[] master = Pbkdf2Sha256(Encoding.UTF8.GetBytes(pk), Encoding.UTF8.GetBytes("prism-override-v2|" + k), iterations);
+            byte[] master = Pbkdf2Sha256(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes("prism-override-v2|" + account), iterations);
             byte[] tagBytes = Hmac(master, "tag");
-            DerivedKey dk = new DerivedKey
+            DerivedKey derived = new DerivedKey
             {
-                RawKey = k,
+                RawKey = account,
                 Tag = BitConverter.ToString(tagBytes, 0, 8).Replace("-", "").ToLowerInvariant(),
                 EncKey = Hmac(master, "enc"),
                 MacKey = Hmac(master, "mac"),
@@ -202,9 +202,9 @@ namespace PrismPC
             lock (Sync)
             {
                 if (KeyCache.Count > 32) KeyCache.Clear();
-                KeyCache[cacheKey] = dk;
+                KeyCache[cacheKey] = derived;
             }
-            return dk;
+            return derived;
         }
 
         // ---- encrypted discovery beacons (v2) ----
@@ -323,13 +323,13 @@ namespace PrismPC
         public static string SanitizeRemoteArtUrl(string url)
         {
             if (string.IsNullOrEmpty(url) || url.Length > 512) return "";
-            Uri u;
-            if (!Uri.TryCreate(url, UriKind.Absolute, out u) || u.Scheme != "https" || !string.IsNullOrEmpty(u.UserInfo)) return "";
-            if (u.HostNameType != UriHostNameType.Dns) return "";
-            string host = u.Host.ToLowerInvariant();
+            Uri address;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out address) || address.Scheme != "https" || !string.IsNullOrEmpty(address.UserInfo)) return "";
+            if (address.HostNameType != UriHostNameType.Dns) return "";
+            string host = address.Host.ToLowerInvariant();
             if (host.Length == 0 || host == "localhost" || host.EndsWith(".local", StringComparison.Ordinal)) return "";
-            foreach (string suf in ArtHostSuffixes)
-                if (host.EndsWith(suf, StringComparison.Ordinal) || host == suf.Substring(1)) return url;
+            foreach (string suffix in ArtHostSuffixes)
+                if (host.EndsWith(suffix, StringComparison.Ordinal) || host == suffix.Substring(1)) return url;
             return "";
         }
 
@@ -344,9 +344,9 @@ namespace PrismPC
 
         static string NewHexNonce(int bytes)
         {
-            byte[] b = new byte[bytes];
-            using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider()) rng.GetBytes(b);
-            return BitConverter.ToString(b).Replace("-", "").ToLowerInvariant();
+            byte[] random = new byte[bytes];
+            using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider()) rng.GetBytes(random);
+            return BitConverter.ToString(random).Replace("-", "").ToLowerInvariant();
         }
 
         static bool AcceptReplay(long ts, string nonce)
@@ -410,19 +410,7 @@ namespace PrismPC
             byte[] gotMac = Convert.FromBase64String(macB64);
             if (!ConstantTimeEquals(expectedMac, gotMac)) return null;
 
-            byte[] iv = Convert.FromBase64String(ivB64);
-            byte[] ct = Convert.FromBase64String(ctB64);
-            byte[] plain;
-            using (AesManaged aes = new AesManaged())
-            {
-                aes.KeySize = 256;
-                aes.Mode = CipherMode.CBC;
-                aes.Padding = PaddingMode.PKCS7;
-                aes.Key = dk.EncKey;
-                aes.IV = iv;
-                using (ICryptoTransform dec = aes.CreateDecryptor())
-                    plain = dec.TransformFinalBlock(ct, 0, ct.Length);
-            }
+            byte[] plain = DecryptAes(dk.EncKey, Convert.FromBase64String(ivB64), Convert.FromBase64String(ctB64));
             Dictionary<string, object> inner = Json.Parse(Encoding.UTF8.GetString(plain));
             long ts = Json.Long(inner, "ts");
             string nonce = Json.Str(inner, "nonce");
@@ -431,84 +419,115 @@ namespace PrismPC
             return inner;
         }
 
+        static byte[] DecryptAes(byte[] key, byte[] iv, byte[] cipherText)
+        {
+            using (AesManaged aes = new AesManaged())
+            {
+                aes.KeySize = 256;
+                aes.Mode = CipherMode.CBC;
+                aes.Padding = PaddingMode.PKCS7;
+                aes.Key = key;
+                aes.IV = iv;
+                using (ICryptoTransform decryptor = aes.CreateDecryptor())
+                    return decryptor.TransformFinalBlock(cipherText, 0, cipherText.Length);
+            }
+        }
+
         static volatile string ownFormFactor = "pc";
 
         public static void Configure(bool isEnabled, ArrayList accountKeys, string devName, string src, bool playing, string customHosts = null, string ff = null, string ownName = null)
         {
-            string ffc = (ff ?? "").Trim().ToLowerInvariant();
-            ownFormFactor = (ffc == "phone" || ffc == "foldable" || ffc == "tablet" || ffc == "watch" || ffc == "pc") ? ffc : "pc";
+            string cleanFormFactor = (ff ?? "").Trim().ToLowerInvariant();
+            ownFormFactor = (cleanFormFactor == "phone" || cleanFormFactor == "foldable" || cleanFormFactor == "tablet" || cleanFormFactor == "watch" || cleanFormFactor == "pc") ? cleanFormFactor : "pc";
             EnsureDeviceId();
-            bool shouldRun = false;
-            bool clearPeers = false;
+            bool shouldRun;
+            bool peersChanged;
             lock (Sync)
             {
                 enabled = isEnabled;
-                string official = DeviceNames.GetLocalOfficialName();
-                string own = (ownName ?? "").Trim();
-                if (own.Length > 40) own = own.Substring(0, 40);
-                // a name the user gave this PC for Override wins over the official model name
-                deviceName = own.Length > 0 ? own : (!string.IsNullOrEmpty(official) ? official : (!string.IsNullOrEmpty(devName) ? devName.Trim() : Environment.MachineName));
+                deviceName = ChooseDeviceName(devName, ownName);
                 if (!string.IsNullOrEmpty(src) || Json.Obj(lastSnapshot, "track") == null)
                 {
                     activeSource = src ?? "";
                     activePlaying = playing;
                 }
-                if (customHosts != null)
-                {
-                    customHostsRaw = customHosts.Trim();
-                    Vault.SetSecret("override_custom_hosts", customHostsRaw);
-                    CustomHosts.Clear();
-                    foreach (string h in ParseHostList(customHostsRaw)) CustomHosts.Add(h);
-                }
-                else if (CustomHosts.Count == 0 && string.IsNullOrEmpty(customHostsRaw))
-                {
-                    customHostsRaw = Vault.GetSecret("override_custom_hosts") ?? "";
-                    foreach (string h in ParseHostList(customHostsRaw)) CustomHosts.Add(h);
-                }
-                KeysByTag.Clear();
-                string passkey = Passkey();
-                if (isEnabled && passkey.Length >= MinPasskeyLen)
-                {
-                    if (accountKeys != null)
-                    {
-                        foreach (object item in accountKeys)
-                        {
-                            string ks = Convert.ToString(item);
-                            DerivedKey dk = DeriveKey(ks, passkey);
-                            if (dk != null) KeysByTag[dk.Tag] = dk;
-                            DerivedKey leg = DeriveKeyIter(ks, passkey, Pbkdf2LegacyIterations);
-                            if (leg != null && !KeysByTag.ContainsKey(leg.Tag)) KeysByTag[leg.Tag] = leg;
-                        }
-                    }
-                    DerivedKey sharedDk = DeriveKey("prism:shared", passkey);
-                    if (sharedDk != null) KeysByTag[sharedDk.Tag] = sharedDk;
-                    DerivedKey sharedLeg = DeriveKeyIter("prism:shared", passkey, Pbkdf2LegacyIterations);
-                    if (sharedLeg != null && !KeysByTag.ContainsKey(sharedLeg.Tag)) KeysByTag[sharedLeg.Tag] = sharedLeg;
-                }
+                LoadCustomHostsLocked(customHosts);
+                DeriveKeysLocked(isEnabled, accountKeys);
                 shouldRun = enabled && KeysByTag.Count > 0;
-                if (!shouldRun)
-                {
-                    clearPeers = Peers.Count > 0;
-                    Peers.Clear();
-                }
-                else
-                {
-                    DerivedKey fbShared = SharedKeyLocked();
-                    string fallbackTag = fbShared != null ? fbShared.Tag : PrimaryKeyTagLocked();
-                    foreach (KeyValuePair<string, PeerInfo> kv in Peers)
-                    {
-                        if (string.IsNullOrEmpty(kv.Value.MatchTag) || !KeysByTag.ContainsKey(kv.Value.MatchTag))
-                        {
-                            kv.Value.MatchTag = fallbackTag;
-                            clearPeers = true;
-                        }
-                    }
-                    if (LoadKnownPeersLocked()) clearPeers = true;
-                }
+                peersChanged = shouldRun ? RefreshPeersLocked() : Peers.Count > 0;
+                if (!shouldRun) Peers.Clear();
             }
             if (shouldRun) StartListeners();
             else { Stop(); DeleteTaskbarState(); }
-            if (clearPeers) NotifyPeersChanged();
+            if (peersChanged) NotifyPeersChanged();
+        }
+
+        /// <summary>A name the user gave this PC for Override wins over the official model name.</summary>
+        static string ChooseDeviceName(string devName, string ownName)
+        {
+            string official = DeviceNames.GetLocalOfficialName();
+            string own = (ownName ?? "").Trim();
+            if (own.Length > 40) own = own.Substring(0, 40);
+            if (own.Length > 0) return own;
+            if (!string.IsNullOrEmpty(official)) return official;
+            return !string.IsNullOrEmpty(devName) ? devName.Trim() : Environment.MachineName;
+        }
+
+        static void LoadCustomHostsLocked(string customHosts)
+        {
+            if (customHosts != null)
+            {
+                customHostsRaw = customHosts.Trim();
+                Vault.SetSecret("override_custom_hosts", customHostsRaw);
+                CustomHosts.Clear();
+                foreach (string host in ParseHostList(customHostsRaw)) CustomHosts.Add(host);
+            }
+            else if (CustomHosts.Count == 0 && string.IsNullOrEmpty(customHostsRaw))
+            {
+                customHostsRaw = Vault.GetSecret("override_custom_hosts") ?? "";
+                foreach (string host in ParseHostList(customHostsRaw)) CustomHosts.Add(host);
+            }
+        }
+
+        static void DeriveKeysLocked(bool isEnabled, ArrayList accountKeys)
+        {
+            KeysByTag.Clear();
+            string passkey = Passkey();
+            if (!isEnabled || passkey.Length < MinPasskeyLen) return;
+            if (accountKeys != null)
+            {
+                foreach (object item in accountKeys) AddKeyLocked(Convert.ToString(item), passkey);
+            }
+            AddKeyLocked("prism:shared", passkey);
+        }
+
+        /// <summary>The current key, and the one older versions derive from the same passkey.</summary>
+        static void AddKeyLocked(string account, string passkey)
+        {
+            DerivedKey current = DeriveKey(account, passkey);
+            if (current != null) KeysByTag[current.Tag] = current;
+            DerivedKey legacy = DeriveKeyIter(account, passkey, Pbkdf2LegacyIterations);
+            if (legacy != null && !KeysByTag.ContainsKey(legacy.Tag)) KeysByTag[legacy.Tag] = legacy;
+        }
+
+        /// <summary>Peers whose key is gone fall back to the shared key; true when the list changed.</summary>
+        static bool RefreshPeersLocked()
+        {
+            bool changed = false;
+            string fallbackTag = SharedOrPrimaryTagLocked();
+            foreach (PeerInfo peer in Peers.Values)
+            {
+                if (!string.IsNullOrEmpty(peer.MatchTag) && KeysByTag.ContainsKey(peer.MatchTag)) continue;
+                peer.MatchTag = fallbackTag;
+                changed = true;
+            }
+            return LoadKnownPeersLocked() || changed;
+        }
+
+        static string SharedOrPrimaryTagLocked()
+        {
+            DerivedKey shared = SharedKeyLocked();
+            return shared != null ? shared.Tag : PrimaryKeyTagLocked();
         }
 
         public static void UpdateSnapshot(Dictionary<string, object> snap)
@@ -522,8 +541,8 @@ namespace PrismPC
                 lastSnapshotAtMs = NowMs();
                 activeSource = Json.Str(lastSnapshot, "source");
                 activePlaying = Json.Bool(lastSnapshot, "playing");
-                Dictionary<string, object> tr = Json.Obj(lastSnapshot, "track");
-                activeTrackId = tr != null ? Json.Str(tr, "id", Json.Str(tr, "uri")) : "";
+                Dictionary<string, object> track = Json.Obj(lastSnapshot, "track");
+                activeTrackId = track != null ? Json.Str(track, "id", Json.Str(track, "uri")) : "";
                 changed = (prevPlaying != activePlaying) || (prevTid != activeTrackId);
             }
             long now = NowMs();
@@ -534,36 +553,36 @@ namespace PrismPC
             }
         }
 
-        static string Trunc(string s, int max)
+        static string Trunc(string text, int max)
         {
-            if (string.IsNullOrEmpty(s)) return "";
-            return s.Length <= max ? s : s.Substring(0, max);
+            if (string.IsNullOrEmpty(text)) return "";
+            return text.Length <= max ? text : text.Substring(0, max);
         }
 
-        static void AppendTrackSummary(Dictionary<string, object> dst, Dictionary<string, object> snap)
+        static void AppendTrackSummary(Dictionary<string, object> target, Dictionary<string, object> snap)
         {
-            if (dst == null || snap == null) return;
-            string src = Json.Str(snap, "source");
-            bool stream = (src == "spotify" || src == "ytm" || src == "tidal" || src == "local");
-            dst["st"] = stream;
-            Dictionary<string, object> tr = Json.Obj(snap, "track");
-            if (tr != null && stream)
+            if (target == null || snap == null) return;
+            string source = Json.Str(snap, "source");
+            bool stream = (source == "spotify" || source == "ytm" || source == "tidal" || source == "local");
+            target["st"] = stream;
+            Dictionary<string, object> track = Json.Obj(snap, "track");
+            if (track != null && stream)
             {
-                dst["tid"] = Trunc(Json.Str(tr, "id", Json.Str(tr, "uri")), 64);
-                dst["title"] = Trunc(Json.Str(tr, "title", Json.Str(tr, "name")), 60);
-                dst["artist"] = Trunc(Json.Str(tr, "artist"), 48);
-                dst["art"] = Trunc(Json.Str(tr, "art"), 260);
-                dst["posMs"] = Math.Max(0L, Json.Long(snap, "positionMs"));
-                dst["durMs"] = Math.Max(0L, Json.Long(tr, "duration"));
+                target["tid"] = Trunc(Json.Str(track, "id", Json.Str(track, "uri")), 64);
+                target["title"] = Trunc(Json.Str(track, "title", Json.Str(track, "name")), 60);
+                target["artist"] = Trunc(Json.Str(track, "artist"), 48);
+                target["art"] = Trunc(Json.Str(track, "art"), 260);
+                target["posMs"] = Math.Max(0L, Json.Long(snap, "positionMs"));
+                target["durMs"] = Math.Max(0L, Json.Long(track, "duration"));
             }
             else
             {
-                dst["tid"] = "";
-                dst["title"] = "";
-                dst["artist"] = "";
-                dst["art"] = "";
-                dst["posMs"] = 0L;
-                dst["durMs"] = 0L;
+                target["tid"] = "";
+                target["title"] = "";
+                target["artist"] = "";
+                target["art"] = "";
+                target["posMs"] = 0L;
+                target["durMs"] = 0L;
             }
         }
 
@@ -599,18 +618,18 @@ namespace PrismPC
 
         static DerivedKey SharedKeyLocked()
         {
-            foreach (DerivedKey k in KeysByTag.Values) if (k != null && k.RawKey == "prism:shared") return k;
+            foreach (DerivedKey key in KeysByTag.Values) if (key != null && key.RawKey == "prism:shared") return key;
             return null;
         }
 
         static string PrimaryKeyTagLocked()
         {
             string fallback = "";
-            foreach (DerivedKey dk in KeysByTag.Values)
+            foreach (DerivedKey key in KeysByTag.Values)
             {
-                if (dk == null || string.IsNullOrEmpty(dk.Tag)) continue;
-                if (dk.RawKey != "prism:shared") return dk.Tag;
-                if (fallback.Length == 0) fallback = dk.Tag;
+                if (key == null || string.IsNullOrEmpty(key.Tag)) continue;
+                if (key.RawKey != "prism:shared") return key.Tag;
+                if (fallback.Length == 0) fallback = key.Tag;
             }
             return fallback;
         }
@@ -620,50 +639,50 @@ namespace PrismPC
             bool added = false;
             try
             {
-                string raw = Vault.ReadStoreFile("override_known_peers", "{}");
-                Dictionary<string, object> root = Json.Parse(raw);
-                ArrayList arr = Json.Arr(root, "peers");
+                Dictionary<string, object> root = Json.Parse(Vault.ReadStoreFile("override_known_peers", "{}"));
                 long expiry = NowMs() - PeerExpireMs;
-                foreach (object obj in arr)
+                foreach (object item in Json.Arr(root, "peers"))
                 {
-                    Dictionary<string, object> o = obj as Dictionary<string, object>;
-                    if (o == null) continue;
-                    string pid = Json.Str(o, "id");
-                    string tag = Json.Str(o, "acctTag");
-                    int pPort = Json.Int(o, "port", DefaultTcpPort);
-                    long seen = Json.Long(o, "lastSeenMs");
-                    if (string.IsNullOrEmpty(pid) || pid == deviceId || KeysByTag.Count == 0 || pPort <= 0 || seen < expiry)
-                        continue;
-                    if (string.IsNullOrEmpty(tag) || !KeysByTag.ContainsKey(tag)) { DerivedKey shk = SharedKeyLocked(); tag = shk != null ? shk.Tag : PrimaryKeyTagLocked(); }
-                    if (Peers.ContainsKey(pid)) continue;
-                    PeerInfo p = new PeerInfo
-                    {
-                        Id = pid,
-                        Name = Json.Str(o, "name", "Prism"),
-                        Platform = Json.Str(o, "platform", "android"),
-                        FormFactor = Json.Str(o, "formFactor"),
-                        Host = Json.Str(o, "host"),
-                        Port = pPort,
-                        MatchTag = tag,
-                        Version = Json.Str(o, "version"),
-                        LastSeenMs = seen,
-                        Online = false,
-                        Playing = false,
-                        Streamable = false
-                    };
-                    ArrayList hs = Json.Arr(o, "hosts");
-                    foreach (object ho in hs)
-                    {
-                        string h = CleanIpv4(Convert.ToString(ho));
-                        if (IsAllowedPeerAdvertisedIp(h) && !p.Hosts.Contains(h)) p.Hosts.Add(h);
-                    }
-                    if (!string.IsNullOrEmpty(p.Host) && !p.Hosts.Contains(p.Host)) p.Hosts.Insert(0, p.Host);
-                    Peers[pid] = p;
+                    Dictionary<string, object> saved = item as Dictionary<string, object>;
+                    if (saved == null) continue;
+                    string peerId = Json.Str(saved, "id");
+                    if (string.IsNullOrEmpty(peerId) || peerId == deviceId || KeysByTag.Count == 0
+                        || Json.Int(saved, "port", DefaultTcpPort) <= 0 || Json.Long(saved, "lastSeenMs") < expiry) continue;
+                    if (Peers.ContainsKey(peerId)) continue;
+                    Peers[peerId] = ReadSavedPeerLocked(peerId, saved);
                     added = true;
                 }
             }
             catch { }
             return added;
+        }
+
+        static PeerInfo ReadSavedPeerLocked(string peerId, Dictionary<string, object> saved)
+        {
+            string tag = Json.Str(saved, "acctTag");
+            if (string.IsNullOrEmpty(tag) || !KeysByTag.ContainsKey(tag)) tag = SharedOrPrimaryTagLocked();
+            PeerInfo peer = new PeerInfo
+            {
+                Id = peerId,
+                Name = Json.Str(saved, "name", "Prism"),
+                Platform = Json.Str(saved, "platform", "android"),
+                FormFactor = Json.Str(saved, "formFactor"),
+                Host = Json.Str(saved, "host"),
+                Port = Json.Int(saved, "port", DefaultTcpPort),
+                MatchTag = tag,
+                Version = Json.Str(saved, "version"),
+                LastSeenMs = Json.Long(saved, "lastSeenMs"),
+                Online = false,
+                Playing = false,
+                Streamable = false
+            };
+            foreach (object item in Json.Arr(saved, "hosts"))
+            {
+                string host = CleanIpv4(Convert.ToString(item));
+                if (IsAllowedPeerAdvertisedIp(host) && !peer.Hosts.Contains(host)) peer.Hosts.Add(host);
+            }
+            if (!string.IsNullOrEmpty(peer.Host) && !peer.Hosts.Contains(peer.Host)) peer.Hosts.Insert(0, peer.Host);
+            return peer;
         }
 
         static void SaveKnownPeersAsync()
@@ -676,26 +695,26 @@ namespace PrismPC
                     List<PeerInfo> copy = new List<PeerInfo>(Peers.Values);
                     copy.Sort(delegate(PeerInfo a, PeerInfo b) { return b.LastSeenMs.CompareTo(a.LastSeenMs); });
                     long expiry = NowMs() - PeerExpireMs;
-                    ArrayList arr = new ArrayList();
-                    foreach (PeerInfo p in copy)
+                    ArrayList saved = new ArrayList();
+                    foreach (PeerInfo peer in copy)
                     {
-                        if (arr.Count >= 12) break;
-                        if (string.IsNullOrEmpty(p.Id) || p.LastSeenMs < expiry) continue;
-                        arr.Add(new Dictionary<string, object>
+                        if (saved.Count >= 12) break;
+                        if (string.IsNullOrEmpty(peer.Id) || peer.LastSeenMs < expiry) continue;
+                        saved.Add(new Dictionary<string, object>
                         {
-                            { "id", p.Id },
-                            { "name", p.Name ?? "Prism" },
-                            { "platform", p.Platform ?? "android" },
-                            { "formFactor", p.FormFactor ?? "" },
-                            { "host", p.Host ?? "" },
-                            { "hosts", new ArrayList(p.Hosts) },
-                            { "port", p.Port },
-                            { "acctTag", p.MatchTag ?? "" },
-                            { "version", p.Version ?? "" },
-                            { "lastSeenMs", p.LastSeenMs }
+                            { "id", peer.Id },
+                            { "name", peer.Name ?? "Prism" },
+                            { "platform", peer.Platform ?? "android" },
+                            { "formFactor", peer.FormFactor ?? "" },
+                            { "host", peer.Host ?? "" },
+                            { "hosts", new ArrayList(peer.Hosts) },
+                            { "port", peer.Port },
+                            { "acctTag", peer.MatchTag ?? "" },
+                            { "version", peer.Version ?? "" },
+                            { "lastSeenMs", peer.LastSeenMs }
                         });
                     }
-                    payload = Json.Stringify(new Dictionary<string, object> { { "peers", arr } });
+                    payload = Json.Stringify(new Dictionary<string, object> { { "peers", saved } });
                 }
                 catch { return; }
             }
@@ -704,34 +723,12 @@ namespace PrismPC
 
         public static List<Dictionary<string, object>> GetPeers()
         {
-            long now = NowMs();
-            long cutoff = now - PeerOfflineCutoffMs;
-            long expiry = now - PeerExpireMs;
-            bool changed = false;
-            List<PeerInfo> snap = new List<PeerInfo>();
+            bool changed;
+            List<PeerInfo> snap;
             lock (Sync)
             {
-                List<string> dead = new List<string>();
-                foreach (KeyValuePair<string, PeerInfo> kv in Peers)
-                {
-                    PeerInfo p = kv.Value;
-                    if (p.LastSeenMs < expiry) dead.Add(kv.Key);
-                    else if (p.Online && p.LastSeenMs < cutoff)
-                    {
-                        p.Online = false;
-                        p.Playing = false;
-                        p.Streamable = false;
-                        p.TrackId = "";
-                        p.TrackTitle = "";
-                        p.TrackArtist = "";
-                        p.TrackArt = "";
-                        p.PosMs = 0L;
-                        p.DurMs = 0L;
-                        changed = true;
-                    }
-                }
-                foreach (string k in dead) { Peers.Remove(k); changed = true; }
-                snap.AddRange(Peers.Values);
+                changed = PrunePeersLocked(NowMs());
+                snap = new List<PeerInfo>(Peers.Values);
             }
             snap.Sort(delegate(PeerInfo a, PeerInfo b)
             {
@@ -739,44 +736,63 @@ namespace PrismPC
                 return b.LastSeenMs.CompareTo(a.LastSeenMs);
             });
             List<Dictionary<string, object>> outList = new List<Dictionary<string, object>>(snap.Count);
-            foreach (PeerInfo p in snap)
-            {
-                outList.Add(new Dictionary<string, object>
-                {
-                    { "id", p.Id },
-                    { "name", p.Name },
-                    { "platform", p.Platform },
-                    { "formFactor", p.FormFactor ?? "" },
-                    { "host", p.Host },
-                    { "hosts", new List<string>(p.Hosts) },
-                    { "port", p.Port },
-                    { "acctTag", p.MatchTag },
-                    { "source", p.Source },
-                    { "playing", p.Playing },
-                    { "online", p.Online },
-                    { "lastSeenMs", p.LastSeenMs },
-                    { "version", p.Version },
-                    { "streamable", p.Streamable },
-                    { "trackId", p.TrackId ?? "" },
-                    { "trackTitle", p.TrackTitle ?? "" },
-                    { "trackArtist", p.TrackArtist ?? "" },
-                    { "trackArt", p.TrackArt ?? "" },
-                    { "posMs", p.PosMs },
-                    { "durMs", p.DurMs }
-                });
-            }
+            foreach (PeerInfo peer in snap) outList.Add(DescribePeer(peer));
             if (changed) NotifyPeersChanged();
             return outList;
         }
 
-        public static Dictionary<string, object> GetPeerById(string peerId)
+        /// <summary>Drops devices not seen for a long time and marks silent ones offline; true when something changed.</summary>
+        static bool PrunePeersLocked(long now)
         {
-            if (string.IsNullOrEmpty(peerId)) return null;
-            foreach (Dictionary<string, object> d in GetPeers())
+            bool changed = false;
+            List<string> dead = new List<string>();
+            foreach (KeyValuePair<string, PeerInfo> kv in Peers)
             {
-                if (string.Equals(Json.Str(d, "id"), peerId, StringComparison.Ordinal)) return d;
+                PeerInfo peer = kv.Value;
+                if (peer.LastSeenMs < now - PeerExpireMs) dead.Add(kv.Key);
+                else if (peer.Online && peer.LastSeenMs < now - PeerOfflineCutoffMs)
+                {
+                    peer.Online = false;
+                    peer.Playing = false;
+                    peer.Streamable = false;
+                    peer.TrackId = "";
+                    peer.TrackTitle = "";
+                    peer.TrackArtist = "";
+                    peer.TrackArt = "";
+                    peer.PosMs = 0L;
+                    peer.DurMs = 0L;
+                    changed = true;
+                }
             }
-            return null;
+            foreach (string peerId in dead) { Peers.Remove(peerId); changed = true; }
+            return changed;
+        }
+
+        static Dictionary<string, object> DescribePeer(PeerInfo peer)
+        {
+            return new Dictionary<string, object>
+            {
+                { "id", peer.Id },
+                { "name", peer.Name },
+                { "platform", peer.Platform },
+                { "formFactor", peer.FormFactor ?? "" },
+                { "host", peer.Host },
+                { "hosts", new List<string>(peer.Hosts) },
+                { "port", peer.Port },
+                { "acctTag", peer.MatchTag },
+                { "source", peer.Source },
+                { "playing", peer.Playing },
+                { "online", peer.Online },
+                { "lastSeenMs", peer.LastSeenMs },
+                { "version", peer.Version },
+                { "streamable", peer.Streamable },
+                { "trackId", peer.TrackId ?? "" },
+                { "trackTitle", peer.TrackTitle ?? "" },
+                { "trackArtist", peer.TrackArtist ?? "" },
+                { "trackArt", peer.TrackArt ?? "" },
+                { "posMs", peer.PosMs },
+                { "durMs", peer.DurMs }
+            };
         }
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -834,40 +850,10 @@ namespace PrismPC
                 }
                 if (!active) { DeleteTaskbarState(); return; }
 
-                snap.Sort(delegate(PeerInfo a, PeerInfo b)
-                {
-                    bool ap = a.Online && a.Playing && a.LastSeenMs >= cutoff;
-                    bool bp = b.Online && b.Playing && b.LastSeenMs >= cutoff;
-                    if (ap != bp) return ap ? -1 : 1;
-                    return b.LastSeenMs.CompareTo(a.LastSeenMs);
-                });
-
-                ArrayList peersOut = new ArrayList();
-                foreach (PeerInfo p in snap)
-                {
-                    if (p == null || string.IsNullOrEmpty(p.Id) || p.Id == selfId) continue;
-                    bool online = p.Online && p.LastSeenMs >= cutoff;
-                    bool pl = online && p.Playing;
-                    peersOut.Add(new Dictionary<string, object>
-                    {
-                        { "id", p.Id },
-                        { "name", p.Name ?? "Prism" },
-                        { "platform", p.Platform ?? "android" },
-                        { "formFactor", p.FormFactor ?? "" },
-                        { "online", online },
-                        { "playing", pl },
-                        { "source", pl ? (p.Source ?? "") : "" },
-                        { "title", pl ? (p.TrackTitle ?? "") : "" },
-                        { "artist", pl ? (p.TrackArtist ?? "") : "" },
-                        { "art", pl ? SanitizeRemoteArtUrl(p.TrackArt) : "" },
-                        { "positionMs", pl ? p.PosMs : 0L },
-                        { "durationMs", pl ? p.DurMs : 0L }
-                    });
-                }
-
-                string sig = selfId + "|" + selfName + "|" + Json.Stringify(peersOut);
+                ArrayList peersOut = DescribeTaskbarPeers(snap, selfId, cutoff);
+                string signature = selfId + "|" + selfName + "|" + Json.Stringify(peersOut);
                 long nowMs = NowMs();
-                if (sig == lastTaskbarSig && (!activePlaying || nowMs - lastTaskbarWriteMs < 15000L)) return;
+                if (signature == lastTaskbarSig && (!activePlaying || nowMs - lastTaskbarWriteMs < 15000L)) return;
 
                 string exePath = "";
                 try { exePath = System.Windows.Forms.Application.ExecutablePath ?? ""; } catch { }
@@ -880,32 +866,74 @@ namespace PrismPC
                     { "peers", peersOut }
                 };
 
-                string dst = ResolveTaskbarStatePath();
-                string dir = Path.GetDirectoryName(dst);
-                if (string.IsNullOrEmpty(dir)) return;
-                Directory.CreateDirectory(dir);
-                if (HasReparsePoint(dst)) return;
-                string tmp = dst + ".tmp";
-                File.WriteAllText(tmp, Json.Stringify(doc), new UTF8Encoding(false));
-                if (!MoveFileEx(tmp, dst, MOVEFILE_REPLACE_EXISTING))
-                {
-                    try { if (File.Exists(dst)) File.Delete(dst); File.Move(tmp, dst); } catch { }
-                }
-                lastTaskbarSig = sig;
+                if (!ReplaceTaskbarFile(Json.Stringify(doc))) return;
+                lastTaskbarSig = signature;
                 lastTaskbarWriteMs = nowMs;
             }
             catch { }
+        }
+
+        /// <summary>The other devices for One TaskBar, the one that is playing first.</summary>
+        static ArrayList DescribeTaskbarPeers(List<PeerInfo> snap, string selfId, long cutoff)
+        {
+            snap.Sort(delegate(PeerInfo a, PeerInfo b)
+            {
+                bool aPlaying = a.Online && a.Playing && a.LastSeenMs >= cutoff;
+                bool bPlaying = b.Online && b.Playing && b.LastSeenMs >= cutoff;
+                if (aPlaying != bPlaying) return aPlaying ? -1 : 1;
+                return b.LastSeenMs.CompareTo(a.LastSeenMs);
+            });
+
+            ArrayList peersOut = new ArrayList();
+            foreach (PeerInfo peer in snap)
+            {
+                if (peer == null || string.IsNullOrEmpty(peer.Id) || peer.Id == selfId) continue;
+                bool online = peer.Online && peer.LastSeenMs >= cutoff;
+                bool playing = online && peer.Playing;
+                peersOut.Add(new Dictionary<string, object>
+                {
+                    { "id", peer.Id },
+                    { "name", peer.Name ?? "Prism" },
+                    { "platform", peer.Platform ?? "android" },
+                    { "formFactor", peer.FormFactor ?? "" },
+                    { "online", online },
+                    { "playing", playing },
+                    { "source", playing ? (peer.Source ?? "") : "" },
+                    { "title", playing ? (peer.TrackTitle ?? "") : "" },
+                    { "artist", playing ? (peer.TrackArtist ?? "") : "" },
+                    { "art", playing ? SanitizeRemoteArtUrl(peer.TrackArt) : "" },
+                    { "positionMs", playing ? peer.PosMs : 0L },
+                    { "durationMs", playing ? peer.DurMs : 0L }
+                });
+            }
+            return peersOut;
+        }
+
+        static bool ReplaceTaskbarFile(string json)
+        {
+            string path = ResolveTaskbarStatePath();
+            string dir = Path.GetDirectoryName(path);
+            if (string.IsNullOrEmpty(dir)) return false;
+            Directory.CreateDirectory(dir);
+            if (HasReparsePoint(path)) return false;
+            string tempFile = path + ".tmp";
+            File.WriteAllText(tempFile, json, new UTF8Encoding(false));
+            if (!MoveFileEx(tempFile, path, MOVEFILE_REPLACE_EXISTING))
+            {
+                try { if (File.Exists(path)) File.Delete(path); File.Move(tempFile, path); } catch { }
+            }
+            return true;
         }
 
         public static void DeleteTaskbarState()
         {
             try
             {
-                string dst = ResolveTaskbarStatePath();
-                if (HasReparsePoint(dst)) return;
-                if (File.Exists(dst)) File.Delete(dst);
-                string tmp = dst + ".tmp";
-                if (File.Exists(tmp)) File.Delete(tmp);
+                string path = ResolveTaskbarStatePath();
+                if (HasReparsePoint(path)) return;
+                if (File.Exists(path)) File.Delete(path);
+                string tempFile = path + ".tmp";
+                if (File.Exists(tempFile)) File.Delete(tempFile);
             }
             catch { }
         }
@@ -913,10 +941,10 @@ namespace PrismPC
         static void NotifyPeersChanged()
         {
             WriteTaskbarState();
-            Action<List<Dictionary<string, object>>> cb = OnPeersChanged;
-            if (cb != null)
+            Action<List<Dictionary<string, object>>> callback = OnPeersChanged;
+            if (callback != null)
             {
-                try { cb(GetPeers()); } catch { }
+                try { callback(GetPeers()); } catch { }
             }
         }
 
@@ -931,61 +959,15 @@ namespace PrismPC
             {
                 if (running) return;
                 running = true;
-                try
-                {
-                    try
-                    {
-                        tcpListener = new TcpListener(IPAddress.Any, DefaultTcpPort);
-                        tcpListener.Start();
-                    }
-                    catch
-                    {
-                        tcpListener = new TcpListener(IPAddress.Any, 0);
-                        tcpListener.Start();
-                    }
-                    tcpPort = ((IPEndPoint)tcpListener.LocalEndpoint).Port;
-                    Thread tt = new Thread(TcpAcceptLoop) { IsBackground = true };
-                    tt.Start();
-                }
+                try { StartTcpListener(); }
                 catch
                 {
                     running = false;
                     return;
                 }
+                try { StartUdpListener(); } catch { }
 
-                try
-                {
-                    udpRx = new UdpClient();
-                    udpRx.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-                    udpRx.Client.Bind(new IPEndPoint(IPAddress.Any, DiscoveryPort));
-                    try { udpRx.JoinMulticastGroup(IPAddress.Parse(MulticastAddr)); } catch { }
-                    try
-                    {
-                        foreach (string ipStr in GetLocalIpv4s())
-                        {
-                            IPAddress ip;
-                            if (IPAddress.TryParse(ipStr, out ip))
-                            {
-                                try { udpRx.JoinMulticastGroup(IPAddress.Parse(MulticastAddr), ip); } catch { }
-                            }
-                        }
-                    }
-                    catch { }
-                    Thread ut = new Thread(UdpListenLoop) { IsBackground = true };
-                    ut.Start();
-                }
-                catch { }
-
-                beaconTimer = new Timer(delegate
-                {
-                    if (!running) return;
-                    SendBeacon();
-                    ProbeDirectHostsIfDue();
-                    GetPeers(); // prunes expired peers
-                    WriteTaskbarState();
-                    int nextMs = (UiForeground || activePlaying) ? 5000 : 15000;
-                    try { if (running && beaconTimer != null) beaconTimer.Change(nextMs, Timeout.Infinite); } catch { }
-                }, null, 250, Timeout.Infinite);
+                beaconTimer = new Timer(delegate { OnBeaconTimer(); }, null, 250, Timeout.Infinite);
                 WriteTaskbarState();
                 BleOverride.StartWatcher(delegate(string tagHex, ulong bleAddr)
                 {
@@ -998,6 +980,48 @@ namespace PrismPC
                     }
                 });
             }
+        }
+
+        static void StartTcpListener()
+        {
+            try
+            {
+                tcpListener = new TcpListener(IPAddress.Any, DefaultTcpPort);
+                tcpListener.Start();
+            }
+            catch
+            {
+                tcpListener = new TcpListener(IPAddress.Any, 0);
+                tcpListener.Start();
+            }
+            tcpPort = ((IPEndPoint)tcpListener.LocalEndpoint).Port;
+            new Thread(TcpAcceptLoop) { IsBackground = true }.Start();
+        }
+
+        static void StartUdpListener()
+        {
+            udpRx = new UdpClient();
+            udpRx.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+            udpRx.Client.Bind(new IPEndPoint(IPAddress.Any, DiscoveryPort));
+            try { udpRx.JoinMulticastGroup(IPAddress.Parse(MulticastAddr)); } catch { }
+            foreach (string localIp in GetLocalIpv4s())
+            {
+                IPAddress ip;
+                if (!IPAddress.TryParse(localIp, out ip)) continue;
+                try { udpRx.JoinMulticastGroup(IPAddress.Parse(MulticastAddr), ip); } catch { }
+            }
+            new Thread(UdpListenLoop) { IsBackground = true }.Start();
+        }
+
+        static void OnBeaconTimer()
+        {
+            if (!running) return;
+            SendBeacon();
+            ProbeDirectHostsIfDue();
+            GetPeers(); // prunes expired peers
+            WriteTaskbarState();
+            int nextMs = (UiForeground || activePlaying) ? 5000 : 15000;
+            try { if (running && beaconTimer != null) beaconTimer.Change(nextMs, Timeout.Infinite); } catch { }
         }
 
         public static void Stop()
@@ -1023,9 +1047,9 @@ namespace PrismPC
             if (string.IsNullOrWhiteSpace(raw)) return list;
             foreach (string part in raw.Split(new[] { ',', ';', ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                string h = part.Trim();
-                if (!string.IsNullOrEmpty(h) && !h.StartsWith("127.", StringComparison.Ordinal) && h != "::1" && !list.Contains(h))
-                    list.Add(h);
+                string host = part.Trim();
+                if (!string.IsNullOrEmpty(host) && !host.StartsWith("127.", StringComparison.Ordinal) && host != "::1" && !list.Contains(host))
+                    list.Add(host);
             }
             return list;
         }
@@ -1061,53 +1085,12 @@ namespace PrismPC
                 tailscaleCacheMs = now;
             }
             List<string> found = new List<string>();
-            string[] tsBins = {
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscale.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Tailscale", "tailscale.exe")
-            };
-            foreach (string bin in tsBins)
+            foreach (Environment.SpecialFolder folder in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
             {
                 if (found.Count > 0) break;
-                if (string.IsNullOrEmpty(bin) || !File.Exists(bin)) continue;
-                try
-                {
-                    ProcessStartInfo psi = new ProcessStartInfo(bin, "status --json")
-                {
-                    CreateNoWindow = true,
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
-                };
-                using (Process pr = Process.Start(psi))
-                {
-                    if (pr != null)
-                    {
-                        string outStr = pr.StandardOutput.ReadToEnd();
-                        pr.WaitForExit(1800);
-                        if (!string.IsNullOrEmpty(outStr))
-                        {
-                            Dictionary<string, object> j = Json.Parse(outStr);
-                            Dictionary<string, object> peerMap = Json.Obj(j, "Peer");
-                            if (peerMap != null)
-                            {
-                                foreach (object pv in peerMap.Values)
-                                {
-                                    Dictionary<string, object> pm = pv as Dictionary<string, object>;
-                                    if (pm == null || !Json.Bool(pm, "Online", true)) continue;
-                                    ArrayList tsIps = Json.Arr(pm, "TailscaleIPs");
-                                    foreach (object ipObj in tsIps)
-                                    {
-                                        string ip = Convert.ToString(ipObj);
-                                        if (!string.IsNullOrEmpty(ip) && ip.IndexOf('.') > 0 && !found.Contains(ip))
-                                            found.Add(ip);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                }
-                catch { }
+                string exe = Path.Combine(Environment.GetFolderPath(folder), "Tailscale", "tailscale.exe");
+                if (!File.Exists(exe)) continue;
+                try { AddTailscalePeers(ReadTailscaleStatus(exe), found); } catch { }
             }
             lock (Sync)
             {
@@ -1115,6 +1098,41 @@ namespace PrismPC
                 TailscaleCache.AddRange(found);
             }
             return found;
+        }
+
+        static string ReadTailscaleStatus(string exe)
+        {
+            ProcessStartInfo startInfo = new ProcessStartInfo(exe, "status --json")
+            {
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using (Process process = Process.Start(startInfo))
+            {
+                if (process == null) return "";
+                string output = process.StandardOutput.ReadToEnd();
+                process.WaitForExit(1800);
+                return output;
+            }
+        }
+
+        static void AddTailscalePeers(string statusJson, List<string> found)
+        {
+            if (string.IsNullOrEmpty(statusJson)) return;
+            Dictionary<string, object> peers = Json.Obj(Json.Parse(statusJson), "Peer");
+            if (peers == null) return;
+            foreach (object value in peers.Values)
+            {
+                Dictionary<string, object> peer = value as Dictionary<string, object>;
+                if (peer == null || !Json.Bool(peer, "Online", true)) continue;
+                foreach (object item in Json.Arr(peer, "TailscaleIPs"))
+                {
+                    string ip = Convert.ToString(item);
+                    if (!string.IsNullOrEmpty(ip) && ip.IndexOf('.') > 0 && !found.Contains(ip)) found.Add(ip);
+                }
+            }
         }
 
         static void RememberHost(string host)
@@ -1134,11 +1152,11 @@ namespace PrismPC
         // B1A4: addresses other devices told us about (a phone cannot list the tailnet like "tailscale status" here)
         static readonly List<string> GossipHosts = new List<string>();
 
-        static string HostPart(string h)
+        static string HostPart(string address)
         {
-            if (string.IsNullOrEmpty(h)) return "";
-            int col = h.LastIndexOf(':');
-            return col > 0 ? h.Substring(0, col) : h;
+            if (string.IsNullOrEmpty(address)) return "";
+            int colon = address.LastIndexOf(':');
+            return colon > 0 ? address.Substring(0, colon) : address;
         }
 
         /** Addresses of every Prism device we know (and the whole tailnet), shared inside encrypted hellos. */
@@ -1146,28 +1164,28 @@ namespace PrismPC
         {
             List<string> outH = new List<string>();
             List<string> mine = GetLocalIpv4s();
-            foreach (string h in CollectDirectHosts())
+            foreach (string address in CollectDirectHosts())
             {
-                string hp = HostPart(h);
-                if (!IsAllowedPeerAdvertisedIp(hp) || mine.Contains(hp) || outH.Contains(h)) continue;
-                outH.Add(h);
+                string host = HostPart(address);
+                if (!IsAllowedPeerAdvertisedIp(host) || mine.Contains(host) || outH.Contains(address)) continue;
+                outH.Add(address);
                 if (outH.Count >= 24) break;
             }
             return outH;
         }
 
-        static void LearnHosts(ArrayList arr)
+        static void LearnHosts(ArrayList addresses)
         {
-            if (arr == null) return;
+            if (addresses == null) return;
             List<string> mine = GetLocalIpv4s();
             lock (Sync)
             {
-                foreach (object o in arr)
+                foreach (object item in addresses)
                 {
-                    string h = (o as string ?? "").Trim();
-                    string hp = HostPart(h);
-                    if (h.Length == 0 || h.Length > 64 || !IsAllowedPeerAdvertisedIp(hp) || mine.Contains(hp) || GossipHosts.Contains(h)) continue;
-                    GossipHosts.Add(h);
+                    string address = (item as string ?? "").Trim();
+                    string host = HostPart(address);
+                    if (address.Length == 0 || address.Length > 64 || !IsAllowedPeerAdvertisedIp(host) || mine.Contains(host) || GossipHosts.Contains(address)) continue;
+                    GossipHosts.Add(address);
                     if (GossipHosts.Count > 32) GossipHosts.RemoveAt(0);
                 }
             }
@@ -1178,24 +1196,24 @@ namespace PrismPC
             List<string> hosts = new List<string>();
             lock (Sync)
             {
-                foreach (string h in CustomHosts) if (!hosts.Contains(h)) hosts.Add(h);
-                foreach (string h in GossipHosts) if (!hosts.Contains(h)) hosts.Add(h);
-                foreach (PeerInfo p in Peers.Values)
+                foreach (string host in CustomHosts) if (!hosts.Contains(host)) hosts.Add(host);
+                foreach (string host in GossipHosts) if (!hosts.Contains(host)) hosts.Add(host);
+                foreach (PeerInfo peer in Peers.Values)
                 {
-                    foreach (string h in p.Hosts) if (!string.IsNullOrEmpty(h) && !hosts.Contains(h)) hosts.Add(h);
+                    foreach (string host in peer.Hosts) if (!string.IsNullOrEmpty(host) && !hosts.Contains(host)) hosts.Add(host);
                 }
             }
-            foreach (string h in ParseHostList(Vault.GetSecret("override_known_hosts"))) if (!hosts.Contains(h)) hosts.Add(h);
-            foreach (string h in GetTailscaleIps()) if (!hosts.Contains(h)) hosts.Add(h);
+            foreach (string host in ParseHostList(Vault.GetSecret("override_known_hosts"))) if (!hosts.Contains(host)) hosts.Add(host);
+            foreach (string host in GetTailscaleIps()) if (!hosts.Contains(host)) hosts.Add(host);
             return hosts;
         }
 
         static string CleanIpv4(string raw)
         {
             if (string.IsNullOrEmpty(raw)) return "";
-            string s = raw.Trim();
-            if (s.StartsWith("::ffff:", StringComparison.OrdinalIgnoreCase)) s = s.Substring(7);
-            return s.IndexOf(':') >= 0 ? "" : s;
+            string address = raw.Trim();
+            if (address.StartsWith("::ffff:", StringComparison.OrdinalIgnoreCase)) address = address.Substring(7);
+            return address.IndexOf(':') >= 0 ? "" : address;
         }
 
         static bool IsPrivateLanIpv4(string ip)
@@ -1204,9 +1222,9 @@ namespace PrismPC
             if (ip.StartsWith("192.168.", StringComparison.Ordinal) || ip.StartsWith("10.", StringComparison.Ordinal)) return true;
             if (ip.StartsWith("172.", StringComparison.Ordinal))
             {
-                string[] p = ip.Split('.');
-                int b;
-                return p.Length == 4 && int.TryParse(p[1], out b) && b >= 16 && b <= 31;
+                string[] parts = ip.Split('.');
+                int second;
+                return parts.Length == 4 && int.TryParse(parts[1], out second) && second >= 16 && second <= 31;
             }
             return false;
         }
@@ -1228,94 +1246,121 @@ namespace PrismPC
             return false;
         }
 
-        static void UpsertPeer(string pid, string nm, string plat, string ff, string primaryHost, int pPort,
-            string matchTag, string src, bool pl, string ver, ArrayList ipsArr, Dictionary<string, object> meta)
+        static void UpsertPeer(string peerId, string name, string platform, string formFactor, string primaryHost, int port,
+            string matchTag, string source, bool playing, string version, ArrayList otherHosts, Dictionary<string, object> meta)
         {
             primaryHost = CleanIpv4(primaryHost);
-            if (string.IsNullOrEmpty(pid) || pid == deviceId || pPort <= 0 || pPort > 65535) return;
-            string resolved = DeviceNames.ResolveFriendlyName(nm);
-            if (string.IsNullOrEmpty(resolved)) resolved = string.IsNullOrEmpty(nm) ? "Prism" : nm;
-            string tid = meta != null ? Json.Str(meta, "tid") : "";
-            string tTitle = meta != null ? Json.Str(meta, "title") : "";
-            string tArtist = meta != null ? Json.Str(meta, "artist") : "";
-            string tArt = SanitizeRemoteArtUrl(meta != null ? Json.Str(meta, "art") : "");
-            long posMs = meta != null ? Math.Max(0L, Json.Long(meta, "posMs")) : 0L;
-            long durMs = meta != null ? Math.Max(0L, Json.Long(meta, "durMs")) : 0L;
-            bool streamable = meta != null && Json.Bool(meta, "st", src == "spotify" || src == "ytm" || src == "tidal" || src == "local");
+            if (string.IsNullOrEmpty(peerId) || peerId == deviceId || port <= 0 || port > 65535) return;
+            string resolved = DeviceNames.ResolveFriendlyName(name);
+            if (string.IsNullOrEmpty(resolved)) resolved = string.IsNullOrEmpty(name) ? "Prism" : name;
+            PeerInfo heard = ReadPeerTrack(meta, source);
+            heard.Name = resolved;
+            heard.Platform = platform;
+            heard.FormFactor = formFactor;
+            heard.Host = primaryHost;
+            heard.Port = port;
+            heard.Source = source;
+            heard.Playing = playing;
+            heard.Version = version;
 
-            bool changed = false;
-            bool persist = false;
+            bool changed;
+            bool persist;
             lock (Sync)
             {
-                PeerInfo existing;
-                if (!Peers.TryGetValue(pid, out existing))
-                {
-                    existing = new PeerInfo { Id = pid };
-                    Peers[pid] = existing;
-                    changed = true;
-                    persist = true;
-                }
-                // Preserve account-specific (sp:/ytm:) tag over prism:shared so A1B7 & A1C1 peers stay 100% compatible
-                string effectiveTag = matchTag;
-                if (IsSharedKeyTagLocked(matchTag) && !string.IsNullOrEmpty(existing.MatchTag)
-                    && KeysByTag.ContainsKey(existing.MatchTag) && !IsSharedKeyTagLocked(existing.MatchTag))
-                {
-                    effectiveTag = existing.MatchTag;
-                }
-                if (!existing.Online || existing.Name != resolved || existing.Host != primaryHost || existing.Port != pPort)
-                    persist = true;
-                if (!existing.Online || existing.Name != resolved || existing.Host != primaryHost || existing.Port != pPort || existing.MatchTag != effectiveTag || existing.Source != src || existing.Playing != pl
-                    || existing.Streamable != streamable || existing.TrackId != tid || existing.TrackArt != tArt
-                    || (!string.IsNullOrEmpty(ff) && existing.FormFactor != ff))
-                    changed = true;
-                existing.Online = true;
-                existing.Name = resolved;
-                existing.Platform = plat;
-                if (!string.IsNullOrEmpty(ff)) existing.FormFactor = ff;
-                existing.Host = primaryHost;
-                existing.Port = pPort;
-                existing.MatchTag = effectiveTag;
-                existing.Source = src;
-                existing.Playing = pl;
-                existing.Streamable = streamable;
-                existing.TrackId = tid;
-                existing.TrackTitle = tTitle;
-                existing.TrackArtist = tArtist;
-                existing.TrackArt = tArt;
-                existing.PosMs = posMs;
-                existing.DurMs = durMs;
-                existing.Version = ver;
-                existing.LastSeenMs = NowMs();
-                if (!string.IsNullOrEmpty(primaryHost))
-                {
-                    if (!existing.Hosts.Contains(primaryHost)) { existing.Hosts.Insert(0, primaryHost); persist = true; }
-                    else if (existing.Hosts[0] != primaryHost) { existing.Hosts.Remove(primaryHost); existing.Hosts.Insert(0, primaryHost); }
-                }
-                if (ipsArr != null)
-                {
-                    foreach (object ipObj in ipsArr)
-                    {
-                        string ip = CleanIpv4(Convert.ToString(ipObj));
-                        if (IsAllowedPeerAdvertisedIp(ip) && !existing.Hosts.Contains(ip))
-                        {
-                            existing.Hosts.Add(ip);
-                            persist = true;
-                        }
-                    }
-                }
+                PeerInfo known;
+                bool isNew = !Peers.TryGetValue(peerId, out known);
+                if (isNew) Peers[peerId] = known = new PeerInfo { Id = peerId };
+                heard.MatchTag = PreferAccountTagLocked(known.MatchTag, matchTag);
+                bool moved = !known.Online || known.Name != heard.Name || known.Host != heard.Host || known.Port != heard.Port;
+                changed = isNew || moved || DiffersFrom(known, heard);
+                CopyPeerState(heard, known);
+                bool newHost = RememberPeerHosts(known, primaryHost, otherHosts);
+                persist = isNew || moved || newHost;
             }
             RememberHost(primaryHost);
             if (persist) SaveKnownPeersAsync();
             if (changed) NotifyPeersChanged();
         }
 
+        static PeerInfo ReadPeerTrack(Dictionary<string, object> meta, string source)
+        {
+            if (meta == null) return new PeerInfo { TrackId = "", TrackTitle = "", TrackArtist = "", TrackArt = SanitizeRemoteArtUrl("") };
+            return new PeerInfo
+            {
+                TrackId = Json.Str(meta, "tid"),
+                TrackTitle = Json.Str(meta, "title"),
+                TrackArtist = Json.Str(meta, "artist"),
+                TrackArt = SanitizeRemoteArtUrl(Json.Str(meta, "art")),
+                PosMs = Math.Max(0L, Json.Long(meta, "posMs")),
+                DurMs = Math.Max(0L, Json.Long(meta, "durMs")),
+                Streamable = Json.Bool(meta, "st", source == "spotify" || source == "ytm" || source == "tidal" || source == "local")
+            };
+        }
+
+        /// <summary>Keeps an account-specific (sp:/ytm:) tag over prism:shared so A1B7 and A1C1 peers stay compatible.</summary>
+        static string PreferAccountTagLocked(string knownTag, string heardTag)
+        {
+            bool keepKnown = IsSharedKeyTagLocked(heardTag) && !string.IsNullOrEmpty(knownTag)
+                && KeysByTag.ContainsKey(knownTag) && !IsSharedKeyTagLocked(knownTag);
+            return keepKnown ? knownTag : heardTag;
+        }
+
+        static bool DiffersFrom(PeerInfo known, PeerInfo heard)
+        {
+            return known.MatchTag != heard.MatchTag || known.Source != heard.Source || known.Playing != heard.Playing
+                || known.Streamable != heard.Streamable || known.TrackId != heard.TrackId || known.TrackArt != heard.TrackArt
+                || (!string.IsNullOrEmpty(heard.FormFactor) && known.FormFactor != heard.FormFactor);
+        }
+
+        static void CopyPeerState(PeerInfo heard, PeerInfo known)
+        {
+            known.Online = true;
+            known.Name = heard.Name;
+            known.Platform = heard.Platform;
+            if (!string.IsNullOrEmpty(heard.FormFactor)) known.FormFactor = heard.FormFactor;
+            known.Host = heard.Host;
+            known.Port = heard.Port;
+            known.MatchTag = heard.MatchTag;
+            known.Source = heard.Source;
+            known.Playing = heard.Playing;
+            known.Streamable = heard.Streamable;
+            known.TrackId = heard.TrackId;
+            known.TrackTitle = heard.TrackTitle;
+            known.TrackArtist = heard.TrackArtist;
+            known.TrackArt = heard.TrackArt;
+            known.PosMs = heard.PosMs;
+            known.DurMs = heard.DurMs;
+            known.Version = heard.Version;
+            known.LastSeenMs = NowMs();
+        }
+
+        /// <summary>Puts the address just used first and adds the other ones the device told us; true when one is new.</summary>
+        static bool RememberPeerHosts(PeerInfo peer, string primaryHost, ArrayList otherHosts)
+        {
+            bool added = false;
+            if (!string.IsNullOrEmpty(primaryHost))
+            {
+                if (!peer.Hosts.Contains(primaryHost)) { peer.Hosts.Insert(0, primaryHost); added = true; }
+                else if (peer.Hosts[0] != primaryHost) { peer.Hosts.Remove(primaryHost); peer.Hosts.Insert(0, primaryHost); }
+            }
+            if (otherHosts == null) return added;
+            foreach (object item in otherHosts)
+            {
+                string ip = CleanIpv4(Convert.ToString(item));
+                if (!IsAllowedPeerAdvertisedIp(ip) || peer.Hosts.Contains(ip)) continue;
+                peer.Hosts.Add(ip);
+                added = true;
+            }
+            return added;
+        }
+
         public static void Probe()
         {
             if (!running) return;
             EnsureDeviceId();
-            List<DerivedKey> dks;
-            lock (Sync) { dks = new List<DerivedKey>(KeysByTag.Values); }
-            foreach (DerivedKey dk in dks) BroadcastUdp(Encoding.UTF8.GetBytes(BuildProbe(dk)));
+            List<DerivedKey> keys;
+            lock (Sync) { keys = new List<DerivedKey>(KeysByTag.Values); }
+            foreach (DerivedKey key in keys) BroadcastUdp(Encoding.UTF8.GetBytes(BuildProbe(key)));
             SendBeacon();
             ThreadPool.QueueUserWorkItem(delegate { ProbeDirectHostsNow(); });
             lastSweepMs = 0;
@@ -1344,66 +1389,92 @@ namespace PrismPC
             lastSweepMs = now;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                try
-                {
-                    List<string> targets = new List<string>();
-                    foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
-                    {
-                        if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-                        foreach (UnicastIPAddressInformation ua in ni.GetIPProperties().UnicastAddresses)
-                        {
-                            if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                            string ip = ua.Address.ToString();
-                            if (!IsPrivateLanIpv4(ip)) continue;
-                            int prefix = 24;
-                            try { prefix = ua.PrefixLength; } catch { }
-                            prefix = Math.Max(24, Math.Min(30, prefix));
-                            string[] p = ip.Split('.');
-                            int d = int.Parse(p[3]);
-                            int size = 1 << (32 - prefix);
-                            int bse = d & ~(size - 1);
-                            for (int i = 1; i < size - 1; i++)
-                            {
-                                int h = bse + i;
-                                if (h == d) continue;
-                                string t = p[0] + "." + p[1] + "." + p[2] + "." + h;
-                                if (!targets.Contains(t)) targets.Add(t);
-                            }
-                        }
-                    }
-                    if (targets.Count == 0) return;
-                    List<string> found = new List<string>();
-                    List<TcpClient> clients = new List<TcpClient>();
-                    List<IAsyncResult> waits = new List<IAsyncResult>();
-                    foreach (string t in targets)
-                    {
-                        TcpClient cl = new TcpClient();
-                        clients.Add(cl);
-                        try { waits.Add(cl.BeginConnect(t, DefaultTcpPort, null, null)); } catch { waits.Add(null); }
-                    }
-                    Thread.Sleep(700);
-                    for (int i = 0; i < clients.Count; i++)
-                    {
-                        try { if (waits[i] != null && waits[i].IsCompleted && clients[i].Connected) found.Add(targets[i]); } catch { }
-                        try { clients[i].Close(); } catch { }
-                    }
-                    if (found.Count == 0) return;
-                    bool added = false;
-                    lock (Sync)
-                    {
-                        foreach (string h in found)
-                        {
-                            if (GossipHosts.Contains(h)) continue;
-                            GossipHosts.Add(h);
-                            added = true;
-                            if (GossipHosts.Count > 32) GossipHosts.RemoveAt(0);
-                        }
-                    }
-                    if (added) ProbeDirectHostsNow();
-                }
+                try { SweepLan(); }
                 catch { }
                 finally { Interlocked.Exchange(ref sweeping, 0); }
             });
+        }
+
+        static void SweepLan()
+        {
+            List<string> targets = ListLanNeighbours();
+            if (targets.Count == 0) return;
+            List<string> found = FindOpenHosts(targets);
+            if (found.Count == 0) return;
+            bool added = false;
+            lock (Sync)
+            {
+                foreach (string host in found)
+                {
+                    if (GossipHosts.Contains(host)) continue;
+                    GossipHosts.Add(host);
+                    added = true;
+                    if (GossipHosts.Count > 32) GossipHosts.RemoveAt(0);
+                }
+            }
+            if (added) ProbeDirectHostsNow();
+        }
+
+        static List<string> ListLanNeighbours()
+        {
+            List<string> targets = new List<string>();
+            foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                foreach (UnicastIPAddressInformation ua in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily == AddressFamily.InterNetwork && IsPrivateLanIpv4(ua.Address.ToString())) AddSubnetHosts(ua, targets);
+                }
+            }
+            return targets;
+        }
+
+        static void AddSubnetHosts(UnicastIPAddressInformation own, List<string> targets)
+        {
+            int prefix = 24;
+            try { prefix = own.PrefixLength; } catch { }
+            prefix = Math.Max(24, Math.Min(30, prefix));
+            string[] parts = own.Address.ToString().Split('.');
+            int ownLast = int.Parse(parts[3]);
+            int size = 1 << (32 - prefix);
+            int first = ownLast & ~(size - 1);
+            for (int i = 1; i < size - 1; i++)
+            {
+                if (first + i == ownLast) continue;
+                string target = parts[0] + "." + parts[1] + "." + parts[2] + "." + (first + i);
+                if (!targets.Contains(target)) targets.Add(target);
+            }
+        }
+
+        /// <summary>Knocks on the Override port of every address at once and returns those that answered within 0.7 s.</summary>
+        static List<string> FindOpenHosts(List<string> targets)
+        {
+            List<string> found = new List<string>();
+            List<TcpClient> clients = new List<TcpClient>();
+            List<IAsyncResult> waits = new List<IAsyncResult>();
+            foreach (string target in targets)
+            {
+                TcpClient client = new TcpClient();
+                clients.Add(client);
+                try { waits.Add(client.BeginConnect(target, DefaultTcpPort, null, null)); } catch { waits.Add(null); }
+            }
+            Thread.Sleep(700);
+            for (int i = 0; i < clients.Count; i++)
+            {
+                try { if (waits[i] != null && waits[i].IsCompleted && clients[i].Connected) found.Add(targets[i]); } catch { }
+                try { clients[i].Close(); } catch { }
+            }
+            return found;
+        }
+
+        /// <summary>What this device says about itself in one round of hellos.</summary>
+        sealed class HelloRound
+        {
+            public List<DerivedKey> Keys;
+            public string Name, Source;
+            public bool Playing;
+            public int Port;
+            public List<string> OwnIps, KnownHosts;
         }
 
         static void ProbeDirectHostsNow()
@@ -1412,96 +1483,22 @@ namespace PrismPC
             lastDirectProbeMs = NowMs();
             List<string> targets = CollectDirectHosts();
             if (targets.Count == 0 || Interlocked.CompareExchange(ref probing, 1, 0) != 0) return;
-            List<DerivedKey> dks;
-            string nm, src;
-            bool pl;
-            int myPort;
+            HelloRound round = new HelloRound();
             lock (Sync)
             {
                 if (!enabled || KeysByTag.Count == 0) { Interlocked.Exchange(ref probing, 0); return; }
-                dks = new List<DerivedKey>(KeysByTag.Values);
-                nm = deviceName; src = activeSource; pl = activePlaying; myPort = tcpPort;
+                round.Keys = new List<DerivedKey>(KeysByTag.Values);
+                round.Name = deviceName; round.Source = activeSource; round.Playing = activePlaying; round.Port = tcpPort;
             }
-            List<string> myIps = GetLocalIpv4s();
-            List<string> shareHosts = ShareableHosts();
+            round.OwnIps = GetLocalIpv4s();
+            round.KnownHosts = ShareableHosts();
             CountdownEvent done = new CountdownEvent(targets.Count);
-            foreach (string rawTarget in targets)
+            foreach (string target in targets)
             {
-                string targetStr = rawTarget;
+                string address = target;
                 ThreadPool.QueueUserWorkItem(delegate
                 {
-                    try
-                    {
-                        string host = targetStr;
-                        int tPort = DefaultTcpPort;
-                        int col = targetStr.LastIndexOf(':');
-                        int parsed;
-                        if (col > 0 && col < targetStr.Length - 1 && int.TryParse(targetStr.Substring(col + 1), out parsed))
-                        {
-                            tPort = parsed;
-                            host = targetStr.Substring(0, col);
-                        }
-                        if (!myIps.Contains(host) && !host.StartsWith("127.", StringComparison.Ordinal))
-                        {
-                            foreach (DerivedKey dk in dks)
-                            {
-                                try
-                                {
-                                    Dictionary<string, object> body = new Dictionary<string, object>
-                                    {
-                                        { "cmd", "hello" },
-                                        { "knownHosts", shareHosts },
-                                        { "senderId", deviceId },
-                                        { "senderName", nm },
-                                        { "senderPlatform", "windows" },
-                                        { "ff", ownFormFactor },
-                                        { "senderPort", myPort },
-                                        { "src", src },
-                                        { "playing", pl },
-                                        { "ips", myIps },
-                                        { "ver", AppInfo.Version },
-                                        { "ts", NowMs() },
-                                        { "nonce", NewHexNonce(12) }
-                                    };
-                                    lock (Sync) { AppendTrackSummary(body, lastSnapshot); }
-                                    string env = EncryptEnvelope(dk, body);
-                                    using (TcpClient cl = new TcpClient())
-                                    {
-                                        IAsyncResult ar = cl.BeginConnect(host, tPort, null, null);
-                                        if (!ar.AsyncWaitHandle.WaitOne(1200)) continue;
-                                        cl.EndConnect(ar);
-                                        cl.ReceiveTimeout = 2000;
-                                        cl.SendTimeout = 2000;
-                                        NetworkStream ns = cl.GetStream();
-                                        WriteFrame(ns, env);
-                                        string rawResp = ReadFrame(ns);
-                                        if (string.IsNullOrEmpty(rawResp)) continue;
-                                        DerivedKey rdk;
-                                        Dictionary<string, object> dec = DecryptEnvelope(rawResp, out rdk);
-                                        if (dec != null && Json.Bool(dec, "ok"))
-                                        {
-                                            LearnHosts(Json.Arr(dec, "knownHosts"));
-                                            UpsertPeer(
-                                                Json.Str(dec, "deviceId"),
-                                                Json.Str(dec, "deviceName", "Prism"),
-                                                Json.Str(dec, "platform", "android"),
-                                                Json.Str(dec, "ff", ""),
-                                                host,
-                                                Json.Int(dec, "port", tPort),
-                                                dk.Tag,
-                                                Json.Str(dec, "src"),
-                                                Json.Bool(dec, "playing"),
-                                                Json.Str(dec, "ver"),
-                                                Json.Arr(dec, "ips"),
-                                                dec
-                                            );
-                                        }
-                                    }
-                                }
-                                catch { }
-                            }
-                        }
-                    }
+                    try { GreetHost(address, round); }
                     finally { done.Signal(); }
                 });
             }
@@ -1509,41 +1506,106 @@ namespace PrismPC
             Interlocked.Exchange(ref probing, 0);
         }
 
+        static void GreetHost(string address, HelloRound round)
+        {
+            string host = address;
+            int port = DefaultTcpPort;
+            int colon = address.LastIndexOf(':');
+            int parsed;
+            if (colon > 0 && colon < address.Length - 1 && int.TryParse(address.Substring(colon + 1), out parsed))
+            {
+                port = parsed;
+                host = address.Substring(0, colon);
+            }
+            if (round.OwnIps.Contains(host) || host.StartsWith("127.", StringComparison.Ordinal)) return;
+            foreach (DerivedKey key in round.Keys)
+            {
+                try { SendHello(host, port, key, round); } catch { }
+            }
+        }
+
+        static void SendHello(string host, int port, DerivedKey key, HelloRound round)
+        {
+            string envelope = EncryptEnvelope(key, BuildHello(round));
+            using (TcpClient client = new TcpClient())
+            {
+                IAsyncResult connecting = client.BeginConnect(host, port, null, null);
+                if (!connecting.AsyncWaitHandle.WaitOne(1200)) return;
+                client.EndConnect(connecting);
+                client.ReceiveTimeout = 2000;
+                client.SendTimeout = 2000;
+                NetworkStream stream = client.GetStream();
+                WriteFrame(stream, envelope);
+                string rawAnswer = ReadFrame(stream);
+                if (string.IsNullOrEmpty(rawAnswer)) return;
+                DerivedKey answerKey;
+                Dictionary<string, object> answer = DecryptEnvelope(rawAnswer, out answerKey);
+                if (answer == null || !Json.Bool(answer, "ok")) return;
+                LearnHosts(Json.Arr(answer, "knownHosts"));
+                UpsertPeer(
+                    Json.Str(answer, "deviceId"), Json.Str(answer, "deviceName", "Prism"), Json.Str(answer, "platform", "android"), Json.Str(answer, "ff", ""),
+                    host, Json.Int(answer, "port", port), key.Tag,
+                    Json.Str(answer, "src"), Json.Bool(answer, "playing"), Json.Str(answer, "ver"), Json.Arr(answer, "ips"), answer);
+            }
+        }
+
+        static Dictionary<string, object> BuildHello(HelloRound round)
+        {
+            Dictionary<string, object> body = new Dictionary<string, object>
+            {
+                { "cmd", "hello" },
+                { "knownHosts", round.KnownHosts },
+                { "senderId", deviceId },
+                { "senderName", round.Name },
+                { "senderPlatform", "windows" },
+                { "ff", ownFormFactor },
+                { "senderPort", round.Port },
+                { "src", round.Source },
+                { "playing", round.Playing },
+                { "ips", round.OwnIps },
+                { "ver", AppInfo.Version },
+                { "ts", NowMs() },
+                { "nonce", NewHexNonce(12) }
+            };
+            lock (Sync) { AppendTrackSummary(body, lastSnapshot); }
+            return body;
+        }
+
         static void SendBeacon()
         {
             if (!running || tcpPort <= 0) return;
             EnsureDeviceId();
-            List<DerivedKey> dks;
-            string nm, src;
-            bool pl;
+            List<DerivedKey> keys;
+            string name, source;
+            bool playing;
             Dictionary<string, object> snapCopy;
             lock (Sync)
             {
                 if (!enabled || KeysByTag.Count == 0) return;
-                dks = new List<DerivedKey>(KeysByTag.Values);
-                nm = deviceName;
-                src = activeSource;
-                pl = activePlaying;
+                keys = new List<DerivedKey>(KeysByTag.Values);
+                name = deviceName;
+                source = activeSource;
+                playing = activePlaying;
                 snapCopy = lastSnapshot;
             }
             List<string> ips = GetLocalIpv4s();
-            foreach (DerivedKey dk in dks)
+            foreach (DerivedKey key in keys)
             {
                 Dictionary<string, object> inner = new Dictionary<string, object>
                 {
                     { "id", deviceId },
-                    { "name", nm },
+                    { "name", name },
                     { "plat", "windows" },
                     { "ff", ownFormFactor },
                     { "port", tcpPort },
                     { "ips", ips },
-                    { "src", src },
-                    { "playing", pl },
+                    { "src", source },
+                    { "playing", playing },
                     { "ver", AppInfo.Version }
                 };
                 AppendTrackSummary(inner, snapCopy);
                 if (Encoding.UTF8.GetByteCount(Json.Stringify(inner)) > 900) inner.Remove("art");
-                byte[] bytes = Encoding.UTF8.GetBytes(EncryptBeacon(dk, inner));
+                byte[] bytes = Encoding.UTF8.GetBytes(EncryptBeacon(key, inner));
                 if (bytes.Length <= 1400) BroadcastUdp(bytes);
             }
         }
@@ -1552,50 +1614,52 @@ namespace PrismPC
         {
             try
             {
-                IPEndPoint mEp = new IPEndPoint(IPAddress.Parse(MulticastAddr), DiscoveryPort);
-                IPEndPoint bEp = new IPEndPoint(IPAddress.Broadcast, DiscoveryPort);
                 foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
                 {
                     if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
                     foreach (UnicastIPAddressInformation ua in ni.GetIPProperties().UnicastAddresses)
                     {
                         if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                        // Bind TX socket per interface IP so VPN default routes don't capture local LAN broadcasts
-                        try
-                        {
-                            using (UdpClient tx = new UdpClient(new IPEndPoint(ua.Address, 0)))
-                            {
-                                tx.EnableBroadcast = true;
-                                if (ua.IPv4Mask != null)
-                                {
-                                    byte[] ipB = ua.Address.GetAddressBytes();
-                                    byte[] maskB = ua.IPv4Mask.GetAddressBytes();
-                                    byte[] bc = new byte[4];
-                                    for (int i = 0; i < 4; i++) bc[i] = (byte)(ipB[i] | (maskB[i] ^ 255));
-                                    try { tx.Send(bytes, bytes.Length, new IPEndPoint(new IPAddress(bc), DiscoveryPort)); } catch { }
-                                }
-                                try { tx.Send(bytes, bytes.Length, bEp); } catch { }
-                                try { tx.Send(bytes, bytes.Length, mEp); } catch { }
-                            }
-                        }
-                        catch { }
+                        try { BroadcastFrom(ua, bytes); } catch { }
                     }
                 }
-                List<string> direct = CollectDirectHosts();
-                if (direct.Count > 0)
-                {
-                    using (UdpClient utx = new UdpClient())
-                    {
-                        foreach (string rawH in direct)
-                        {
-                            int cIdx = rawH.LastIndexOf(':');
-                            string h = cIdx > 0 ? rawH.Substring(0, cIdx) : rawH;
-                            try { utx.Send(bytes, bytes.Length, h, DiscoveryPort); } catch { }
-                        }
-                    }
-                }
+                SendToKnownHosts(bytes);
             }
             catch { }
+        }
+
+        /// <summary>Binds the socket to the interface's own address, so a VPN default route doesn't capture local LAN broadcasts.</summary>
+        static void BroadcastFrom(UnicastIPAddressInformation own, byte[] bytes)
+        {
+            using (UdpClient tx = new UdpClient(new IPEndPoint(own.Address, 0)))
+            {
+                tx.EnableBroadcast = true;
+                if (own.IPv4Mask != null)
+                {
+                    byte[] address = own.Address.GetAddressBytes();
+                    byte[] mask = own.IPv4Mask.GetAddressBytes();
+                    byte[] subnet = new byte[4];
+                    for (int i = 0; i < 4; i++) subnet[i] = (byte)(address[i] | (mask[i] ^ 255));
+                    try { tx.Send(bytes, bytes.Length, new IPEndPoint(new IPAddress(subnet), DiscoveryPort)); } catch { }
+                }
+                try { tx.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Broadcast, DiscoveryPort)); } catch { }
+                try { tx.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Parse(MulticastAddr), DiscoveryPort)); } catch { }
+            }
+        }
+
+        static void SendToKnownHosts(byte[] bytes)
+        {
+            List<string> hosts = CollectDirectHosts();
+            if (hosts.Count == 0) return;
+            using (UdpClient tx = new UdpClient())
+            {
+                foreach (string address in hosts)
+                {
+                    int colon = address.LastIndexOf(':');
+                    string host = colon > 0 ? address.Substring(0, colon) : address;
+                    try { tx.Send(bytes, bytes.Length, host, DiscoveryPort); } catch { }
+                }
+            }
         }
 
         static void UdpListenLoop()
@@ -1607,44 +1671,11 @@ namespace PrismPC
                     IPEndPoint remote = new IPEndPoint(IPAddress.Any, 0);
                     byte[] data = udpRx.Receive(ref remote);
                     if (data == null || data.Length == 0 || data.Length > 2048) continue;
-                    string s = Encoding.UTF8.GetString(data);
-                    Dictionary<string, object> msg = Json.Parse(s);
-                    string t = Json.Str(msg, "t");
+                    Dictionary<string, object> msg = Json.Parse(Encoding.UTF8.GetString(data));
+                    string type = Json.Str(msg, "t");
                     lock (Sync) { if (!enabled) continue; }
-
-                    if (t == "p")
-                    {
-                        // only answer authenticated probes, and not more often than every 1.5 s
-                        if (VerifyProbe(msg) && NowMs() - lastProbeReplyMs > 1500)
-                        {
-                            lastProbeReplyMs = NowMs();
-                            SendBeacon();
-                        }
-                        continue;
-                    }
-                    if (t != "b") continue;
-
-                    DerivedKey used;
-                    Dictionary<string, object> inner = DecryptBeacon(msg, out used);
-                    if (inner == null || used == null) continue;
-                    string pid = Json.Str(inner, "id");
-                    if (string.IsNullOrEmpty(pid) || pid == deviceId) continue;
-                    int pPort = Json.Int(inner, "port");
-                    if (pPort <= 0 || pPort > 65535) continue;
-                    UpsertPeer(
-                        pid,
-                        Json.Str(inner, "name", "Prism"),
-                        Json.Str(inner, "plat", "android"),
-                        Json.Str(inner, "ff", ""),
-                        remote.Address.ToString(),
-                        pPort,
-                        used.Tag,
-                        Json.Str(inner, "src"),
-                        Json.Bool(inner, "playing"),
-                        Json.Str(inner, "ver"),
-                        Json.Arr(inner, "ips"),
-                        inner
-                    );
+                    if (type == "p") AnswerProbe(msg);
+                    else if (type == "b") ReadBeacon(msg, remote);
                 }
                 catch
                 {
@@ -1654,14 +1685,47 @@ namespace PrismPC
             }
         }
 
+        /// <summary>Only authenticated probes are answered, and not more often than every 1.5 s.</summary>
+        static void AnswerProbe(Dictionary<string, object> msg)
+        {
+            if (!VerifyProbe(msg) || NowMs() - lastProbeReplyMs <= 1500) return;
+            lastProbeReplyMs = NowMs();
+            SendBeacon();
+        }
+
+        static void ReadBeacon(Dictionary<string, object> msg, IPEndPoint remote)
+        {
+            DerivedKey used;
+            Dictionary<string, object> inner = DecryptBeacon(msg, out used);
+            if (inner == null || used == null) return;
+            string peerId = Json.Str(inner, "id");
+            if (string.IsNullOrEmpty(peerId) || peerId == deviceId) return;
+            int port = Json.Int(inner, "port");
+            if (port <= 0 || port > 65535) return;
+            UpsertPeer(
+                peerId,
+                Json.Str(inner, "name", "Prism"),
+                Json.Str(inner, "plat", "android"),
+                Json.Str(inner, "ff", ""),
+                remote.Address.ToString(),
+                port,
+                used.Tag,
+                Json.Str(inner, "src"),
+                Json.Bool(inner, "playing"),
+                Json.Str(inner, "ver"),
+                Json.Arr(inner, "ips"),
+                inner
+            );
+        }
+
         static void TcpAcceptLoop()
         {
             while (running && tcpListener != null)
             {
                 try
                 {
-                    TcpClient cl = tcpListener.AcceptTcpClient();
-                    Thread inbound = new Thread(delegate() { HandleTcpClient(cl); });
+                    TcpClient client = tcpListener.AcceptTcpClient();
+                    Thread inbound = new Thread(delegate() { HandleTcpClient(client); });
                     inbound.IsBackground = true;
                     inbound.Start();
                 }
@@ -1685,14 +1749,14 @@ namespace PrismPC
 
         static void WriteFrame(NetworkStream ns, string text)
         {
-            byte[] b = Encoding.UTF8.GetBytes(text ?? "{}");
-            byte[] hdr = new byte[4];
-            hdr[0] = (byte)((b.Length >> 24) & 0xFF);
-            hdr[1] = (byte)((b.Length >> 16) & 0xFF);
-            hdr[2] = (byte)((b.Length >> 8) & 0xFF);
-            hdr[3] = (byte)(b.Length & 0xFF);
-            ns.Write(hdr, 0, 4);
-            ns.Write(b, 0, b.Length);
+            byte[] body = Encoding.UTF8.GetBytes(text ?? "{}");
+            byte[] header = new byte[4];
+            header[0] = (byte)((body.Length >> 24) & 0xFF);
+            header[1] = (byte)((body.Length >> 16) & 0xFF);
+            header[2] = (byte)((body.Length >> 8) & 0xFF);
+            header[3] = (byte)(body.Length & 0xFF);
+            ns.Write(header, 0, 4);
+            ns.Write(body, 0, body.Length);
             ns.Flush();
         }
 
@@ -1718,127 +1782,118 @@ namespace PrismPC
                     client.ReceiveTimeout = 6000;
                     client.SendTimeout = 6000;
                     NetworkStream ns = client.GetStream();
-                    bool isEn;
-                    lock (Sync) { isEn = enabled; }
-                    if (!isEn) return;
+                    lock (Sync) { if (!enabled) return; }
 
                     string raw = ReadFrame(ns);
                     if (string.IsNullOrEmpty(raw)) return;
-                    DerivedKey dk;
-                    Dictionary<string, object> msg = DecryptEnvelope(raw, out dk);
-                    if (msg == null || dk == null) return;
-
-                    string cmd = Json.Str(msg, "cmd");
-                    Dictionary<string, object> resp = new Dictionary<string, object>
-                    {
-                        { "ok", true },
-                        { "ts", NowMs() },
-                        { "nonce", NewHexNonce(12) },
-                        { "deviceName", deviceName },
-                        { "deviceId", deviceId },
-                        { "platform", "windows" }
-                    };
-
-                    if (cmd == "override")
-                    {
-                        string src = Json.Str(msg, "source");
-                        if (src != "spotify" && src != "ytm" && src != "tidal" && src != "local") return;
-                        Dictionary<string, object> fwd = new Dictionary<string, object>(msg);
-                        fwd["senderHost"] = CleanIpv4(((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString());
-                        fwd["acctTag"] = dk.Tag;
-                        Action<Dictionary<string, object>> cb = OnIncomingOverride;
-                        if (cb != null) cb(fwd);
-                    }
-                    else if (cmd == "local_open")
-                    {
-                        foreach (KeyValuePair<string, object> kv in LocalShare.HandleLocalOpen(msg)) resp[kv.Key] = kv.Value;
-                    }
-                    else if (cmd == "local_chunk")
-                    {
-                        foreach (KeyValuePair<string, object> kv in LocalShare.HandleLocalChunk(msg)) resp[kv.Key] = kv.Value;
-                    }
-                    else if (cmd == "local_art")
-                    {
-                        foreach (KeyValuePair<string, object> kv in LocalShare.HandleLocalArt(msg)) resp[kv.Key] = kv.Value;
-                    }
-                    else if (cmd == "pull_override")
-                    {
-                        string sh = CleanIpv4(((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString());
-                        Dictionary<string, object> fwd = new Dictionary<string, object>(msg);
-                        fwd["senderHost"] = sh;
-                        fwd["acctTag"] = dk.Tag;
-                        UpsertPeer(
-                            Json.Str(msg, "senderId"),
-                            Json.Str(msg, "senderName", "Prism"),
-                            Json.Str(msg, "senderPlatform", "android"),
-                            Json.Str(msg, "ff", ""),
-                            sh,
-                            Json.Int(msg, "senderPort", DefaultTcpPort),
-                            dk.Tag,
-                            Json.Str(msg, "src"),
-                            false,
-                            Json.Str(msg, "ver"),
-                            Json.Arr(msg, "ips"),
-                            msg
-                        );
-                        // "inline": the puller takes the song from this very reply, so nothing has to connect back to it
-                        if (Json.Bool(msg, "inline") && !CopyLiveSnapshot(resp))
-                        {
-                            resp["ok"] = false;
-                            resp["error"] = "재생 중인 곡이 없어요";
-                        }
-                        else
-                        {
-                            Action<Dictionary<string, object>> pcb = OnPullRequest;
-                            if (pcb != null) pcb(fwd);
-                        }
-                    }
-                    else if (cmd == "hello")
-                    {
-                        resp["port"] = tcpPort;
-                        resp["ff"] = ownFormFactor;
-                        resp["ips"] = GetLocalIpv4s();
-                        resp["src"] = activeSource;
-                        resp["playing"] = activePlaying;
-                        resp["ver"] = AppInfo.Version;
-                        resp["knownHosts"] = ShareableHosts();
-                        LearnHosts(Json.Arr(msg, "knownHosts"));
-                        lock (Sync) { AppendTrackSummary(resp, lastSnapshot); }
-                        string sh = ((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString();
-                        UpsertPeer(
-                            Json.Str(msg, "senderId"),
-                            Json.Str(msg, "senderName", "Prism"),
-                            Json.Str(msg, "senderPlatform", "android"),
-                            Json.Str(msg, "ff", ""),
-                            sh,
-                            Json.Int(msg, "senderPort", DefaultTcpPort),
-                            dk.Tag,
-                            Json.Str(msg, "src"),
-                            Json.Bool(msg, "playing"),
-                            Json.Str(msg, "ver"),
-                            Json.Arr(msg, "ips"),
-                            msg
-                        );
-                    }
-                    else if (cmd == "control")
-                    {
-                        string act = Json.Str(msg, "action");
-                        if (act == "reclaim") CopyLiveSnapshot(resp);
-                        Dictionary<string, object> fwd = new Dictionary<string, object>(msg);
-                        fwd["acctTag"] = dk.Tag;
-                        Action<Dictionary<string, object>> cb = OnRemoteControl;
-                        if (cb != null) cb(fwd);
-                    }
-                    else
-                    {
-                        resp["ok"] = false;
-                        resp["error"] = "Unknown command";
-                    }
-
-                    WriteFrame(ns, EncryptEnvelope(dk, resp));
+                    DerivedKey key;
+                    Dictionary<string, object> msg = DecryptEnvelope(raw, out key);
+                    if (msg == null || key == null) return;
+                    Dictionary<string, object> resp = NewReply();
+                    string senderAddress = ((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString();
+                    if (RunPeerCommand(msg, resp, key.Tag, senderAddress)) WriteFrame(ns, EncryptEnvelope(key, resp));
                 }
                 catch { }
             }
+        }
+
+        static Dictionary<string, object> NewReply()
+        {
+            return new Dictionary<string, object>
+            {
+                { "ok", true },
+                { "ts", NowMs() },
+                { "nonce", NewHexNonce(12) },
+                { "deviceName", deviceName },
+                { "deviceId", deviceId },
+                { "platform", "windows" }
+            };
+        }
+
+        /// <summary>Runs one command of another device and fills in the reply; false when it gets no reply at all.</summary>
+        static bool RunPeerCommand(Dictionary<string, object> msg, Dictionary<string, object> resp, string keyTag, string senderAddress)
+        {
+            switch (Json.Str(msg, "cmd"))
+            {
+                case "override": return OnOverrideCommand(msg, keyTag, senderAddress);
+                case "local_open": CopyInto(resp, LocalShare.HandleLocalOpen(msg)); break;
+                case "local_chunk": CopyInto(resp, LocalShare.HandleLocalChunk(msg)); break;
+                case "local_art": CopyInto(resp, LocalShare.HandleLocalArt(msg)); break;
+                case "pull_override": OnPullCommand(msg, resp, keyTag, senderAddress); break;
+                case "hello": OnHelloCommand(msg, resp, keyTag, senderAddress); break;
+                case "control": OnControlCommand(msg, resp, keyTag); break;
+                default:
+                    resp["ok"] = false;
+                    resp["error"] = "Unknown command";
+                    break;
+            }
+            return true;
+        }
+
+        static void CopyInto(Dictionary<string, object> target, Dictionary<string, object> values)
+        {
+            foreach (KeyValuePair<string, object> entry in values) target[entry.Key] = entry.Value;
+        }
+
+        static bool OnOverrideCommand(Dictionary<string, object> msg, string keyTag, string senderAddress)
+        {
+            string source = Json.Str(msg, "source");
+            if (source != "spotify" && source != "ytm" && source != "tidal" && source != "local") return false;
+            Dictionary<string, object> forwarded = new Dictionary<string, object>(msg);
+            forwarded["senderHost"] = CleanIpv4(senderAddress);
+            forwarded["acctTag"] = keyTag;
+            Action<Dictionary<string, object>> callback = OnIncomingOverride;
+            if (callback != null) callback(forwarded);
+            return true;
+        }
+
+        static void UpsertSender(Dictionary<string, object> msg, string host, string keyTag, bool playing)
+        {
+            UpsertPeer(
+                Json.Str(msg, "senderId"), Json.Str(msg, "senderName", "Prism"), Json.Str(msg, "senderPlatform", "android"), Json.Str(msg, "ff", ""),
+                host, Json.Int(msg, "senderPort", DefaultTcpPort), keyTag,
+                Json.Str(msg, "src"), playing, Json.Str(msg, "ver"), Json.Arr(msg, "ips"), msg);
+        }
+
+        static void OnPullCommand(Dictionary<string, object> msg, Dictionary<string, object> resp, string keyTag, string senderAddress)
+        {
+            string senderHost = CleanIpv4(senderAddress);
+            Dictionary<string, object> forwarded = new Dictionary<string, object>(msg);
+            forwarded["senderHost"] = senderHost;
+            forwarded["acctTag"] = keyTag;
+            UpsertSender(msg, senderHost, keyTag, false);
+            // "inline": the puller takes the song from this very reply, so nothing has to connect back to it
+            if (Json.Bool(msg, "inline") && !CopyLiveSnapshot(resp))
+            {
+                resp["ok"] = false;
+                resp["error"] = "재생 중인 곡이 없어요";
+                return;
+            }
+            Action<Dictionary<string, object>> callback = OnPullRequest;
+            if (callback != null) callback(forwarded);
+        }
+
+        static void OnHelloCommand(Dictionary<string, object> msg, Dictionary<string, object> resp, string keyTag, string senderAddress)
+        {
+            resp["port"] = tcpPort;
+            resp["ff"] = ownFormFactor;
+            resp["ips"] = GetLocalIpv4s();
+            resp["src"] = activeSource;
+            resp["playing"] = activePlaying;
+            resp["ver"] = AppInfo.Version;
+            resp["knownHosts"] = ShareableHosts();
+            LearnHosts(Json.Arr(msg, "knownHosts"));
+            lock (Sync) { AppendTrackSummary(resp, lastSnapshot); }
+            UpsertSender(msg, senderAddress, keyTag, Json.Bool(msg, "playing"));
+        }
+
+        static void OnControlCommand(Dictionary<string, object> msg, Dictionary<string, object> resp, string keyTag)
+        {
+            if (Json.Str(msg, "action") == "reclaim") CopyLiveSnapshot(resp);
+            Dictionary<string, object> forwarded = new Dictionary<string, object>(msg);
+            forwarded["acctTag"] = keyTag;
+            Action<Dictionary<string, object>> callback = OnRemoteControl;
+            if (callback != null) callback(forwarded);
         }
 
         /// <summary>Puts the current song into a reply, with the position moved up to this moment.</summary>
@@ -1853,58 +1908,54 @@ namespace PrismPC
                 if (Json.Bool(lastSnapshot, "playing"))
                     deltaMs = Math.Max(0L, Math.Min(600000L, NowMs() - lastSnapshotAtMs));
             }
-            foreach (KeyValuePair<string, object> kv in snapCopy) resp[kv.Key] = kv.Value;
+            foreach (KeyValuePair<string, object> entry in snapCopy) resp[entry.Key] = entry.Value;
             if (deltaMs > 0)
                 resp["positionMs"] = Json.Long(snapCopy, "positionMs") + deltaMs;
-            if (Json.Str(snapCopy, "source") == "local" && Json.Obj(snapCopy, "share") == null)
-            {
-                ArrayList tids = new ArrayList();
-                ArrayList q = Json.Arr(snapCopy, "queue");
-                ArrayList normQ = new ArrayList();
-                if (q != null)
-                {
-                    foreach (object item in q)
-                    {
-                        Dictionary<string, object> t = item as Dictionary<string, object>;
-                        if (t != null)
-                        {
-                            string id = Json.Str(t, "rawId", Json.Str(t, "id"));
-                            if (!string.IsNullOrEmpty(id)) tids.Add(id);
-                            Dictionary<string, object> tc = new Dictionary<string, object>(t);
-                            tc["art"] = "";
-                            string rawClean = id.StartsWith("local:", StringComparison.OrdinalIgnoreCase) ? id.Substring(6) : id;
-                            string fp = Library.GetPathById(rawClean);
-                            if (!string.IsNullOrEmpty(fp) && File.Exists(fp))
-                            {
-                                try { tc["fileSize"] = new FileInfo(fp).Length; } catch { }
-                            }
-                            if (string.IsNullOrEmpty(Json.Str(tc, "originDeviceId"))) tc["originDeviceId"] = deviceId;
-                            if (string.IsNullOrEmpty(Json.Str(tc, "originTrackId"))) tc["originTrackId"] = rawClean;
-                            normQ.Add(tc);
-                        }
-                    }
-                }
-                Dictionary<string, object> curT = Json.Obj(snapCopy, "track");
-                if (curT != null)
-                {
-                    string cid = Json.Str(curT, "rawId", Json.Str(curT, "id"));
-                    if (!string.IsNullOrEmpty(cid) && !tids.Contains(cid)) tids.Add(cid);
-                    Dictionary<string, object> cc = new Dictionary<string, object>(curT);
-                    cc["art"] = "";
-                    string rawClean = cid.StartsWith("local:", StringComparison.OrdinalIgnoreCase) ? cid.Substring(6) : cid;
-                    string fp = Library.GetPathById(rawClean);
-                    if (!string.IsNullOrEmpty(fp) && File.Exists(fp))
-                    {
-                        try { cc["fileSize"] = new FileInfo(fp).Length; } catch { }
-                    }
-                    if (string.IsNullOrEmpty(Json.Str(cc, "originDeviceId"))) cc["originDeviceId"] = deviceId;
-                    if (string.IsNullOrEmpty(Json.Str(cc, "originTrackId"))) cc["originTrackId"] = rawClean;
-                    resp["track"] = cc;
-                }
-                if (normQ.Count > 0) resp["queue"] = normQ;
-                if (tids.Count > 0) resp["share"] = LocalShare.RegisterHostSession(tids);
-            }
+            if (Json.Str(snapCopy, "source") == "local" && Json.Obj(snapCopy, "share") == null) ShareLocalTracks(snapCopy, resp);
             return true;
+        }
+
+        /// <summary>Songs stored on this PC: opens a share session for them, so the other device can stream the files.</summary>
+        static void ShareLocalTracks(Dictionary<string, object> snapshot, Dictionary<string, object> resp)
+        {
+            ArrayList trackIds = new ArrayList();
+            ArrayList sharedQueue = new ArrayList();
+            ArrayList queue = Json.Arr(snapshot, "queue");
+            if (queue != null)
+            {
+                foreach (object item in queue)
+                {
+                    Dictionary<string, object> track = item as Dictionary<string, object>;
+                    if (track == null) continue;
+                    string id = Json.Str(track, "rawId", Json.Str(track, "id"));
+                    if (!string.IsNullOrEmpty(id)) trackIds.Add(id);
+                    sharedQueue.Add(DescribeSharedTrack(track, id));
+                }
+            }
+            Dictionary<string, object> current = Json.Obj(snapshot, "track");
+            if (current != null)
+            {
+                string id = Json.Str(current, "rawId", Json.Str(current, "id"));
+                if (!string.IsNullOrEmpty(id) && !trackIds.Contains(id)) trackIds.Add(id);
+                resp["track"] = DescribeSharedTrack(current, id);
+            }
+            if (sharedQueue.Count > 0) resp["queue"] = sharedQueue;
+            if (trackIds.Count > 0) resp["share"] = LocalShare.RegisterHostSession(trackIds);
+        }
+
+        static Dictionary<string, object> DescribeSharedTrack(Dictionary<string, object> track, string id)
+        {
+            Dictionary<string, object> shared = new Dictionary<string, object>(track);
+            shared["art"] = "";
+            string libraryId = id.StartsWith("local:", StringComparison.OrdinalIgnoreCase) ? id.Substring(6) : id;
+            string path = Library.GetPathById(libraryId);
+            if (!string.IsNullOrEmpty(path) && File.Exists(path))
+            {
+                try { shared["fileSize"] = new FileInfo(path).Length; } catch { }
+            }
+            if (string.IsNullOrEmpty(Json.Str(shared, "originDeviceId"))) shared["originDeviceId"] = deviceId;
+            if (string.IsNullOrEmpty(Json.Str(shared, "originTrackId"))) shared["originTrackId"] = libraryId;
+            return shared;
         }
 
         sealed class Link
@@ -1914,57 +1965,67 @@ namespace PrismPC
             public int Port;
         }
 
+        sealed class RaceState
+        {
+            public readonly object Gate = new object();
+            public readonly ManualResetEvent Signal = new ManualResetEvent(false);
+            public Link Winner;
+            public bool Closed;
+            public int Pending;
+        }
+
         /// <summary>Connects to every candidate address at once (the first gets a head start) and keeps the first answer.</summary>
         static Link Race(List<KeyValuePair<string, int>> candidates)
         {
-            object gate = new object();
-            Link winner = null;
-            bool closed = false;
-            int pending = candidates.Count;
-            ManualResetEvent signal = new ManualResetEvent(false);
+            RaceState race = new RaceState { Pending = candidates.Count };
             for (int i = 0; i < candidates.Count; i++)
             {
-                KeyValuePair<string, int> at = candidates[i];
+                KeyValuePair<string, int> address = candidates[i];
                 int delay = i == 0 ? 0 : 220;
-                Thread t = new Thread(delegate()
-                {
-                    TcpClient cl = null;
-                    try
-                    {
-                        if (delay > 0) Thread.Sleep(delay);
-                        bool skip;
-                        lock (gate) { skip = closed || winner != null; }
-                        if (!skip)
-                        {
-                            cl = new TcpClient();
-                            IAsyncResult ar = cl.BeginConnect(at.Key, at.Value, null, null);
-                            if (ar.AsyncWaitHandle.WaitOne(2600))
-                            {
-                                cl.EndConnect(ar);
-                                lock (gate)
-                                {
-                                    if (!closed && winner == null)
-                                    {
-                                        winner = new Link { Client = cl, Host = at.Key, Port = at.Value };
-                                        cl = null;
-                                        signal.Set();
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    catch { }
-                    finally
-                    {
-                        if (cl != null) { try { cl.Close(); } catch { } }
-                        lock (gate) { if (--pending == 0) signal.Set(); }
-                    }
-                });
-                t.IsBackground = true;
-                t.Start();
+                new Thread(delegate() { RunRacer(race, address, delay); }) { IsBackground = true }.Start();
             }
-            signal.WaitOne(3400);
-            lock (gate) { closed = true; return winner; }
+            race.Signal.WaitOne(3400);
+            lock (race.Gate) { race.Closed = true; return race.Winner; }
+        }
+
+        static void RunRacer(RaceState race, KeyValuePair<string, int> address, int delay)
+        {
+            TcpClient client = null;
+            try
+            {
+                if (delay > 0) Thread.Sleep(delay);
+                lock (race.Gate) { if (race.Closed || race.Winner != null) return; }
+                client = new TcpClient();
+                IAsyncResult connecting = client.BeginConnect(address.Key, address.Value, null, null);
+                if (!connecting.AsyncWaitHandle.WaitOne(2600)) return;
+                client.EndConnect(connecting);
+                lock (race.Gate)
+                {
+                    if (race.Closed || race.Winner != null) return;
+                    race.Winner = new Link { Client = client, Host = address.Key, Port = address.Value };
+                    client = null;
+                    race.Signal.Set();
+                }
+            }
+            catch { }
+            finally
+            {
+                if (client != null) { try { client.Close(); } catch { } }
+                lock (race.Gate) { if (--race.Pending == 0) race.Signal.Set(); }
+            }
+        }
+
+        /// <summary>One message on its way to another device: its key, its text and what went wrong so far.</summary>
+        sealed class Delivery
+        {
+            public DerivedKey Key;
+            public DerivedKey SharedKey;
+            public bool SharedTried;
+            public Dictionary<string, object> Body;
+            public string Envelope;
+            public Exception LastError;
+
+            public void Seal() { Envelope = EncryptEnvelope(Key, Body); }
         }
 
         public static Dictionary<string, object> SendPayload(string host, int port, string acctTag, Dictionary<string, object> payload)
@@ -1973,30 +2034,44 @@ namespace PrismPC
             if (string.IsNullOrEmpty(host) || port <= 0 || port > 65535)
                 throw new ApiException("잘못된 기기 주소");
 
-            DerivedKey dk = null;
+            Delivery mail = new Delivery();
             lock (Sync)
             {
                 if (!enabled) throw new ApiException("오버라이드가 꺼져 있어요");
-                if (!string.IsNullOrEmpty(acctTag)) KeysByTag.TryGetValue(acctTag, out dk);
-                if (dk == null)
-                {
-                    foreach (PeerInfo p in Peers.Values)
-                    {
-                        if ((p.Host == host || p.Hosts.Contains(host)) && !string.IsNullOrEmpty(p.MatchTag) && KeysByTag.TryGetValue(p.MatchTag, out dk))
-                            break;
-                    }
-                }
-                // not our own account key: the other device may not be signed into that account,
-                // and the passkey-only shared key is the one every device with the same passkey holds
-                if (dk == null) dk = SharedKeyLocked();
-                if (dk == null) foreach (DerivedKey any in KeysByTag.Values) { dk = any; break; }
-                if (dk == null)
-                    throw new ApiException("계정 인증 키가 일치하지 않아요");
+                mail.Key = PickKeyLocked(host, acctTag);
+                if (mail.Key == null) throw new ApiException("계정 인증 키가 일치하지 않아요");
+                mail.SharedKey = SharedKeyLocked();
             }
-            DerivedKey sharedDk;
-            lock (Sync) { sharedDk = SharedKeyLocked(); }
-            bool sharedTried = sharedDk == null || sharedDk == dk;
+            mail.SharedTried = mail.SharedKey == null || mail.SharedKey == mail.Key;
+            mail.Body = AddressBody(payload);
+            mail.Seal();
 
+            ulong peerBleAddr;
+            List<string> hosts = KnownHostsOf(host, out peerBleAddr);
+            Dictionary<string, object> answer = SendOverNetwork(mail, hosts, port) ?? SendOverBluetooth(mail, acctTag, peerBleAddr);
+            if (answer != null) return answer;
+            throw new ApiException(mail.LastError != null ? mail.LastError.Message : "대상 기기에 연결하지 못했어요");
+        }
+
+        static DerivedKey PickKeyLocked(string host, string acctTag)
+        {
+            DerivedKey key = null;
+            if (!string.IsNullOrEmpty(acctTag)) KeysByTag.TryGetValue(acctTag, out key);
+            if (key != null) return key;
+            foreach (PeerInfo peer in Peers.Values)
+            {
+                if ((peer.Host == host || peer.Hosts.Contains(host)) && !string.IsNullOrEmpty(peer.MatchTag) && KeysByTag.TryGetValue(peer.MatchTag, out key))
+                    return key;
+            }
+            // not our own account key: the other device may not be signed into that account,
+            // and the passkey-only shared key is the one every device with the same passkey holds
+            key = SharedKeyLocked();
+            if (key == null) foreach (DerivedKey any in KeysByTag.Values) return any;
+            return key;
+        }
+
+        static Dictionary<string, object> AddressBody(Dictionary<string, object> payload)
+        {
             Dictionary<string, object> body = payload != null ? new Dictionary<string, object>(payload) : new Dictionary<string, object>();
             body["v"] = 1;
             body["ts"] = NowMs();
@@ -2006,91 +2081,102 @@ namespace PrismPC
             body["senderPlatform"] = "windows";
             body["ff"] = ownFormFactor;
             lock (Sync) { if (tcpPort > 0) body["senderPort"] = tcpPort; }
+            return body;
+        }
 
-            string env = EncryptEnvelope(dk, body);
-            List<string> tryHosts = new List<string> { host };
-            ulong peerBleAddr = 0;
+        /// <summary>The address asked for, then every other one known for the same device.</summary>
+        static List<string> KnownHostsOf(string host, out ulong bleAddress)
+        {
+            List<string> hosts = new List<string> { host };
+            bleAddress = 0;
             lock (Sync)
             {
-                foreach (PeerInfo p in Peers.Values)
+                foreach (PeerInfo peer in Peers.Values)
                 {
-                    if (p.Host == host || p.Hosts.Contains(host))
-                    {
-                        foreach (string h in p.Hosts) if (!string.IsNullOrEmpty(h) && !tryHosts.Contains(h)) tryHosts.Add(h);
-                        if (p.BleAddr != 0) peerBleAddr = p.BleAddr;
-                    }
+                    if (peer.Host != host && !peer.Hosts.Contains(host)) continue;
+                    foreach (string other in peer.Hosts) if (!string.IsNullOrEmpty(other) && !hosts.Contains(other)) hosts.Add(other);
+                    if (peer.BleAddr != 0) bleAddress = peer.BleAddr;
                 }
             }
-            int[] portsToTry = (port == DefaultTcpPort) ? new[] { port } : new[] { port, DefaultTcpPort };
-            Exception lastErr = null;
+            return hosts;
+        }
+
+        static Dictionary<string, object> SendOverNetwork(Delivery mail, List<string> hosts, int port)
+        {
+            int[] ports = (port == DefaultTcpPort) ? new[] { port } : new[] { port, DefaultTcpPort };
             List<KeyValuePair<string, int>> candidates = new List<KeyValuePair<string, int>>();
-            foreach (int tp in portsToTry)
-                foreach (string h in tryHosts) candidates.Add(new KeyValuePair<string, int>(h, tp));
+            foreach (int candidatePort in ports)
+                foreach (string host in hosts) candidates.Add(new KeyValuePair<string, int>(host, candidatePort));
             while (candidates.Count > 0)
             {
                 Link link = Race(candidates);
                 if (link == null) break;
-                bool delivered = false;
-                bool retryShared = false;
-                try
-                {
-                    using (link.Client)
-                    {
-                        link.Client.ReceiveTimeout = 8000;
-                        link.Client.SendTimeout = 5000;
-                        NetworkStream ns = link.Client.GetStream();
-                        WriteFrame(ns, env);
-                        delivered = true;
-                        string rawResp = ReadFrame(ns);
-                        DerivedKey rdk;
-                        Dictionary<string, object> dec = string.IsNullOrEmpty(rawResp) ? null : DecryptEnvelope(rawResp, out rdk);
-                        if (dec != null) { dec["_resolvedHost"] = link.Host; RememberHost(link.Host); return dec; }
-                        lastErr = new ApiException("응답 서명 검증 실패");
-                        // an empty reply means the peer dropped it: most likely it lacks the key we used
-                        retryShared = !sharedTried;
-                    }
-                }
-                catch (IOException ex)
-                {
-                    // a slow reply: the command may have arrived, and sending it again would be rejected as a replay
-                    SocketException se = ex.InnerException as SocketException;
-                    if (delivered && se != null && se.SocketErrorCode == SocketError.TimedOut)
-                        throw new ApiException("대상 기기의 응답이 늦어요");
-                    lastErr = ex;
-                    retryShared = delivered && !sharedTried;
-                }
-                catch (Exception ex) { lastErr = ex; }
+                bool retryShared;
+                Dictionary<string, object> answer = Exchange(link, mail, out retryShared);
+                if (answer != null) return answer;
                 if (retryShared)
                 {
-                    sharedTried = true;
-                    dk = sharedDk;
-                    body["nonce"] = NewHexNonce(12);
-                    body["ts"] = NowMs();
-                    env = EncryptEnvelope(dk, body);
+                    mail.SharedTried = true;
+                    mail.Key = mail.SharedKey;
+                    mail.Body["nonce"] = NewHexNonce(12);
+                    mail.Body["ts"] = NowMs();
+                    mail.Seal();
                     candidates.Insert(0, new KeyValuePair<string, int>(link.Host, link.Port));
                     continue;
                 }
-                string bad = link.Host;
-                candidates.RemoveAll(delegate(KeyValuePair<string, int> c) { return c.Key == bad; });
+                string failedHost = link.Host;
+                candidates.RemoveAll(delegate(KeyValuePair<string, int> candidate) { return candidate.Key == failedHost; });
             }
-            // Cross-Wi-Fi / Sleeping Android Peer Fallback: BLE Wake burst + BLE GATT encrypted transfer (skip for high-bandwidth local_* streams)
-            string cmdName = Json.Str(body, "cmd");
-            if (!cmdName.StartsWith("local_", StringComparison.Ordinal))
+            return null;
+        }
+
+        /// <summary>Sends the message over an open connection; retryShared asks to send it again with the shared key.</summary>
+        static Dictionary<string, object> Exchange(Link link, Delivery mail, out bool retryShared)
+        {
+            bool delivered = false;
+            retryShared = false;
+            try
             {
-                BleOverride.EmitWakeBurst(acctTag, deviceId);
-                ulong resolvedBle = BleOverride.FindBleAddress(acctTag, peerBleAddr);
-                if (resolvedBle != 0)
+                using (link.Client)
                 {
-                    string bleRespRaw = BleOverride.SendGattEnvelopeBlocking(resolvedBle, env);
-                    if (!string.IsNullOrEmpty(bleRespRaw))
-                    {
-                        DerivedKey rdk;
-                        Dictionary<string, object> bleDec = DecryptEnvelope(bleRespRaw, out rdk);
-                        if (bleDec != null) return bleDec;
-                    }
+                    link.Client.ReceiveTimeout = 8000;
+                    link.Client.SendTimeout = 5000;
+                    NetworkStream ns = link.Client.GetStream();
+                    WriteFrame(ns, mail.Envelope);
+                    delivered = true;
+                    string rawResp = ReadFrame(ns);
+                    DerivedKey answerKey;
+                    Dictionary<string, object> answer = string.IsNullOrEmpty(rawResp) ? null : DecryptEnvelope(rawResp, out answerKey);
+                    if (answer != null) { answer["_resolvedHost"] = link.Host; RememberHost(link.Host); return answer; }
+                    mail.LastError = new ApiException("응답 서명 검증 실패");
+                    // an empty reply means the peer dropped it: most likely it lacks the key we used
+                    retryShared = !mail.SharedTried;
                 }
             }
-            throw new ApiException(lastErr != null ? lastErr.Message : "대상 기기에 연결하지 못했어요");
+            catch (IOException ex)
+            {
+                // a slow reply: the command may have arrived, and sending it again would be rejected as a replay
+                SocketException socketError = ex.InnerException as SocketException;
+                if (delivered && socketError != null && socketError.SocketErrorCode == SocketError.TimedOut)
+                    throw new ApiException("대상 기기의 응답이 늦어요");
+                mail.LastError = ex;
+                retryShared = delivered && !mail.SharedTried;
+            }
+            catch (Exception ex) { mail.LastError = ex; }
+            return null;
+        }
+
+        /// <summary>No network path (another Wi-Fi, a sleeping phone): wakes the device over Bluetooth and sends it there. Not for song data.</summary>
+        static Dictionary<string, object> SendOverBluetooth(Delivery mail, string acctTag, ulong peerBleAddr)
+        {
+            if (Json.Str(mail.Body, "cmd").StartsWith("local_", StringComparison.Ordinal)) return null;
+            BleOverride.EmitWakeBurst(acctTag, deviceId);
+            ulong bleAddress = BleOverride.FindBleAddress(acctTag, peerBleAddr);
+            if (bleAddress == 0) return null;
+            string rawResp = BleOverride.SendGattEnvelopeBlocking(bleAddress, mail.Envelope);
+            if (string.IsNullOrEmpty(rawResp)) return null;
+            DerivedKey answerKey;
+            return DecryptEnvelope(rawResp, out answerKey);
         }
 
         public static Dictionary<string, object> RequestPull(string host, int port, string acctTag)

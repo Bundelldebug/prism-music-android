@@ -37,7 +37,6 @@ final class BitPerfect {
     static final String[] OUTPUT_MODES = {"auto", "direct", "fixed", "float"};
     static final int[] OUTPUT_MODE_LABELS = {R.string.bpa_mode_auto, R.string.bpa_mode_direct, R.string.bpa_mode_fixed, R.string.bpa_mode_float};
     static final int[] SAMPLE_RATES = {0, 44100, 48000, 96000, 192000, 384000};
-    static final int[] BUFFER_MS_OPTS = {20, 45, 90};
     static final int[] BUFFER_LABELS = {R.string.bpa_buf_low, R.string.bpa_buf_std, R.string.bpa_buf_safe};
     static final String[] DITHERS = {"off", "tpdf", "ns"};
     static final int[] DITHER_LABELS = {R.string.bpa_dither_off, R.string.bpa_dither_tpdf, R.string.bpa_dither_ns};
@@ -80,13 +79,13 @@ final class BitPerfect {
 
     /** Human-readable hardware capability summary of the connected USB DAC (for Bit-Perfect Assist diagnostics). */
     static String dacProfileSummary(Context c) {
-        AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
-        AudioDeviceInfo d = usbOut(am);
-        if (d == null) return c.getString(R.string.bp_no_dac);
-        int maxR = maxSampleRate(am, d);
-        int maxB = maxBits(am, d);
-        int bpN = bitPerfectModes(am, d);
-        StringBuilder sb = new StringBuilder(name(d));
+        AudioManager audio = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        AudioDeviceInfo device = usbOut(audio);
+        if (device == null) return c.getString(R.string.bp_no_dac);
+        int maxR = maxSampleRate(audio, device);
+        int maxB = maxBits(audio, device);
+        int bpN = bitPerfectModes(audio, device);
+        StringBuilder sb = new StringBuilder(name(device));
         if (maxR > 0) sb.append(" · 최대 ").append(khz(maxR));
         if (maxB > 0) sb.append(" / ").append(maxB).append("-bit");
         if (bpN > 0) sb.append(" · BP ").append(bpN).append("모드");
@@ -107,22 +106,22 @@ final class BitPerfect {
     }
 
     /** Picks the best connected USB DAC output (prefers BIT_PERFECT-capable & higher-res UAC2 endpoints). */
-    static AudioDeviceInfo usbOut(AudioManager am) {
-        if (am == null) return null;
+    static AudioDeviceInfo usbOut(AudioManager audio) {
+        if (audio == null) return null;
         AudioDeviceInfo best = null;
         int bestScore = -1;
-        for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-            int t = d.getType();
+        for (AudioDeviceInfo device : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            int t = device.getType();
             if (t != AudioDeviceInfo.TYPE_USB_DEVICE && t != AudioDeviceInfo.TYPE_USB_HEADSET) continue;
             int score = 10;
             if (t == AudioDeviceInfo.TYPE_USB_DEVICE) score += 20;
-            int bp = bitPerfectModes(am, d);
+            int bp = bitPerfectModes(audio, device);
             if (bp > 0) score += 1000 + Math.min(200, bp * 10);
-            int maxRate = maxSampleRate(am, d);
+            int maxRate = maxSampleRate(audio, device);
             if (maxRate >= 96000) score += 100;
             if (maxRate >= 192000) score += 50;
-            if (maxBits(am, d) >= 24) score += 40;
-            if (score > bestScore) { bestScore = score; best = d; }
+            if (maxBits(audio, device) >= 24) score += 40;
+            if (score > bestScore) { bestScore = score; best = device; }
         }
         return best;
     }
@@ -144,11 +143,11 @@ final class BitPerfect {
         return n == null || n.length() == 0 ? "USB DAC" : n.toString();
     }
 
-    private static int bitPerfectModes(AudioManager am, AudioDeviceInfo d) {
-        if (!supportedOs() || am == null || d == null) return 0;
+    private static int bitPerfectModes(AudioManager audio, AudioDeviceInfo device) {
+        if (!supportedOs() || audio == null || device == null) return 0;
         int n = 0;
         try {
-            List<AudioMixerAttributes> list = am.getSupportedMixerAttributes(d);
+            List<AudioMixerAttributes> list = audio.getSupportedMixerAttributes(device);
             if (list != null) {
                 for (AudioMixerAttributes a : list)
                     if (a.getMixerBehavior() == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT) n++;
@@ -158,29 +157,29 @@ final class BitPerfect {
     }
 
     /** True if this USB DAC exposes PCM profiles or mixer attributes usable for Direct Hi-Res USB output (e.g. FiiO KA13). */
-    private static boolean usbDirectCapable(AudioManager am, AudioDeviceInfo d) {
-        if (am == null || d == null) return false;
+    private static boolean usbDirectCapable(AudioManager audio, AudioDeviceInfo device) {
+        if (audio == null || device == null) return false;
         try {
-            List<AudioMixerAttributes> list = am.getSupportedMixerAttributes(d);
+            List<AudioMixerAttributes> list = audio.getSupportedMixerAttributes(device);
             if (list != null && !list.isEmpty()) return true;
         } catch (Throwable ignored) {}
         if (Build.VERSION.SDK_INT >= 31) {
             try {
-                List<AudioProfile> profs = d.getAudioProfiles();
+                List<AudioProfile> profs = device.getAudioProfiles();
                 if (profs != null && !profs.isEmpty()) return true;
             } catch (Throwable ignored) {}
         }
-        int[] rates = d.getSampleRates();
+        int[] rates = device.getSampleRates();
         if (rates != null && rates.length > 0) return true;
-        int[] encs = d.getEncodings();
+        int[] encs = device.getEncodings();
         return encs != null && encs.length > 0;
     }
 
-    static int maxSampleRate(AudioManager am, AudioDeviceInfo d) {
+    static int maxSampleRate(AudioManager audio, AudioDeviceInfo device) {
         int best = 0;
-        if (supportedOs() && am != null) {
+        if (supportedOs() && audio != null) {
             try {
-                List<AudioMixerAttributes> list = am.getSupportedMixerAttributes(d);
+                List<AudioMixerAttributes> list = audio.getSupportedMixerAttributes(device);
                 if (list != null) {
                     for (AudioMixerAttributes a : list) {
                         int r = a.getFormat().getSampleRate();
@@ -191,7 +190,7 @@ final class BitPerfect {
         }
         if (Build.VERSION.SDK_INT >= 31) {
             try {
-                List<AudioProfile> profs = d.getAudioProfiles();
+                List<AudioProfile> profs = device.getAudioProfiles();
                 if (profs != null) {
                     for (AudioProfile ap : profs) {
                         int[] rs = ap.getSampleRates();
@@ -200,16 +199,16 @@ final class BitPerfect {
                 }
             } catch (Throwable ignored) {}
         }
-        int[] rs = d.getSampleRates();
+        int[] rs = device.getSampleRates();
         if (rs != null) for (int r : rs) if (r > best && r <= 768000) best = r;
         return best;
     }
 
-    static int maxBits(AudioManager am, AudioDeviceInfo d) {
+    static int maxBits(AudioManager audio, AudioDeviceInfo device) {
         int best = 0;
-        if (supportedOs() && am != null) {
+        if (supportedOs() && audio != null) {
             try {
-                List<AudioMixerAttributes> list = am.getSupportedMixerAttributes(d);
+                List<AudioMixerAttributes> list = audio.getSupportedMixerAttributes(device);
                 if (list != null) {
                     for (AudioMixerAttributes a : list) {
                         int b = bitsOf(a.getFormat().getEncoding());
@@ -220,7 +219,7 @@ final class BitPerfect {
         }
         if (Build.VERSION.SDK_INT >= 31) {
             try {
-                List<AudioProfile> profs = d.getAudioProfiles();
+                List<AudioProfile> profs = device.getAudioProfiles();
                 if (profs != null) {
                     for (AudioProfile ap : profs) {
                         int b = bitsOf(ap.getFormat());
@@ -229,7 +228,7 @@ final class BitPerfect {
                 }
             } catch (Throwable ignored) {}
         }
-        int[] es = d.getEncodings();
+        int[] es = device.getEncodings();
         if (es != null) for (int e : es) { int b = bitsOf(e); if (b > best) best = b; }
         return best;
     }
@@ -288,46 +287,55 @@ final class BitPerfect {
     /** Builds a fallback AudioMixerAttributes from the DAC's AudioProfiles when getSupportedMixerAttributes is empty/limited. */
     private static AudioMixerAttributes buildFromProfiles(AudioDeviceInfo d, int wantRate, int wantBits, boolean bitPerfect) {
         if (!supportedOs() || d == null) return null;
-        int bestRate = 0, bestEnc = 0, bestScore = -1;
-        if (Build.VERSION.SDK_INT >= 31) {
-            try {
-                List<AudioProfile> profs = d.getAudioProfiles();
-                if (profs != null) {
-                    for (AudioProfile ap : profs) {
-                        int enc = ap.getFormat();
-                        if (!isPcmEncoding(enc)) continue;
-                        int b = bitsOf(enc);
-                        int[] rates = ap.getSampleRates();
-                        if (rates == null || rates.length == 0) rates = new int[]{wantRate > 0 ? wantRate : 48000};
-                        for (int r : rates) {
-                            int sc = scoreCandidate(bitPerfect, r, b, 2, wantRate, wantBits);
-                            if (sc > bestScore) { bestScore = sc; bestRate = r; bestEnc = enc; }
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {}
+        FormatChoice best = new FormatChoice();
+        if (Build.VERSION.SDK_INT >= 31) scanProfiles(d, wantRate, wantBits, bitPerfect, best);
+        if (best.rate <= 0) scanRates(d, wantRate, wantBits, bitPerfect, best);
+        if (best.rate <= 0 || best.encoding == 0) return null;
+        return buildMixerAttributes(best.encoding, best.rate, bitPerfect);
+    }
+
+    /** The best-scoring sample rate and encoding found so far. */
+    private static final class FormatChoice {
+        int rate, encoding, score = -1;
+
+        void offer(int candidateRate, int candidateEncoding, int candidateScore) {
+            if (candidateScore > score) { score = candidateScore; rate = candidateRate; encoding = candidateEncoding; }
         }
-        if (bestRate <= 0) {
-            int[] rates = d.getSampleRates();
-            int[] encs = d.getEncodings();
-            if (rates != null && rates.length > 0) {
-                int enc = AudioFormat.ENCODING_PCM_24BIT_PACKED;
-                if (encs != null) {
-                    int maxB = 0;
-                    for (int e : encs) {
-                        if (!isPcmEncoding(e)) continue;
-                        int b = bitsOf(e);
-                        if (b >= wantBits && (maxB < wantBits || b < maxB)) { maxB = b; enc = e; }
-                        else if (maxB < wantBits && b > maxB) { maxB = b; enc = e; }
-                    }
-                }
-                for (int r : rates) {
-                    int sc = scoreCandidate(bitPerfect, r, bitsOf(enc), 2, wantRate, wantBits);
-                    if (sc > bestScore) { bestScore = sc; bestRate = r; bestEnc = enc; }
-                }
+    }
+
+    private static void scanProfiles(AudioDeviceInfo device, int wantRate, int wantBits, boolean bitPerfect, FormatChoice best) {
+        try {
+            List<AudioProfile> profs = device.getAudioProfiles();
+            if (profs == null) return;
+            for (AudioProfile ap : profs) {
+                int enc = ap.getFormat();
+                if (!isPcmEncoding(enc)) continue;
+                int bits = bitsOf(enc);
+                int[] rates = ap.getSampleRates();
+                if (rates == null || rates.length == 0) rates = new int[]{wantRate > 0 ? wantRate : 48000};
+                for (int rate : rates) best.offer(rate, enc, scoreCandidate(bitPerfect, rate, bits, 2, wantRate, wantBits));
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void scanRates(AudioDeviceInfo device, int wantRate, int wantBits, boolean bitPerfect, FormatChoice best) {
+        int[] rates = device.getSampleRates();
+        int[] encs = device.getEncodings();
+        if (rates == null || rates.length == 0) return;
+        int enc = AudioFormat.ENCODING_PCM_24BIT_PACKED;
+        if (encs != null) {
+            int maxB = 0;
+            for (int e : encs) {
+                if (!isPcmEncoding(e)) continue;
+                int b = bitsOf(e);
+                if (b >= wantBits && (maxB < wantBits || b < maxB)) { maxB = b; enc = e; }
+                else if (maxB < wantBits && b > maxB) { maxB = b; enc = e; }
             }
         }
-        if (bestRate <= 0 || bestEnc == 0) return null;
+        for (int rate : rates) best.offer(rate, enc, scoreCandidate(bitPerfect, rate, bitsOf(enc), 2, wantRate, wantBits));
+    }
+
+    private static AudioMixerAttributes buildMixerAttributes(int bestEnc, int bestRate, boolean bitPerfect) {
         try {
             AudioFormat fmt = new AudioFormat.Builder()
                     .setEncoding(bestEnc)
@@ -354,30 +362,15 @@ final class BitPerfect {
      * or falls back cleanly to Direct Hi-Res USB mixer on DACs like FiiO KA13 whose OEM HAL omits the BIT_PERFECT flag.
      */
     static void prepare(Context c, Uri song) {
-        activeRate = 0;
-        activeBits = 0;
-        activeBitPerfect = false;
-        activeDevice = null;
+        forgetActive();
         if (!supportedOs()) return;
-        AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
-        AudioDeviceInfo d = usbOut(am);
-        if (d == null) { state = ""; return; }
+        AudioManager audio = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        AudioDeviceInfo device = usbOut(audio);
+        if (device == null) { state = ""; return; }
         if (!enabled(c)) { clear(c); return; }
-        int rate = 0, bits = 16;
-        MediaExtractor ex = new MediaExtractor();
-        try {
-            ex.setDataSource(c, song, null);
-            for (int i = 0; i < ex.getTrackCount(); i++) {
-                MediaFormat f = ex.getTrackFormat(i);
-                String mime = f.getString(MediaFormat.KEY_MIME);
-                if (mime == null || !mime.startsWith("audio/")) continue;
-                if (f.containsKey(MediaFormat.KEY_SAMPLE_RATE)) rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE);
-                if (f.containsKey("bits-per-sample")) bits = f.getInteger("bits-per-sample");
-                else if (f.containsKey(MediaFormat.KEY_PCM_ENCODING)) bits = bitsOf(f.getInteger(MediaFormat.KEY_PCM_ENCODING));
-                break;
-            }
-        } catch (Exception ignored) {
-        } finally { ex.release(); }
+        int[] source = {0, 16};   // sample rate, bits
+        readSourceFormat(c, song, source);
+        int rate = source[0], bits = source[1];
         sourceRate = rate;
         sourceBits = bits;
         int lockRate = targetSampleRate(c);
@@ -387,62 +380,83 @@ final class BitPerfect {
         if ("float".equals(mode)) bits = 32;
 
         List<AudioMixerAttributes> all = null;
-        try { all = am.getSupportedMixerAttributes(d); } catch (Throwable ignored) {}
-        AudioMixerAttributes pick = preferBp ? pickBestMixer(all, rate, bits) : buildFromProfiles(d, rate, bits, false);
+        try { all = audio.getSupportedMixerAttributes(device); } catch (Throwable ignored) {}
+        AudioMixerAttributes pick = preferBp ? pickBestMixer(all, rate, bits) : buildFromProfiles(device, rate, bits, false);
 
         // Try the best supported mixer attribute first
-        boolean ok = false;
-        if (pick != null) {
-            try { ok = am.setPreferredMixerAttributes(media(), d, pick); } catch (Throwable ignored) {}
-        }
+        boolean ok = pick != null && applyMixer(audio, device, pick);
         // If HAL didn't list a bit-perfect attribute (e.g., FiiO KA13 UAC2 on Samsung HAL), try building from AudioProfiles
         if (!ok || (pick != null && pick.getMixerBehavior() != AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT)) {
-            AudioMixerAttributes synthBp = buildFromProfiles(d, rate, bits, true);
-            if (synthBp != null) {
-                try {
-                    if (am.setPreferredMixerAttributes(media(), d, synthBp)) {
-                        pick = synthBp;
-                        ok = true;
-                    }
-                } catch (Throwable ignored) {}
-            }
+            AudioMixerAttributes synthBp = buildFromProfiles(device, rate, bits, true);
+            if (synthBp != null && applyMixer(audio, device, synthBp)) { pick = synthBp; ok = true; }
         }
         // Final fallback: explicit Direct Hi-Res USB mixer matching the track's sample rate & bit depth
         if (!ok) {
-            AudioMixerAttributes synthDirect = buildFromProfiles(d, rate, bits, false);
-            if (synthDirect != null) {
-                try {
-                    if (am.setPreferredMixerAttributes(media(), d, synthDirect)) {
-                        pick = synthDirect;
-                        ok = true;
-                    }
-                } catch (Throwable ignored) {}
-            }
+            AudioMixerAttributes synthDirect = buildFromProfiles(device, rate, bits, false);
+            if (synthDirect != null && applyMixer(audio, device, synthDirect)) { pick = synthDirect; ok = true; }
         }
+        if (rememberActiveFormat(ok, pick, device, c)) return;
+        // Even if setPreferredMixerAttributes was rejected by OEM policy, still route directly to the USB DAC without EQ/NPU
+        if (useDirectOutput(audio, device, rate, bits, c)) return;
+        try { audio.clearPreferredMixerAttributes(media(), device); } catch (Throwable ignored) {}
+        state = c.getString(R.string.bp_no_match, rate > 0 ? khz(rate) : "?");
+    }
 
+    private static void forgetActive() {
+        activeRate = 0;
+        activeBits = 0;
+        activeBitPerfect = false;
+        activeDevice = null;
+    }
+
+    private static boolean applyMixer(AudioManager am, AudioDeviceInfo d, AudioMixerAttributes mixer) {
+        try { return am.setPreferredMixerAttributes(media(), d, mixer); } catch (Throwable ignored) { return false; }
+    }
+
+    /** Fills {sample rate, bits} with what the file says; values it does not state stay as they are. */
+    private static void readSourceFormat(Context c, Uri song, int[] source) {
+        MediaExtractor ex = new MediaExtractor();
+        try {
+            ex.setDataSource(c, song, null);
+            for (int i = 0; i < ex.getTrackCount(); i++) {
+                MediaFormat f = ex.getTrackFormat(i);
+                String mime = f.getString(MediaFormat.KEY_MIME);
+                if (mime == null || !mime.startsWith("audio/")) continue;
+                if (f.containsKey(MediaFormat.KEY_SAMPLE_RATE)) source[0] = f.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                if (f.containsKey("bits-per-sample")) source[1] = f.getInteger("bits-per-sample");
+                else if (f.containsKey(MediaFormat.KEY_PCM_ENCODING)) source[1] = bitsOf(f.getInteger(MediaFormat.KEY_PCM_ENCODING));
+                break;
+            }
+        } catch (Exception ignored) {
+        } finally { ex.release(); }
+    }
+
+    private static boolean rememberActiveFormat(boolean ok, AudioMixerAttributes pick, AudioDeviceInfo device, Context c) {
         if (ok && pick != null && pick.getFormat() != null) {
             AudioFormat f = pick.getFormat();
             activeRate = f.getSampleRate();
             activeBits = bitsOf(f.getEncoding());
             activeBitPerfect = pick.getMixerBehavior() == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT;
-            activeDevice = d;
+            activeDevice = device;
             state = c.getString(activeBitPerfect ? R.string.bp_active : R.string.bp_active_direct,
                     khz(activeRate), activeBits + "bit");
-            return;
+            return true;
         }
-        // Even if setPreferredMixerAttributes was rejected by OEM policy, still route directly to the USB DAC without EQ/NPU
-        if (usbDirectCapable(am, d)) {
-            int effRate = rate > 0 ? rate : Math.max(48000, maxSampleRate(am, d));
-            int effBits = Math.max(bits, Math.min(24, maxBits(am, d)));
+        return false;
+    }
+
+    private static boolean useDirectOutput(AudioManager audio, AudioDeviceInfo device, int rate, int bits, Context c) {
+        if (usbDirectCapable(audio, device)) {
+            int effRate = rate > 0 ? rate : Math.max(48000, maxSampleRate(audio, device));
+            int effBits = Math.max(bits, Math.min(24, maxBits(audio, device)));
             activeRate = effRate;
             activeBits = effBits > 0 ? effBits : 24;
             activeBitPerfect = false;
-            activeDevice = d;
+            activeDevice = device;
             state = c.getString(R.string.bp_active_direct, khz(activeRate), activeBits + "bit");
-            return;
+            return true;
         }
-        try { am.clearPreferredMixerAttributes(media(), d); } catch (Throwable ignored) {}
-        state = c.getString(R.string.bp_no_match, rate > 0 ? khz(rate) : "?");
+        return false;
     }
 
     static void clear(Context c) {

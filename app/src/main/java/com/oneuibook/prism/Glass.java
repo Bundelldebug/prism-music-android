@@ -239,96 +239,40 @@ final class Glass {
                 Energy.drawAura(canvas, tmp, energy * alpha, Energy.clock(), energyAccent != 0 ? energyAccent : Ui.ACCENT);
             }
             // soft drop shadow underneath (hidden inside because glass output is opaque there)
-            float shA = Ui.eStyle ? shadowAlpha * 0.32f : shadowAlpha;
-            if (shA > 0) {
-                fill.setColor(0x01FFFFFF);
-                fill.setShadowLayer(Ui.dpf(14), 0, Ui.dpf(4), Ui.alpha(0xFF000000, shA * alpha * (Ui.dark ? 2.2f : 1f)));
-                canvas.drawPath(path, fill);
-                fill.clearShadowLayer();
-            }
+            drawShadow(canvas);
             boolean backdropReady = backdrop != null && backdrop.recorded && backdrop.node.hasDisplayList();
             // a surface may refract the page (backdrop) and/or its own host content (extra), e.g. a slider thumb over its track
             // the E style is built from solid Material tonal surfaces, not glass
             boolean hw = canvas.isHardwareAccelerated() && Ui.glass && !Ui.eStyle && (backdropReady || extra != null);
+            drawGlassBody(hw, backdrop, host, backdropReady, canvas);
+            drawStroke(canvas);
+            if (Ui.eStyle && energy > 0.01f) {
+                int ea = energyAccent != 0 ? energyAccent : Ui.ACCENT;
+                float eg = energy * alpha * (Ui.dark ? 1.0f : 0.45f);
+                Energy.drawEdgeGlow(canvas, a, Math.min(ra, a.height() / 2f), eg, Energy.clock(), ea);
+                if (!b.isEmpty()) Energy.drawEdgeGlow(canvas, b, Math.min(rb, b.height() / 2f), eg, Energy.clock(), ea);
+            }
+        }
+
+        /** Only the shadow of the shapes, for glass whose body is drawn by another view. */
+        void drawShadowOnly(Canvas canvas) {
+            if (alpha <= 0.001f || a.isEmpty()) return;
+            outline();
+            drawShadow(canvas);
+        }
+
+        private void drawShadow(Canvas canvas) {
+            float shA = Ui.eStyle ? shadowAlpha * 0.32f : shadowAlpha;
+            if (shA <= 0) return;
+            fill.setColor(0x01FFFFFF);
+            fill.setShadowLayer(Ui.dpf(14), 0, Ui.dpf(4), Ui.alpha(0xFF000000, shA * alpha * (Ui.dark ? 2.2f : 1f)));
+            canvas.drawPath(path, fill);
+            fill.clearShadowLayer();
+        }
+
+        private void drawGlassBody(boolean hw, Glass.Backdrop backdrop, View host, boolean backdropReady, Canvas canvas) {
             if (hw) {
-                float pad = Ui.dpf(blurDp) * 2f + Ui.dpf(refractDp);
-                tmp.set(a);
-                if (!b.isEmpty()) tmp.union(b);
-                if (!c.isEmpty()) tmp.union(c);
-                if (backdrop != null) offsetIn(host, backdrop, offBuf, absA, absB);
-                else { offBuf[0] = 0f; offBuf[1] = 0f; }
-                int w = (int) Math.ceil(tmp.width() + pad * 2), h = (int) Math.ceil(tmp.height() + pad * 2);
-                float ox = tmp.left - pad, oy = tmp.top - pad;
-                node.setPosition(0, 0, w, h);
-                RenderEffect fx = null;
-                // G style: no refraction, rim or lens — One UI 9.5 frosted translucent pill (smooth blur + clean tint)
-                boolean g = Ui.gStyle;
-                boolean useShader = shader != null && Glass.shadersOk && !g;
-                float br = g ? Ui.dpf(Math.max(blurDp, 22f)) : (blur ? Ui.dpf(blurDp) : 0f);
-                if (br > 0.5f) {
-                    if (br != lastBlur || blurEffect == null) {
-                        blurEffect = RenderEffect.createBlurEffect(br, br, Shader.TileMode.CLAMP);
-                        lastBlur = br;
-                    }
-                    fx = blurEffect;
-                }
-                if (useShader) {
-                    // rebuild the effect only when something that feeds the shader actually changed:
-                    // avoids allocating effects every frame while the page scrolls underneath
-                    int sig = signature(-ox, -oy, br);
-                    if (sig != lastSig || cachedFx == null || !node.hasDisplayList()) {
-                        setUniforms(-ox, -oy);
-                        RenderEffect sh = RenderEffect.createRuntimeShaderEffect(shader, "content");
-                        cachedFx = fx == null ? sh : RenderEffect.createChainEffect(sh, fx);
-                        lastSig = sig;
-                        node.setRenderEffect(cachedFx);
-                    }
-                } else {
-                    node.setRenderEffect(fx);
-                    lastSig = 0;
-                    cachedFx = null;
-                }
-                boolean skipRec = extra == null && backdropReady
-                        && node.hasDisplayList()
-                        && lastRecVer == backdrop.version
-                        && lastRecW == w && lastRecH == h
-                        && Math.abs(lastRecOffX - offBuf[0]) < 0.25f && Math.abs(lastRecOffY - offBuf[1]) < 0.25f
-                        && Math.abs(lastRecOx - ox) < 0.25f && Math.abs(lastRecOy - oy) < 0.25f;
-                if (!skipRec) {
-                    RecordingCanvas rc = node.beginRecording(w, h);
-                    try {
-                        rc.translate(-ox, -oy);
-                        if (backdrop != null && backdrop.recorded) {
-                            rc.save();
-                            rc.translate(-offBuf[0], -offBuf[1]);
-                            rc.drawRenderNode(backdrop.node);
-                            rc.restore();
-                        }
-                        if (extra != null) rc.drawRenderNode(extra);
-                    } finally {
-                        node.endRecording();
-                    }
-                    lastRecVer = backdrop != null ? backdrop.version : -1L;
-                    lastRecW = w; lastRecH = h;
-                    lastRecOffX = offBuf[0]; lastRecOffY = offBuf[1];
-                    lastRecOx = ox; lastRecOy = oy;
-                }
-                canvas.save();
-                if (!useShader) {
-                    canvas.clipPath(path);
-                }
-                canvas.translate(ox, oy);
-                if (!useShader) {
-                    node.setAlpha(alpha);
-                    canvas.drawRenderNode(node);
-                    canvas.restore();
-                    fill.setColor(Ui.alpha(g ? (onStage ? Ui.stageTint(tint) : Ui.gTint(tint)) : tint, alpha));
-                    canvas.drawPath(path, fill);
-                } else {
-                    node.setAlpha(1f);
-                    canvas.drawRenderNode(node);
-                    canvas.restore();
-                }
+                drawHardwareGlass(backdrop, host, backdropReady, canvas);
             } else {
                 if (backdrop != null && canvas.isHardwareAccelerated() && Ui.glass && !Ui.eStyle && !backdropReady) {
                     backdrop.postInvalidateOnAnimation();
@@ -339,6 +283,102 @@ final class Glass {
                 fill.setColor(Ui.alpha(base, (Ui.eStyle && !onStage ? 1f : 0.96f) * alpha));
                 canvas.drawPath(path, fill);
             }
+        }
+
+        private void drawHardwareGlass(Glass.Backdrop backdrop, View host, boolean backdropReady, Canvas canvas) {
+            float pad = Ui.dpf(blurDp) * 2f + Ui.dpf(refractDp);
+            tmp.set(a);
+            if (!b.isEmpty()) tmp.union(b);
+            if (!c.isEmpty()) tmp.union(c);
+            if (backdrop != null) offsetIn(host, backdrop, offBuf, absA, absB);
+            else { offBuf[0] = 0f; offBuf[1] = 0f; }
+            int w = (int) Math.ceil(tmp.width() + pad * 2), h = (int) Math.ceil(tmp.height() + pad * 2);
+            float ox = tmp.left - pad, oy = tmp.top - pad;
+            node.setPosition(0, 0, w, h);
+            RenderEffect fx = null;
+            // G style: no refraction, rim or lens — One UI 9.5 frosted translucent pill (smooth blur + clean tint)
+            boolean g = Ui.gStyle;
+            boolean useShader = shader != null && Glass.shadersOk && !g;
+            float br = g ? Ui.dpf(Math.max(blurDp, 22f)) : (blur ? Ui.dpf(blurDp) : 0f);
+            if (br > 0.5f) {
+                if (br != lastBlur || blurEffect == null) {
+                    blurEffect = RenderEffect.createBlurEffect(br, br, Shader.TileMode.CLAMP);
+                    lastBlur = br;
+                }
+                fx = blurEffect;
+            }
+            applyShaderEffect(useShader, ox, oy, br, fx);
+            boolean skipRec = extra == null && backdropReady
+                    && node.hasDisplayList()
+                    && lastRecVer == backdrop.version
+                    && lastRecW == w && lastRecH == h
+                    && Math.abs(lastRecOffX - offBuf[0]) < 0.25f && Math.abs(lastRecOffY - offBuf[1]) < 0.25f
+                    && Math.abs(lastRecOx - ox) < 0.25f && Math.abs(lastRecOy - oy) < 0.25f;
+            recordBackdrop(skipRec, w, h, ox, oy, backdrop);
+            canvas.save();
+            if (!useShader) {
+                canvas.clipPath(path);
+            }
+            canvas.translate(ox, oy);
+            drawWithoutShader(useShader, canvas, g);
+        }
+
+        private void drawWithoutShader(boolean useShader, Canvas canvas, boolean g) {
+            if (!useShader) {
+                node.setAlpha(alpha);
+                canvas.drawRenderNode(node);
+                canvas.restore();
+                fill.setColor(Ui.alpha(g ? (onStage ? Ui.stageTint(tint) : Ui.gTint(tint)) : tint, alpha));
+                canvas.drawPath(path, fill);
+            } else {
+                node.setAlpha(1f);
+                canvas.drawRenderNode(node);
+                canvas.restore();
+            }
+        }
+
+        private void applyShaderEffect(boolean useShader, float ox, float oy, float br, RenderEffect fx) {
+            if (useShader) {
+                // rebuild the effect only when something that feeds the shader actually changed:
+                // avoids allocating effects every frame while the page scrolls underneath
+                int sig = signature(-ox, -oy, br);
+                if (sig != lastSig || cachedFx == null || !node.hasDisplayList()) {
+                    setUniforms(-ox, -oy);
+                    RenderEffect sh = RenderEffect.createRuntimeShaderEffect(shader, "content");
+                    cachedFx = fx == null ? sh : RenderEffect.createChainEffect(sh, fx);
+                    lastSig = sig;
+                    node.setRenderEffect(cachedFx);
+                }
+            } else {
+                node.setRenderEffect(fx);
+                lastSig = 0;
+                cachedFx = null;
+            }
+        }
+
+        private void recordBackdrop(boolean skipRec, int w, int h, float ox, float oy, Glass.Backdrop backdrop) {
+            if (!skipRec) {
+                RecordingCanvas rc = node.beginRecording(w, h);
+                try {
+                    rc.translate(-ox, -oy);
+                    if (backdrop != null && backdrop.recorded) {
+                        rc.save();
+                        rc.translate(-offBuf[0], -offBuf[1]);
+                        rc.drawRenderNode(backdrop.node);
+                        rc.restore();
+                    }
+                    if (extra != null) rc.drawRenderNode(extra);
+                } finally {
+                    node.endRecording();
+                }
+                lastRecVer = backdrop != null ? backdrop.version : -1L;
+                lastRecW = w; lastRecH = h;
+                lastRecOffX = offBuf[0]; lastRecOffY = offBuf[1];
+                lastRecOx = ox; lastRecOy = oy;
+            }
+        }
+
+        private void drawStroke(Canvas canvas) {
             if (strokeColor != 0) {
                 if (Ui.gStyle) {
                     // One UI 9.x blur component outline: subtle neutral border + top-to-bottom specular gradient highlight
@@ -363,12 +403,6 @@ final class Glass {
                     stroke.setColor(Ui.alpha(strokeColor, alpha));
                     canvas.drawPath(path, stroke);
                 }
-            }
-            if (Ui.eStyle && energy > 0.01f) {
-                int ea = energyAccent != 0 ? energyAccent : Ui.ACCENT;
-                float eg = energy * alpha * (Ui.dark ? 1.0f : 0.45f);
-                Energy.drawEdgeGlow(canvas, a, Math.min(ra, a.height() / 2f), eg, Energy.clock(), ea);
-                if (!b.isEmpty()) Energy.drawEdgeGlow(canvas, b, Math.min(rb, b.height() / 2f), eg, Energy.clock(), ea);
             }
         }
 

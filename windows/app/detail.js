@@ -1,0 +1,238 @@
+/* ==========================================================================
+   Prism PC album / playlist screen (detail.js)
+   One screen for every source, the counterpart of Android's DetailPanel: large cover, centred title, artist and a
+   one-line summary, shuffle - play - add, then the songs. The page takes a light (or dark) wash of the cover's colour.
+   The header is there at once; songs appear as they load, and long lists are filled in small steps.
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var FIRST_ROWS = 40, STEP_ROWS = 80;
+  var SORTS = [['none', '기본 순서'], ['title', '제목'], ['artist', '아티스트'], ['duration', '길이']];
+  var openPage = null;
+
+  function esc(s) { return window.Bridge.escapeHtml(s == null ? '' : String(s)); }
+  function icon(name) { return window.Icons.svg(name); }
+
+  function lengthText(totalMs) {
+    var minutes = Math.floor(totalMs / 60000);
+    if (minutes < 1) return '';
+    return minutes < 60 ? minutes + '분' : Math.floor(minutes / 60) + '시간 ' + (minutes % 60) + '분';
+  }
+
+  // ---------------------------------------------------------------- colour of the page
+  function rgbToHsv(r, g, b) {
+    var max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, h = 0;
+    if (d) h = max === r ? ((g - b) / d + 6) % 6 : (max === g ? (b - r) / d + 2 : (r - g) / d + 4);
+    return [h * 60, max ? d / max : 0, max / 255];
+  }
+
+  /** The most colourful of sixteen spots of the cover, or null when the picture may not be read. */
+  function vividColour(img) {
+    try {
+      var c = document.createElement('canvas');
+      c.width = c.height = 4;
+      var g = c.getContext('2d');
+      g.drawImage(img, 0, 0, 4, 4);
+      var px = g.getImageData(0, 0, 4, 4).data, best = null, bestSat = -1;
+      for (var i = 0; i < px.length; i += 4) {
+        var sat = rgbToHsv(px[i], px[i + 1], px[i + 2])[1];
+        if (sat > bestSat) { bestSat = sat; best = [px[i], px[i + 1], px[i + 2]]; }
+      }
+      return best;
+    } catch (_) { return null; }
+  }
+
+  function applyWash(rgb) {
+    var main = document.getElementById('main-col');
+    if (!main || !rgb || document.documentElement.dataset.e === '1') return;
+    var hsv = rgbToHsv(rgb[0], rgb[1], rgb[2]);
+    var css = 'rgb(' + rgb.join(',') + ')';
+    var grey = hsv[1] < 0.12;
+    main.style.setProperty('--wash-light', 'color-mix(in srgb, ' + css + ' 16%, #fff)');
+    main.style.setProperty('--wash-dark', 'color-mix(in srgb, ' + css + ' 24%, #000)');
+    main.style.setProperty('--tone-light', 'hsl(' + hsv[0] + ' ' + (grey ? 4 : 52) + '% 28%)');
+    main.style.setProperty('--tone-dark', 'hsl(' + hsv[0] + ' ' + (grey ? 4 : 46) + '% 76%)');
+    main.classList.add('is-washed');
+  }
+
+  function clearWash() {
+    openPage = null;
+    var main = document.getElementById('main-col');
+    if (main) main.classList.remove('is-washed');
+  }
+
+  // ---------------------------------------------------------------- page
+  /**
+   * spec: kind, title, sub, art, numbered, showSource, ctxLabel, ctxNav, onSub(), onMore(anchor, track, index),
+   *       addIcon, onAdd(anchor), moreMenu() -> Glass.menu entries
+   */
+  function Page(container, spec) {
+    this.spec = spec;
+    this.container = container;
+    this.tracks = [];
+    this.shown = [];
+    this.sort = 'none';
+    this.filter = '';
+    this.built = 0;
+    this.run = 0;
+    this.build();
+    openPage = this;
+  }
+
+  Page.prototype.build = function () {
+    var spec = this.spec, page = this;
+    this.container.innerHTML = '<div class="dt-page page-enter">'
+      + '<div class="dt-tools pg-surface">'
+      + '<button data-act="search" title="이 목록에서 찾기">' + icon('search') + '</button>'
+      + '<button data-act="sort" title="정렬">' + icon('sortLines') + '</button>'
+      + (spec.moreMenu ? '<button data-act="more" title="더 보기">' + icon('more') + '</button>' : '') + '</div>'
+      + '<div class="dt-hero"><div class="dt-art"></div><h1 class="dt-title"></h1>'
+      + '<button class="dt-sub"></button><div class="dt-meta"></div>'
+      + '<div class="dt-buttons"><button class="dt-round" data-act="shuffle" title="셔플">' + icon('shuffle') + '</button>'
+      + '<button class="dt-play" data-act="play">' + icon('play') + '<span>재생</span></button>'
+      + '<button class="dt-round" data-act="add" title="' + esc(spec.addTitle || '공용 플레이리스트에 추가') + '">' + icon(spec.addIcon || 'plus') + '</button></div></div>'
+      + '<input class="dt-search is-hidden" placeholder="이 목록에서 찾기" spellcheck="false">'
+      + '<div class="dt-list"></div></div>';
+    this.root = this.container.firstChild;
+    this.list = this.root.querySelector('.dt-list');
+    this.search = this.root.querySelector('.dt-search');
+    this.root.querySelectorAll('[data-act]').forEach(function (b) {
+      b.onclick = function () { page.act(b.dataset.act, b); };
+    });
+    this.root.querySelector('.dt-sub').onclick = function () { if (spec.onSub) spec.onSub(); };
+    this.search.oninput = function () { page.filter = page.search.value.trim().toLowerCase(); page.arrange(); };
+    this.setHeader(spec);
+    this.showSkeleton();
+  };
+
+  Page.prototype.alive = function () { return document.body.contains(this.root); };
+
+  Page.prototype.act = function (name, button) {
+    if (name === 'play') this.play(0, false);
+    else if (name === 'shuffle') this.play(-1, true);
+    else if (name === 'sort') this.openSort(button);
+    else if (name === 'search') this.toggleSearch();
+    else if (name === 'more') window.Glass.menu(button, this.spec.moreMenu());
+    else if (this.spec.onAdd) this.spec.onAdd(button);
+    else if (this.tracks.length) window.Unified.openAddSheet(this.tracks);
+  };
+
+  Page.prototype.setHeader = function (info) {
+    if (info.title) this.root.querySelector('.dt-title').textContent = info.title;
+    var sub = this.root.querySelector('.dt-sub');
+    if (info.sub) sub.textContent = info.sub;
+    sub.classList.toggle('is-hidden', !sub.textContent);
+    sub.classList.toggle('is-link', !!this.spec.onSub);
+    if (info.art) this.setArt(info.art);
+    else if (!this.art) this.root.querySelector('.dt-art').innerHTML = '<div class="m-art-ph">' + icon(this.spec.phIcon || 'music') + '</div>';
+    this.syncMeta();
+  };
+
+  Page.prototype.setArt = function (url) {
+    if (url === this.art) return;
+    this.art = url;
+    var page = this, box = this.root.querySelector('.dt-art');
+    var shown = new Image();
+    shown.decoding = 'async';
+    shown.onload = function () { if (page.art === url) { box.innerHTML = ''; box.appendChild(shown); } };
+    shown.src = url;
+    var probe = new Image();   // a second request with CORS: servers that refuse it still show their picture above
+    probe.crossOrigin = 'anonymous';
+    probe.onload = function () { if (page.art === url && openPage === page && page.alive()) applyWash(vividColour(probe)); };
+    probe.src = url;
+  };
+
+  Page.prototype.syncMeta = function () {
+    var total = this.tracks.reduce(function (sum, track) { return sum + Number(track.duration || 0); }, 0);
+    var parts = [this.spec.kind, this.tracks.length ? this.tracks.length + '곡' : '', lengthText(total)];
+    this.root.querySelector('.dt-meta').textContent = parts.filter(Boolean).join(' · ');
+  };
+
+  // ---------------------------------------------------------------- songs
+  Page.prototype.showSkeleton = function () {
+    var row = '<div class="dt-skel"><i></i><div><b></b><b></b></div></div>';
+    this.list.innerHTML = row + row + row + row + row + row;
+  };
+
+  /** Everything loaded so far; called again whenever another page of the list arrived. */
+  Page.prototype.setTracks = function (tracks, finished) {
+    if (!this.alive()) return;
+    var longer = this.built > 0 && this.natural() && tracks.length >= this.tracks.length;
+    this.tracks = tracks.slice();
+    this.syncMeta();
+    if (!tracks.length) {
+      if (finished) this.list.innerHTML = '<div class="dt-empty">표시할 곡이 없어요.</div>';
+      return;
+    }
+    if (longer) { this.shown = this.tracks; this.fill(++this.run); }
+    else this.arrange();
+  };
+
+  Page.prototype.natural = function () { return this.sort === 'none' && !this.filter; };
+
+  Page.prototype.arrange = function () {
+    if (!this.tracks.length) return;
+    this.shown = this.natural() ? this.tracks : this.arranged();
+    this.list.innerHTML = '';
+    this.built = 0;
+    if (!this.shown.length) { this.run++; this.list.innerHTML = '<div class="dt-empty">일치하는 곡이 없어요.</div>'; return; }
+    this.fill(++this.run);
+  };
+
+  Page.prototype.arranged = function () {
+    var want = this.filter, key = this.sort;
+    var out = this.tracks.filter(function (track) { return !want || (track.title + ' ' + track.artist).toLowerCase().indexOf(want) >= 0; });
+    if (key === 'duration') out.sort(function (a, b) { return (a.duration || 0) - (b.duration || 0); });
+    else if (key !== 'none') out.sort(function (a, b) { return String(a[key] || '').localeCompare(String(b[key] || '')); });
+    return out;
+  };
+
+  /** Adds the missing rows: a screenful now, the rest while the app is idle. */
+  Page.prototype.fill = function (run) {
+    if (run !== this.run || !this.alive()) return;
+    if (!this.built) this.list.innerHTML = '';
+    var end = Math.min(this.shown.length, this.built + (this.built ? STEP_ROWS : FIRST_ROWS));
+    var frag = document.createDocumentFragment();
+    for (; this.built < end; this.built++) frag.appendChild(this.row(this.built));
+    this.list.appendChild(frag);
+    if (end >= this.shown.length) return;
+    var page = this;
+    window.requestIdleCallback(function () { page.fill(run); }, { timeout: 400 });
+  };
+
+  Page.prototype.row = function (position) {
+    var page = this, spec = this.spec, track = this.shown[position];
+    return window.Pages.makeTrackRow(track, position, this.shown, spec.ctxLabel || spec.title, {
+      numbered: spec.numbered, noArt: spec.numbered, showSource: spec.showSource, ctxNav: spec.ctxNav,
+      onMore: spec.onMore ? function (anchor, t) { spec.onMore(anchor, t, page.tracks.indexOf(track)); } : null
+    });
+  };
+
+  Page.prototype.play = function (index, shuffle) {
+    var list = this.shown.length ? this.shown : this.tracks;
+    if (!list.length) return;
+    if (shuffle) { window.Bridge.prefs.shuffle = true; index = Math.floor(Math.random() * list.length); }
+    window.Player.playQueue(list, index, this.spec.ctxLabel || this.spec.title, this.spec.ctxNav);
+  };
+
+  // ---------------------------------------------------------------- sort and search
+  Page.prototype.openSort = function (button) {
+    var page = this;
+    window.Glass.menu(button, SORTS.map(function (s) {
+      return { icon: page.sort === s[0] ? 'check' : '', label: s[1], onClick: function () { page.sort = s[0]; page.arrange(); } };
+    }));
+  };
+
+  Page.prototype.toggleSearch = function () {
+    var open = this.search.classList.toggle('is-hidden') === false;
+    if (open) { this.search.focus(); return; }
+    this.search.value = '';
+    if (this.filter) { this.filter = ''; this.arrange(); }
+  };
+
+  window.Detail = {
+    open: function (container, spec) { return new Page(container, spec); },
+    clearWash: clearWash
+  };
+})();

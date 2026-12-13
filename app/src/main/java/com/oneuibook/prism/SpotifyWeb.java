@@ -222,16 +222,16 @@ final class SpotifyWeb {
     private static void refreshSdkCache(File f) {
                     Spotify.IO.execute(() -> {
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(SDK_URL).openConnection();
-                c.setInstanceFollowRedirects(false);
-                c.setConnectTimeout(10000);
-                c.setReadTimeout(15000);
-                if (c.getResponseCode() == 200) {
-                    long len = c.getContentLengthLong();
+                HttpURLConnection connection = (HttpURLConnection) new URL(SDK_URL).openConnection();
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(15000);
+                if (connection.getResponseCode() == 200) {
+                    long len = connection.getContentLengthLong();
                     if (len > 2L * 1024 * 1024) return;
                     File tmp = new File(f.getParentFile(), "spotify_sdk.js.tmp");
                     long total = 0L;
-                    try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
+                    try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
                         byte[] buf = new byte[16384];
                         int n;
                         while ((n = in.read(buf)) > 0) {
@@ -261,6 +261,18 @@ final class SpotifyWeb {
         ctx = new android.content.MutableContextWrapper(a);
         web = new SpotifyWebView(ctx);
         WebSettings s = web.getSettings();
+        applyWebSettings(s);
+        watchPages(sdkFile);
+        grantProtectedMedia();
+        web.addJavascriptInterface(new Bridge(), "Prism");
+        // 1px, invisible, but attached when a window exists so the SDK stays active
+        if (root != null) root.addView(web, 0, new FrameLayout.LayoutParams(1, 1));
+        web.setAlpha(0f);
+        registerNetworkCallback(a);
+        web.loadDataWithBaseURL("https://prism.local/", buildHtml(playerDeviceName(a)), "text/html", "utf-8", null);
+    }
+
+    private static void applyWebSettings(WebSettings s) {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setAllowFileAccessFromFileURLs(false);
@@ -270,6 +282,9 @@ final class SpotifyWeb {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
+    }
+
+    private static void watchPages(File sdkFile) {
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 if (req == null) return true;
@@ -283,6 +298,9 @@ final class SpotifyWeb {
                 return super.shouldInterceptRequest(view, req);
             }
         });
+    }
+
+    private static void grantProtectedMedia() {
         web.setWebChromeClient(new WebChromeClient() {
             // Spotify's Web Playback SDK runs Widevine EME DRM inside its https://sdk.scdn.co iframe
             @Override public void onPermissionRequest(PermissionRequest r) {
@@ -293,12 +311,6 @@ final class SpotifyWeb {
                 if (ok.isEmpty()) r.deny(); else r.grant(ok.toArray(new String[0]));
             }
         });
-        web.addJavascriptInterface(new Bridge(), "Prism");
-        // 1px, invisible, but attached when a window exists so the SDK stays active
-        if (root != null) root.addView(web, 0, new FrameLayout.LayoutParams(1, 1));
-        web.setAlpha(0f);
-        registerNetworkCallback(a);
-        web.loadDataWithBaseURL("https://prism.local/", buildHtml(playerDeviceName(a)), "text/html", "utf-8", null);
     }
 
     private static void registerNetworkCallback(android.content.Context a) {
@@ -597,106 +609,132 @@ final class SpotifyWeb {
             if (!verifyBridgeNonce(nonce)) return;
             Spotify.MAIN.post(() -> {
                 try {
-                    JSONObject o = new JSONObject(json);
-                    String sid = o.optString("id");
-                    boolean newSong = !sid.isEmpty() && !sid.equals(fadeFromId);
-                    lastStateId = sid;
-                    // the new song is running (a different track, or the same one restarted): bring the level back
-                    if (fadeInPending && !o.optBoolean("paused") && (newSong || o.optLong("position") < 2000))
-                        Spotify.MAIN.postDelayed(SpotifyWeb::fadeIn, 40);
-                    if (Player.local() || Player.ytm() || !ready()) return;
-                    if (Player.deviceId == null || deviceId.equals(Player.deviceId)) {
-                        Player.deviceId = deviceId;
-                        Player.hasDevice = true;
-                        boolean wasPlaying = Player.playing;
-                        boolean pausedNow = o.optBoolean("paused");
-                        long posNow = o.optLong("position");
-                        long durNow = o.optLong("duration", 0);
-                        int rm = o.optInt("repeat_mode", 0);
-                        String sdkRepeat = rm == 2 ? "track" : (rm == 1 ? "context" : "off");
-                        long nowMs = android.os.SystemClock.elapsedRealtime();
-
-                        // Single-track repeat safety net if Spotify SDK finishes/skips a track while repeat_mode drifted
-                        if ("track".equals(Player.wantedRepeat()) && rm != 2 && !UnifiedPlaylist.isActive()
-                                && nowMs - Player.lastUserSkipMs > 3000L && !prevSdkId.isEmpty() && prevSdkDur > 5000L) {
-                            boolean endedHere = pausedNow && posNow == 0L && !prevSdkPaused && prevSdkPos >= prevSdkDur - 3500L && sid.equals(prevSdkId);
-                            boolean autoSkipped = !sid.isEmpty() && !sid.equals(prevSdkId) && prevSdkPos >= prevSdkDur - 4000L
-                                    && prevSdkTrack != null && prevSdkTrack.uri != null;
-                            if (endedHere) {
-                                prevSdkPos = 0L;
-                                seekTo(0);
-                                togglePlay();
-                                Player.applyWantedRepeat();
-                                return;
-                            }
-                            if (autoSkipped) {
-                                Player.Track loopTr = prevSdkTrack;
-                                prevSdkPos = 0L;
-                                prevSdkPaused = true;
-                                Player.playUris(java.util.Collections.singletonList(loopTr.uri), 0, loopTr);
-                                return;
-                            }
-                        }
-                        prevSdkId = sid;
-                        prevSdkPaused = pausedNow;
-                        prevSdkPos = posNow;
-                        prevSdkDur = durNow;
-
-                        Player.playing = !pausedNow;
-                        Player.progress = posNow;
-                        Player.stamp = nowMs;
-                        Player.shuffle = o.optBoolean("shuffle", Player.shuffle);
-                        Player.onSpotifyRepeatObserved(sdkRepeat);
-                        String ctxUri = o.optString("context_uri", "");
-                        if (!ctxUri.isEmpty()) Player.contextUri = ctxUri;
-                        boolean trackChanged = false;
-                        if (!sid.isEmpty() && (Player.track == null || !sid.equals(Player.track.id))) {
-                            Player.Track t = new Player.Track();
-                            t.id = sid;
-                            t.uri = o.optString("uri", "spotify:track:" + sid);
-                            t.name = o.optString("name", "");
-                            t.duration = durNow;
-                            t.album = o.optString("album_name", "");
-                            String aUri = o.optString("album_uri", "");
-                            t.albumUri = aUri.isEmpty() ? null : aUri;
-                            JSONArray ars = o.optJSONArray("artists");
-                            StringBuilder sb = new StringBuilder();
-                            if (ars != null) {
-                                for (int i = 0; i < ars.length(); i++) {
-                                    JSONObject ar = ars.optJSONObject(i);
-                                    if (ar == null) continue;
-                                    if (sb.length() > 0) sb.append(", ");
-                                    sb.append(ar.optString("name"));
-                                    if (t.artistUri == null && !ar.optString("uri").isEmpty()) t.artistUri = ar.optString("uri");
-                                }
-                            }
-                            t.artist = sb.toString();
-                            JSONArray imgs = o.optJSONArray("images");
-                            if (imgs != null && imgs.length() > 0) {
-                                JSONObject imgWrap = new JSONObject().put("images", imgs);
-                                t.art = Spotify.image(imgWrap, 600);
-                                t.artSmall = Spotify.image(imgWrap, 120);
-                            }
-                            Player.track = t;
-                            Player.liked = false;
-                            trackChanged = true;
-                        } else if (Player.track != null && durNow > 0 && Player.track.duration <= 0) {
-                            Player.track.duration = durNow;
-                        }
-                        if (Player.track != null && sid.equals(Player.track.id)) prevSdkTrack = Player.track;
-                        if (trackChanged) {
-                            for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
-                            Spotify.MAIN.postDelayed(Player::checkLiked, 800);
-                        }
-                        Player.notifyAll0();
-                        UnifiedPlaylist.onSpotifyWebState(sid, pausedNow, posNow, durNow);
-                        if (ctx != null && (Player.playing || wasPlaying)) {
-                            LocalMusic.PlaybackService.claimControl(ctx.getApplicationContext());
-                        }
-                    }
+                    applyState(json);
                 } catch (Exception ignored) {}
                 // Do NOT call Player.refresh() on every SDK state event: SDK already pushes full track/position/pause state with 0 Web API calls!
             });
+        }
+
+        private void applyState(String json) throws org.json.JSONException {
+            JSONObject o = new JSONObject(json);
+            String sid = o.optString("id");
+            boolean newSong = !sid.isEmpty() && !sid.equals(fadeFromId);
+            lastStateId = sid;
+            // the new song is running (a different track, or the same one restarted): bring the level back
+            if (fadeInPending && !o.optBoolean("paused") && (newSong || o.optLong("position") < 2000))
+                Spotify.MAIN.postDelayed(SpotifyWeb::fadeIn, 40);
+            if (Player.local() || Player.ytm() || !ready()) return;
+            if (Player.deviceId == null || deviceId.equals(Player.deviceId)) {
+                applyThisDevice(o, sid);
+            }
+        }
+
+        private void applyThisDevice(JSONObject o, String sid) throws org.json.JSONException {
+            Player.deviceId = deviceId;
+            Player.hasDevice = true;
+            boolean wasPlaying = Player.playing;
+            boolean pausedNow = o.optBoolean("paused");
+            long posNow = o.optLong("position");
+            long durNow = o.optLong("duration", 0);
+            int rm = o.optInt("repeat_mode", 0);
+            String sdkRepeat = rm == 2 ? "track" : (rm == 1 ? "context" : "off");
+            long nowMs = android.os.SystemClock.elapsedRealtime();
+
+            // Single-track repeat safety net if Spotify SDK finishes/skips a track while repeat_mode drifted
+            if (restartRepeatedTrack(rm, nowMs, pausedNow, posNow, sid)) return;
+            prevSdkId = sid;
+            prevSdkPaused = pausedNow;
+            prevSdkPos = posNow;
+            prevSdkDur = durNow;
+
+            Player.playing = !pausedNow;
+            Player.progress = posNow;
+            Player.stamp = nowMs;
+            Player.shuffle = o.optBoolean("shuffle", Player.shuffle);
+            Player.onSpotifyRepeatObserved(sdkRepeat);
+            String ctxUri = o.optString("context_uri", "");
+            if (!ctxUri.isEmpty()) Player.contextUri = ctxUri;
+            boolean trackChanged = false;
+            if (!sid.isEmpty() && (Player.track == null || !sid.equals(Player.track.id))) {
+                trackChanged = showSdkTrack(sid, o, durNow, trackChanged);
+            } else if (Player.track != null && durNow > 0 && Player.track.duration <= 0) {
+                Player.track.duration = durNow;
+            }
+            if (Player.track != null && sid.equals(Player.track.id)) prevSdkTrack = Player.track;
+            announceState(trackChanged, sid, pausedNow, posNow, durNow, wasPlaying);
+        }
+
+        private void announceState(boolean trackChanged, String sid, boolean pausedNow, long posNow, long durNow, boolean wasPlaying) {
+            if (trackChanged) {
+                for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
+                Spotify.MAIN.postDelayed(Player::checkLiked, 800);
+            }
+            Player.notifyAll0();
+            UnifiedPlaylist.onSpotifyWebState(sid, pausedNow, posNow, durNow);
+            if (ctx != null && (Player.playing || wasPlaying)) {
+                LocalMusic.PlaybackService.claimControl(ctx.getApplicationContext());
+            }
+        }
+
+        private boolean restartRepeatedTrack(int rm, long nowMs, boolean pausedNow, long posNow, String sid) {
+            if ("track".equals(Player.wantedRepeat()) && rm != 2 && !UnifiedPlaylist.isActive()
+                    && nowMs - Player.lastUserSkipMs > 3000L && !prevSdkId.isEmpty() && prevSdkDur > 5000L) {
+                boolean endedHere = pausedNow && posNow == 0L && !prevSdkPaused && prevSdkPos >= prevSdkDur - 3500L && sid.equals(prevSdkId);
+                boolean autoSkipped = !sid.isEmpty() && !sid.equals(prevSdkId) && prevSdkPos >= prevSdkDur - 4000L
+                        && prevSdkTrack != null && prevSdkTrack.uri != null;
+                if (endedHere) {
+                    prevSdkPos = 0L;
+                    seekTo(0);
+                    togglePlay();
+                    Player.applyWantedRepeat();
+                    return true;
+                }
+                if (autoSkipped) {
+                    Player.Track loopTr = prevSdkTrack;
+                    prevSdkPos = 0L;
+                    prevSdkPaused = true;
+                    Player.playUris(java.util.Collections.singletonList(loopTr.uri), 0, loopTr);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean showSdkTrack(String sid, JSONObject o, long durNow, boolean trackChanged) throws org.json.JSONException {
+            Player.Track t = new Player.Track();
+            t.id = sid;
+            t.uri = o.optString("uri", "spotify:track:" + sid);
+            t.name = o.optString("name", "");
+            t.duration = durNow;
+            t.album = o.optString("album_name", "");
+            readArtistsAndCover(o, t);
+            Player.track = t;
+            Player.liked = false;
+            trackChanged = true;
+            return trackChanged;
+        }
+
+        private void readArtistsAndCover(JSONObject o, Player.Track track) throws org.json.JSONException {
+            String aUri = o.optString("album_uri", "");
+            track.albumUri = aUri.isEmpty() ? null : aUri;
+            JSONArray ars = o.optJSONArray("artists");
+            StringBuilder sb = new StringBuilder();
+            if (ars != null) {
+                for (int i = 0; i < ars.length(); i++) {
+                    JSONObject ar = ars.optJSONObject(i);
+                    if (ar == null) continue;
+                    if (sb.length() > 0) sb.append(", ");
+                    sb.append(ar.optString("name"));
+                    if (track.artistUri == null && !ar.optString("uri").isEmpty()) track.artistUri = ar.optString("uri");
+                }
+            }
+            track.artist = sb.toString();
+            JSONArray imgs = o.optJSONArray("images");
+            if (imgs != null && imgs.length() > 0) {
+                JSONObject imgWrap = new JSONObject().put("images", imgs);
+                track.art = Spotify.image(imgWrap, 600);
+                track.artSmall = Spotify.image(imgWrap, 120);
+            }
         }
     }
 }

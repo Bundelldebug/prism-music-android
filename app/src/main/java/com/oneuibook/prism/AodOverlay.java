@@ -45,12 +45,12 @@ final class AodOverlay extends FrameLayout {
     private final MainActivity main;
     private final Cluster cluster;
     private final LinearLayout stack;
-    private final TextView clockView, titleView, artistView, elapsedTv, remainTv, hintView;
-    private final Img.ArtView artView;
-    private final CardView cardBox;
-    private final MiniWaveView miniWave;
-    private final SeekTrack seekBar;
-    private final Icons.IconView favBtn, prevBtn, playBtn, nextBtn, devBtn;
+    private TextView clockView, titleView, artistView, elapsedTv, remainTv, hintView;
+    private Img.ArtView artView;
+    private CardView cardBox;
+    private MiniWaveView miniWave;
+    private SeekTrack seekBar;
+    private Icons.IconView favBtn, prevBtn, playBtn, nextBtn, devBtn;
 
     static final String PREF_AUTO_SCREEN_OFF = "aod_on_screen_off";
     static final long AOD_TICK_MS = 5000L;
@@ -134,6 +134,23 @@ final class AodOverlay extends FrameLayout {
         stack.setClipChildren(false);
         cluster.addView(stack, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        addClockAndCover(m);
+
+        // Card Row 1: centered Title + Artist with top-right mini waveform balanced by left spacer
+        addHeaderRow(m);
+
+        // Card Row 2: elapsed time — seek track — remaining time
+        addProgressRow(m);
+
+        // Card Row 3: 5 balanced action buttons (favorite, prev, play/pause, next, output device)
+        addControlRow(m);
+
+        hintView = Ui.text(m, m.getString(R.string.aod_hint), 11f, Ui.regular, 0x55FFFFFF);
+        hintView.setGravity(Gravity.CENTER);
+        cluster.addView(hintView);
+    }
+
+    private void addClockAndCover(MainActivity m) {
         clockView = Ui.text(m, "12:00", 15.5f, Ui.semibold, 0xEBFFFFFF);
         clockView.setLetterSpacing(0.01f);
         clockView.setGravity(Gravity.CENTER);
@@ -148,8 +165,9 @@ final class AodOverlay extends FrameLayout {
         cardBox.setOrientation(LinearLayout.VERTICAL);
         cardBox.setClipChildren(false);
         stack.addView(cardBox);
+    }
 
-        // Card Row 1: centered Title + Artist with top-right mini waveform balanced by left spacer
+    private void addHeaderRow(MainActivity m) {
         FrameLayout headerRow = new FrameLayout(m);
         LinearLayout titleCol = new LinearLayout(m);
         titleCol.setOrientation(LinearLayout.VERTICAL);
@@ -176,8 +194,9 @@ final class AodOverlay extends FrameLayout {
         wvLp.topMargin = Ui.dp(2);
         headerRow.addView(miniWave, wvLp);
         cardBox.addView(headerRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
 
-        // Card Row 2: elapsed time — seek track — remaining time
+    private void addProgressRow(MainActivity m) {
         LinearLayout progRow = new LinearLayout(m);
         progRow.setOrientation(LinearLayout.HORIZONTAL);
         progRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -195,8 +214,9 @@ final class AodOverlay extends FrameLayout {
         LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         prLp.topMargin = Ui.dp(8);
         cardBox.addView(progRow, prLp);
+    }
 
-        // Card Row 3: 5 balanced action buttons (favorite, prev, play/pause, next, output device)
+    private void addControlRow(MainActivity m) {
         LinearLayout ctrlRow = new LinearLayout(m);
         ctrlRow.setOrientation(LinearLayout.HORIZONTAL);
         ctrlRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -212,10 +232,6 @@ final class AodOverlay extends FrameLayout {
         LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         crLp.topMargin = Ui.dp(6);
         cardBox.addView(ctrlRow, crLp);
-
-        hintView = Ui.text(m, m.getString(R.string.aod_hint), 11f, Ui.regular, 0x55FFFFFF);
-        hintView.setGravity(Gravity.CENTER);
-        cluster.addView(hintView);
     }
 
     private boolean dimMode() {

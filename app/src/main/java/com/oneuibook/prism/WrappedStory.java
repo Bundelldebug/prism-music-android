@@ -60,7 +60,6 @@ final class WrappedStory extends View {
     private int idx;
     private long slideStart, pausedAt;
     private boolean paused;
-    private float openK;
     private boolean closing;
     private final Map<String, Bitmap> art = new HashMap<>();
     private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -175,7 +174,7 @@ final class WrappedStory extends View {
         postInvalidateOnAnimation();
     }
 
-    private void drawChrome(Canvas c, long el) {
+    private void drawChrome(Canvas c, long elapsed) {
         float W = getWidth();
         float top = Ui.statusInset + Ui.dpf(10);
         int n = slides.size();
@@ -188,7 +187,7 @@ final class WrappedStory extends View {
             r.set(x, top, x + segW, top + Ui.dpf(3));
             p.setColor(0x4DFFFFFF);
             c.drawRoundRect(r, Ui.dpf(2), Ui.dpf(2), p);
-            float f = i < idx ? 1f : i > idx ? 0f : (slides.get(idx) == POSTER ? 1f : Ui.clamp(el / (float) SLIDE_MS, 0f, 1f));
+            float f = i < idx ? 1f : i > idx ? 0f : (slides.get(idx) == POSTER ? 1f : Ui.clamp(elapsed / (float) SLIDE_MS, 0f, 1f));
             if (f > 0) {
                 r.right = r.left + segW * f;
                 p.setColor(0xFFFFFFFF);
@@ -273,256 +272,278 @@ final class WrappedStory extends View {
         }
     }
 
-    private void drawSlide(Canvas c, int kind, float W, float H, long el, long now, boolean live) {
+    private void drawSlide(Canvas c, int kind, float W, float H, long elapsed, long now, boolean live) {
         Context ctx = getContext();
         drawBackground(c, kind, W, H, now);
         float side = Ui.dpf(28), cw = W - side * 2;
         float y = Ui.statusInset + Ui.dpf(72);
-        Recap.Summary s = w.sum;
+        Recap.Summary summary = w.sum;
         switch (kind) {
-            case INTRO: {
-                float a = in(el, 0);
-                float big = Math.min(W, H) * 0.42f;
-                // spinning prism of rings
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(Ui.dpf(3));
-                for (int i = 0; i < 5; i++) {
-                    float rot = (now % 12000) / 12000f * 360f * (i % 2 == 0 ? 1 : -1) + i * 24;
-                    c.save();
-                    c.rotate(rot, W / 2f, H * 0.38f);
-                    p.setColor(Ui.alpha(0xFFFFFFFF, (0.16f + i * 0.08f) * a));
-                    float rr = big * (0.4f + i * 0.13f) * (0.7f + 0.3f * a);
-                    r.set(W / 2f - rr, H * 0.38f - rr * 0.82f, W / 2f + rr, H * 0.38f + rr * 0.82f);
-                    c.drawOval(r, p);
-                    c.restore();
-                }
-                p.setStyle(Paint.Style.FILL);
-                float ty = H * 0.62f;
-                ty += text(c, ctx.getString(R.string.wr_intro_title, w.year), side, ty, 38, Ui.heavy, 0xFFFFFFFF, cw, in(el, 1), true) + Ui.dpf(12);
-                text(c, s.totalPlays > 0 ? ctx.getString(R.string.wr_intro_sub) : ctx.getString(R.string.wr_empty), side, ty, 17, Ui.medium, 0xDDFFFFFF, cw, in(el, 2), true);
-                break;
-            }
-            case MINUTES: {
-                y = H * 0.24f;
-                y += text(c, ctx.getString(R.string.wr_minutes_head), side, y, 22, Ui.bold, 0xFFFFFFFF, cw, in(el, 0), false) + Ui.dpf(18);
-                float k = ease((el - 400) / 1800f);
-                String num = String.format(Locale.getDefault(), "%,d", Math.round(w.minutes * k));
-                y += text(c, num, side, y, 76, Ui.heavy, 0xFFFFFFFF, cw, in(el, 1), false);
-                y += text(c, ctx.getString(R.string.wr_minutes_unit), side, y, 26, Ui.bold, 0xCCFFFFFF, cw, in(el, 1), false) + Ui.dpf(26);
-                int perDay = (int) Math.round(w.minutes / (double) Math.max(1, daysSoFar()));
-                String days = String.format(Locale.getDefault(), "%.1f", w.minutes / 1440.0);
-                text(c, ctx.getString(R.string.wr_minutes_sub, perDay, days), side, y, 17, Ui.medium, 0xE6FFFFFF, cw, in(el, 3), false);
-                break;
-            }
-            case TOP_SONG: {
-                Recap.Entry t = s.topTracks.get(0);
-                y += text(c, ctx.getString(R.string.wr_top_song_head), side, y, 20, Ui.bold, 0xFFFFFFFF, cw, in(el, 0), false) + Ui.dpf(18);
-                float size = Math.min(cw * 0.78f, H * 0.32f);
-                float a = in(el, 1);
-                c.save();
-                float sc = 0.9f + 0.1f * a;
-                c.scale(sc, sc, W / 2f, y + size / 2f);
-                cover(c, t.art, (W - size) / 2f, y, size, a, Ui.dpf(18));
-                c.restore();
-                y += size + Ui.dpf(20);
-                y += text(c, t.name, side, y, 28, Ui.heavy, 0xFFFFFFFF, cw, in(el, 2), true);
-                y += text(c, t.artist + " · " + ctx.getString(R.string.wr_plays_fmt, t.plays), side, y + Ui.dpf(4), 16, Ui.medium, 0xCCFFFFFF, cw, in(el, 2), true) + Ui.dpf(22);
-                for (int i = 1; i < Math.min(5, s.topTracks.size()); i++) {
-                    Recap.Entry e = s.topTracks.get(i);
-                    float ra = in(el, 2 + i);
-                    cover(c, e.art, side, y, Ui.dpf(40), ra, Ui.dpf(8));
-                    text(c, (i + 1) + "  " + e.name, side + Ui.dpf(52), y + Ui.dpf(1), 15.5f, Ui.semibold, 0xFFFFFFFF, cw - Ui.dpf(52), ra, false);
-                    text(c, e.artist, side + Ui.dpf(52), y + Ui.dpf(21), 12.5f, Ui.regular, 0xB3FFFFFF, cw - Ui.dpf(52), ra, false);
-                    y += Ui.dpf(50);
-                }
-                break;
-            }
-            case TOP_ARTIST: {
-                Recap.Entry t = s.topArtists.get(0);
-                y = H * 0.18f;
-                y += text(c, ctx.getString(R.string.wr_top_artist_head), side, y, 20, Ui.bold, 0xFFFFFFFF, cw, in(el, 0), false) + Ui.dpf(20);
-                float size = Math.min(cw * 0.6f, H * 0.26f);
-                float a = in(el, 1);
-                cover(c, t.art, (W - size) / 2f, y, size, a, size / 2f);
-                y += size + Ui.dpf(18);
-                y += text(c, t.name, side, y, 34, Ui.heavy, 0xFFFFFFFF, cw, in(el, 2), true);
-                y += text(c, ctx.getString(R.string.wr_plays_fmt, t.plays) + " · " + ctx.getString(R.string.wr_minutes_short, t.listenedMs / 60000), side, y + Ui.dpf(4), 16, Ui.medium, 0xCCFFFFFF, cw, in(el, 2), true) + Ui.dpf(26);
-                for (int i = 1; i < Math.min(5, s.topArtists.size()); i++) {
-                    Recap.Entry e = s.topArtists.get(i);
-                    text(c, (i + 1) + "   " + e.name, side, y, 18, Ui.semibold, 0xF2FFFFFF, cw, in(el, 2 + i), false);
-                    y += Ui.dpf(34);
-                }
-                break;
-            }
-            case TOP_ALBUM: {
-                Recap.Entry t = s.topAlbums.get(0);
-                y = H * 0.2f;
-                y += text(c, ctx.getString(R.string.wr_top_album_head), side, y, 20, Ui.bold, 0xFFFFFFFF, cw, in(el, 0), false) + Ui.dpf(22);
-                float size = Math.min(cw * 0.8f, H * 0.36f);
-                float a = in(el, 1);
-                // a record peeking out of the sleeve
-                float slide = Ui.dpf(46) * ease((el - 700) / 700f);
-                p.setStyle(Paint.Style.FILL);
-                p.setColor(0xFF111111);
-                c.drawCircle(W / 2f + slide, y + size / 2f, size * 0.47f * a, p);
-                p.setColor(0xFF333333);
-                c.drawCircle(W / 2f + slide, y + size / 2f, size * 0.14f * a, p);
-                cover(c, t.art, (W - size) / 2f - slide * 0.4f, y, size, a, Ui.dpf(10));
-                y += size + Ui.dpf(22);
-                y += text(c, t.name, side, y, 28, Ui.heavy, 0xFFFFFFFF, cw, in(el, 2), true);
-                text(c, t.artist + " · " + ctx.getString(R.string.wr_plays_fmt, t.plays), side, y + Ui.dpf(4), 16, Ui.medium, 0xCCFFFFFF, cw, in(el, 3), true);
-                break;
-            }
-            case CLOCK: {
-                y += text(c, ctx.getString(R.string.wr_clock_head), side, y, 20, Ui.bold, 0xFFFFFFFF, cw, in(el, 0), false) + Ui.dpf(10);
-                y += text(c, persona(ctx), side, y, 32, Ui.heavy, 0xFFFFFFFF, cw, in(el, 1), false) + Ui.dpf(16);
-                // radial 24-hour clock
-                float rad = Math.min(cw, H * 0.34f) / 2f;
-                float cx = W / 2f, cy = y + rad + Ui.dpf(16);
-                int mx = 1;
-                for (int v : w.hours) mx = Math.max(mx, v);
-                float grow = ease((el - 500) / 1200f);
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeCap(Paint.Cap.ROUND);
-                p.setStrokeWidth(Ui.dpf(1));
-                p.setColor(0x33FFFFFF);
-                c.drawCircle(cx, cy, rad * 0.36f, p);
-                c.drawCircle(cx, cy, rad, p);
-                p.setStrokeWidth(Math.max(Ui.dpf(4), rad * 0.07f));
-                for (int h = 0; h < 24; h++) {
-                    double ang = Math.toRadians(h * 15 - 90);
-                    float len = rad * 0.36f + (rad * 0.64f) * (w.hours[h] / (float) mx) * grow;
-                    p.setColor(h == w.peakHour ? 0xFFFFFFFF : 0x99FFFFFF);
-                    c.drawLine(cx + (float) Math.cos(ang) * rad * 0.36f, cy + (float) Math.sin(ang) * rad * 0.36f,
-                            cx + (float) Math.cos(ang) * len, cy + (float) Math.sin(ang) * len, p);
-                }
-                p.setStyle(Paint.Style.FILL);
-                tp.setTypeface(Ui.semibold);
-                tp.setTextSize(Ui.sp(11));
-                tp.setColor(0xB3FFFFFF);
-                tp.setTextAlign(Paint.Align.CENTER);
-                for (int h = 0; h < 24; h += 6) {
-                    double ang = Math.toRadians(h * 15 - 90);
-                    c.drawText(String.valueOf(h), cx + (float) Math.cos(ang) * (rad + Ui.dpf(14)), cy + (float) Math.sin(ang) * (rad + Ui.dpf(14)) + Ui.dpf(4), tp);
-                }
-                tp.setTextAlign(Paint.Align.LEFT);
-                y = cy + rad + Ui.dpf(34);
-                if (w.peakHour >= 0) y += text(c, ctx.getString(R.string.wr_peak_hour, w.peakHour), side, y, 17, Ui.semibold, 0xFFFFFFFF, cw, in(el, 3), false) + Ui.dpf(6);
-                if (w.peakWeekday >= 0) text(c, ctx.getString(R.string.wr_peak_weekday, weekdayName(w.peakWeekday)), side, y, 16, Ui.medium, 0xCCFFFFFF, cw, in(el, 4), false);
-                break;
-            }
-            case MONTHS: {
-                y += text(c, ctx.getString(R.string.wr_month_head), side, y, 20, Ui.bold, 0xFFFFFFFF, cw, in(el, 0), false) + Ui.dpf(10);
-                String peak = s.peakMonth > 0 ? monthName(s.peakMonth) : "";
-                y += text(c, ctx.getString(R.string.wr_peak_month, peak), side, y, 30, Ui.heavy, 0xFFFFFFFF, cw, in(el, 1), false) + Ui.dpf(30);
-                int mx = 1;
-                for (int v : s.monthlyPlays) mx = Math.max(mx, v);
-                float chartH = Math.min(H * 0.34f, Ui.dpf(260));
-                float bw = cw / 12f;
-                float base = y + chartH;
-                p.setStyle(Paint.Style.FILL);
-                for (int i = 0; i < 12; i++) {
-                    float g = ease((el - 450 - i * 70) / 650f);
-                    float bh = Math.max(Ui.dpf(4), chartH * s.monthlyPlays[i] / (float) mx) * g;
-                    r.set(side + i * bw + bw * 0.16f, base - bh, side + (i + 1) * bw - bw * 0.16f, base);
-                    p.setColor(i + 1 == s.peakMonth ? 0xFFFFFFFF : 0x80FFFFFF);
-                    c.drawRoundRect(r, Ui.dpf(5), Ui.dpf(5), p);
-                }
-                tp.setTypeface(Ui.medium);
-                tp.setTextSize(Ui.sp(11));
-                tp.setColor(0xB3FFFFFF);
-                tp.setTextAlign(Paint.Align.CENTER);
-                for (int i = 0; i < 12; i++) c.drawText(String.valueOf(i + 1), side + (i + 0.5f) * bw, base + Ui.dpf(18), tp);
-                tp.setTextAlign(Paint.Align.LEFT);
-                break;
-            }
-            case DISCOVER: {
-                y += text(c, ctx.getString(R.string.wr_discover_head), side, y, 20, Ui.bold, 0xFFFFFFFF, cw, in(el, 0), false) + Ui.dpf(22);
-                String[][] rows = {
-                        {count(s.uniqueTracks, el, 1), ctx.getString(R.string.wr_stat_songs)},
-                        {count(s.uniqueArtists, el, 2), ctx.getString(R.string.wr_stat_artists)},
-                        {w.hasLog ? count(w.newArtists, el, 3) : null, ctx.getString(R.string.wr_stat_new)},
-                        {w.hasLog ? ctx.getString(R.string.wr_days_fmt, w.activeDays) : null, ctx.getString(R.string.wr_stat_days)},
-                        {w.hasLog ? ctx.getString(R.string.wr_days_fmt, w.longestStreak) : null, ctx.getString(R.string.wr_stat_streak)},
-                };
-                int i = 0;
-                for (String[] row : rows) {
-                    if (row[0] == null) continue;
-                    float a = in(el, 1 + i++);
-                    float h = text(c, row[0], side, y, 40, Ui.heavy, 0xFFFFFFFF, cw, a, false);
-                    text(c, row[1], side, y + h - Ui.dpf(4), 15, Ui.medium, 0xCCFFFFFF, cw, a, false);
-                    y += h + Ui.dpf(30);
-                }
-                if (w.topDay != null) text(c, ctx.getString(R.string.wr_top_day, w.topDay, w.topDayPlays), side, y, 15, Ui.medium, 0xE6FFFFFF, cw, in(el, 7), false);
-                break;
-            }
-            case SOURCES: {
-                y += text(c, ctx.getString(R.string.wr_sources_head), side, y, 20, Ui.bold, 0xFFFFFFFF, cw, in(el, 0), false) + Ui.dpf(30);
-                int total = 0;
-                for (int v : w.sources.values()) total += v;
-                int i = 0;
-                for (Map.Entry<String, Integer> e : w.sources.entrySet()) {
-                    float a = in(el, 1 + i);
-                    float frac = e.getValue() / (float) Math.max(1, total);
-                    String name = "ytm".equals(e.getKey()) ? "YouTube Music" : "spotify".equals(e.getKey()) ? "Spotify"
-                            : "tidal".equals(e.getKey()) ? "TIDAL" : ctx.getString(R.string.src_local);
-                    text(c, name, side, y, 18, Ui.bold, 0xFFFFFFFF, cw, a, false);
-                    String pct = Math.round(frac * 100) + "%";
-                    tp.setTextAlign(Paint.Align.RIGHT);
-                    tp.setTypeface(Ui.heavy);
-                    tp.setTextSize(Ui.sp(18));
-                    tp.setColor(Ui.alpha(0xFFFFFFFF, a));
-                    c.drawText(pct, W - side, y + Ui.sp(18), tp);
-                    tp.setTextAlign(Paint.Align.LEFT);
-                    y += Ui.dpf(30);
-                    r.set(side, y, W - side, y + Ui.dpf(12));
-                    p.setStyle(Paint.Style.FILL);
-                    p.setColor(0x33FFFFFF);
-                    c.drawRoundRect(r, Ui.dpf(6), Ui.dpf(6), p);
-                    r.right = side + (W - side * 2) * frac * ease((el - 500 - i * 150) / 800f);
-                    p.setColor(0xFFFFFFFF);
-                    c.drawRoundRect(r, Ui.dpf(6), Ui.dpf(6), p);
-                    y += Ui.dpf(40);
-                    i++;
-                }
-                break;
-            }
-            case POSTER: {
-                y = Ui.statusInset + Ui.dpf(64);
-                y += text(c, ctx.getString(R.string.wr_poster_head, w.year), side, y, 30, Ui.heavy, 0xFFFFFFFF, cw, in(el, 0), false) + Ui.dpf(16);
-                float size = Math.min(cw * 0.5f, H * 0.2f);
-                if (!s.topTracks.isEmpty()) cover(c, s.topTracks.get(0).art, side, y, size, in(el, 1), Ui.dpf(14));
-                float mx = side + size + Ui.dpf(18);
-                float mh = text(c, String.format(Locale.getDefault(), "%,d", w.minutes), mx, y + size * 0.18f, 36, Ui.heavy, 0xFFFFFFFF, W - mx - side, in(el, 1), false);
-                text(c, ctx.getString(R.string.wr_minutes_unit_long), mx, y + size * 0.18f + mh, 14, Ui.medium, 0xCCFFFFFF, W - mx - side, in(el, 1), false);
-                y += size + Ui.dpf(24);
-                float colW = (cw - Ui.dpf(16)) / 2f;
-                text(c, ctx.getString(R.string.wr_top_artists), side, y, 14, Ui.bold, 0xB3FFFFFF, colW, in(el, 2), false);
-                text(c, ctx.getString(R.string.wr_top_songs), side + colW + Ui.dpf(16), y, 14, Ui.bold, 0xB3FFFFFF, colW, in(el, 2), false);
-                y += Ui.dpf(24);
-                for (int i = 0; i < 5; i++) {
-                    float a = in(el, 3 + i);
-                    if (i < s.topArtists.size()) text(c, (i + 1) + " " + s.topArtists.get(i).name, side, y, 15.5f, Ui.semibold, 0xFFFFFFFF, colW, a, false);
-                    if (i < s.topTracks.size()) text(c, (i + 1) + " " + s.topTracks.get(i).name, side + colW + Ui.dpf(16), y, 15.5f, Ui.semibold, 0xFFFFFFFF, colW, a, false);
-                    y += Ui.dpf(28);
-                }
-                y += Ui.dpf(14);
-                if (w.hasLog && w.peakHour >= 0) y += text(c, persona(ctx), side, y, 16, Ui.bold, 0xFFFFFFFF, cw, in(el, 8), false) + Ui.dpf(4);
-                text(c, ctx.getString(R.string.wr_poster_foot, s.uniqueTracks, s.uniqueArtists), side, y, 13.5f, Ui.medium, 0xB3FFFFFF, cw, in(el, 8), false);
-                if (live) {
-                    float bw = Ui.dpf(150), bh = Ui.dpf(48);
-                    shareBtn.set((W - bw) / 2f, H - Ui.navInset - Ui.dpf(28) - bh, (W + bw) / 2f, H - Ui.navInset - Ui.dpf(28));
-                    p.setStyle(Paint.Style.FILL);
-                    p.setColor(Ui.alpha(0xFFFFFFFF, in(el, 9)));
-                    c.drawRoundRect(shareBtn, bh / 2f, bh / 2f, p);
-                    Icons.draw(c, Icons.SHARE, shareBtn.left + Ui.dpf(30), shareBtn.centerY(), Ui.dpf(20), 0xFF111111);
-                    tp.setTypeface(Ui.bold);
-                    tp.setTextSize(Ui.sp(16));
-                    tp.setColor(0xFF111111);
-                    c.drawText(ctx.getString(R.string.share), shareBtn.left + Ui.dpf(50), shareBtn.centerY() + Ui.sp(6), tp);
-                }
-                break;
-            }
+            case INTRO: drawIntro(elapsed, W, H, now, c, ctx, side, cw, summary); break;
+            case MINUTES: drawMinutes(y, H, c, ctx, side, cw, elapsed); break;
+            case TOP_SONG: drawTopSong(summary, y, c, ctx, side, cw, elapsed, H, W); break;
+            case TOP_ARTIST: drawTopArtist(summary, y, H, c, ctx, side, cw, elapsed, W); break;
+            case TOP_ALBUM: drawTopAlbum(summary, y, H, c, ctx, side, cw, elapsed, W); break;
+            case CLOCK: drawClock(y, c, ctx, side, cw, elapsed, H, W); break;
+            case MONTHS: drawMonths(y, c, ctx, side, cw, elapsed, summary, H); break;
+            case DISCOVER: drawDiscover(y, c, ctx, side, cw, elapsed, summary); break;
+            case SOURCES: drawSources(y, c, ctx, side, cw, elapsed, W); break;
+            case POSTER: drawPoster(y, c, ctx, side, cw, elapsed, H, summary, W, live); break;
+        }
+    }
+
+    private void drawIntro(long elapsed, float W, float H, long now, Canvas c, Context ctx, float side, float cw, Recap.Summary summary) {
+        float a = in(elapsed, 0);
+        float big = Math.min(W, H) * 0.42f;
+        // spinning prism of rings
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Ui.dpf(3));
+        for (int i = 0; i < 5; i++) {
+            float rot = (now % 12000) / 12000f * 360f * (i % 2 == 0 ? 1 : -1) + i * 24;
+            c.save();
+            c.rotate(rot, W / 2f, H * 0.38f);
+            p.setColor(Ui.alpha(0xFFFFFFFF, (0.16f + i * 0.08f) * a));
+            float rr = big * (0.4f + i * 0.13f) * (0.7f + 0.3f * a);
+            r.set(W / 2f - rr, H * 0.38f - rr * 0.82f, W / 2f + rr, H * 0.38f + rr * 0.82f);
+            c.drawOval(r, p);
+            c.restore();
+        }
+        p.setStyle(Paint.Style.FILL);
+        float ty = H * 0.62f;
+        ty += text(c, ctx.getString(R.string.wr_intro_title, w.year), side, ty, 38, Ui.heavy, 0xFFFFFFFF, cw, in(elapsed, 1), true) + Ui.dpf(12);
+        text(c, summary.totalPlays > 0 ? ctx.getString(R.string.wr_intro_sub) : ctx.getString(R.string.wr_empty), side, ty, 17, Ui.medium, 0xDDFFFFFF, cw, in(elapsed, 2), true);
+    }
+
+    private float drawMinutes(float y, float H, Canvas c, Context ctx, float side, float cw, long elapsed) {
+        y = H * 0.24f;
+        y += text(c, ctx.getString(R.string.wr_minutes_head), side, y, 22, Ui.bold, 0xFFFFFFFF, cw, in(elapsed, 0), false) + Ui.dpf(18);
+        float k = ease((elapsed - 400) / 1800f);
+        String num = String.format(Locale.getDefault(), "%,d", Math.round(w.minutes * k));
+        y += text(c, num, side, y, 76, Ui.heavy, 0xFFFFFFFF, cw, in(elapsed, 1), false);
+        y += text(c, ctx.getString(R.string.wr_minutes_unit), side, y, 26, Ui.bold, 0xCCFFFFFF, cw, in(elapsed, 1), false) + Ui.dpf(26);
+        int perDay = (int) Math.round(w.minutes / (double) Math.max(1, daysSoFar()));
+        String days = String.format(Locale.getDefault(), "%.1f", w.minutes / 1440.0);
+        text(c, ctx.getString(R.string.wr_minutes_sub, perDay, days), side, y, 17, Ui.medium, 0xE6FFFFFF, cw, in(elapsed, 3), false);
+        return y;
+    }
+
+    private float drawTopSong(Recap.Summary summary, float y, Canvas c, Context ctx, float side, float cw, long elapsed, float H, float W) {
+        Recap.Entry t = summary.topTracks.get(0);
+        y += text(c, ctx.getString(R.string.wr_top_song_head), side, y, 20, Ui.bold, 0xFFFFFFFF, cw, in(elapsed, 0), false) + Ui.dpf(18);
+        float size = Math.min(cw * 0.78f, H * 0.32f);
+        float a = in(elapsed, 1);
+        c.save();
+        float sc = 0.9f + 0.1f * a;
+        c.scale(sc, sc, W / 2f, y + size / 2f);
+        cover(c, t.art, (W - size) / 2f, y, size, a, Ui.dpf(18));
+        c.restore();
+        y += size + Ui.dpf(20);
+        y += text(c, t.name, side, y, 28, Ui.heavy, 0xFFFFFFFF, cw, in(elapsed, 2), true);
+        y += text(c, t.artist + " · " + ctx.getString(R.string.wr_plays_fmt, t.plays), side, y + Ui.dpf(4), 16, Ui.medium, 0xCCFFFFFF, cw, in(elapsed, 2), true) + Ui.dpf(22);
+        for (int i = 1; i < Math.min(5, summary.topTracks.size()); i++) {
+            Recap.Entry e = summary.topTracks.get(i);
+            float ra = in(elapsed, 2 + i);
+            cover(c, e.art, side, y, Ui.dpf(40), ra, Ui.dpf(8));
+            text(c, (i + 1) + "  " + e.name, side + Ui.dpf(52), y + Ui.dpf(1), 15.5f, Ui.semibold, 0xFFFFFFFF, cw - Ui.dpf(52), ra, false);
+            text(c, e.artist, side + Ui.dpf(52), y + Ui.dpf(21), 12.5f, Ui.regular, 0xB3FFFFFF, cw - Ui.dpf(52), ra, false);
+            y += Ui.dpf(50);
+        }
+        return y;
+    }
+
+    private float drawTopArtist(Recap.Summary summary, float y, float H, Canvas c, Context ctx, float side, float cw, long elapsed, float W) {
+        Recap.Entry t = summary.topArtists.get(0);
+        y = H * 0.18f;
+        y += text(c, ctx.getString(R.string.wr_top_artist_head), side, y, 20, Ui.bold, 0xFFFFFFFF, cw, in(elapsed, 0), false) + Ui.dpf(20);
+        float size = Math.min(cw * 0.6f, H * 0.26f);
+        float a = in(elapsed, 1);
+        cover(c, t.art, (W - size) / 2f, y, size, a, size / 2f);
+        y += size + Ui.dpf(18);
+        y += text(c, t.name, side, y, 34, Ui.heavy, 0xFFFFFFFF, cw, in(elapsed, 2), true);
+        y += text(c, ctx.getString(R.string.wr_plays_fmt, t.plays) + " · " + ctx.getString(R.string.wr_minutes_short, t.listenedMs / 60000), side, y + Ui.dpf(4), 16, Ui.medium, 0xCCFFFFFF, cw, in(elapsed, 2), true) + Ui.dpf(26);
+        for (int i = 1; i < Math.min(5, summary.topArtists.size()); i++) {
+            Recap.Entry e = summary.topArtists.get(i);
+            text(c, (i + 1) + "   " + e.name, side, y, 18, Ui.semibold, 0xF2FFFFFF, cw, in(elapsed, 2 + i), false);
+            y += Ui.dpf(34);
+        }
+        return y;
+    }
+
+    private float drawTopAlbum(Recap.Summary summary, float y, float H, Canvas c, Context ctx, float side, float cw, long elapsed, float W) {
+        Recap.Entry t = summary.topAlbums.get(0);
+        y = H * 0.2f;
+        y += text(c, ctx.getString(R.string.wr_top_album_head), side, y, 20, Ui.bold, 0xFFFFFFFF, cw, in(elapsed, 0), false) + Ui.dpf(22);
+        float size = Math.min(cw * 0.8f, H * 0.36f);
+        float a = in(elapsed, 1);
+        // a record peeking out of the sleeve
+        float slide = Ui.dpf(46) * ease((elapsed - 700) / 700f);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF111111);
+        c.drawCircle(W / 2f + slide, y + size / 2f, size * 0.47f * a, p);
+        p.setColor(0xFF333333);
+        c.drawCircle(W / 2f + slide, y + size / 2f, size * 0.14f * a, p);
+        cover(c, t.art, (W - size) / 2f - slide * 0.4f, y, size, a, Ui.dpf(10));
+        y += size + Ui.dpf(22);
+        y += text(c, t.name, side, y, 28, Ui.heavy, 0xFFFFFFFF, cw, in(elapsed, 2), true);
+        text(c, t.artist + " · " + ctx.getString(R.string.wr_plays_fmt, t.plays), side, y + Ui.dpf(4), 16, Ui.medium, 0xCCFFFFFF, cw, in(elapsed, 3), true);
+        return y;
+    }
+
+    private float drawClock(float y, Canvas c, Context ctx, float side, float cw, long elapsed, float H, float W) {
+        y += text(c, ctx.getString(R.string.wr_clock_head), side, y, 20, Ui.bold, 0xFFFFFFFF, cw, in(elapsed, 0), false) + Ui.dpf(10);
+        y += text(c, persona(ctx), side, y, 32, Ui.heavy, 0xFFFFFFFF, cw, in(elapsed, 1), false) + Ui.dpf(16);
+        // radial 24-hour clock
+        float rad = Math.min(cw, H * 0.34f) / 2f;
+        float cx = W / 2f, cy = y + rad + Ui.dpf(16);
+        int mx = 1;
+        for (int v : w.hours) mx = Math.max(mx, v);
+        float grow = ease((elapsed - 500) / 1200f);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(Ui.dpf(1));
+        p.setColor(0x33FFFFFF);
+        c.drawCircle(cx, cy, rad * 0.36f, p);
+        c.drawCircle(cx, cy, rad, p);
+        p.setStrokeWidth(Math.max(Ui.dpf(4), rad * 0.07f));
+        drawClockHours(rad, mx, grow, c, cx, cy);
+        tp.setTextAlign(Paint.Align.LEFT);
+        y = cy + rad + Ui.dpf(34);
+        if (w.peakHour >= 0) y += text(c, ctx.getString(R.string.wr_peak_hour, w.peakHour), side, y, 17, Ui.semibold, 0xFFFFFFFF, cw, in(elapsed, 3), false) + Ui.dpf(6);
+        if (w.peakWeekday >= 0) text(c, ctx.getString(R.string.wr_peak_weekday, weekdayName(w.peakWeekday)), side, y, 16, Ui.medium, 0xCCFFFFFF, cw, in(elapsed, 4), false);
+        return y;
+    }
+
+    private void drawClockHours(float rad, int mx, float grow, Canvas c, float cx, float cy) {
+        for (int h = 0; h < 24; h++) {
+            double ang = Math.toRadians(h * 15 - 90);
+            float len = rad * 0.36f + (rad * 0.64f) * (w.hours[h] / (float) mx) * grow;
+            p.setColor(h == w.peakHour ? 0xFFFFFFFF : 0x99FFFFFF);
+            c.drawLine(cx + (float) Math.cos(ang) * rad * 0.36f, cy + (float) Math.sin(ang) * rad * 0.36f,
+                    cx + (float) Math.cos(ang) * len, cy + (float) Math.sin(ang) * len, p);
+        }
+        p.setStyle(Paint.Style.FILL);
+        tp.setTypeface(Ui.semibold);
+        tp.setTextSize(Ui.sp(11));
+        tp.setColor(0xB3FFFFFF);
+        tp.setTextAlign(Paint.Align.CENTER);
+        for (int h = 0; h < 24; h += 6) {
+            double ang = Math.toRadians(h * 15 - 90);
+            c.drawText(String.valueOf(h), cx + (float) Math.cos(ang) * (rad + Ui.dpf(14)), cy + (float) Math.sin(ang) * (rad + Ui.dpf(14)) + Ui.dpf(4), tp);
+        }
+    }
+
+    private float drawMonths(float y, Canvas c, Context ctx, float side, float cw, long elapsed, Recap.Summary summary, float H) {
+        y += text(c, ctx.getString(R.string.wr_month_head), side, y, 20, Ui.bold, 0xFFFFFFFF, cw, in(elapsed, 0), false) + Ui.dpf(10);
+        String peak = summary.peakMonth > 0 ? monthName(summary.peakMonth) : "";
+        y += text(c, ctx.getString(R.string.wr_peak_month, peak), side, y, 30, Ui.heavy, 0xFFFFFFFF, cw, in(elapsed, 1), false) + Ui.dpf(30);
+        int mx = 1;
+        for (int v : summary.monthlyPlays) mx = Math.max(mx, v);
+        float chartH = Math.min(H * 0.34f, Ui.dpf(260));
+        float bw = cw / 12f;
+        float base = y + chartH;
+        p.setStyle(Paint.Style.FILL);
+        for (int i = 0; i < 12; i++) {
+            float g = ease((elapsed - 450 - i * 70) / 650f);
+            float bh = Math.max(Ui.dpf(4), chartH * summary.monthlyPlays[i] / (float) mx) * g;
+            r.set(side + i * bw + bw * 0.16f, base - bh, side + (i + 1) * bw - bw * 0.16f, base);
+            p.setColor(i + 1 == summary.peakMonth ? 0xFFFFFFFF : 0x80FFFFFF);
+            c.drawRoundRect(r, Ui.dpf(5), Ui.dpf(5), p);
+        }
+        tp.setTypeface(Ui.medium);
+        tp.setTextSize(Ui.sp(11));
+        tp.setColor(0xB3FFFFFF);
+        tp.setTextAlign(Paint.Align.CENTER);
+        for (int i = 0; i < 12; i++) c.drawText(String.valueOf(i + 1), side + (i + 0.5f) * bw, base + Ui.dpf(18), tp);
+        tp.setTextAlign(Paint.Align.LEFT);
+        return y;
+    }
+
+    private float drawDiscover(float y, Canvas c, Context ctx, float side, float cw, long elapsed, Recap.Summary summary) {
+        y += text(c, ctx.getString(R.string.wr_discover_head), side, y, 20, Ui.bold, 0xFFFFFFFF, cw, in(elapsed, 0), false) + Ui.dpf(22);
+        String[][] rows = {
+                {count(summary.uniqueTracks, elapsed, 1), ctx.getString(R.string.wr_stat_songs)},
+                {count(summary.uniqueArtists, elapsed, 2), ctx.getString(R.string.wr_stat_artists)},
+                {w.hasLog ? count(w.newArtists, elapsed, 3) : null, ctx.getString(R.string.wr_stat_new)},
+                {w.hasLog ? ctx.getString(R.string.wr_days_fmt, w.activeDays) : null, ctx.getString(R.string.wr_stat_days)},
+                {w.hasLog ? ctx.getString(R.string.wr_days_fmt, w.longestStreak) : null, ctx.getString(R.string.wr_stat_streak)},
+        };
+        int i = 0;
+        for (String[] row : rows) {
+            if (row[0] == null) continue;
+            float a = in(elapsed, 1 + i++);
+            float h = text(c, row[0], side, y, 40, Ui.heavy, 0xFFFFFFFF, cw, a, false);
+            text(c, row[1], side, y + h - Ui.dpf(4), 15, Ui.medium, 0xCCFFFFFF, cw, a, false);
+            y += h + Ui.dpf(30);
+        }
+        if (w.topDay != null) text(c, ctx.getString(R.string.wr_top_day, w.topDay, w.topDayPlays), side, y, 15, Ui.medium, 0xE6FFFFFF, cw, in(elapsed, 7), false);
+        return y;
+    }
+
+    private float drawSources(float y, Canvas c, Context ctx, float side, float cw, long elapsed, float W) {
+        y += text(c, ctx.getString(R.string.wr_sources_head), side, y, 20, Ui.bold, 0xFFFFFFFF, cw, in(elapsed, 0), false) + Ui.dpf(30);
+        int total = 0;
+        for (int v : w.sources.values()) total += v;
+        int i = 0;
+        for (Map.Entry<String, Integer> e : w.sources.entrySet()) {
+            float a = in(elapsed, 1 + i);
+            float frac = e.getValue() / (float) Math.max(1, total);
+            String name = "ytm".equals(e.getKey()) ? "YouTube Music" : "spotify".equals(e.getKey()) ? "Spotify"
+                    : "tidal".equals(e.getKey()) ? "TIDAL" : ctx.getString(R.string.src_local);
+            text(c, name, side, y, 18, Ui.bold, 0xFFFFFFFF, cw, a, false);
+            String pct = Math.round(frac * 100) + "%";
+            tp.setTextAlign(Paint.Align.RIGHT);
+            tp.setTypeface(Ui.heavy);
+            tp.setTextSize(Ui.sp(18));
+            tp.setColor(Ui.alpha(0xFFFFFFFF, a));
+            c.drawText(pct, W - side, y + Ui.sp(18), tp);
+            tp.setTextAlign(Paint.Align.LEFT);
+            y += Ui.dpf(30);
+            r.set(side, y, W - side, y + Ui.dpf(12));
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0x33FFFFFF);
+            c.drawRoundRect(r, Ui.dpf(6), Ui.dpf(6), p);
+            r.right = side + (W - side * 2) * frac * ease((elapsed - 500 - i * 150) / 800f);
+            p.setColor(0xFFFFFFFF);
+            c.drawRoundRect(r, Ui.dpf(6), Ui.dpf(6), p);
+            y += Ui.dpf(40);
+            i++;
+        }
+        return y;
+    }
+
+    private void drawPoster(float y, Canvas c, Context ctx, float side, float cw, long elapsed, float H, Recap.Summary summary, float W, boolean live) {
+        y = Ui.statusInset + Ui.dpf(64);
+        y += text(c, ctx.getString(R.string.wr_poster_head, w.year), side, y, 30, Ui.heavy, 0xFFFFFFFF, cw, in(elapsed, 0), false) + Ui.dpf(16);
+        float size = Math.min(cw * 0.5f, H * 0.2f);
+        if (!summary.topTracks.isEmpty()) cover(c, summary.topTracks.get(0).art, side, y, size, in(elapsed, 1), Ui.dpf(14));
+        float mx = side + size + Ui.dpf(18);
+        float mh = text(c, String.format(Locale.getDefault(), "%,d", w.minutes), mx, y + size * 0.18f, 36, Ui.heavy, 0xFFFFFFFF, W - mx - side, in(elapsed, 1), false);
+        text(c, ctx.getString(R.string.wr_minutes_unit_long), mx, y + size * 0.18f + mh, 14, Ui.medium, 0xCCFFFFFF, W - mx - side, in(elapsed, 1), false);
+        y += size + Ui.dpf(24);
+        float colW = (cw - Ui.dpf(16)) / 2f;
+        text(c, ctx.getString(R.string.wr_top_artists), side, y, 14, Ui.bold, 0xB3FFFFFF, colW, in(elapsed, 2), false);
+        text(c, ctx.getString(R.string.wr_top_songs), side + colW + Ui.dpf(16), y, 14, Ui.bold, 0xB3FFFFFF, colW, in(elapsed, 2), false);
+        y += Ui.dpf(24);
+        for (int i = 0; i < 5; i++) {
+            float a = in(elapsed, 3 + i);
+            if (i < summary.topArtists.size()) text(c, (i + 1) + " " + summary.topArtists.get(i).name, side, y, 15.5f, Ui.semibold, 0xFFFFFFFF, colW, a, false);
+            if (i < summary.topTracks.size()) text(c, (i + 1) + " " + summary.topTracks.get(i).name, side + colW + Ui.dpf(16), y, 15.5f, Ui.semibold, 0xFFFFFFFF, colW, a, false);
+            y += Ui.dpf(28);
+        }
+        y += Ui.dpf(14);
+        if (w.hasLog && w.peakHour >= 0) y += text(c, persona(ctx), side, y, 16, Ui.bold, 0xFFFFFFFF, cw, in(elapsed, 8), false) + Ui.dpf(4);
+        text(c, ctx.getString(R.string.wr_poster_foot, summary.uniqueTracks, summary.uniqueArtists), side, y, 13.5f, Ui.medium, 0xB3FFFFFF, cw, in(elapsed, 8), false);
+        if (live) {
+            float bw = Ui.dpf(150), bh = Ui.dpf(48);
+            shareBtn.set((W - bw) / 2f, H - Ui.navInset - Ui.dpf(28) - bh, (W + bw) / 2f, H - Ui.navInset - Ui.dpf(28));
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Ui.alpha(0xFFFFFFFF, in(elapsed, 9)));
+            c.drawRoundRect(shareBtn, bh / 2f, bh / 2f, p);
+            Icons.draw(c, Icons.SHARE, shareBtn.left + Ui.dpf(30), shareBtn.centerY(), Ui.dpf(20), 0xFF111111);
+            tp.setTypeface(Ui.bold);
+            tp.setTextSize(Ui.sp(16));
+            tp.setColor(0xFF111111);
+            c.drawText(ctx.getString(R.string.share), shareBtn.left + Ui.dpf(50), shareBtn.centerY() + Ui.sp(6), tp);
         }
     }
 

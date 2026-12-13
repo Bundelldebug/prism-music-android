@@ -26,7 +26,7 @@ final class Ui {
     static boolean dark;
     static boolean glass = true;
     static int screenW, screenH;
-    static int statusInset, navInset, imeInset;
+    static int statusInset, navInset;
     static int captionInset, leftInset, rightInset;
     static boolean isGoogleBook;
     static boolean desktopUi;
@@ -41,14 +41,15 @@ final class Ui {
             R.string.accent_green, R.string.accent_orange, R.string.accent_pink, R.string.accent_dynamic};
     static final TimeInterpolator EMPHASIZED = new PathInterpolator(0.2f, 0f, 0f, 1f);
     static final TimeInterpolator DECEL = new PathInterpolator(0.05f, 0.7f, 0.1f, 1f);
+    /** Ease in and out (Material's fast-out-slow-in) and its decelerating half: the A style player's timed moves. */
+    static final TimeInterpolator FLUID = new PathInterpolator(0.4f, 0f, 0.2f, 1f);
+    static final TimeInterpolator FLUID_OUT = new PathInterpolator(0f, 0f, 0.2f, 1f);
     static final TimeInterpolator STANDARD = new PathInterpolator(0.2f, 0f, 0f, 1f);
-    static final TimeInterpolator ACCEL = new PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
     // Flat G-style motion curves
     static final TimeInterpolator ONEUI_RECOIL_PRESS = new PathInterpolator(0f, 0f, 1f, 1f);
     static final TimeInterpolator ONEUI_RECOIL_RELEASE = new PathInterpolator(0.22f, 0.25f, 0f, 1f);
     static final TimeInterpolator ONEUI_SINE_80 = new PathInterpolator(0.33f, 0f, 0.20f, 1f);
     static final TimeInterpolator ONEUI_SINE_90 = new PathInterpolator(0.33f, 0f, 0.10f, 1f);
-    static final TimeInterpolator ONEUI_POPUP_ENTER = new PathInterpolator(0.365f, 0.483f, 0f, 1.215f);
     // E-style (Google AI / Material 3 Expressive) motion curves
     static final TimeInterpolator M3_SPATIAL = new PathInterpolator(0.42f, 1.67f, 0.21f, 0.90f);
     static final TimeInterpolator M3_SPATIAL_SLOW = new PathInterpolator(0.39f, 1.29f, 0.35f, 0.98f);
@@ -109,27 +110,27 @@ final class Ui {
         return ACCENT_DEFAULT;
     }
 
-    static void init(Context c, SharedPreferences p) {
+    static void init(Context c, SharedPreferences prefs) {
         density = c.getResources().getDisplayMetrics().density;
         fontScale = Math.min(1.3f, c.getResources().getConfiguration().fontScale);
         screenW = c.getResources().getDisplayMetrics().widthPixels;
         screenH = c.getResources().getDisplayMetrics().heightPixels;
-        String style = p.getString("player_style", "prism");
+        String style = prefs.getString("player_style", "prism");
         eStyle = "google".equals(style);
         gStyle = "oneui".equals(style) || eStyle;
-        String theme = p.getString("theme", "system");
+        String theme = prefs.getString("theme", "system");
         if ("dark".equals(theme)) dark = true;
         else if ("light".equals(theme)) dark = false;
         else dark = (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        glass = p.getBoolean("glass", true);
-        glassT = readGlassT(p);
-        unfoldTablet = "tablet".equals(p.getString("unfold_ui", "fold"));
-        coverRightRail = p.getBoolean("cover_right_rail", false);
-        desktopUiMode = p.getString("desktop_ui_mode", "auto");
+        glass = prefs.getBoolean("glass", true);
+        glassT = readGlassT(prefs);
+        unfoldTablet = "tablet".equals(prefs.getString("unfold_ui", "fold"));
+        coverRightRail = prefs.getBoolean("cover_right_rail", false);
+        desktopUiMode = prefs.getString("desktop_ui_mode", "auto");
         isGoogleBook = detectGoogleBook(c);
         desktopUi = computeDesktopUi(c, screenW, screenH);
         GFx.apply(c);
-        ACCENT = resolveAccent(c, accentKey(p));
+        ACCENT = resolveAccent(c, accentKey(prefs));
         Typeface base = Typeface.SANS_SERIF;
         if (eStyle) {
             Typeface gs = Typeface.create("google-sans-flex", Typeface.NORMAL);
@@ -153,13 +154,6 @@ final class Ui {
         float wd = screenW / density;
         float ratio = screenH / (float) Math.max(1, screenW);
         return wd < 600 && ratio > 1f && ratio <= 1.75f;
-    }
-
-    /** Wide foldable inner screen (4:3 aspect ratio, e.g. Galaxy Z Fold8 unfolded). */
-    static boolean wideInner() {
-        float wd = screenW / density, hd = screenH / density;
-        float minD = Math.min(wd, hd), maxD = Math.max(wd, hd);
-        return minD >= 600 && (maxD / Math.max(1f, minD)) <= 1.45f;
     }
 
     /** Detects Googlebook OS / Aluminium OS / Android Desktop PC form factor. */
@@ -273,10 +267,6 @@ final class Ui {
         if (GFx.oneColour()) return dark ? mix(GFx.base(GFx.BLUE), 0xFFFFFFFF, 0.52f) : GFx.deep();
         return dark ? 0xFFA8C7FA : 0xFF0B57D0;
     }
-    static int onPrimary() {
-        if (GFx.oneColour()) return dark ? mix(GFx.base(GFx.BLUE), 0xFF000000, 0.72f) : 0xFFFFFFFF;
-        return dark ? 0xFF062E6F : 0xFFFFFFFF;
-    }
     static int primaryContainer() {
         if (GFx.oneColour()) return dark ? mix(GFx.base(GFx.BLUE), 0xFF000000, 0.54f) : mix(GFx.base(GFx.BLUE), 0xFFFFFFFF, 0.76f);
         return dark ? 0xFF122659 : 0xFFD3E3FD;
@@ -344,16 +334,16 @@ final class Ui {
     static float clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
     static TextView text(Context c, CharSequence s, float sizeSp, Typeface tf, int color) {
-        TextView t = new TextView(c);
-        t.setText(s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
-        t.setTypeface(tf);
-        t.setTextColor(color);
-        t.setIncludeFontPadding(false);
-        t.setSingleLine(true);
-        t.setEllipsize(TextUtils.TruncateAt.END);
-        t.setGravity(Gravity.CENTER_VERTICAL);
-        return t;
+        TextView label = new TextView(c);
+        label.setText(s);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+        label.setTypeface(tf);
+        label.setTextColor(color);
+        label.setIncludeFontPadding(false);
+        label.setSingleLine(true);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        label.setGravity(Gravity.CENTER_VERTICAL);
+        return label;
     }
 
     static GradientDrawable round(int color, float radiusDp) {
@@ -401,25 +391,6 @@ final class Ui {
         return a;
     }
 
-    /** Children appearing in a container (loaded sections, cards, rows) fade up into place. */
-    static android.animation.LayoutTransition appear() {
-        android.animation.LayoutTransition t = new android.animation.LayoutTransition();
-        android.animation.ObjectAnimator in = android.animation.ObjectAnimator.ofPropertyValuesHolder((Object) null,
-                android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, 0f, 1f),
-                android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, dpf(14), 0f));
-        in.setInterpolator(EMPHASIZED);
-        t.setAnimator(android.animation.LayoutTransition.APPEARING, in);
-        t.setDuration(android.animation.LayoutTransition.APPEARING, 340);
-        t.setStagger(android.animation.LayoutTransition.APPEARING, 28);
-        t.setStartDelay(android.animation.LayoutTransition.APPEARING, 0);
-        // keep it cheap: no animated re-layout of siblings or parents
-        t.disableTransitionType(android.animation.LayoutTransition.CHANGE_APPEARING);
-        t.disableTransitionType(android.animation.LayoutTransition.CHANGE_DISAPPEARING);
-        t.disableTransitionType(android.animation.LayoutTransition.DISAPPEARING);
-        t.setAnimateParentHierarchy(false);
-        return t;
-    }
-
     static String time(long ms) {
         long s = Math.max(0, ms / 1000);
         return (s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60);
@@ -444,6 +415,7 @@ final class Ui {
             target = t;
             if (!running) {
                 running = true;
+                frames = 0;
                 last = 0;
                 Choreographer.getInstance().postFrameCallback(this);
             }
@@ -457,6 +429,15 @@ final class Ui {
             if (onUpdate != null) onUpdate.run();
         }
 
+        /** Stops where it is (a finger takes over); nothing is called back. */
+        void halt() {
+            if (running) Choreographer.getInstance().removeFrameCallback(this);
+            running = false;
+            velocity = 0;
+        }
+
+        private int frames;
+
         @Override public void doFrame(long now) {
             float dt = last == 0 ? 1f / 120f : Math.min((now - last) / 1e9f, 1f / 30f);
             last = now;
@@ -469,8 +450,13 @@ final class Ui {
                 velocity += a * h;
                 value += velocity * h;
             }
-            if (Math.abs(velocity) < precision * 6 && Math.abs(value - target) < precision) {
-                value = target;
+            // B1A7: a spring that went NaN or never settles would repost itself every frame forever (CPU/battery,
+            // and a hung test): after ~20 s of frames, or on NaN, land on the target
+            frames++;
+            boolean broken = Float.isNaN(value) || Float.isNaN(velocity) || Float.isInfinite(value) || Float.isInfinite(velocity);
+            if (broken || frames > 2400 || (Math.abs(velocity) < precision * 6 && Math.abs(value - target) < precision)) {
+                frames = 0;
+                value = Float.isNaN(target) ? 0f : target;
                 velocity = 0;
                 running = false;
                 if (onUpdate != null) onUpdate.run();
@@ -478,7 +464,7 @@ final class Ui {
                 return;
             }
             if (onUpdate != null) onUpdate.run();
-            Choreographer.getInstance().postFrameCallback(this);
+            if (running) Choreographer.getInstance().postFrameCallback(this);   // onUpdate may have halted it
         }
     }
 }

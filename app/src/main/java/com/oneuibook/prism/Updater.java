@@ -54,15 +54,15 @@ final class Updater {
             Release r = null;
             String err = null;
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
-                c.setInstanceFollowRedirects(false);
-                c.setConnectTimeout(8000);
-                c.setReadTimeout(8000);
-                c.setRequestProperty("Accept", "application/vnd.github+json");
-                c.setRequestProperty("User-Agent", "Prism-Android-Updater");
-                int code = c.getResponseCode();
+                HttpURLConnection connection = (HttpURLConnection) new URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(8000);
+                connection.setReadTimeout(8000);
+                connection.setRequestProperty("Accept", "application/vnd.github+json");
+                connection.setRequestProperty("User-Agent", "Prism-Android-Updater");
+                int code = connection.getResponseCode();
                 if (code != 200) throw new Exception("HTTP " + code);
-                JSONObject o = new JSONObject(read(c.getInputStream()));
+                JSONObject o = new JSONObject(read(connection.getInputStream()));
                 String tag = o.optString("tag_name").replaceFirst("^[vV]", "");
                 if (newer(tag, MainActivity.version())) {
                     r = new Release();
@@ -244,64 +244,75 @@ final class Updater {
             if (sb.length() > 0) sb.append('\n');
             lastBlank = false;
 
-            // Heading: # / ## / ### / ####
-            int hLevel = 0;
-            while (hLevel < t.length() && t.charAt(hLevel) == '#') hLevel++;
-            if (hLevel > 0 && hLevel < t.length() && t.charAt(hLevel) == ' ') {
-                String heading = t.substring(hLevel + 1).trim();
-                if (sb.length() > 1 && sb.charAt(sb.length() - 2) != '\n') sb.append('\n');
-                int start = sb.length();
-                appendInlineMarkdown(sb, heading);
-                int end = sb.length();
-                if (end > start) {
-                    sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    sb.setSpan(new android.text.style.RelativeSizeSpan(hLevel <= 2 ? 1.12f : 1.05f), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                }
-                continue;
-            }
-
-            // Bullet list item: "- ", "* ", "+ " (supports nested indentation)
-            int indent = 0;
-            while (indent < line.length() && (line.charAt(indent) == ' ' || line.charAt(indent) == '\t')) indent++;
-            String afterIndent = line.substring(indent);
-            if (afterIndent.length() >= 2
-                    && (afterIndent.charAt(0) == '-' || afterIndent.charAt(0) == '*' || afterIndent.charAt(0) == '+')
-                    && afterIndent.charAt(1) == ' ') {
-                boolean nested = indent >= 2;
-                int start = sb.length();
-                sb.append(nested ? "◦  " : "•  ");
-                appendInlineMarkdown(sb, afterIndent.substring(2).trim());
-                int end = sb.length();
-                int lead = Ui.dp(nested ? 18 : 6);
-                int rest = Ui.dp(nested ? 28 : 16);
-                sb.setSpan(new android.text.style.LeadingMarginSpan.Standard(lead, rest), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                continue;
-            }
-
-            // Numbered list item: "1. ..."
-            java.util.regex.Matcher numM = java.util.regex.Pattern.compile("^(\\d+)[.)]\\s+(.*)$").matcher(afterIndent);
-            if (numM.matches()) {
-                int start = sb.length();
-                sb.append(numM.group(1)).append(". ");
-                appendInlineMarkdown(sb, numM.group(2).trim());
-                int end = sb.length();
-                sb.setSpan(new android.text.style.LeadingMarginSpan.Standard(Ui.dp(4), Ui.dp(18)), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                continue;
-            }
-
-            // Blockquote: "> ..."
-            if (t.startsWith("> ")) {
-                int start = sb.length();
-                appendInlineMarkdown(sb, t.substring(2).trim());
-                int end = sb.length();
-                sb.setSpan(new android.text.style.LeadingMarginSpan.Standard(Ui.dp(12)), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.ITALIC), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                continue;
-            }
+            if (appendHeading(sb, t) || appendListItem(sb, line) || appendQuote(sb, t)) continue;
 
             appendInlineMarkdown(sb, t);
         }
         return sb;
+    }
+
+    private static boolean appendHeading(android.text.SpannableStringBuilder sb, String t) {
+        // Heading: # / ## / ### / ####
+        int hLevel = 0;
+        while (hLevel < t.length() && t.charAt(hLevel) == '#') hLevel++;
+        if (hLevel > 0 && hLevel < t.length() && t.charAt(hLevel) == ' ') {
+            String heading = t.substring(hLevel + 1).trim();
+            if (sb.length() > 1 && sb.charAt(sb.length() - 2) != '\n') sb.append('\n');
+            int start = sb.length();
+            appendInlineMarkdown(sb, heading);
+            int end = sb.length();
+            if (end > start) {
+                sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new android.text.style.RelativeSizeSpan(hLevel <= 2 ? 1.12f : 1.05f), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean appendListItem(android.text.SpannableStringBuilder sb, String line) {
+        // Bullet list item: "- ", "* ", "+ " (supports nested indentation)
+        int indent = 0;
+        while (indent < line.length() && (line.charAt(indent) == ' ' || line.charAt(indent) == '\t')) indent++;
+        String afterIndent = line.substring(indent);
+        if (afterIndent.length() >= 2
+                && (afterIndent.charAt(0) == '-' || afterIndent.charAt(0) == '*' || afterIndent.charAt(0) == '+')
+                && afterIndent.charAt(1) == ' ') {
+            boolean nested = indent >= 2;
+            int start = sb.length();
+            sb.append(nested ? "◦  " : "•  ");
+            appendInlineMarkdown(sb, afterIndent.substring(2).trim());
+            int end = sb.length();
+            int lead = Ui.dp(nested ? 18 : 6);
+            int rest = Ui.dp(nested ? 28 : 16);
+            sb.setSpan(new android.text.style.LeadingMarginSpan.Standard(lead, rest), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            return true;
+        }
+
+        // Numbered list item: "1. ..."
+        java.util.regex.Matcher numM = java.util.regex.Pattern.compile("^(\\d+)[.)]\\s+(.*)$").matcher(afterIndent);
+        if (numM.matches()) {
+            int start = sb.length();
+            sb.append(numM.group(1)).append(". ");
+            appendInlineMarkdown(sb, numM.group(2).trim());
+            int end = sb.length();
+            sb.setSpan(new android.text.style.LeadingMarginSpan.Standard(Ui.dp(4), Ui.dp(18)), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean appendQuote(android.text.SpannableStringBuilder sb, String t) {
+        // Blockquote: "> ..."
+        if (t.startsWith("> ")) {
+            int start = sb.length();
+            appendInlineMarkdown(sb, t.substring(2).trim());
+            int end = sb.length();
+            sb.setSpan(new android.text.style.LeadingMarginSpan.Standard(Ui.dp(12)), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.ITALIC), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            return true;
+        }
+        return false;
     }
 
     /** Parses inline Markdown (**bold**, __bold__, *italic*, `code`, ~~strike~~, [label](url)) into spans. */
@@ -315,114 +326,148 @@ final class Updater {
                 i += 2;
                 continue;
             }
-            // Link [label](url) -> label
-            if (ch == '[') {
-                int closeBr = s.indexOf(']', i + 1);
-                if (closeBr > i + 1 && closeBr + 1 < n && s.charAt(closeBr + 1) == '(') {
-                    int closePar = s.indexOf(')', closeBr + 2);
-                    if (closePar > closeBr + 2) {
-                        int st = sb.length();
-                        appendInlineMarkdown(sb, s.substring(i + 1, closeBr));
-                        int en = sb.length();
-                        if (en > st) sb.setSpan(new android.text.style.UnderlineSpan(), st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                        i = closePar + 1;
-                        continue;
-                    }
-                }
-            }
-            // Inline code `...`
-            if (ch == '`') {
-                int end = s.indexOf('`', i + 1);
-                if (end > i + 1) {
-                    int st = sb.length();
-                    sb.append(s, i + 1, end);
-                    int en = sb.length();
-                    sb.setSpan(new android.text.style.TypefaceSpan("monospace"), st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    sb.setSpan(new android.text.style.RelativeSizeSpan(0.92f), st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    i = end + 1;
-                    continue;
-                }
-            }
-            // Bold **...** or __...__
-            if ((ch == '*' || ch == '_') && i + 1 < n && s.charAt(i + 1) == ch) {
-                String delim = ch == '*' ? "**" : "__";
-                int end = s.indexOf(delim, i + 2);
-                if (end > i + 2) {
-                    int st = sb.length();
-                    appendInlineMarkdown(sb, s.substring(i + 2, end));
-                    int en = sb.length();
-                    if (en > st) sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    i = end + 2;
-                    continue;
-                }
-            }
-            // Strikethrough ~~...~~
-            if (ch == '~' && i + 1 < n && s.charAt(i + 1) == '~') {
-                int end = s.indexOf("~~", i + 2);
-                if (end > i + 2) {
-                    int st = sb.length();
-                    appendInlineMarkdown(sb, s.substring(i + 2, end));
-                    int en = sb.length();
-                    if (en > st) sb.setSpan(new android.text.style.StrikethroughSpan(), st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    i = end + 2;
-                    continue;
-                }
-            }
-            // Italic *...* (only when not surrounded by spaces)
-            if (ch == '*' && i + 1 < n && s.charAt(i + 1) != ' ') {
-                int end = s.indexOf('*', i + 1);
-                if (end > i + 1 && s.charAt(end - 1) != ' ') {
-                    int st = sb.length();
-                    appendInlineMarkdown(sb, s.substring(i + 1, end));
-                    int en = sb.length();
-                    if (en > st) sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.ITALIC), st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    i = end + 1;
-                    continue;
-                }
-            }
+            // each of these returns the index after what it consumed, or -1 when the text is not of its kind
+            int next = appendLink(sb, s, i);
+            if (next < 0) next = appendCode(sb, s, i);
+            if (next < 0) next = appendBold(sb, s, i);
+            if (next < 0) next = appendStrike(sb, s, i);
+            if (next < 0) next = appendItalic(sb, s, i);
+            if (next >= 0) { i = next; continue; }
             sb.append(ch);
             i++;
         }
     }
 
+    private static int appendLink(android.text.SpannableStringBuilder sb, String s, int i) {
+        char ch = s.charAt(i);
+        int n = s.length();
+        // Link [label](url) -> label
+        if (ch == '[') {
+            int closeBr = s.indexOf(']', i + 1);
+            if (closeBr > i + 1 && closeBr + 1 < n && s.charAt(closeBr + 1) == '(') {
+                int closePar = s.indexOf(')', closeBr + 2);
+                if (closePar > closeBr + 2) {
+                    int st = sb.length();
+                    appendInlineMarkdown(sb, s.substring(i + 1, closeBr));
+                    int en = sb.length();
+                    if (en > st) sb.setSpan(new android.text.style.UnderlineSpan(), st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    return closePar + 1;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static int appendCode(android.text.SpannableStringBuilder sb, String s, int i) {
+        char ch = s.charAt(i);
+        // Inline code `...`
+        if (ch == '`') {
+            int end = s.indexOf('`', i + 1);
+            if (end > i + 1) {
+                int st = sb.length();
+                sb.append(s, i + 1, end);
+                int en = sb.length();
+                sb.setSpan(new android.text.style.TypefaceSpan("monospace"), st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new android.text.style.RelativeSizeSpan(0.92f), st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                return end + 1;
+            }
+        }
+        return -1;
+    }
+
+    private static int appendBold(android.text.SpannableStringBuilder sb, String s, int i) {
+        char ch = s.charAt(i);
+        int n = s.length();
+        // Bold **...** or __...__
+        if ((ch == '*' || ch == '_') && i + 1 < n && s.charAt(i + 1) == ch) {
+            String delim = ch == '*' ? "**" : "__";
+            int end = s.indexOf(delim, i + 2);
+            if (end > i + 2) {
+                int st = sb.length();
+                appendInlineMarkdown(sb, s.substring(i + 2, end));
+                int en = sb.length();
+                if (en > st) sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                return end + 2;
+            }
+        }
+        return -1;
+    }
+
+    private static int appendStrike(android.text.SpannableStringBuilder sb, String s, int i) {
+        char ch = s.charAt(i);
+        int n = s.length();
+        // Strikethrough ~~...~~
+        if (ch == '~' && i + 1 < n && s.charAt(i + 1) == '~') {
+            int end = s.indexOf("~~", i + 2);
+            if (end > i + 2) {
+                int st = sb.length();
+                appendInlineMarkdown(sb, s.substring(i + 2, end));
+                int en = sb.length();
+                if (en > st) sb.setSpan(new android.text.style.StrikethroughSpan(), st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                return end + 2;
+            }
+        }
+        return -1;
+    }
+
+    private static int appendItalic(android.text.SpannableStringBuilder sb, String s, int i) {
+        char ch = s.charAt(i);
+        int n = s.length();
+        // Italic *...* (only when not surrounded by spaces)
+        if (ch == '*' && i + 1 < n && s.charAt(i + 1) != ' ') {
+            int end = s.indexOf('*', i + 1);
+            if (end > i + 1 && s.charAt(end - 1) != ' ') {
+                int st = sb.length();
+                appendInlineMarkdown(sb, s.substring(i + 1, end));
+                int en = sb.length();
+                if (en > st) sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.ITALIC), st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                return end + 1;
+            }
+        }
+        return -1;
+    }
+
     /** "New version" dialog: update now (download + install) or later, with formatted release notes. */
-    static void offer(Activity a, Release r) {
+    static void offer(Activity activity, Release r) {
         CharSequence notes = formatReleaseNotes(r.notes);
-        android.widget.ScrollView sv = new android.widget.ScrollView(a);
-        android.widget.TextView tv = new android.widget.TextView(a);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+        android.widget.TextView tv = new android.widget.TextView(activity);
         tv.setText(notes);
         tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f);
         tv.setLineSpacing(0f, 1.32f);
         tv.setTextColor(Ui.dark ? 0xFFEAEAF0 : 0xFF1C1C1E);
         tv.setPadding(Ui.dp(24), Ui.dp(12), Ui.dp(24), Ui.dp(8));
-        sv.addView(tv);
-        new AlertDialog.Builder(a, Ui.dark ? android.R.style.Theme_DeviceDefault_Dialog_Alert : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
-                .setTitle(a.getString(R.string.upd_available, r.version))
-                .setView(sv)
-                .setPositiveButton(R.string.upd_now, (d, w) -> install(a, r))
+        scroll.addView(tv);
+        new AlertDialog.Builder(activity, Ui.dark ? android.R.style.Theme_DeviceDefault_Dialog_Alert : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle(activity.getString(R.string.upd_available, r.version))
+                .setView(scroll)
+                .setPositiveButton(R.string.upd_now, (d, w) -> install(activity, r))
                 .setNegativeButton(R.string.upd_later, null)
                 .show();
     }
 
-    private static long pending = -1;
 
     /** Downloads the release APK, verifies package + signing certificate, then opens the system installer. */
-    static void install(Activity a, Release r) {
+    static void install(Activity activity, Release r) {
         if (!isTrustedReleaseUrl(r.apkUrl)) {
             String safePage = isTrustedReleaseUrl(r.pageUrl) ? r.pageUrl : ("https://github.com/" + REPO + "/releases");
-            try { a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(safePage))); } catch (Exception ignored) {}
+            try { activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(safePage))); } catch (Exception ignored) {}
             return;
         }
-        if (!a.getPackageManager().canRequestPackageInstalls()) {
+        if (!activity.getPackageManager().canRequestPackageInstalls()) {
             // Android asks once per app: "allow installs from this source"
-            Toast.makeText(a, R.string.upd_allow, Toast.LENGTH_LONG).show();
+            Toast.makeText(activity, R.string.upd_allow, Toast.LENGTH_LONG).show();
             try {
-                a.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName())));
+                activity.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.getPackageName())));
             } catch (Exception ignored) {}
             return;
         }
-        final Context app = a.getApplicationContext();
-        Toast.makeText(a, R.string.upd_downloading, Toast.LENGTH_SHORT).show();
+        final Context app = activity.getApplicationContext();
+        Toast.makeText(activity, R.string.upd_downloading, Toast.LENGTH_SHORT).show();
+        downloadAndInstall(app, r);
+    }
+
+    private static void downloadAndInstall(Context app, Updater.Release r) {
         new Thread(() -> {
             java.io.File dir = new java.io.File(app.getCacheDir(), "updates");
             java.io.File dest = new java.io.File(dir, "Prism-update.apk");
@@ -456,23 +501,23 @@ final class Updater {
         String cur = url;
         for (int hop = 0; hop <= 5; hop++) {
             if (!isTrustedReleaseUrl(cur)) return false;
-            HttpURLConnection c = (HttpURLConnection) new URL(cur).openConnection();
+            HttpURLConnection connection = (HttpURLConnection) new URL(cur).openConnection();
             try {
-                c.setInstanceFollowRedirects(false);
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(30000);
-                int code = c.getResponseCode();
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(30000);
+                int code = connection.getResponseCode();
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                    String loc = c.getHeaderField("Location");
+                    String loc = connection.getHeaderField("Location");
                     if (loc == null || loc.isEmpty()) return false;
                     cur = new URL(new URL(cur), loc).toString();
                     continue;
                 }
                 if (code != 200) return false;
-                long len = c.getContentLengthLong();
+                long len = connection.getContentLengthLong();
                 if (len > MAX_APK_BYTES) return false;
                 long total = 0;
-                try (InputStream in = c.getInputStream(); java.io.FileOutputStream out = new java.io.FileOutputStream(dest)) {
+                try (InputStream in = connection.getInputStream(); java.io.FileOutputStream out = new java.io.FileOutputStream(dest)) {
                     byte[] buf = new byte[32768];
                     int n;
                     while ((n = in.read(buf)) > 0) {
@@ -483,7 +528,7 @@ final class Updater {
                 }
                 return total > 0;
             } finally {
-                c.disconnect();
+                connection.disconnect();
             }
         }
         return false;

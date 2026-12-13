@@ -51,13 +51,13 @@ namespace PrismPC
 
         public static Dictionary<string, object> Check()
         {
-            Release r = Latest();
+            Release release = Latest();
             return new Dictionary<string, object>
             {
                 { "current", AppInfo.Version },
-                { "latest", r.Version },
-                { "newer", IsNewer(r.Version, AppInfo.Version) },
-                { "installable", IsInstalled() && r.Url.Length > 0 && r.Sha256.Length == 64 }
+                { "latest", release.Version },
+                { "newer", IsNewer(release.Version, AppInfo.Version) },
+                { "installable", IsInstalled() && release.Url.Length > 0 && release.Sha256.Length == 64 }
             };
         }
 
@@ -69,19 +69,19 @@ namespace PrismPC
             try
             {
                 if (!IsInstalled()) throw new ApiException("설치 파일로 설치한 프리즘에서만 자동 업데이트할 수 있어요");
-                Release r = Latest();
-                if (!IsNewer(r.Version, AppInfo.Version)) throw new ApiException("이미 최신 버전이에요");
-                if (r.Url.Length == 0 || r.Sha256.Length != 64) throw new ApiException("릴리스에서 확인 가능한 설치 파일을 찾지 못했어요");
+                Release release = Latest();
+                if (!IsNewer(release.Version, AppInfo.Version)) throw new ApiException("이미 최신 버전이에요");
+                if (release.Url.Length == 0 || release.Sha256.Length != 64) throw new ApiException("릴리스에서 확인 가능한 설치 파일을 찾지 못했어요");
                 string dir = Path.Combine(TempRoot, Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(dir);
                 string file = Path.Combine(dir, AssetName);
-                using (HttpWebResponse resp = Open(new Uri(r.Url)))
-                    SaveVerified(resp.GetResponseStream(), file, r.Size, r.Sha256, progress);
-                ProcessStartInfo run = new ProcessStartInfo(file,
+                using (HttpWebResponse resp = Open(new Uri(release.Url)))
+                    SaveVerified(resp.GetResponseStream(), file, release.Size, release.Sha256, progress);
+                ProcessStartInfo startInfo = new ProcessStartInfo(file,
                     "--update \"" + InstallRoot + "\" --wait " + Process.GetCurrentProcess().Id);
-                run.UseShellExecute = false;
-                run.WorkingDirectory = dir;
-                Process.Start(run);
+                startInfo.UseShellExecute = false;
+                startInfo.WorkingDirectory = dir;
+                Process.Start(startInfo);
                 started = true;
             }
             finally
@@ -101,8 +101,8 @@ namespace PrismPC
                 {
                     Thread.Sleep(15000);
                     if (!Directory.Exists(TempRoot)) return;
-                    foreach (string d in Directory.GetDirectories(TempRoot))
-                        try { Directory.Delete(d, true); } catch { }
+                    foreach (string folder in Directory.GetDirectories(TempRoot))
+                        try { Directory.Delete(folder, true); } catch { }
                 }
                 catch { }
             });
@@ -110,32 +110,32 @@ namespace PrismPC
 
         static Release Latest()
         {
-            Dictionary<string, object> res = MediaServer.NetGet(LatestApi, null, 9000);
-            if (Convert.ToInt32(res["status"]) != 200) throw new ApiException("업데이트를 확인하지 못했어요 (" + res["status"] + ")");
-            return Parse(Convert.ToString(res["body"]));
+            Dictionary<string, object> answer = MediaServer.NetGet(LatestApi, null, 9000);
+            if (Convert.ToInt32(answer["status"]) != 200) throw new ApiException("업데이트를 확인하지 못했어요 (" + answer["status"] + ")");
+            return Parse(Convert.ToString(answer["body"]));
         }
 
         static Release Parse(string body)
         {
             var json = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
             var j = json.Deserialize<Dictionary<string, object>>(body);
-            Release r = new Release();
-            r.Version = DisplayVersion(Text(j, "tag_name"));
+            Release release = new Release();
+            release.Version = DisplayVersion(Text(j, "tag_name"));
             object assets;
-            if (!j.TryGetValue("assets", out assets) || !(assets is IEnumerable)) return r;
-            foreach (object o in (IEnumerable)assets)
+            if (!j.TryGetValue("assets", out assets) || !(assets is IEnumerable)) return release;
+            foreach (object item in (IEnumerable)assets)
             {
-                var a = o as Dictionary<string, object>;
-                if (a == null || !string.Equals(Text(a, "name"), AssetName, StringComparison.OrdinalIgnoreCase)) continue;
-                string url = Text(a, "browser_download_url"), digest = Text(a, "digest");
-                Uri u;
-                if (!Uri.TryCreate(url, UriKind.Absolute, out u) || !IsReleaseAsset(u)) continue;
-                r.Url = url;
-                if (digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) r.Sha256 = digest.Substring(7).ToLowerInvariant();
+                var asset = item as Dictionary<string, object>;
+                if (asset == null || !string.Equals(Text(asset, "name"), AssetName, StringComparison.OrdinalIgnoreCase)) continue;
+                string url = Text(asset, "browser_download_url"), digest = Text(asset, "digest");
+                Uri address;
+                if (!Uri.TryCreate(url, UriKind.Absolute, out address) || !IsReleaseAsset(address)) continue;
+                release.Url = url;
+                if (digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) release.Sha256 = digest.Substring(7).ToLowerInvariant();
                 long size;
-                if (long.TryParse(Text(a, "size"), out size)) r.Size = size;
+                if (long.TryParse(Text(asset, "size"), out size)) release.Size = size;
             }
-            return r;
+            return release;
         }
 
         static string Text(Dictionary<string, object> d, string key)
@@ -147,8 +147,8 @@ namespace PrismPC
         /// <summary>"v9.5-A1B7" becomes "9.5 A1B7", "v9.5.31" stays numeric.</summary>
         public static string DisplayVersion(string tag)
         {
-            string s = (tag ?? "").Trim().TrimStart('v', 'V').Replace('-', ' ').Replace('_', ' ');
-            return Regex.Replace(s, @"^(\d+\.\d+)\.(?=[A-Za-z]\d[A-Za-z]\d$)", "$1 ").ToUpperInvariant();
+            string text = (tag ?? "").Trim().TrimStart('v', 'V').Replace('-', ' ').Replace('_', ' ');
+            return Regex.Replace(text, @"^(\d+\.\d+)\.(?=[A-Za-z]\d[A-Za-z]\d$)", "$1 ").ToUpperInvariant();
         }
 
         /// <summary>
@@ -157,29 +157,29 @@ namespace PrismPC
         /// </summary>
         public static bool IsNewer(string candidate, string current)
         {
-            string a = Key(candidate), b = Key(current);
-            return a != null && b != null && string.CompareOrdinal(a, b) > 0;
+            string left = Key(candidate), right = Key(current);
+            return left != null && right != null && string.CompareOrdinal(left, right) > 0;
         }
 
         static string Key(string version)
         {
-            Match m = Regex.Match(DisplayVersion(version), @"^(\d{1,4})\.(\d{1,4})(?:\.(\d{1,6})| ([A-Z]\d[A-Z]\d))?$");
-            if (!m.Success) return null;
-            string head = m.Groups[1].Value.PadLeft(4, '0') + "." + m.Groups[2].Value.PadLeft(4, '0');
-            if (m.Groups[4].Success) return head + ".1." + m.Groups[4].Value;
-            return head + ".0." + (m.Groups[3].Success ? m.Groups[3].Value : "0").PadLeft(6, '0');
+            Match match = Regex.Match(DisplayVersion(version), @"^(\d{1,4})\.(\d{1,4})(?:\.(\d{1,6})| ([A-Z]\d[A-Z]\d))?$");
+            if (!match.Success) return null;
+            string head = match.Groups[1].Value.PadLeft(4, '0') + "." + match.Groups[2].Value.PadLeft(4, '0');
+            if (match.Groups[4].Success) return head + ".1." + match.Groups[4].Value;
+            return head + ".0." + (match.Groups[3].Success ? match.Groups[3].Value : "0").PadLeft(6, '0');
         }
 
-        static bool IsReleaseAsset(Uri u)
+        static bool IsReleaseAsset(Uri address)
         {
-            return u.Scheme == "https" && u.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
-                && u.AbsolutePath.StartsWith(AssetPath, StringComparison.OrdinalIgnoreCase);
+            return address.Scheme == "https" && address.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+                && address.AbsolutePath.StartsWith(AssetPath, StringComparison.OrdinalIgnoreCase);
         }
 
-        static bool IsAssetStore(Uri u)
+        static bool IsAssetStore(Uri address)
         {
-            return u.Scheme == "https" && (u.Host.Equals("objects.githubusercontent.com", StringComparison.OrdinalIgnoreCase)
-                || u.Host.Equals("release-assets.githubusercontent.com", StringComparison.OrdinalIgnoreCase));
+            return address.Scheme == "https" && (address.Host.Equals("objects.githubusercontent.com", StringComparison.OrdinalIgnoreCase)
+                || address.Host.Equals("release-assets.githubusercontent.com", StringComparison.OrdinalIgnoreCase));
         }
 
         static HttpWebResponse Open(Uri first)
@@ -196,10 +196,10 @@ namespace PrismPC
                 HttpWebResponse resp = (HttpWebResponse)req.GetResponse();
                 int code = (int)resp.StatusCode;
                 if (code == 200) return resp;
-                string loc = resp.Headers["Location"];
+                string location = resp.Headers["Location"];
                 resp.Close();
                 Uri next;
-                if (code < 300 || code > 399 || string.IsNullOrEmpty(loc) || !Uri.TryCreate(cur, loc, out next)
+                if (code < 300 || code > 399 || string.IsNullOrEmpty(location) || !Uri.TryCreate(cur, location, out next)
                     || !(IsAssetStore(next) || IsReleaseAsset(next)))
                     throw new ApiException("업데이트 파일을 받지 못했어요 (" + code + ")");
                 cur = next;
@@ -228,8 +228,8 @@ namespace PrismPC
                         if (total > size) throw new ApiException("설치 파일 크기가 릴리스 정보와 달라요");
                         output.Write(buffer, 0, n);
                         sha.TransformBlock(buffer, 0, n, null, 0);
-                        int pct = (int)(total * 100 / size);
-                        if (pct != shown && progress != null) { shown = pct; progress(pct); }
+                        int percent = (int)(total * 100 / size);
+                        if (percent != shown && progress != null) { shown = percent; progress(percent); }
                     }
                     sha.TransformFinalBlock(buffer, 0, 0);
                     StringBuilder hex = new StringBuilder(64);

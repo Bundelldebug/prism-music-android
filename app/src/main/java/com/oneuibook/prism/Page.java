@@ -18,6 +18,12 @@ abstract class Page extends FrameLayout {
     boolean back;
     boolean grouped;
     boolean dirty;
+    /** Background of this page when it has its own colour (an album's), else 0 = the app's. */
+    int stage;
+    /** Album / playlist screens: the shared header and song list. */
+    DetailPanel detail;
+    /** The long song list on this page, told about scrolling. */
+    RowWindow window;
     private boolean started;
     Runnable onPullRefresh;
     private PullSpinner pullSpinner;
@@ -72,6 +78,7 @@ abstract class Page extends FrameLayout {
             super.onScrollChanged(l, t, ol, ot);
             if (Ui.eStyle) Page.this.invalidate();
             main.onPageScroll(Page.this, t, t - ot);
+            if (window != null) window.sync();
             Page.this.onScrolled(t);
             // a fling that runs into an end keeps its speed in the band (spring with that start velocity)
             long now = System.nanoTime();
@@ -94,60 +101,76 @@ abstract class Page extends FrameLayout {
             int act = ev.getActionMasked();
             float y = ev.getRawY();
             if (act == android.view.MotionEvent.ACTION_DOWN) {
-                downY = lastY = y;
-                shift = 0f;
-                dragging = false;
-                flingV = 0f;
-                // catching the band mid-spring keeps it where it is
-                if (band.running || content.getTranslationY() != 0f) {
-                    band.snap(content.getTranslationY());
-                    over = inverse(content.getTranslationY());
-                } else over = 0f;
+                trackPullStart(y);
             } else if (act == android.view.MotionEvent.ACTION_MOVE) {
-                float d = y - lastY;   // + finger going down
-                lastY = y;
-                if (!dragging && Math.abs(y - downY) > slop) dragging = true;
-                if (dragging && !refreshing) {
-                    int sy = getScrollY(), max = maxScroll();
-                    boolean atTop = sy <= 0, atBottom = sy >= max;
-                    float before = over;
-                    if (over > 0f || (atTop && d > 0f && over >= 0f)) over = Math.max(0f, over + d);
-                    else if (over < 0f || (atBottom && d < 0f && over <= 0f)) over = Math.min(0f, over + d);
-                    float spent = over - before;
-                    if (spent != 0f || over != 0f) {
-                        shift += (over != 0f) ? d : spent;
-                        applyBand(rubber(over, getHeight()));
-                    }
-                }
+                trackPull(y);
             } else if (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) {
-                boolean wasOver = over != 0f;
-                float shown = content.getTranslationY();
-                over = 0f;
-                dragging = false;
-                if (wasOver) {
-                    band.stiffness = 247f;
-                    band.value = shown;
-                    band.velocity = 0f;
-                    if (onPullRefresh != null && act == android.view.MotionEvent.ACTION_UP && shown >= Ui.dpf(64) && !refreshing) {
-                        refreshing = true;
-                        band.to(Ui.dpf(56));
-                        onPullRefresh.run();
-                        postDelayed(() -> { refreshing = false; band.stiffness = 247f; band.to(0f); }, 900);
-                    } else {
-                        band.to(refreshing ? Ui.dpf(56) : 0f);
-                    }
-                }
+                endPull(act);
             }
             if (shift != 0f) {
-                // the scroll view sees the finger without the part the band used
-                android.view.MotionEvent e = android.view.MotionEvent.obtain(ev);
-                e.offsetLocation(0f, -shift);
-                boolean r = super.dispatchTouchEvent(e);
-                e.recycle();
-                if (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) shift = 0f;
-                return r;
+                return springBack(ev, act);
             }
             return super.dispatchTouchEvent(ev);
+        }
+
+        private void trackPull(float y) {
+            float d = y - lastY;   // + finger going down
+            lastY = y;
+            if (!dragging && Math.abs(y - downY) > slop) dragging = true;
+            if (dragging && !refreshing) {
+                int sy = getScrollY(), max = maxScroll();
+                boolean atTop = sy <= 0, atBottom = sy >= max;
+                float before = over;
+                if (over > 0f || (atTop && d > 0f && over >= 0f)) over = Math.max(0f, over + d);
+                else if (over < 0f || (atBottom && d < 0f && over <= 0f)) over = Math.min(0f, over + d);
+                float spent = over - before;
+                if (spent != 0f || over != 0f) {
+                    shift += (over != 0f) ? d : spent;
+                    applyBand(rubber(over, getHeight()));
+                }
+            }
+        }
+
+        private void endPull(int act) {
+            boolean wasOver = over != 0f;
+            float shown = content.getTranslationY();
+            over = 0f;
+            dragging = false;
+            if (wasOver) {
+                band.stiffness = 247f;
+                band.value = shown;
+                band.velocity = 0f;
+                if (onPullRefresh != null && act == android.view.MotionEvent.ACTION_UP && shown >= Ui.dpf(64) && !refreshing) {
+                    refreshing = true;
+                    band.to(Ui.dpf(56));
+                    onPullRefresh.run();
+                    postDelayed(() -> { refreshing = false; band.stiffness = 247f; band.to(0f); }, 900);
+                } else {
+                    band.to(refreshing ? Ui.dpf(56) : 0f);
+                }
+            }
+        }
+
+        private void trackPullStart(float y) {
+            downY = lastY = y;
+            shift = 0f;
+            dragging = false;
+            flingV = 0f;
+            // catching the band mid-spring keeps it where it is
+            if (band.running || content.getTranslationY() != 0f) {
+                band.snap(content.getTranslationY());
+                over = inverse(content.getTranslationY());
+            } else over = 0f;
+        }
+
+        private boolean springBack(android.view.MotionEvent ev, int act) {
+            // the scroll view sees the finger without the part the band used
+            android.view.MotionEvent e = android.view.MotionEvent.obtain(ev);
+            e.offsetLocation(0f, -shift);
+            boolean r = super.dispatchTouchEvent(e);
+            e.recycle();
+            if (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) shift = 0f;
+            return r;
         }
 
         private float inverse(float shown) {
@@ -318,6 +341,12 @@ abstract class Page extends FrameLayout {
         setBackgroundColor(g ? Ui.groupedBg() : Ui.bg());
     }
 
+    void setStage(int color) {
+        stage = color;
+        setBackgroundColor(color);
+        main.onPageStage(this);
+    }
+
     boolean isStarted() { return started; }
 
     /** Called when the page becomes visible; builds content once or lazily rebuilds if marked dirty. */
@@ -348,6 +377,7 @@ abstract class Page extends FrameLayout {
         dirty = false;
         started = false;
         slotHost = null;
+        window = null;
         content.removeAllViews();
         if (bigTitle != null) addBigTitle();
         show();
@@ -360,6 +390,7 @@ abstract class Page extends FrameLayout {
     /** 0 → large title fully visible, 1 → small header title shown. */
     float titleProgress() {
         int y = scroll.getScrollY();
+        if (detail != null) return detail.titleProgress(y);
         if (Ui.gStyle && back && !(this instanceof Pages.LocalListPage)) return 1f;
         if (compactRoot()) return 1f;
         if (bigTitle == null) return Ui.clamp((y - Ui.dp(140)) / (float) Ui.dp(24), 0f, 1f);

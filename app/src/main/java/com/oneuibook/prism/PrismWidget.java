@@ -112,7 +112,7 @@ public final class PrismWidget extends AppWidgetProvider {
         } catch (Throwable ignored) {}
     }
 
-    private static void applyStyle(Context c, RemoteViews rv) {
+    private static void applyStyle(Context c, RemoteViews views) {
         android.content.SharedPreferences p = MainActivity.prefs(c);
         String style = p.getString("player_style", "prism");
         String theme = p.getString("theme", "system");
@@ -127,77 +127,77 @@ public final class PrismWidget extends AppWidgetProvider {
         int bg = R.drawable.widget_glass_bg;
         if (isE) bg = dark ? R.drawable.widget_bg_android_dark : R.drawable.widget_bg_android_light;
         else if (isG) bg = dark ? R.drawable.widget_bg_oneui_dark : R.drawable.widget_bg_oneui_light;
-        rv.setInt(R.id.pm_root, "setBackgroundResource", bg);
+        views.setInt(R.id.pm_root, "setBackgroundResource", bg);
         if ((isE || isG) && !dark) {
-            rv.setTextColor(R.id.pm_title, 0xFF14161A);
-            rv.setTextColor(R.id.pm_artist, 0xFF5A6070);
+            views.setTextColor(R.id.pm_title, 0xFF14161A);
+            views.setTextColor(R.id.pm_artist, 0xFF5A6070);
         } else {
-            rv.setTextColor(R.id.pm_title, 0xFFFFFFFF);
-            rv.setTextColor(R.id.pm_artist, 0xCCF0F4FA);
+            views.setTextColor(R.id.pm_title, 0xFFFFFFFF);
+            views.setTextColor(R.id.pm_artist, 0xCCF0F4FA);
         }
     }
 
     static RemoteViews buildMiniRemoteViews(Context c) {
-        RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget_prism_mini);
-        applyStyle(c, rv);
-        Player.Track cur = Player.track;
-        rv.setOnClickPendingIntent(R.id.pm_root, openPlayerIntent(c, 420, false, -1));
-        rv.setOnClickPendingIntent(R.id.pm_header, openPlayerIntent(c, 421, false, -1));
-        rv.setOnClickPendingIntent(R.id.pm_prev, actionIntent(c, 422, ACTION_PREV));
-        rv.setOnClickPendingIntent(R.id.pm_play, actionIntent(c, 423, ACTION_TOGGLE));
-        rv.setOnClickPendingIntent(R.id.pm_next, actionIntent(c, 424, ACTION_NEXT));
-        if (cur != null) {
-            rv.setTextViewText(R.id.pm_title, cur.name == null || cur.name.isEmpty() ? c.getString(R.string.app_name) : cur.name);
-            rv.setTextViewText(R.id.pm_artist, cur.artist == null ? "" : cur.artist);
-            Bitmap rawArt = Img.cached(cur.art);
-            if (rawArt == null) rawArt = Img.cached(cur.artSmall);
+        RemoteViews views = new RemoteViews(c.getPackageName(), R.layout.widget_prism_mini);
+        applyStyle(c, views);
+        Player.Track current = Player.track;
+        views.setOnClickPendingIntent(R.id.pm_root, openPlayerIntent(c, 420, false, -1));
+        views.setOnClickPendingIntent(R.id.pm_header, openPlayerIntent(c, 421, false, -1));
+        views.setOnClickPendingIntent(R.id.pm_prev, actionIntent(c, 422, ACTION_PREV));
+        views.setOnClickPendingIntent(R.id.pm_play, actionIntent(c, 423, ACTION_TOGGLE));
+        views.setOnClickPendingIntent(R.id.pm_next, actionIntent(c, 424, ACTION_NEXT));
+        if (current != null) {
+            views.setTextViewText(R.id.pm_title, current.name == null || current.name.isEmpty() ? c.getString(R.string.app_name) : current.name);
+            views.setTextViewText(R.id.pm_artist, current.artist == null ? "" : current.artist);
+            Bitmap rawArt = Img.cached(current.art);
+            if (rawArt == null) rawArt = Img.cached(current.artSmall);
             Bitmap rounded = roundBitmap(rawArt, 112, 20);
-            if (rounded != null) rv.setImageViewBitmap(R.id.pm_art, rounded);
-            else rv.setImageViewResource(R.id.pm_art, R.drawable.ic_stat_note);
+            if (rounded != null) views.setImageViewBitmap(R.id.pm_art, rounded);
+            else views.setImageViewResource(R.id.pm_art, R.drawable.ic_stat_note);
         } else {
-            rv.setTextViewText(R.id.pm_title, c.getString(R.string.app_name));
-            rv.setTextViewText(R.id.pm_artist, c.getString(R.string.widget_prism_desc));
-            rv.setImageViewResource(R.id.pm_art, R.drawable.ic_stat_note);
+            views.setTextViewText(R.id.pm_title, c.getString(R.string.app_name));
+            views.setTextViewText(R.id.pm_artist, c.getString(R.string.widget_prism_desc));
+            views.setImageViewResource(R.id.pm_art, R.drawable.ic_stat_note);
         }
-        rv.setImageViewResource(R.id.pm_play, Player.playing ? R.drawable.ic_stat_pause : R.drawable.ic_stat_play);
-        return rv;
+        views.setImageViewResource(R.id.pm_play, Player.playing ? R.drawable.ic_stat_pause : R.drawable.ic_stat_play);
+        return views;
     }
 
     static RemoteViews buildCardRemoteViews(Context c) {
-        RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget_prism_card);
-        applyStyle(c, rv);
-        Player.Track cur = Player.track;
-        rv.setOnClickPendingIntent(R.id.pm_root, openPlayerIntent(c, 430, false, -1));
-        rv.setOnClickPendingIntent(R.id.pm_header, openPlayerIntent(c, 431, false, -1));
-        rv.setOnClickPendingIntent(R.id.pm_queue, openPlayerIntent(c, 432, true, -1));
-        rv.setOnClickPendingIntent(R.id.pm_like, actionIntent(c, 433, ACTION_LIKE));
-        rv.setOnClickPendingIntent(R.id.pm_prev, actionIntent(c, 434, ACTION_PREV));
-        rv.setOnClickPendingIntent(R.id.pm_play, actionIntent(c, 435, ACTION_TOGGLE));
-        rv.setOnClickPendingIntent(R.id.pm_next, actionIntent(c, 436, ACTION_NEXT));
-        if (cur != null) {
-            rv.setTextViewText(R.id.pm_title, cur.name == null || cur.name.isEmpty() ? c.getString(R.string.app_name) : cur.name);
-            rv.setTextViewText(R.id.pm_artist, cur.artist == null ? "" : cur.artist);
-            rv.setImageViewResource(R.id.pm_src_ic, sourceDrawable(UnifiedPlaylist.sourceOf(cur)));
-            rv.setViewVisibility(R.id.pm_src_ic, View.VISIBLE);
-            Bitmap rawArt = Img.cached(cur.art);
-            if (rawArt == null) rawArt = Img.cached(cur.artSmall);
+        RemoteViews views = new RemoteViews(c.getPackageName(), R.layout.widget_prism_card);
+        applyStyle(c, views);
+        Player.Track current = Player.track;
+        views.setOnClickPendingIntent(R.id.pm_root, openPlayerIntent(c, 430, false, -1));
+        views.setOnClickPendingIntent(R.id.pm_header, openPlayerIntent(c, 431, false, -1));
+        views.setOnClickPendingIntent(R.id.pm_queue, openPlayerIntent(c, 432, true, -1));
+        views.setOnClickPendingIntent(R.id.pm_like, actionIntent(c, 433, ACTION_LIKE));
+        views.setOnClickPendingIntent(R.id.pm_prev, actionIntent(c, 434, ACTION_PREV));
+        views.setOnClickPendingIntent(R.id.pm_play, actionIntent(c, 435, ACTION_TOGGLE));
+        views.setOnClickPendingIntent(R.id.pm_next, actionIntent(c, 436, ACTION_NEXT));
+        if (current != null) {
+            views.setTextViewText(R.id.pm_title, current.name == null || current.name.isEmpty() ? c.getString(R.string.app_name) : current.name);
+            views.setTextViewText(R.id.pm_artist, current.artist == null ? "" : current.artist);
+            views.setImageViewResource(R.id.pm_src_ic, sourceDrawable(UnifiedPlaylist.sourceOf(current)));
+            views.setViewVisibility(R.id.pm_src_ic, View.VISIBLE);
+            Bitmap rawArt = Img.cached(current.art);
+            if (rawArt == null) rawArt = Img.cached(current.artSmall);
             Bitmap rounded = roundBitmap(rawArt, 128, 22);
-            if (rounded != null) rv.setImageViewBitmap(R.id.pm_art, rounded);
-            else rv.setImageViewResource(R.id.pm_art, R.drawable.ic_stat_note);
+            if (rounded != null) views.setImageViewBitmap(R.id.pm_art, rounded);
+            else views.setImageViewResource(R.id.pm_art, R.drawable.ic_stat_note);
             long pos = Player.position();
-            long dur = cur.duration;
+            long dur = current.duration;
             int prog = dur > 0 ? Math.min(1000, Math.max(0, (int) Math.round((pos * 1000.0) / dur))) : 0;
-            rv.setProgressBar(R.id.pm_progress, 1000, prog, false);
+            views.setProgressBar(R.id.pm_progress, 1000, prog, false);
         } else {
-            rv.setTextViewText(R.id.pm_title, c.getString(R.string.app_name));
-            rv.setTextViewText(R.id.pm_artist, c.getString(R.string.widget_prism_desc));
-            rv.setViewVisibility(R.id.pm_src_ic, View.GONE);
-            rv.setImageViewResource(R.id.pm_art, R.drawable.ic_stat_note);
-            rv.setProgressBar(R.id.pm_progress, 1000, 0, false);
+            views.setTextViewText(R.id.pm_title, c.getString(R.string.app_name));
+            views.setTextViewText(R.id.pm_artist, c.getString(R.string.widget_prism_desc));
+            views.setViewVisibility(R.id.pm_src_ic, View.GONE);
+            views.setImageViewResource(R.id.pm_art, R.drawable.ic_stat_note);
+            views.setProgressBar(R.id.pm_progress, 1000, 0, false);
         }
-        rv.setImageViewResource(R.id.pm_play, Player.playing ? R.drawable.ic_stat_pause : R.drawable.ic_stat_play);
-        rv.setImageViewResource(R.id.pm_like, Player.liked ? R.drawable.ic_w_star_fill : R.drawable.ic_w_star);
-        return rv;
+        views.setImageViewResource(R.id.pm_play, Player.playing ? R.drawable.ic_stat_pause : R.drawable.ic_stat_play);
+        views.setImageViewResource(R.id.pm_like, Player.liked ? R.drawable.ic_w_star_fill : R.drawable.ic_w_star);
+        return views;
     }
 
     static List<Player.Track> upcomingQueue() {
@@ -232,54 +232,63 @@ public final class PrismWidget extends AppWidgetProvider {
     }
 
     static RemoteViews buildRemoteViews(Context c) {
-        RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget_prism);
-        applyStyle(c, rv);
-        Player.Track cur = Player.track;
+        RemoteViews views = new RemoteViews(c.getPackageName(), R.layout.widget_prism);
+        applyStyle(c, views);
+        Player.Track current = Player.track;
 
-        rv.setOnClickPendingIntent(R.id.pm_root, openPlayerIntent(c, 400, false, -1));
-        rv.setOnClickPendingIntent(R.id.pm_header, openPlayerIntent(c, 401, false, -1));
-        rv.setOnClickPendingIntent(R.id.pm_queue, openPlayerIntent(c, 402, true, -1));
+        views.setOnClickPendingIntent(R.id.pm_root, openPlayerIntent(c, 400, false, -1));
+        views.setOnClickPendingIntent(R.id.pm_header, openPlayerIntent(c, 401, false, -1));
+        views.setOnClickPendingIntent(R.id.pm_queue, openPlayerIntent(c, 402, true, -1));
 
-        rv.setOnClickPendingIntent(R.id.pm_like, actionIntent(c, 410, ACTION_LIKE));
-        rv.setOnClickPendingIntent(R.id.pm_prev, actionIntent(c, 411, ACTION_PREV));
-        rv.setOnClickPendingIntent(R.id.pm_play, actionIntent(c, 412, ACTION_TOGGLE));
-        rv.setOnClickPendingIntent(R.id.pm_next, actionIntent(c, 413, ACTION_NEXT));
+        views.setOnClickPendingIntent(R.id.pm_like, actionIntent(c, 410, ACTION_LIKE));
+        views.setOnClickPendingIntent(R.id.pm_prev, actionIntent(c, 411, ACTION_PREV));
+        views.setOnClickPendingIntent(R.id.pm_play, actionIntent(c, 412, ACTION_TOGGLE));
+        views.setOnClickPendingIntent(R.id.pm_next, actionIntent(c, 413, ACTION_NEXT));
 
-        if (cur != null) {
-            rv.setTextViewText(R.id.pm_title, cur.name == null || cur.name.isEmpty() ? c.getString(R.string.app_name) : cur.name);
-            rv.setTextViewText(R.id.pm_artist, cur.artist == null ? "" : cur.artist);
-            rv.setImageViewResource(R.id.pm_src_ic, sourceDrawable(UnifiedPlaylist.sourceOf(cur)));
-            rv.setViewVisibility(R.id.pm_src_ic, View.VISIBLE);
-
-            Bitmap rawArt = Img.cached(cur.art);
-            if (rawArt == null) rawArt = Img.cached(cur.artSmall);
-            Bitmap rounded = roundBitmap(rawArt, 128, 22);
-            if (rounded != null) {
-                rv.setImageViewBitmap(R.id.pm_art, rounded);
-            } else {
-                rv.setImageViewResource(R.id.pm_art, R.drawable.ic_stat_note);
-            }
-
-            long pos = Player.position();
-            long dur = cur.duration;
-            int prog = dur > 0 ? Math.min(1000, Math.max(0, (int) Math.round((pos * 1000.0) / dur))) : 0;
-            rv.setTextViewText(R.id.pm_time_cur, Ui.time(pos));
-            rv.setTextViewText(R.id.pm_time_dur, dur > 0 ? Ui.time(dur) : "--:--");
-            rv.setProgressBar(R.id.pm_progress, 1000, prog, false);
-            rv.setImageViewResource(R.id.pm_play, Player.playing ? R.drawable.ic_stat_pause : R.drawable.ic_stat_play);
-            rv.setImageViewResource(R.id.pm_like, Player.liked ? R.drawable.ic_w_star_fill : R.drawable.ic_w_star);
+        if (current != null) {
+            showCurrent(views, current, c);
         } else {
-            rv.setTextViewText(R.id.pm_title, c.getString(R.string.app_name));
-            rv.setTextViewText(R.id.pm_artist, c.getString(R.string.widget_empty));
-            rv.setViewVisibility(R.id.pm_src_ic, View.GONE);
-            rv.setImageViewResource(R.id.pm_art, R.drawable.ic_stat_note);
-            rv.setTextViewText(R.id.pm_time_cur, "0:00");
-            rv.setTextViewText(R.id.pm_time_dur, "0:00");
-            rv.setProgressBar(R.id.pm_progress, 1000, 0, false);
-            rv.setImageViewResource(R.id.pm_play, R.drawable.ic_stat_play);
-            rv.setImageViewResource(R.id.pm_like, R.drawable.ic_w_star);
+            views.setTextViewText(R.id.pm_title, c.getString(R.string.app_name));
+            views.setTextViewText(R.id.pm_artist, c.getString(R.string.widget_empty));
+            views.setViewVisibility(R.id.pm_src_ic, View.GONE);
+            views.setImageViewResource(R.id.pm_art, R.drawable.ic_stat_note);
+            views.setTextViewText(R.id.pm_time_cur, "0:00");
+            views.setTextViewText(R.id.pm_time_dur, "0:00");
+            views.setProgressBar(R.id.pm_progress, 1000, 0, false);
+            views.setImageViewResource(R.id.pm_play, R.drawable.ic_stat_play);
+            views.setImageViewResource(R.id.pm_like, R.drawable.ic_w_star);
         }
 
+        showQueueRows(views, c);
+        return views;
+    }
+
+    private static void showCurrent(RemoteViews views, Player.Track current, Context c) {
+        views.setTextViewText(R.id.pm_title, current.name == null || current.name.isEmpty() ? c.getString(R.string.app_name) : current.name);
+        views.setTextViewText(R.id.pm_artist, current.artist == null ? "" : current.artist);
+        views.setImageViewResource(R.id.pm_src_ic, sourceDrawable(UnifiedPlaylist.sourceOf(current)));
+        views.setViewVisibility(R.id.pm_src_ic, View.VISIBLE);
+
+        Bitmap rawArt = Img.cached(current.art);
+        if (rawArt == null) rawArt = Img.cached(current.artSmall);
+        Bitmap rounded = roundBitmap(rawArt, 128, 22);
+        if (rounded != null) {
+            views.setImageViewBitmap(R.id.pm_art, rounded);
+        } else {
+            views.setImageViewResource(R.id.pm_art, R.drawable.ic_stat_note);
+        }
+
+        long pos = Player.position();
+        long dur = current.duration;
+        int prog = dur > 0 ? Math.min(1000, Math.max(0, (int) Math.round((pos * 1000.0) / dur))) : 0;
+        views.setTextViewText(R.id.pm_time_cur, Ui.time(pos));
+        views.setTextViewText(R.id.pm_time_dur, dur > 0 ? Ui.time(dur) : "--:--");
+        views.setProgressBar(R.id.pm_progress, 1000, prog, false);
+        views.setImageViewResource(R.id.pm_play, Player.playing ? R.drawable.ic_stat_pause : R.drawable.ic_stat_play);
+        views.setImageViewResource(R.id.pm_like, Player.liked ? R.drawable.ic_w_star_fill : R.drawable.ic_w_star);
+    }
+
+    private static void showQueueRows(RemoteViews views, Context c) {
         List<Player.Track> queue = upcomingQueue();
         int[] rowIds = {R.id.pm_q0, R.id.pm_q1, R.id.pm_q2};
         int[] artIds = {R.id.pm_q0_art, R.id.pm_q1_art, R.id.pm_q2_art};
@@ -289,35 +298,34 @@ public final class PrismWidget extends AppWidgetProvider {
         int[] sepIds = {R.id.pm_q_sep1, R.id.pm_q_sep2};
 
         if (queue.isEmpty()) {
-            rv.setViewVisibility(R.id.pm_mid_sep, View.GONE);
-            rv.setViewVisibility(R.id.pm_up_next_hdr, View.GONE);
-            for (int id : rowIds) rv.setViewVisibility(id, View.GONE);
-            for (int id : sepIds) rv.setViewVisibility(id, View.GONE);
+            views.setViewVisibility(R.id.pm_mid_sep, View.GONE);
+            views.setViewVisibility(R.id.pm_up_next_hdr, View.GONE);
+            for (int id : rowIds) views.setViewVisibility(id, View.GONE);
+            for (int id : sepIds) views.setViewVisibility(id, View.GONE);
         } else {
-            rv.setViewVisibility(R.id.pm_mid_sep, View.VISIBLE);
-            rv.setViewVisibility(R.id.pm_up_next_hdr, View.VISIBLE);
+            views.setViewVisibility(R.id.pm_mid_sep, View.VISIBLE);
+            views.setViewVisibility(R.id.pm_up_next_hdr, View.VISIBLE);
             int shown = Math.min(3, queue.size());
             for (int i = 0; i < 3; i++) {
                 if (i < shown) {
                     Player.Track qt = queue.get(i);
-                    rv.setViewVisibility(rowIds[i], View.VISIBLE);
-                    rv.setTextViewText(titleIds[i], qt.name == null ? "" : qt.name);
-                    rv.setTextViewText(artistIds[i], qt.artist == null ? "" : qt.artist);
-                    rv.setImageViewResource(srcIds[i], sourceDrawable(UnifiedPlaylist.sourceOf(qt)));
+                    views.setViewVisibility(rowIds[i], View.VISIBLE);
+                    views.setTextViewText(titleIds[i], qt.name == null ? "" : qt.name);
+                    views.setTextViewText(artistIds[i], qt.artist == null ? "" : qt.artist);
+                    views.setImageViewResource(srcIds[i], sourceDrawable(UnifiedPlaylist.sourceOf(qt)));
                     Bitmap qb = Img.cached(qt.artSmall);
                     if (qb == null) qb = Img.cached(qt.art);
                     Bitmap qr = roundBitmap(qb, 96, 16);
-                    if (qr != null) rv.setImageViewBitmap(artIds[i], qr);
-                    else rv.setImageViewResource(artIds[i], R.drawable.ic_stat_note);
-                    rv.setOnClickPendingIntent(rowIds[i], openPlayerIntent(c, 420 + i, false, i));
+                    if (qr != null) views.setImageViewBitmap(artIds[i], qr);
+                    else views.setImageViewResource(artIds[i], R.drawable.ic_stat_note);
+                    views.setOnClickPendingIntent(rowIds[i], openPlayerIntent(c, 420 + i, false, i));
                 } else {
-                    rv.setViewVisibility(rowIds[i], View.GONE);
+                    views.setViewVisibility(rowIds[i], View.GONE);
                 }
             }
-            rv.setViewVisibility(sepIds[0], shown >= 2 ? View.VISIBLE : View.GONE);
-            rv.setViewVisibility(sepIds[1], shown >= 3 ? View.VISIBLE : View.GONE);
+            views.setViewVisibility(sepIds[0], shown >= 2 ? View.VISIBLE : View.GONE);
+            views.setViewVisibility(sepIds[1], shown >= 3 ? View.VISIBLE : View.GONE);
         }
-        return rv;
     }
 
     private static int sourceDrawable(String src) {

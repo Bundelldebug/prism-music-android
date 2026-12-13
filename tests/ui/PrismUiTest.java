@@ -547,8 +547,9 @@ public class PrismUiTest {
         a.push(new Pages.LocalListPage(a, merged)); idle(900);
         shot(a, "64_long_title_discs");
         Page lp = a.currentPage();
-        assertTrue("big title not cut to one line", lp.bigTitle.getLineCount() >= 1 && lp.bigTitle.getLayout() != null
-                && lp.bigTitle.getLayout().getEllipsisCount(lp.bigTitle.getLineCount() - 1) == 0);
+        android.widget.TextView longTitle = lp.detail.titleView;   // B1A9: the title sits under the cover
+        assertTrue("long title not cut", longTitle.getLineCount() >= 1 && longTitle.getLayout() != null
+                && longTitle.getLayout().getEllipsisCount(longTitle.getLineCount() - 1) == 0);
         a.pop(); idle(500);
 
         // [3] app style A / G: same chrome, glass vs One UI 9.5 frosted pills + cards
@@ -2154,9 +2155,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1A5", MainActivity.version());
-        assertEquals("9.5 B1A6", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1A6", MainActivity.version()));
+        assertEquals("9.5 B1B2", MainActivity.version());
+        assertEquals("9.5 B1B3", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B3", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2909,8 +2910,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1A5", MainActivity.version());
-        assertEquals("9.5 B1A5", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1B2", MainActivity.version());
+        assertEquals("9.5 B1B2", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3096,8 +3097,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1A5", MainActivity.version());
-        assertEquals("9.5 B1A6", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1B2", MainActivity.version());
+        assertEquals("9.5 B1B3", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -3568,6 +3569,35 @@ public class PrismUiTest {
                 Player.track = null;
                 Player.handleIncomingOverride(a, handoff); idle(300);
                 assertEquals("a repeated handoff is ignored", null, Player.track);
+
+                // B1A6: a pull meant for another device (it reached us at that device's old address) is refused
+                fakeTrack(); idle(400);
+                assertTrue(Player.playing);
+                OverrideService.resetReplayForTest();
+                String wrong = OverrideService.encryptEnvelope(dk, new org.json.JSONObject().put("cmd", "pull_override")
+                        .put("inline", true).put("senderName", "Fold").put("senderId", "phone-b").put("to", "someone-else")
+                        .put("ts", System.currentTimeMillis()).put("nonce", "0011223344556677bb"));
+                org.json.JSONObject wr = OverrideService.decryptEnvelope(OverrideService.handleExternalEnvelope(wrong, ""), map, null);
+                assertTrue("refused", !wr.optBoolean("ok"));
+                assertEquals("wrong_device", wr.optString("error"));
+                assertEquals(OverrideService.myDeviceId(), wr.optString("deviceId"));
+                assertTrue("no track in a refusal", wr.optJSONObject("track") == null);
+                idle(400);
+                assertTrue("this device keeps playing", Player.playing && Player.track != null);
+                // addressed to us: answered normally
+                String right = OverrideService.encryptEnvelope(dk, new org.json.JSONObject().put("cmd", "pull_override")
+                        .put("inline", true).put("senderName", "Fold").put("senderId", "phone-b").put("to", OverrideService.myDeviceId())
+                        .put("ts", System.currentTimeMillis()).put("nonce", "0011223344556677cc"));
+                org.json.JSONObject rr = OverrideService.decryptEnvelope(OverrideService.handleExternalEnvelope(right, ""), map, null);
+                if (!OverrideService.myDeviceId().isEmpty()) assertTrue("addressed pull is ok", rr.optBoolean("ok"));
+                // our own envelope coming back (our address on a peer's list) is refused too
+                if (!OverrideService.myDeviceId().isEmpty()) {
+                    String self = OverrideService.encryptEnvelope(dk, new org.json.JSONObject().put("cmd", "override").put("source", "spotify")
+                            .put("senderId", OverrideService.myDeviceId()).put("ts", System.currentTimeMillis()).put("nonce", "0011223344556677dd"));
+                    org.json.JSONObject sr = OverrideService.decryptEnvelope(OverrideService.handleExternalEnvelope(self, ""), map, null);
+                    assertEquals("wrong_device", sr.optString("error"));
+                }
+                assertTrue(OverrideService.ownIpv4Set() != null);
                 map.clear();
                 en.setBoolean(null, false);
             }
@@ -4050,7 +4080,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1A5", MainActivity.version());
+        assertEquals("9.5 B1B2", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4125,6 +4155,575 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1A6", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B3", MainActivity.version()));
+    }
+    /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
+    @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
+        String video = "https://i.ytimg.com/vi/dQw4w9WgXcQ/hq720.jpg?sqp=abc", song = "https://lh3.googleusercontent.com/abc=w544-h544-l90-rj";
+        assertTrue(Img.isWide(video));
+        assertTrue(!Img.isWide(song));
+        assertTrue(!Img.isWide(null));
+        assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg", Img.videoHiRes(video));
+        assertEquals(44, Img.thumbW(song, 44));
+        assertEquals(78, Img.thumbW(video, 44));
+
+        ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
+        MainActivity a = c.get();
+        fakeTrack();
+        assertTrue("A style by default", a.np.fluid());
+        java.lang.reflect.Field pf = NowPlaying.class.getDeclaredField("openP");
+        pf.setAccessible(true);
+        float H = Ui.screenH;
+
+        // pulled up a little and let go without speed: back down, nothing left hidden
+        assertTrue(a.np.pull(Dock.PULL_START, 0f));
+        a.np.pull(Dock.PULL_MOVE, H * 0.3f);
+        assertEquals("follows the finger", 0.3f, pf.getFloat(a.np), 0.02f);
+        idle(50);
+        shot(a, "b1a8_01_pull");
+        a.np.pull(Dock.PULL_END, 0f); idle(1500);
+        assertEquals(View.GONE, a.np.getVisibility());
+        assertTrue(!a.np.isOpen());
+
+        // past the middle: it opens by itself
+        assertTrue(a.np.pull(Dock.PULL_START, 0f));
+        a.np.pull(Dock.PULL_MOVE, H * 0.7f);
+        a.np.pull(Dock.PULL_END, 0f); idle(1500);
+        assertTrue(a.np.isOpen());
+        assertEquals(1f, pf.getFloat(a.np), 0.001f);
+
+        a.np.close(); idle(1500);
+        assertEquals(View.GONE, a.np.getVisibility());
+    }
+
+    // ------------------------------------------------------------------ B1A9
+    private static java.util.List<Widgets.Item> manySongs(int n) {
+        java.util.List<Widgets.Item> l = new java.util.ArrayList<>();
+        for (int i = 0; i < n; i++)
+            l.add(YouTubeMusic.buildItem(String.format("vid%08d", i), "Song " + (i + 1), i % 2 == 0 ? "Roselia" : "Ave Mujica", "", "", 180_000L + i * 1000L));
+        return l;
+    }
+
+    private static void collectRows(View v, java.util.List<DetailPanel.SongRow> out) {
+        if (v instanceof DetailPanel.SongRow) out.add((DetailPanel.SongRow) v);
+        else if (v instanceof android.view.ViewGroup)
+            for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) collectRows(((android.view.ViewGroup) v).getChildAt(i), out);
+    }
+
+    /** A long playlist opens with only the rows near the screen, and scrolling, searching and appending keep working. */
+    @Test public void prismB1A9LongPlaylist() throws Exception {
+        java.util.List<Widgets.Item> songs = manySongs(300);
+        YouTubeMusic.testFixtures = k -> songs;
+        try {
+            ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
+            MainActivity a = c.get();
+            Widgets.Item pl = new Widgets.Item();
+            pl.type = "ytm_playlist"; pl.id = "VLPLtest"; pl.uri = "ytm:browse:VLPLtest"; pl.title = "새벽에 듣는 노래"; pl.subtitle = "Prism"; pl.image = "";
+            Pages.YtmDetailPage page = new Pages.YtmDetailPage(a, pl);
+            a.push(page); idle(900);
+            shot(a, "b1a9_playlist");
+            java.util.List<DetailPanel.SongRow> rows = new java.util.ArrayList<>();
+            collectRows(page, rows);
+            assertEquals("all songs counted", 300, page.window.count());
+            assertTrue("only rows near the screen exist: " + rows.size(), rows.size() > 5 && rows.size() < 60);
+            page.scroll.scrollTo(0, Ui.dp(62 * 200)); idle(200);
+            rows.clear();
+            collectRows(page, rows);
+            assertTrue("rows follow the scroll: " + rows.size(), rows.size() > 5 && rows.size() < 60);
+            shot(a, "b1a9_playlist_scrolled");
+            page.detail.append(manySongs(40)); idle(200);
+            assertEquals("next page appended", 340, page.window.count());
+            page.scroll.scrollTo(0, 0); idle(100);
+            a.onHeaderButton(Icons.SEARCH, new android.graphics.RectF(800, 100, 900, 200)); idle(300);
+            java.lang.reflect.Field box = DetailPanel.class.getDeclaredField("searchField");
+            box.setAccessible(true);
+            ((android.widget.EditText) box.get(page.detail)).setText("Song 12"); idle(300);
+            assertEquals("12, 120-129 (+12 again from the appended page)", 12, page.window.count());
+            shot(a, "b1a9_playlist_search");
+        } finally {
+            YouTubeMusic.testFixtures = null;
+        }
+    }
+
+    /** The album page takes the cover's colour; the mini bar's pill itself grows into the player and comes back. */
+    @Test public void prismB1A9AlbumTintAndPill() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        for (String night : new String[]{"notnight", "night"}) {
+            ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-" + night + "-xxhdpi");
+            MainActivity a = c.get();
+            LocalMusic.app = app;
+            java.io.File cover = LocalMusic.coverFile("lalbum:9");
+            cover.getParentFile().mkdirs();
+            Bitmap picture = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas pc = new android.graphics.Canvas(picture);
+            android.graphics.Paint pp = new android.graphics.Paint();
+            pp.setShader(new android.graphics.LinearGradient(0, 0, 400, 400, 0xFF2E6BFF, 0xFF9CC7FF, android.graphics.Shader.TileMode.CLAMP));
+            pc.drawRect(0, 0, 400, 400, pp);
+            try (FileOutputStream o = new FileOutputStream(cover)) { picture.compress(Bitmap.CompressFormat.JPEG, 92, o); }
+            for (int i = 0; i < 150 && !LocalMusic.loaded; i++) { Thread.sleep(20); idle(20); }
+            LocalMusic.songs.clear();
+            for (int i = 1; i <= 6; i++) {
+                Player.Track t = new Player.Track();
+                t.id = "local:t" + i; t.uri = "content://media/external/audio/media/90" + i; t.name = "Track " + i; t.artist = "Roselia";
+                t.album = "THE HISTORIC"; t.albumId = 9; t.albumUri = "lalbum:9"; t.artistUri = "lartist:Roselia"; t.trackNo = i; t.duration = 200_000 + i * 3000;
+                LocalMusic.setArt(t);
+                LocalMusic.songs.add(t);
+            }
+            LocalMusic.loaded = true;
+            Pages.LocalListPage page = new Pages.LocalListPage(a, LocalMusic.group("lalbum:9", LocalMusic.tracksFor("lalbum:9"), true));
+            Player.track = LocalMusic.songs.get(1); Player.playing = true; Player.progress = 61000; Player.notifyAll0();
+            a.push(page);
+            for (int i = 0; i < 40; i++) { Thread.sleep(20); idle(60); }
+            shot(a, "b1a9_album_" + night);
+            assertTrue("page takes the cover's colour", android.graphics.Color.blue(page.stage) > android.graphics.Color.red(page.stage) + 4);
+            a.np.pull(Dock.PULL_START, 0f);
+            float height = a.np.getHeight() > 0 ? a.np.getHeight() : Ui.screenH;
+            int step = 1;
+            for (float f : new float[]{0.06f, 0.2f, 0.45f, 0.75f}) {
+                a.np.pull(Dock.PULL_MOVE, f * height); idle(20);
+                shot(a, "b1a9_pill_" + night + "_open" + step++);
+            }
+            assertTrue("the bar travels with the player", a.dock.miniCarried);
+            a.np.pull(Dock.PULL_END, 0f); idle(1500);
+            assertEquals(1f, a.np.openP, 0.001f);
+            a.np.close(); idle(1500);
+            assertTrue("the bar is back in its place", !a.dock.miniCarried);
+            // 9.5 B1B2: at the bar's place the card is the bar's glass in every respect, so nothing jumps when it lands
+            a.np.pull(Dock.PULL_START, 0f);
+            a.np.pull(Dock.PULL_MOVE, 0.3f * height); shot(a, "b1b2_card_" + night);
+            assertTrue("thicker on the way", glassOf(a.np, "glass")[0] > Ui.barBlur());
+            a.np.pull(Dock.PULL_MOVE, 0f); shot(a, "b1b2_landed_" + night);
+            Glass.Surface bar = new Glass.Surface();
+            a.dock.miniMaterial(bar);
+            org.junit.Assert.assertArrayEquals(material(bar), glassOf(a.np, "glass"), 0.001f);
+            a.np.close(); idle(1500);
+            LocalMusic.clearCover("lalbum:9");
+            c.pause().stop().destroy();
+        }
+    }
+
+    private static float[] glassOf(NowPlaying np, String field) throws Exception {
+        java.lang.reflect.Field f = NowPlaying.class.getDeclaredField(field);
+        f.setAccessible(true);
+        return material((Glass.Surface) f.get(np));
+    }
+
+    private static float[] material(Glass.Surface g) {
+        return new float[]{g.blurDp, g.refractDp, g.edgeDp, g.outerDp, g.outerRefractDp, g.chroma, g.vibrance, g.rim, g.edgeDark, g.alpha, g.tint >>> 24, g.tint & 0xFFFFFF};
+    }
+
+    // ------------------------------------------------------------------ QA: ways the app fails in everyday use.
+    // The five qa tests failed on 9.5 B1A9; the fix_ tests cover the other problems found with them (fixed in B1B1).
+
+    /** Every MediaPlayer the app made during the current QA test. */
+    private static final java.util.List<android.media.MediaPlayer> PLAYERS = new java.util.ArrayList<>();
+
+    private static Player.Track qaSong(int n) {
+        Player.Track t = new Player.Track();
+        t.id = "local:qa" + n; t.uri = "content://media/external/audio/media/77" + n; t.name = "QA " + n;
+        t.artist = "Artist " + n; t.album = "QA"; t.albumId = 77; t.albumUri = "lalbum:77"; t.artistUri = "lartist:Artist " + n;
+        t.duration = 200_000L; t.art = t.artSmall = "";
+        return t;
+    }
+
+    /** Plays {@code n} on-device songs through the real engine; only Android's MediaPlayer is simulated. */
+    private static void playQaSongs(int n) {
+        PLAYERS.clear();
+        org.robolectric.shadows.ShadowMediaPlayer.setCreateListener((player, shadow) -> PLAYERS.add(player));
+        org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider(source -> new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(200_000, 5));
+        LocalMusic.app = RuntimeEnvironment.getApplication();
+        Player.repeat = "off"; Player.shuffle = false; Player.track = null; Player.overrideRemote = null;
+        Spotify.prefs.edit().putString("repeat", "off").commit();
+        java.util.List<Player.Track> songs = new java.util.ArrayList<>();
+        for (int i = 1; i <= n; i++) songs.add(qaSong(i));
+        LocalMusic.play(songs, 0, "lalbum:77", "QA");
+        idle(400);
+        assertTrue("set-up: the first song plays", LocalMusic.mp != null && LocalMusic.mp.isPlaying() && Player.playing);
+        assertEquals("set-up: the first song is the current one", "local:qa1", Player.track.id);
+    }
+
+    private static int soundingPlayers() {
+        int n = 0;
+        for (android.media.MediaPlayer p : PLAYERS) if (Shadows.shadowOf(p).isReallyPlaying()) n++;
+        return n;
+    }
+
+    private static void stopQaSongs() {
+        TrackActions.cancelSleep();
+        LocalMusic.stopForOther();
+        LocalMusic.queue.clear();
+        LocalMusic.original.clear();
+        for (android.media.MediaPlayer p : PLAYERS) try { p.release(); } catch (Throwable ignored) {}
+        PLAYERS.clear();
+        org.robolectric.shadows.ShadowMediaPlayer.setCreateListener(null);
+        Player.track = null; Player.playing = false; Player.progress = 0;
+        idle(100);
+    }
+
+    /** 1. Earphones unplugged / Bluetooth gone: Android tells the app, which must pause instead of playing out loud. */
+    @Test public void qa1_unpluggingEarphonesPauses() throws Exception {
+        launch("ko-w393dp-h852dp-mdpi");
+        try {
+            playQaSongs(2);
+            Robolectric.setupService(LocalMusic.PlaybackService.class);
+            RuntimeEnvironment.getApplication().sendBroadcast(new Intent(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+            idle(300);
+            assertEquals("players still sounding after the earphones were unplugged", 0, soundingPlayers());
+        } finally { stopQaSongs(); }
+    }
+
+    /** 2. A phone call or a spoken direction takes the sound for a moment; the music must come back after it. */
+    @Test public void qa2_musicResumesAfterAShortInterruption() throws Exception {
+        launch("ko-w393dp-h852dp-mdpi");
+        try {
+            playQaSongs(2);
+            java.lang.reflect.Field f = LocalMusic.class.getDeclaredField("focus");
+            f.setAccessible(true);
+            Method listener = android.media.AudioFocusRequest.class.getDeclaredMethod("getOnAudioFocusChangeListener");
+            listener.setAccessible(true);
+            android.media.AudioManager.OnAudioFocusChangeListener l =
+                    (android.media.AudioManager.OnAudioFocusChangeListener) listener.invoke(f.get(null));
+            l.onAudioFocusChange(android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT);
+            idle(300);
+            assertEquals("set-up: quiet during the call", 0, soundingPlayers());
+            l.onAudioFocusChange(android.media.AudioManager.AUDIOFOCUS_GAIN);
+            idle(300);
+            assertEquals("players sounding after the call ended", 1, soundingPlayers());
+        } finally { stopQaSongs(); }
+    }
+
+    /** 3. The recap counts a whole year, also for someone who plays more than 600 different songs. */
+    @Test public void qa3_recapKeepsEveryPlayOfTheYear() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        Img.appContext = app;
+        try {
+            Recap.seedForTest(app, new java.util.ArrayList<>());
+            String month = new java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).format(new java.util.Date());
+            for (int i = 1; i <= 600; i++) Recap.seedEntryForTest(app, qaSong(i), month, 1);
+            String year = "year:" + Recap.currentYear();
+            assertEquals("set-up", 600, Recap.summaryForSource(app, year, "all").totalPlays);
+            Recap.recordPlay(app, qaSong(601));
+            for (int i = 0; i < 200 && Recap.playsOf(app, "local:qa601") == 0; i++) Thread.sleep(20);
+            assertEquals("plays this year after the 601st song", 601, Recap.summaryForSource(app, year, "all").totalPlays);
+        } finally { Recap.seedForTest(app, new java.util.ArrayList<>()); }
+    }
+
+    /** 4. Sleep timer "at the end of this song": after the song ends nothing may sound any more. */
+    @Test public void qa4_sleepAtEndOfSongStops() throws Exception {
+        launch("ko-w393dp-h852dp-mdpi");
+        try {
+            playQaSongs(2);
+            TrackActions.setSleepEndOfSong();
+            android.media.MediaPlayer first = LocalMusic.mp;
+            first.pause();
+            Shadows.shadowOf(first).invokeCompletionListener();
+            idle(600);
+            assertEquals("players sounding after the sleep timer ended", 0, soundingPlayers());
+        } finally { stopQaSongs(); }
+    }
+
+    /** 5. A song that can't be played (deleted or damaged file) must not end the whole queue. */
+    @Test public void qa5_aBrokenSongIsSkipped() throws Exception {
+        launch("ko-w393dp-h852dp-mdpi");
+        try {
+            playQaSongs(2);
+            Shadows.shadowOf(LocalMusic.mp).invokeErrorListener(android.media.MediaPlayer.MEDIA_ERROR_UNKNOWN, android.media.MediaPlayer.MEDIA_ERROR_IO);
+            idle(3000);
+            assertEquals("the queue goes on with the next song", "local:qa2", Player.track.id);
+            assertTrue("and it plays", Player.playing);
+        } finally { stopQaSongs(); }
+    }
+
+    /** The sleep timer also holds when the listener skips to another song instead of letting it end. */
+    @Test public void fix_sleepHoldsTheNextSongAfterASkip() throws Exception {
+        launch("ko-w393dp-h852dp-mdpi");
+        try {
+            playQaSongs(3);
+            TrackActions.setSleepEndOfSong();
+            LocalMusic.next();
+            idle(600);
+            assertEquals("the next song is shown", "local:qa2", Player.track.id);
+            assertEquals("but silent", 0, soundingPlayers());
+            Player.toggle();
+            idle(600);
+            assertEquals("play starts it", 1, soundingPlayers());
+            assertEquals("local:qa2", Player.track.id);
+        } finally { stopQaSongs(); }
+    }
+
+    /** Only a short interruption resumes: not a pause by hand during it, not another app taking over for good. */
+    @Test public void fix_noResumeAfterAPauseOrAnotherApp() throws Exception {
+        launch("ko-w393dp-h852dp-mdpi");
+        try {
+            playQaSongs(2);
+            Method m = LocalMusic.class.getDeclaredMethod("onFocusChange", int.class);
+            m.setAccessible(true);
+            m.invoke(null, android.media.AudioManager.AUDIOFOCUS_LOSS);
+            m.invoke(null, android.media.AudioManager.AUDIOFOCUS_GAIN);
+            idle(100);
+            assertEquals("another app took over", 0, soundingPlayers());
+            Player.toggle();
+            assertEquals(1, soundingPlayers());
+            Player.toggle();
+            m.invoke(null, android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT);
+            m.invoke(null, android.media.AudioManager.AUDIOFOCUS_GAIN);
+            idle(100);
+            assertEquals("paused by hand before the call", 0, soundingPlayers());
+        } finally { stopQaSongs(); }
+    }
+
+    /** When no song can be played the queue gives up instead of running on for ever. */
+    @Test public void fix_aQueueOfBrokenSongsStops() throws Exception {
+        launch("ko-w393dp-h852dp-mdpi");
+        try {
+            playQaSongs(3);
+            Player.repeat = "context";
+            int opened = PLAYERS.size();
+            for (int i = 0; i < 40 && Player.playing; i++) {
+                LocalMusic.mp.setOnPreparedListener(null);
+                Shadows.shadowOf(LocalMusic.mp).invokeErrorListener(1, -1004);
+                idle(1);
+            }
+            assertTrue("stopped", !Player.playing);
+            assertTrue("after a few tries: " + (PLAYERS.size() - opened), PLAYERS.size() - opened < 12);
+        } finally { stopQaSongs(); }
+    }
+
+    private static UnifiedPlaylist.Entry qaEntry(String source, String id, String uri, String title) {
+        UnifiedPlaylist.Entry e = new UnifiedPlaylist.Entry();
+        e.source = source; e.id = id; e.uri = uri; e.title = title; e.artist = "Artist"; e.durationMs = 200_000L;
+        return e;
+    }
+
+    /** A mixed list goes past a Spotify song while Spotify is signed out, and past a broken on-device song. */
+    @Test public void fix_mixedListSkipsWhatCannotPlay() throws Exception {
+        launch("ko-w393dp-h852dp-mdpi");
+        try {
+            playQaSongs(1);
+            assertTrue("set-up: Spotify is signed out", !Spotify.loggedIn());
+            UnifiedPlaylist.Playlist p = new UnifiedPlaylist.Playlist();
+            p.id = "upl_qa"; p.name = "QA";
+            for (int n = 1; n <= 4; n++) p.tracks.add(n == 2
+                    ? qaEntry("spotify", "sp2", "spotify:track:sp2", "Spotify")
+                    : qaEntry("local", "local:qa" + n, "content://media/external/audio/media/77" + n, "QA " + n));
+            UnifiedPlaylist.play(p, 0, false);
+            idle(400);
+            assertEquals("local:qa1", Player.track.id);
+            LocalMusic.mp.pause();
+            Shadows.shadowOf(LocalMusic.mp).invokeCompletionListener();
+            idle(400);
+            assertEquals("the Spotify song is passed over", "local:qa3", Player.track.id);
+            Shadows.shadowOf(LocalMusic.mp).invokeErrorListener(1, -1004);
+            idle(400);
+            assertEquals("the broken song too", "local:qa4", Player.track.id);
+            assertEquals(1, soundingPlayers());
+        } finally { UnifiedPlaylist.clearActive(); stopQaSongs(); }
+    }
+
+    /** A like the service refuses late belongs to its own song, not to the one playing by then. */
+    @Test public void fix_lateLikeFailureLeavesTheNextSongAlone() throws Exception {
+        launch("ko-w393dp-h852dp-mdpi");
+        try {
+            Player.Track a = qaSong(1), b = qaSong(2);
+            a.id = "tidal:track:1"; a.uri = "tidal:track:1"; b.id = "tidal:track:2"; b.uri = "tidal:track:2";
+            Player.track = a; Player.liked = false;
+            Player.toggleLike();
+            assertTrue(Player.liked);
+            Player.track = b; Player.liked = true;
+            idle(300);
+            assertTrue("the next song keeps its heart", Player.liked);
+            assertEquals(Boolean.FALSE, Player.LIKED_CACHE.get(a.id));
+            Player.track = a; Player.liked = false;
+            Player.toggleLike();
+            idle(300);
+            assertTrue("the same song gets it back", !Player.liked);
+        } finally { Player.track = null; Player.liked = false; Player.LIKED_CACHE.clear(); }
+    }
+
+    /** Saving edited lyrics keeps the word timing of every line that was left alone; the editor's text stays as it was. */
+    @Test public void fix_editedLyricsKeepWordTiming() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        Player.Track t = qaSong(8);
+        try {
+            Lyrics.Result r = new Lyrics.Result();
+            r.synced = true;
+            for (int i = 0; i < 3; i++) {
+                java.util.List<Lyrics.Word> w = new java.util.ArrayList<>();
+                long at = 10_004L + i * 5000L;
+                w.add(new Lyrics.Word(at, 400, "Hello "));
+                w.add(new Lyrics.Word(at + 450, 700, "line" + i));
+                r.lines.add(new Lyrics.Line(at, 0, "Hello line" + i, i == 0 ? "안녕" : null, w));
+            }
+            String text = Lyrics.serializeEditable(r);
+            assertEquals("[00:10.00]Hello line0 || 안녕\n[00:15.00]Hello line1\n[00:20.00]Hello line2", text);
+            assertTrue(Lyrics.saveLocalLyrics(app, t, text.replace("line1", "other"), "로컬"));
+            for (int again = 0; again < 2; again++) {
+                Lyrics.Result read = Lyrics.readLocalResult(app, t);
+                assertEquals(3, read.lines.size());
+                assertEquals(2, read.lines.get(0).words.size());
+                assertEquals(10_454L, read.lines.get(0).words.get(1).start);
+                assertEquals(700L, read.lines.get(0).words.get(1).duration);
+                assertEquals("안녕", read.lines.get(0).trans);
+                assertTrue("a changed line has no words any more", read.lines.get(1).words == null);
+                assertEquals("Hello other", read.lines.get(1).text);
+                assertEquals(2, read.lines.get(2).words.size());
+                // opened and saved once more without a change
+                String raw = Lyrics.readLocalRaw(app, t);
+                assertTrue("no marks in the editor: " + raw, !raw.contains("<"));
+                assertTrue(Lyrics.saveLocalLyrics(app, t, raw, "로컬"));
+            }
+        } finally { Lyrics.deleteLocalLyrics(app, t); }
+    }
+
+    /** "No lyrics" found while offline is not remembered, and open lyrics are asked for again once back online. */
+    @Test public void fix_lyricsAreLookedUpAgainAfterBeingOffline() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        Img.appContext = app;
+        Player.Track t = qaSong(9);
+        android.content.SharedPreferences prefs = MainActivity.prefs(app);
+        android.net.ConnectivityManager net = app.getSystemService(android.net.ConnectivityManager.class);
+        org.robolectric.shadows.ShadowConnectivityManager shadow = Shadows.shadowOf(net);
+        android.net.NetworkInfo online = net.getActiveNetworkInfo();
+        Runnable before = Lyrics.onCleared;
+        java.lang.reflect.Field f = Lyrics.class.getDeclaredField("MISSING");
+        f.setAccessible(true);
+        java.util.Map<?, ?> missing = (java.util.Map<?, ?>) f.get(null);
+        try {
+            for (String id : Lyrics.PROVIDER_IDS) prefs.edit().putBoolean(Lyrics.providerPrefKey(id), false).commit();
+            int[] refreshed = {0};
+            Lyrics.onCleared = () -> refreshed[0]++;
+            shadow.setActiveNetworkInfo(null);
+            boolean[] answered = {false};
+            Lyrics.fetch(t, r -> answered[0] = true);
+            for (int i = 0; i < 200 && !answered[0]; i++) { Thread.sleep(10); idle(5); }
+            assertTrue(answered[0]);
+            assertTrue("an offline answer is not remembered", !missing.containsKey(t.id));
+            assertEquals(0, refreshed[0]);
+            shadow.setActiveNetworkInfo(online);
+            for (android.net.ConnectivityManager.NetworkCallback cb : new java.util.ArrayList<>(shadow.getNetworkCallbacks()))
+                cb.onAvailable(org.robolectric.shadows.ShadowNetwork.newInstance(7));
+            idle(50);
+            assertEquals("looked up again once", 1, refreshed[0]);
+            answered[0] = false;
+            Lyrics.fetch(t, r -> answered[0] = true);
+            for (int i = 0; i < 200 && !answered[0]; i++) { Thread.sleep(10); idle(5); }
+            assertTrue("an online answer is remembered as before", missing.containsKey(t.id));
+        } finally {
+            shadow.setActiveNetworkInfo(online);
+            Lyrics.onCleared = before;
+            for (String id : Lyrics.PROVIDER_IDS) prefs.edit().remove(Lyrics.providerPrefKey(id)).commit();
+            missing.clear();
+        }
+    }
+
+    /** On-device songs of a playlist from another phone are found by title and artist, never by that phone's id alone. */
+    @Test public void fix_importedSongsAreFoundOnThisPhone() throws Exception {
+        launch("ko-w393dp-h852dp-mdpi");
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        java.util.List<Player.Track> before = new java.util.ArrayList<>(LocalMusic.songs);
+        try {
+            UnifiedPlaylist.resetCacheForTest();
+            LocalMusic.songs.clear();
+            for (int n = 1; n <= 3; n++) LocalMusic.songs.add(qaSong(n));
+            for (Player.Track t : LocalMusic.songs) t.duration += Long.parseLong(t.id.substring(8)) * 10_000L;
+            String uri = "content://media/external/audio/media/77";
+            // the other phone's 771 is this phone's 772; its 773 is a song this phone doesn't have
+            String json = "[{\"id\":\"upl_other\",\"name\":\"Other\",\"tracks\":["
+                    + "{\"source\":\"local\",\"id\":\"local:x\",\"uri\":\"" + uri + "1\",\"title\":\"QA 2\",\"artist\":\"Artist 2\",\"durationMs\":220000},"
+                    + "{\"source\":\"local\",\"id\":\"local:y\",\"uri\":\"" + uri + "3\",\"title\":\"Nowhere\",\"artist\":\"Nobody\",\"durationMs\":99000},"
+                    + "{\"source\":\"ytm\",\"id\":\"ytm:a\",\"uri\":\"ytm:track:a\",\"title\":\"Y\",\"artist\":\"Z\"}]}]";
+            assertEquals(1, UnifiedPlaylist.importJsonMerge(app, json));
+            UnifiedPlaylist.resetCacheForTest();
+            UnifiedPlaylist.Playlist p = UnifiedPlaylist.get(app, "upl_other");
+            assertEquals(3, p.tracks.size());
+            assertEquals("local:qa2", p.tracks.get(0).toTrack().id);
+            assertTrue(!p.tracks.get(0).missing());
+            assertTrue("not this phone's song 773", p.tracks.get(1).missing());
+            assertEquals("Nowhere", p.tracks.get(1).toTrack().name);
+            assertEquals("ytm:track:a", p.tracks.get(2).toTrack().uri);
+        } finally {
+            LocalMusic.songs.clear(); LocalMusic.songs.addAll(before);
+            UnifiedPlaylist.delete(app, "upl_other");
+            UnifiedPlaylist.resetCacheForTest();
+        }
+    }
+
+    /** A playlist file over 2 MB is read whole; a damaged one is put aside instead of being written over. */
+    @Test public void fix_playlistFileIsNeverLost() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        File store = new File(app.getFilesDir(), "unified_playlists_v1.json");
+        try {
+            UnifiedPlaylist.resetCacheForTest();
+            UnifiedPlaylist.Playlist p = UnifiedPlaylist.create(app, "Big", "");
+            char[] pad = new char[1500];
+            java.util.Arrays.fill(pad, '가');
+            java.util.List<UnifiedPlaylist.Entry> many = new java.util.ArrayList<>();
+            for (int i = 0; i < 700; i++) many.add(qaEntry("ytm", "ytm:" + i, "ytm:track:" + i, i + new String(pad)));
+            UnifiedPlaylist.addEntries(app, p.id, many);
+            assertTrue("set-up: over 2 MB", store.length() > 2 * 1024 * 1024);
+            UnifiedPlaylist.resetCacheForTest();
+            assertEquals(700, UnifiedPlaylist.get(app, p.id).tracks.size());
+
+            java.nio.file.Files.write(store.toPath(), "[{\"id\":\"upl_1\",\"na".getBytes("UTF-8"));
+            UnifiedPlaylist.resetCacheForTest();
+            UnifiedPlaylist.create(app, "New", "");
+            File[] aside = app.getFilesDir().listFiles((d, n) -> n.startsWith("unified_playlists_v1.json.damaged-"));
+            assertEquals("the damaged file is kept", 1, aside.length);
+            assertTrue(new String(java.nio.file.Files.readAllBytes(aside[0].toPath()), "UTF-8").contains("upl_1"));
+            aside[0].delete();
+        } finally { store.delete(); UnifiedPlaylist.resetCacheForTest(); }
+    }
+
+    private static void forgetRecapCache() throws Exception {
+        java.lang.reflect.Field f = Recap.class.getDeclaredField("cache");
+        f.setAccessible(true);
+        f.set(null, null);
+    }
+
+    private static void recordAndWait(android.app.Application app, int song) throws Exception {
+        Recap.recordPlay(app, qaSong(song));
+        for (int i = 0; i < 300 && Recap.playsOf(app, "local:qa" + song) == 0; i++) Thread.sleep(10);
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        Spotify.IO.execute(done::countDown);
+        done.await(5, java.util.concurrent.TimeUnit.SECONDS);
+        Thread.sleep(150);
+    }
+
+    /** The recap survives an update from the one-file store, a new month, a half-written save and a damaged file. */
+    @Test public void fix_recapHistoryIsNeverLost() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        Img.appContext = app;
+        File all = new File(app.getFilesDir(), "prism_recap_v1.json"), month = new File(app.getFilesDir(), "prism_recap_month_v1.json");
+        String ym = new java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).format(new java.util.Date());
+        try {
+            // 1) the file of an earlier version: one file with an old month and this one
+            String row = "{\"id\":\"%s\",\"uri\":\"\",\"name\":\"n\",\"artist\":\"a\",\"album\":\"\",\"art\":\"\",\"dur\":1000,\"plays\":%d,\"ms\":1000,\"ts\":1,\"ym\":\"%s\"}";
+            String legacy = "[" + String.format(row, "old", 5, "2020-01") + "," + String.format(row, "local:qa1", 2, ym) + "]";
+            java.nio.file.Files.write(all.toPath(), legacy.getBytes("UTF-8"));
+            month.delete();
+            forgetRecapCache();
+            assertEquals(7, Recap.summaryForSource(app, "all", "all").totalPlays);
+            recordAndWait(app, 1);
+            forgetRecapCache();
+            assertEquals("same song counted on, nothing twice", 8, Recap.summaryForSource(app, "all", "all").totalPlays);
+            // 2) the month file holds last month's songs when a new month begins
+            java.nio.file.Files.write(month.toPath(), ("[" + String.format(row, "last", 3, "2020-02") + "]").getBytes("UTF-8"));
+            java.nio.file.Files.write(all.toPath(), ("[" + String.format(row, "old", 5, "2020-01") + "]").getBytes("UTF-8"));
+            forgetRecapCache();
+            recordAndWait(app, 2);
+            forgetRecapCache();
+            assertEquals(9, Recap.summaryForSource(app, "all", "all").totalPlays);
+            // 3) the app is killed while saving: only the temporary file is cut off
+            java.nio.file.Files.write(new File(month.getPath() + ".tmp").toPath(), "[{\"id\":".getBytes("UTF-8"));
+            forgetRecapCache();
+            assertEquals(9, Recap.summaryForSource(app, "all", "all").totalPlays);
+            // 4) a damaged file is put aside
+            java.nio.file.Files.write(all.toPath(), "[{\"id\":\"old\"".getBytes("UTF-8"));
+            forgetRecapCache();
+            recordAndWait(app, 3);
+            File[] aside = app.getFilesDir().listFiles((d, n) -> n.startsWith("prism_recap_v1.json.damaged-"));
+            assertEquals(1, aside.length);
+            aside[0].delete();
+        } finally { Recap.seedForTest(app, new java.util.ArrayList<>()); }
     }
 }

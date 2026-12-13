@@ -1,0 +1,881 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+
+namespace PrismPC
+{
+    /// <summary>The commands the UI page can send to the host, grouped by the part of the name before the dot.</summary>
+    public sealed partial class MainWindow
+    {
+        object Dispatch(string method, Dictionary<string, object> args)
+        {
+            switch ((method ?? "").Split('.')[0])
+            {
+                case "app":
+                case "audio":
+                case "smtc":
+                case "update":
+                case "sys":
+                case "device":
+                case "net":
+                    return DispatchSystem(method, args);
+                case "win":
+                    return DispatchWindow(method, args);
+                case "vault":
+                case "store":
+                case "lib":
+                case "lyrics":
+                case "cache":
+                    return DispatchLibrary(method, args);
+                case "auth":
+                case "spotify":
+                    return DispatchSpotify(method, args);
+                case "ytm":
+                    return DispatchYtm(method, args);
+                case "tidal":
+                    return DispatchTidal(method, args);
+                case "override":
+                case "localShare":
+                case "hasOverridePasskey":
+                case "get_override_passkey":
+                case "set_override_passkey":
+                    return DispatchOverride(method, args);
+                default:
+                    throw UnknownMethod(method);
+            }
+        }
+
+        static ApiException UnknownMethod(string method)
+        {
+            return new ApiException("Unknown method: " + method);
+        }
+
+        // App, system media controls, updates, network
+        object DispatchSystem(string method, Dictionary<string, object> args)
+        {
+            switch (method)
+            {
+                case "app.info": return ReadAppInfo();
+                case "audio.outputDevice":
+                    return AudioDevice.GetCurrent();
+                case "smtc.update": return SmtcUpdate(args);
+                case "smtc.state": return SmtcState(args);
+                case "smtc.timeline": return SmtcTimeline(args);
+                case "smtc.clear": return SmtcClear();
+                case "update.check":
+                    return PcUpdater.Check();
+                case "update.install": return UpdateInstall();
+                case "sys.openExternal": return SysOpenExternal(args);
+                case "net.get":
+                    return MediaServer.NetGet(Json.Str(args, "url"), Json.Str(args, "referer"), Json.Int(args, "timeout", 7000));
+                case "device.resolveName":
+                    return DeviceNames.ResolveFriendlyName(Json.Str(args, "name"));
+                default: throw UnknownMethod(method);
+            }
+        }
+
+        object ReadAppInfo()
+        {
+            return new Dictionary<string, object>
+            {
+                { "version", AppInfo.Version },
+                { "port", MediaServer.Port },
+                { "token", MediaServer.SessionToken },
+                { "machine", DeviceNames.GetLocalOfficialName() },
+                { "rawMachine", Environment.MachineName },
+                { "accent", Library.SystemAccentHex() },
+                { "maximized", WindowState == FormWindowState.Maximized },
+                { "ytmSignedIn", Vault.HasSecret("ytm_cookie") },
+                { "outputDevice", AudioDevice.GetCurrent() }
+            };
+        }
+
+        object SmtcUpdate(Dictionary<string, object> args)
+        {
+            string title = Json.Str(args, "title"), artist = Json.Str(args, "artist"), album = Json.Str(args, "album"), art = Json.Str(args, "art");
+            bool hasTrack = Json.Bool(args, "hasTrack", true), isPlaying = Json.Bool(args, "playing", false);
+            Program.SetPlaybackKeepAlive(hasTrack && isPlaying);
+            string artKey = "";
+            Windows.Storage.Streams.InMemoryRandomAccessStream artStream = hasTrack ? Smtc.PrepareArtStream(art, out artKey) : null;
+            if (!IsDisposed) BeginInvoke((Action)delegate { Smtc.ApplyUpdateStream(title, artist, album, artStream, artKey, hasTrack, isPlaying); });
+            return true;
+        }
+
+        object SmtcState(Dictionary<string, object> args)
+        {
+            bool isPlaying = Json.Bool(args, "playing", false);
+            Program.SetPlaybackKeepAlive(isPlaying);
+            if (!IsDisposed) BeginInvoke((Action)delegate { Smtc.SetPlaying(isPlaying); });
+            return true;
+        }
+
+        object SmtcTimeline(Dictionary<string, object> args)
+        {
+            double position = Json.Num(args, "pos", 0), duration = Json.Num(args, "dur", 0);
+            if (!IsDisposed) BeginInvoke((Action)delegate { Smtc.SetTimeline(position, duration); });
+            return true;
+        }
+
+        object SmtcClear()
+        {
+            Program.SetPlaybackKeepAlive(false);
+            if (!IsDisposed) BeginInvoke((Action)delegate { Smtc.Clear(); });
+            return true;
+        }
+
+        object UpdateInstall()
+        {
+            PcUpdater.Install(delegate(int pct) { EmitEvent("update.progress", pct); });
+            // the setup program waits for this process, so leave once the reply has gone out
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                Thread.Sleep(900);
+                try { BeginInvoke((Action)delegate { explicitExit = true; Close(); }); } catch { }
+            });
+            return true;
+        }
+
+        object SysOpenExternal(Dictionary<string, object> args)
+        {
+            string url = Json.Str(args, "url");
+            Uri address;
+            if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url, UriKind.Absolute, out address) || address.Scheme != "https")
+                throw new ApiException("Disallowed external URL");
+            string host = (address.Host ?? "").ToLowerInvariant();
+            bool allowed = IsHostMatch(host, "spotify.com") || IsHostMatch(host, "youtube.com")
+                || IsHostMatch(host, "tidal.com")
+                || IsHostMatch(host, "github.com") || host == "namu.wiki" || IsHostMatch(host, "bandsintown.com");
+            if (!allowed) throw new ApiException("Disallowed external host");
+            Process.Start(new ProcessStartInfo(address.AbsoluteUri) { UseShellExecute = true });
+            return true;
+        }
+
+        // Window chrome
+        object DispatchWindow(string method, Dictionary<string, object> args)
+        {
+            switch (method)
+            {
+                case "win.drag": return WinDrag();
+                case "win.dragMove": return WinDragMove();
+                case "win.dragEnd": return WinDragEnd();
+                case "win.resize": return WinResize(args);
+                case "win.resizeMove": return WinResizeMove();
+                case "win.resizeEnd": return WinResizeEnd();
+                case "win.min": return WinMin();
+                case "win.max": return WinMax();
+                case "win.close": return WinClose();
+                case "win.theme": return WinTheme(args);
+                default: throw UnknownMethod(method);
+            }
+        }
+
+        object WinDrag()
+        {
+            if (!IsDisposed) Invoke((Action)delegate
+            {
+                if (WindowState == FormWindowState.Maximized) return;
+                dragActive = true;
+                dragStartLoc = Location;
+                dragStartCur = Cursor.Position;
+            });
+            return true;
+        }
+
+        object WinDragMove()
+        {
+            if (!IsDisposed) Invoke((Action)delegate
+            {
+                if (!dragActive || WindowState != FormWindowState.Normal) return;
+                Point cursor = Cursor.Position;
+                Location = new Point(dragStartLoc.X + (cursor.X - dragStartCur.X), dragStartLoc.Y + (cursor.Y - dragStartCur.Y));
+            });
+            return true;
+        }
+
+        object WinDragEnd()
+        {
+            dragActive = false;
+            if (!IsDisposed) Invoke((Action)delegate { if (WindowState == FormWindowState.Normal && Width >= 400 && Height >= 300) lastNormalBounds = Bounds; });
+            return true;
+        }
+
+        object WinResize(Dictionary<string, object> args)
+        {
+            string edge = (Json.Str(args, "edge") ?? "").ToLowerInvariant();
+            if (!IsDisposed) Invoke((Action)delegate
+            {
+                if (WindowState != FormWindowState.Normal) return;
+                resizeEdge = edge;
+                resizeStartBounds = Bounds;
+                resizeStartCur = Cursor.Position;
+            });
+            return true;
+        }
+
+        object WinResizeMove()
+        {
+            if (!IsDisposed) Invoke((Action)ResizeToCursor);
+            return true;
+        }
+
+        void ResizeToCursor()
+        {
+            if (string.IsNullOrEmpty(resizeEdge) || WindowState != FormWindowState.Normal) return;
+            Point cursor = Cursor.Position;
+            int dx = cursor.X - resizeStartCur.X;
+            int dy = cursor.Y - resizeStartCur.Y;
+            Rectangle start = resizeStartBounds;
+            int minW = Math.Max(400, MinimumSize.Width);
+            int minH = Math.Max(300, MinimumSize.Height);
+            int left = start.Left, top = start.Top, right = start.Right, bottom = start.Bottom;
+            if (resizeEdge.Contains("e") || resizeEdge == "right") right = Math.Max(left + minW, start.Right + dx);
+            if (resizeEdge.Contains("s") || resizeEdge == "bottom") bottom = Math.Max(top + minH, start.Bottom + dy);
+            if (resizeEdge.Contains("w") || resizeEdge == "left") left = Math.Min(right - minW, start.Left + dx);
+            if (resizeEdge.Contains("n") || resizeEdge == "top") top = Math.Min(bottom - minH, start.Top + dy);
+            Bounds = new Rectangle(left, top, right - left, bottom - top);
+        }
+
+        object WinResizeEnd()
+        {
+            resizeEdge = "";
+            if (!IsDisposed) Invoke((Action)delegate { if (WindowState == FormWindowState.Normal && Width >= 400 && Height >= 300) lastNormalBounds = Bounds; });
+            return true;
+        }
+
+        object WinMin()
+        {
+            Invoke((Action)delegate
+            {
+                if (WindowState == FormWindowState.Normal && Width >= 400 && Height >= 300) lastNormalBounds = Bounds;
+                WindowState = FormWindowState.Minimized;
+            });
+            return true;
+        }
+
+        object WinMax()
+        {
+            Invoke((Action)delegate
+            {
+                if (WindowState == FormWindowState.Normal && Width >= 400 && Height >= 300) lastNormalBounds = Bounds;
+                WindowState = (WindowState == FormWindowState.Maximized) ? FormWindowState.Normal : FormWindowState.Maximized;
+            });
+            return true;
+        }
+
+        object WinClose()
+        {
+            Invoke((Action)delegate { Close(); });
+            return true;
+        }
+
+        object WinTheme(Dictionary<string, object> args)
+        {
+            bool dark = Json.Bool(args, "dark");
+            Invoke((Action)delegate { ApplyDwmCornerAndTheme(dark); });
+            return true;
+        }
+
+        // Vault, stored files and the local library
+        object DispatchLibrary(string method, Dictionary<string, object> args)
+        {
+            switch (method)
+            {
+                case "vault.get": return VaultGet(args);
+                case "vault.set": return VaultSet(args);
+                case "vault.has": return VaultHas(args);
+                case "store.read": return Vault.ReadStoreFile(Json.Str(args, "name"), Json.Str(args, "fallback", "{}"));
+                case "store.write": return Vault.WriteStoreFile(Json.Str(args, "name"), Json.Str(args, "data", "{}"));
+                case "lib.cached": return Library.GetCached();
+                case "lib.scan": return Library.Scan(Json.Arr(args, "folders"), Json.Bool(args, "rescan"));
+                case "lib.defaultFolder": return Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+                case "lib.format": return Library.FormatById(Json.Str(args, "id"));
+                case "lib.setCover": return LibSetCover(args);
+                case "lib.clearCover": return LibClearCover(args);
+                case "lib.jpegB64": return LibJpegB64(args);
+                case "lib.pickFolder": return LibPickFolder();
+                case "lib.pickImage": return LibPickImage();
+                case "lyrics.pickFile": return LyricsPickFile();
+                case "cache.size": return Library.CacheSizeBytes();
+                case "cache.clear": Library.ClearArtCache(); return true;
+                default: throw UnknownMethod(method);
+            }
+        }
+
+        object VaultGet(Dictionary<string, object> args)
+        {
+            string key = Json.Str(args, "key");
+            if (!AllowedVaultKeys.Contains(key)) throw new ApiException("Disallowed vault key");
+            return Vault.GetSecret(key);
+        }
+
+        object VaultSet(Dictionary<string, object> args)
+        {
+            string key = Json.Str(args, "key");
+            if (!AllowedVaultKeys.Contains(key)) throw new ApiException("Disallowed vault key");
+            Vault.SetSecret(key, Json.Str(args, "val"));
+            return true;
+        }
+
+        object VaultHas(Dictionary<string, object> args)
+        {
+            string key = Json.Str(args, "key");
+            if (key != "ytm_cookie" && !AllowedVaultKeys.Contains(key)) throw new ApiException("Disallowed vault key");
+            return Vault.HasSecret(key);
+        }
+
+        object LibSetCover(Dictionary<string, object> args)
+        {
+            string imagePath = Json.Str(args, "path");
+            if (!IsAuthorizedImagePath(imagePath)) throw new ApiException("Unauthorized image path");
+            return Library.SetCustomCover(Json.Str(args, "key"), imagePath);
+        }
+
+        object LibClearCover(Dictionary<string, object> args)
+        {
+            string coverFile = Library.CoverPath(Json.Str(args, "key"));
+            try { if (File.Exists(coverFile)) File.Delete(coverFile); } catch { }
+            return true;
+        }
+
+        object LibJpegB64(Dictionary<string, object> args)
+        {
+            string imagePath = Json.Str(args, "path");
+            if (!IsAuthorizedImagePath(imagePath)) throw new ApiException("Unauthorized image path");
+            return Library.EncodeJpegBase64(imagePath);
+        }
+
+        object LibPickFolder()
+        {
+            return Invoke((Func<object>)delegate
+            {
+                using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+                {
+                    dialog.Description = "음악 폴더 선택";
+                    return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null;
+                }
+            });
+        }
+
+        object LibPickImage()
+        {
+            return Invoke((Func<object>)delegate
+            {
+                using (OpenFileDialog dialog = new OpenFileDialog())
+                {
+                    dialog.Title = "커버 이미지 선택";
+                    dialog.Filter = "이미지|*.jpg;*.jpeg;*.png;*.webp;*.bmp|모든 파일|*.*";
+                    if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(dialog.FileName)) return null;
+                    try { lock (userPickedImages) { userPickedImages.Add(Path.GetFullPath(dialog.FileName)); } } catch { }
+                    return dialog.FileName;
+                }
+            });
+        }
+
+        object LyricsPickFile()
+        {
+            return Invoke((Func<object>)delegate
+            {
+                using (OpenFileDialog dialog = new OpenFileDialog())
+                {
+                    dialog.Title = "로컬 가사 파일 선택";
+                    dialog.Filter = "가사 파일|*.lrc;*.txt;*.srt|모든 파일|*.*";
+                    if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(dialog.FileName)) return null;
+                    FileInfo file = new FileInfo(dialog.FileName);
+                    if (!file.Exists || file.Length > 2 * 1024 * 1024) throw new ApiException("가사 파일은 2MB 이하만 불러올 수 있어요");
+                    byte[] rawBytes = File.ReadAllBytes(dialog.FileName);
+                    string text;
+                    try
+                    {
+                        text = new UTF8Encoding(false, true).GetString(rawBytes);
+                    }
+                    catch
+                    {
+                        text = Encoding.GetEncoding(949).GetString(rawBytes);
+                    }
+                    return new Dictionary<string, object> { { "name", file.Name }, { "text", text } };
+                }
+            });
+        }
+
+        // Spotify sign-in, Web API and hidden player
+        object DispatchSpotify(string method, Dictionary<string, object> args)
+        {
+            switch (method)
+            {
+                case "auth.reset": MediaServer.ResetAuth(Json.Str(args, "state", "")); return true;
+                case "auth.poll": return MediaServer.PollAuth();
+                case "spotify.tokenReq": return MediaServer.SpotifyTokenRequest(Json.Str(args, "form"));
+                case "spotify.api":
+                    return MediaServer.SpotifyApiRequest(Json.Str(args, "method", "GET"), Json.Str(args, "path"),
+                        args.ContainsKey("body") ? Json.Str(args, "body", null) : null, Json.Str(args, "contentType"), Json.Str(args, "token"),
+                        Json.Str(args, "acceptLanguage"));
+                case "spotify.sdkStart": return SpotifySdkStart(args);
+                case "spotify.sdkStop": return SpotifySdkStop();
+                case "spotify.sdkToken": return SpotifySdkToken(args);
+                case "spotify.sdkCmd": return SpotifySdkCmd(args);
+                default: throw UnknownMethod(method);
+            }
+        }
+
+        object SpotifySdkStart(Dictionary<string, object> args)
+        {
+            string deviceName = Json.Str(args, "deviceName");
+            if (!IsDisposed) BeginInvoke((Action)delegate { var _ = EnsureSpotifyWeb(deviceName); });
+            return true;
+        }
+
+        object SpotifySdkStop()
+        {
+            if (!IsDisposed) BeginInvoke((Action)delegate
+            {
+                if (spotifyWeb != null)
+                {
+                    try { if (spotifyWeb.CoreWebView2 != null) spotifyWeb.CoreWebView2.ExecuteScriptAsync("window.__sp&&window.__sp.disconnect()"); } catch { }
+                    Controls.Remove(spotifyWeb);
+                    try { spotifyWeb.Dispose(); } catch { }
+                    spotifyWeb = null;
+                }
+            });
+            return true;
+        }
+
+        object SpotifySdkToken(Dictionary<string, object> args)
+        {
+            string token = Json.Str(args, "token");
+            if (!IsDisposed) BeginInvoke((Action)delegate
+            {
+                if (spotifyWeb != null && spotifyWeb.CoreWebView2 != null)
+                    spotifyWeb.CoreWebView2.ExecuteScriptAsync("window.__resolveToken&&window.__resolveToken(" + Json.Stringify(token) + ")");
+            });
+            return true;
+        }
+
+        object SpotifySdkCmd(Dictionary<string, object> args)
+        {
+            string cmd = Json.Str(args, "cmd");
+            double arg = Json.Num(args, "arg");
+            if (!IsDisposed) BeginInvoke((Action)delegate
+            {
+                if (spotifyWeb == null || spotifyWeb.CoreWebView2 == null) return;
+                if (cmd == "toggle") spotifyWeb.CoreWebView2.ExecuteScriptAsync("if(window.__sp){try{window.__sp.activateElement&&window.__sp.activateElement();}catch(_){}window.__sp.togglePlay();}");
+                else if (cmd == "pause") spotifyWeb.CoreWebView2.ExecuteScriptAsync("window.__sp&&window.__sp.pause()");
+                else if (cmd == "resume") spotifyWeb.CoreWebView2.ExecuteScriptAsync("if(window.__sp){try{window.__sp.activateElement&&window.__sp.activateElement();}catch(_){}window.__sp.resume();}");
+                else if (cmd == "next") spotifyWeb.CoreWebView2.ExecuteScriptAsync("window.__sp&&window.__sp.nextTrack()");
+                else if (cmd == "prev") spotifyWeb.CoreWebView2.ExecuteScriptAsync("window.__sp&&window.__sp.previousTrack()");
+                else if (cmd == "seek") spotifyWeb.CoreWebView2.ExecuteScriptAsync("window.__sp&&window.__sp.seek(" + (long)Math.Max(0, arg) + ")");
+                else if (cmd == "vol") spotifyWeb.CoreWebView2.ExecuteScriptAsync(string.Format(System.Globalization.CultureInfo.InvariantCulture, "window.__sp&&window.__sp.setVolume({0})", Math.Max(0.0001, Math.Min(1.0, arg))));
+            });
+            return true;
+        }
+
+        // YouTube Music API and hidden official player
+        object DispatchYtm(string method, Dictionary<string, object> args)
+        {
+            switch (method)
+            {
+                case "ytm.syncCookies": return YtmSyncCookies();
+                case "ytm.api": return YtmApi(args);
+                case "ytm.login": return YtmLogin();
+                case "ytm.logout": return YtmLogout();
+                case "ytm.play": return YtmPlay(args);
+                case "ytm.cmd": return YtmCmd(args);
+                default: throw UnknownMethod(method);
+            }
+        }
+
+        object YtmSyncCookies()
+        {
+            if (!IsDisposed)
+            {
+                Task<bool> refresh = null;
+                Invoke((Action)delegate { refresh = RefreshYtmCookiesFromWebViewAsync(); });
+                if (refresh != null) refresh.GetAwaiter().GetResult();
+            }
+            return Vault.HasSecret("ytm_cookie");
+        }
+
+        object YtmApi(Dictionary<string, object> args)
+        {
+            string endpoint = Json.Str(args, "endpoint");
+            string body = Json.Str(args, "body", "{}");
+            bool auth = Json.Bool(args, "auth", true);
+            string continuation = Json.Str(args, "continuation", "");
+            Dictionary<string, object> answer = MediaServer.YtmPost(endpoint, body, auth, continuation);
+            int status = Json.Int(answer, "status", 200);
+            string answerBody = Json.Str(answer, "body", "");
+            if (auth && !IsDisposed && (status == 401 || status == 403 || (status == 200 && IsYtmEmptyAuthenticatedBrowse(endpoint, answerBody))))
+            {
+                try
+                {
+                    Task<bool> refresh = null;
+                    Invoke((Action)delegate { refresh = RefreshYtmCookiesFromWebViewAsync(); });
+                    if (refresh != null && refresh.GetAwaiter().GetResult())
+                        answer = MediaServer.YtmPost(endpoint, body, true, continuation);
+                }
+                catch { }
+            }
+            return answer;
+        }
+
+        object YtmLogin()
+        {
+            Invoke((Action)delegate { OpenYtmLoginDialog(); });
+            return Vault.HasSecret("ytm_cookie");
+        }
+
+        object YtmLogout()
+        {
+            Vault.SetSecret("ytm_cookie", "");
+            ytmUseFallbackHost = false;
+            Invoke((Action)delegate
+            {
+                if (ytmWeb != null && ytmWeb.CoreWebView2 != null)
+                {
+                    try { ytmWeb.CoreWebView2.CookieManager.DeleteAllCookies(); } catch { }
+                    ytmWeb.CoreWebView2.Navigate("about:blank");
+                }
+            });
+            return true;
+        }
+
+        object YtmPlay(Dictionary<string, object> args)
+        {
+            string videoId = Json.Str(args, "videoId");
+            if (!IsValidVideoId(videoId)) throw new ApiException("Invalid videoId");
+            int gen = Json.Int(args, "gen");
+            double seekSec = Json.Num(args, "seekSec");
+            if (args != null && args.ContainsKey("volume"))
+                ytmVol = Math.Max(0.0, Math.Min(1.0, Json.Num(args, "volume", ytmVol)));
+            ytmAdBlock = Json.Bool(args, "adBlock", false);
+            ytmTargetVid = videoId;
+            ytmGen = gen;
+            ytmPendingSeek = seekSec;
+            ytmWantPlay = true;
+            ytmEverStartedGen = -1;
+            ytmLoadRetryDone = false;
+            ytmAdNow = false;
+            if (!IsDisposed) BeginInvoke((Action)delegate { LoadYtmVideo(videoId, seekSec, gen); });
+            return true;
+        }
+
+        /// <summary>True while the song asked for is still the one wanted; another song or a pause makes it stale.</summary>
+        bool IsYtmRequestCurrent(int gen)
+        {
+            return gen == ytmGen && ytmWantPlay;
+        }
+
+        async void LoadYtmVideo(string videoId, double seekSec, int gen)
+        {
+            try
+            {
+                if (!IsYtmRequestCurrent(gen)) return;
+                await EnsureYtmWeb();
+                if (!IsYtmRequestCurrent(gen)) return;
+                if (ytmWeb == null || ytmWeb.CoreWebView2 == null) return;
+                try { ytmWeb.CoreWebView2.IsMuted = false; } catch { }
+                if (ytmBridgeRegisteredAdBlock != ytmAdBlock)
+                {
+                    await RegisterYtmBridgeScriptAsync(ytmWeb.CoreWebView2);
+                    if (!IsYtmRequestCurrent(gen)) return;
+                }
+                string answer = await LoadYtmInPage(videoId, seekSec, gen);
+                if (answer != null && !IsYtmRequestCurrent(gen)) return;
+                if (answer == null || !answer.Contains("SPA")) ytmWeb.CoreWebView2.Navigate(YtmWatchUrl(videoId));
+                var _ = Task.Run(delegate { return RetryYtmLoad(videoId, gen); });
+            }
+            catch { }
+        }
+
+        string YtmWatchUrl(string videoId)
+        {
+            string baseWatch = ytmUseFallbackHost ? "https://www.youtube.com/watch?v=" : "https://music.youtube.com/watch?v=";
+            return baseWatch + Uri.EscapeDataString(videoId);
+        }
+
+        /// <summary>Asks the page that is already open to switch songs. Its answer holds "SPA" when it did; null when it could not be asked.</summary>
+        async Task<string> LoadYtmInPage(string videoId, double seekSec, int gen)
+        {
+            string currentUrl = ytmWeb.CoreWebView2.Source ?? "";
+            if (currentUrl.IndexOf("music.youtube.com/watch", StringComparison.OrdinalIgnoreCase) < 0
+                && currentUrl.IndexOf("www.youtube.com/watch", StringComparison.OrdinalIgnoreCase) < 0) return null;
+            try
+            {
+                return await ytmWeb.CoreWebView2.ExecuteScriptAsync(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "window.__pLoad ? window.__pLoad({0},{1},{2},{3},{4}) : 'NEED_NAV';",
+                    Json.Stringify(videoId), seekSec, gen, ytmAdBlock ? "true" : "false", ytmVol));
+            }
+            catch { return null; }
+        }
+
+        /// <summary>When nothing has started after 6 s, tries www.youtube.com; after 12 s, loads the page once more.</summary>
+        async Task RetryYtmLoad(string videoId, int gen)
+        {
+            await Task.Delay(6000);
+            if (!IsDisposed) BeginInvoke((Action)delegate
+            {
+                if (ytmUseFallbackHost || !IsYtmLoadStuck(gen)) return;
+                ytmUseFallbackHost = true;
+                try { ytmWeb.CoreWebView2.Navigate(YtmWatchUrl(videoId)); } catch { }
+            });
+            await Task.Delay(6000);
+            if (!IsDisposed) BeginInvoke((Action)delegate
+            {
+                if (ytmLoadRetryDone || !IsYtmLoadStuck(gen)) return;
+                ytmLoadRetryDone = true;
+                try { ytmWeb.CoreWebView2.Navigate(YtmWatchUrl(videoId)); } catch { }
+            });
+        }
+
+        bool IsYtmLoadStuck(int gen)
+        {
+            return IsYtmRequestCurrent(gen) && ytmEverStartedGen != gen && !ytmAdNow && ytmWeb != null && ytmWeb.CoreWebView2 != null;
+        }
+
+        object YtmCmd(Dictionary<string, object> args)
+        {
+            string cmd = Json.Str(args, "cmd");
+            double arg = Json.Num(args, "arg");
+            if (cmd == "adblock") ytmAdBlock = arg > 0.5;
+            if (cmd == "vol") ytmVol = Math.Max(0.0, Math.Min(1.0, arg));
+            if (cmd == "pause") ytmWantPlay = false;
+            if (cmd == "play") ytmWantPlay = true;
+            if (cmd == "stop")
+            {
+                ytmWantPlay = false;
+                ytmTargetVid = "";
+                ytmGen = -1;
+                ytmEverStartedGen = -1;
+                ytmAdNow = false;
+            }
+            if (!IsDisposed) BeginInvoke((Action)async delegate
+            {
+                if (ytmWeb == null || ytmWeb.CoreWebView2 == null) return;
+                if (cmd == "adblock")
+                {
+                    if (!ytmAdBlock) try { ytmWeb.CoreWebView2.IsMuted = false; } catch { }
+                    if (ytmBridgeRegisteredAdBlock != ytmAdBlock)
+                        try { await RegisterYtmBridgeScriptAsync(ytmWeb.CoreWebView2); } catch { }
+                }
+                if (cmd == "stop")
+                {
+                    try { ytmWeb.CoreWebView2.IsMuted = false; } catch { }
+                    ytmWeb.CoreWebView2.Navigate("about:blank");
+                    return;
+                }
+                await ytmWeb.CoreWebView2.ExecuteScriptAsync(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "window.__pCmd&&window.__pCmd({0},{1});", Json.Stringify(cmd), arg));
+            });
+            return true;
+        }
+
+        // TIDAL sign-in, API and hidden player
+        object DispatchTidal(string method, Dictionary<string, object> args)
+        {
+            switch (method)
+            {
+                case "tidal.tokenReq": return MediaServer.TidalTokenRequest(Json.Str(args, "form"));
+                case "tidal.api":
+                    return MediaServer.TidalApiRequest(Json.Str(args, "method", "GET"), Json.Str(args, "path"),
+                        args.ContainsKey("body") ? Json.Str(args, "body", null) : null, Json.Str(args, "token"));
+                case "tidal.sdkStart": return TidalSdkStart(args);
+                case "tidal.sdkStop": return TidalSdkStop();
+                case "tidal.sdkCreds": return TidalSdkCreds(args);
+                case "tidal.sdkLoad": return TidalSdkLoad(args);
+                case "tidal.sdkCmd": return TidalSdkCmd(args);
+                case "tidal.openDialog": return TidalOpenDialog(args);
+                case "tidal.webSignOut": return TidalWebSignOut();
+                default: throw UnknownMethod(method);
+            }
+        }
+
+        object TidalSdkStart(Dictionary<string, object> args)
+        {
+            bool webMode = Json.Bool(args, "webMode", false);
+            string quality = Json.Str(args, "quality", "LOSSLESS");
+            if (!string.IsNullOrEmpty(quality)) tidalQuality = quality;
+            if (!IsDisposed) BeginInvoke((Action)delegate { var _ = EnsureTidalWeb(webMode); });
+            return true;
+        }
+
+        object TidalSdkStop()
+        {
+            if (!IsDisposed) BeginInvoke((Action)delegate
+            {
+                if (tidalWeb != null)
+                {
+                    Controls.Remove(tidalWeb);
+                    try { tidalWeb.Dispose(); } catch { }
+                    tidalWeb = null;
+                }
+            });
+            return true;
+        }
+
+        object TidalSdkCreds(Dictionary<string, object> args)
+        {
+            if (!IsDisposed) BeginInvoke((Action)delegate
+            {
+                if (tidalWeb != null && tidalWeb.CoreWebView2 != null)
+                    tidalWeb.CoreWebView2.ExecuteScriptAsync("window.__resolveTidalCreds&&window.__resolveTidalCreds(" + Json.Stringify(args) + ")");
+            });
+            return true;
+        }
+
+        object TidalSdkLoad(Dictionary<string, object> args)
+        {
+            string trackId = Json.Str(args, "trackId");
+            string albumId = Json.Str(args, "albumId");
+            double seekMs = Json.Num(args, "seekMs");
+            int gen = Json.Int(args, "gen");
+            bool webMode = Json.Bool(args, "webMode", tidalWebMode);
+            if (!IsDisposed) BeginInvoke((Action)async delegate
+            {
+                try
+                {
+                    await EnsureTidalWeb(webMode);
+                    if (tidalWeb != null && tidalWeb.CoreWebView2 != null)
+                        await tidalWeb.CoreWebView2.ExecuteScriptAsync(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                            "window.__tidalLoad&&window.__tidalLoad({0},{1},{2},{3});", Json.Stringify(trackId), seekMs, gen, Json.Stringify(albumId)));
+                }
+                catch { }
+            });
+            return true;
+        }
+
+        object TidalSdkCmd(Dictionary<string, object> args)
+        {
+            string cmd = Json.Str(args, "cmd");
+            double arg = Json.Num(args, "arg");
+            string text = Json.Str(args, "str");
+            if (cmd == "quality" && !string.IsNullOrEmpty(text)) tidalQuality = text;
+            if (!IsDisposed) BeginInvoke((Action)delegate
+            {
+                if (tidalWeb != null && tidalWeb.CoreWebView2 != null)
+                    tidalWeb.CoreWebView2.ExecuteScriptAsync(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "window.__tidalCmd&&window.__tidalCmd({0},{1},{2});", Json.Stringify(cmd), arg, Json.Stringify(text)));
+            });
+            return true;
+        }
+
+        object TidalOpenDialog(Dictionary<string, object> args)
+        {
+            string mode = Json.Str(args, "mode", "webLogin");
+            string url = Json.Str(args, "url", "https://tidal.com/");
+            string title = Json.Str(args, "title", "TIDAL");
+            if (!IsDisposed) BeginInvoke((Action)delegate { OpenTidalDialog(mode, url, title); });
+            return true;
+        }
+
+        object TidalWebSignOut()
+        {
+            if (!IsDisposed) BeginInvoke((Action)async delegate
+            {
+                try
+                {
+                    if (uiWeb != null && uiWeb.CoreWebView2 != null)
+                    {
+                        uiWeb.CoreWebView2.CookieManager.DeleteCookies("sessionId", "https://tidal.com");
+                        uiWeb.CoreWebView2.CookieManager.DeleteCookies("sessionId", "https://listen.tidal.com");
+                    }
+                }
+                catch { }
+                if (tidalWeb != null)
+                {
+                    Controls.Remove(tidalWeb);
+                    try { tidalWeb.Dispose(); } catch { }
+                    tidalWeb = null;
+                }
+                await Task.CompletedTask;
+            });
+            return true;
+        }
+
+        // Cross-device Override and local music sharing
+        object DispatchOverride(string method, Dictionary<string, object> args)
+        {
+            switch (method)
+            {
+                case "localShare.registerHost":
+                    return LocalShare.RegisterHostSession(Json.Arr(args, "trackIds"));
+                case "localShare.registerRemote": return LocalShareRegisterRemote(args);
+                case "override.config": return OverrideConfig(args);
+                case "hasOverridePasskey":
+                    return OverrideService.HasValidPasskey();
+                case "get_override_passkey":
+                    return OverrideService.Passkey();
+                case "set_override_passkey": return OverrideSetPasskey(args);
+                case "override.setBgPolicy": return OverrideSetBgPolicy(args);
+                case "override.selfInfo":
+                    return OverrideService.SelfInfo();
+                case "override.peers":
+                    return OverrideService.GetPeers();
+                case "override.probe": return OverrideProbe();
+                case "override.snapshot": return OverrideSnapshot(args);
+                case "override.send":
+                    return OverrideService.SendPayload(Json.Str(args, "host"), Json.Int(args, "port"),
+                        Json.Str(args, "acctTag"), Json.Obj(args, "payload"));
+                case "override.pull":
+                    return OverrideService.RequestPull(Json.Str(args, "host"), Json.Int(args, "port"),
+                        Json.Str(args, "acctTag"));
+                case "override.control":
+                    return OverrideService.SendPayload(Json.Str(args, "host"), Json.Int(args, "port"),
+                        Json.Str(args, "acctTag"), Json.Obj(args, "payload"));
+                default: throw UnknownMethod(method);
+            }
+        }
+
+        object LocalShareRegisterRemote(Dictionary<string, object> args)
+        {
+            string sessionId = LocalShare.RegisterRemoteSession(
+                Json.Str(args, "host"), Json.Int(args, "port", OverrideService.DefaultTcpPort),
+                Json.Str(args, "acctTag"), Json.Str(args, "token"),
+                Json.Str(args, "peerId"), Json.Str(args, "peerName"));
+            return new Dictionary<string, object> { { "sessionId", sessionId } };
+        }
+
+        object OverrideConfig(Dictionary<string, object> args)
+        {
+            OverrideService.Configure(Json.Bool(args, "enabled", false), Json.Arr(args, "accounts"),
+                Json.Str(args, "deviceName", DeviceNames.GetLocalOfficialName()), Json.Str(args, "src"), Json.Bool(args, "playing"),
+                args != null && args.ContainsKey("customHosts") ? Json.Str(args, "customHosts") : null,
+                Json.Str(args, "ff", "pc"), Json.Str(args, "ownName", ""));
+            return OverrideService.SelfInfo();
+        }
+
+        object OverrideSetPasskey(Dictionary<string, object> args)
+        {
+            if (!OverrideService.SetPasskey(Json.Str(args, "val"))) throw new ApiException("Passkey must be 6-128 characters");
+            return true;
+        }
+
+        object OverrideSetBgPolicy(Dictionary<string, object> args)
+        {
+            overrideBgOpen = Json.Bool(args, "enabled", false);
+            if (!IsDisposed) BeginInvoke((Action)delegate
+            {
+                if (overrideBgOpen) EnsureTrayIcon();
+                else if (trayIcon != null) { try { trayIcon.Visible = false; trayIcon.Dispose(); } catch { } trayIcon = null; }
+            });
+            return overrideBgOpen;
+        }
+
+        object OverrideProbe()
+        {
+            OverrideService.Probe();
+            return OverrideService.GetPeers();
+        }
+
+        object OverrideSnapshot(Dictionary<string, object> args)
+        {
+            OverrideService.UpdateSnapshot(args);
+            return true;
+        }
+    }
+}

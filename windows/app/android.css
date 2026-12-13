@@ -198,22 +198,33 @@ html[data-e="1"] .np-glass-vol:active::-webkit-slider-thumb {
   box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.35); transform: none; backdrop-filter: none;
 }
 html[data-e="1"] .np-overlay .np-glass-vol::-webkit-slider-thumb { background: #ffffff; }
+/* light theme: the player's stage is light too, so everything that is white on the dark stage takes the page's ink */
 html[data-e="1"]:not([data-theme="dark"]) .np-overlay {
   background: #fdfdfe;
   color: #1f1f1f;
+  --np-dim: #5e6166;
+  --np-fill: rgba(31, 31, 31, 0.07);
 }
-html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-title,
-html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-head-btn,
-html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-ctl-main,
-html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-ctl-sub,
-html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-cap-btn,
-html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-q-title,
-html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-lyr-line.is-active { color: #1f1f1f; }
-html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-artist-link,
-html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-time,
-html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-q-sub { color: #5e6166; }
-html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-lyr-line { color: rgba(31, 31, 31, 0.36); }
+html[data-e="1"]:not([data-theme="dark"]) .np-overlay :is(.np-title, .np-pill-btn, .np-flat-icon:not(.is-liked), .np-ctl-main,
+  .np-ctl-sub:not(.is-active), .np-cap-btn:not(.is-on), .np-qh-title, .q-title, .q-mini-btn, .np-prov-badge, .np-sync-btn, .np-disc-btn:not(.is-on),
+  .lyr-word.is-sung, .np-lyr-line, .np-hires-badge) { color: #1f1f1f; }
+html[data-e="1"]:not([data-theme="dark"]) .np-overlay :is(.np-artist-link, .np-time-txt, .np-qh-sub, .q-sub, .q-rm, .lyr-trans, .lyr-roman,
+  .np-lyr-src) { color: #5e6166; }
+html[data-e="1"]:not([data-theme="dark"]) .np-overlay .lyr-word:not(.is-sung) { color: rgba(31, 31, 31, 0.38); }
+html[data-e="1"]:not([data-theme="dark"]) .np-overlay :is(.lyr-dots span, .eq-bars i) { background: #1f1f1f; }
 html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-ctl-main { background: rgba(11, 87, 208, 0.10); }
+html[data-e="1"]:not([data-theme="dark"]) .np-overlay :is(.np-cap-btn:not(.is-on), .q-mini-btn, .np-prov-badge, .np-sync-btn,
+  .np-disc-btn:not(.is-on), .q-art, .np-art-wrap) { background: var(--np-fill); }
+html[data-e="1"]:not([data-theme="dark"]) .np-overlay :is(.q-item:hover, .np-flat-icon:hover, .np-pill-btn:hover, .q-rm:hover) { background: rgba(31, 31, 31, 0.06); }
+html[data-e="1"]:not([data-theme="dark"]) .np-overlay .q-mini-btn:hover { background: rgba(31, 31, 31, 0.12); }
+html[data-e="1"]:not([data-theme="dark"]) .np-overlay .q-item.is-current { background: rgba(var(--eb-rgb), 0.11); border-color: var(--primary); }
+html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-disc-btn.is-on { background: var(--primary); color: #ffffff; }
+html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-art-ph { color: rgba(31, 31, 31, 0.40); }
+html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-handle-bar { background: rgba(31, 31, 31, 0.26); }
+html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-top-handle-wrap:hover .np-handle-bar { background: rgba(31, 31, 31, 0.48); }
+html[data-e="1"]:not([data-theme="dark"]) body.np-is-open .win-controls .win-btn:not(:hover) { color: #1f1f1f; }
+html[data-e="1"]:not([data-theme="dark"]) body.np-is-open .win-controls .win-btn:hover:not(.win-close) { color: #1f1f1f; background: rgba(31, 31, 31, 0.08); }
+html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-hires-badge:not(.tier-master) { background: var(--np-fill); }
 html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-chip-pill,
 html[data-e="1"]:not([data-theme="dark"]) .np-overlay .np-bottom-pill {
   background: rgba(230, 236, 248, 0.90);

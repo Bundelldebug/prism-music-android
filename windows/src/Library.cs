@@ -33,8 +33,8 @@ namespace PrismPC
         {
             using (SHA1 sha = SHA1.Create())
             {
-                byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes((path ?? "").ToLowerInvariant()));
-                return BitConverter.ToString(h, 0, 10).Replace("-", "").ToLowerInvariant();
+                byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes((path ?? "").ToLowerInvariant()));
+                return BitConverter.ToString(hash, 0, 10).Replace("-", "").ToLowerInvariant();
             }
         }
 
@@ -81,11 +81,11 @@ namespace PrismPC
                 {
                     foreach (object item in list)
                     {
-                        Dictionary<string, object> t = item as Dictionary<string, object>;
-                        if (t == null) continue;
-                        string id = Json.Str(t, "id");
-                        string p = Json.Str(t, "path");
-                        if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(p)) Paths[id] = p;
+                        Dictionary<string, object> track = item as Dictionary<string, object>;
+                        if (track == null) continue;
+                        string id = Json.Str(track, "id");
+                        string path = Json.Str(track, "path");
+                        if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(path)) Paths[id] = path;
                     }
                 }
                 return new Dictionary<string, object> { { "tracks", list }, { "cached", true } };
@@ -98,54 +98,19 @@ namespace PrismPC
 
         public static object Scan(ArrayList folders, bool rescan)
         {
-            List<string> roots = new List<string>();
-            if (folders != null)
-            {
-                foreach (object f in folders)
-                {
-                    string s = Convert.ToString(f);
-                    if (!string.IsNullOrEmpty(s) && Directory.Exists(s)) roots.Add(s);
-                }
-            }
-            if (roots.Count == 0)
-            {
-                string def = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
-                if (!string.IsNullOrEmpty(def) && Directory.Exists(def)) roots.Add(def);
-            }
-
+            List<string> roots = ListMusicRoots(folders);
             Dictionary<string, Dictionary<string, object>> cache = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
-            if (!rescan && File.Exists(IndexFile))
-            {
-                try
-                {
-                    object raw = Json.ParseAny(File.ReadAllText(IndexFile, Encoding.UTF8));
-                    IEnumerable items = raw as IEnumerable;
-                    if (items != null)
-                    {
-                        foreach (object it in items)
-                        {
-                            Dictionary<string, object> d = it as Dictionary<string, object>;
-                            if (d != null)
-                            {
-                                string p = Json.Str(d, "path");
-                                if (!string.IsNullOrEmpty(p)) cache[p] = d;
-                            }
-                        }
-                    }
-                }
-                catch { }
-            }
+            if (!rescan && File.Exists(IndexFile)) LoadIndex(cache);
 
             List<Dictionary<string, object>> tracks = new List<Dictionary<string, object>>();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
             foreach (string root in roots)
             {
                 foreach (string file in EnumerateAudioFiles(root))
                 {
                     if (!seen.Add(file)) continue;
-                    Dictionary<string, object> t = ScanSingleFile(file, cache, rescan);
-                    if (t != null) tracks.Add(t);
+                    Dictionary<string, object> track = ScanSingleFile(file, cache, rescan);
+                    if (track != null) tracks.Add(track);
                 }
             }
 
@@ -159,146 +124,178 @@ namespace PrismPC
             return new Dictionary<string, object> { { "tracks", tracks }, { "count", tracks.Count } };
         }
 
+        /// <summary>The folders the user chose that still exist, or else the Windows music folder.</summary>
+        static List<string> ListMusicRoots(ArrayList folders)
+        {
+            List<string> roots = new List<string>();
+            if (folders != null)
+            {
+                foreach (object item in folders)
+                {
+                    string folder = Convert.ToString(item);
+                    if (!string.IsNullOrEmpty(folder) && Directory.Exists(folder)) roots.Add(folder);
+                }
+            }
+            if (roots.Count > 0) return roots;
+            string musicFolder = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+            if (!string.IsNullOrEmpty(musicFolder) && Directory.Exists(musicFolder)) roots.Add(musicFolder);
+            return roots;
+        }
+
+        /// <summary>Tracks found by the last scan, by file path.</summary>
+        static void LoadIndex(Dictionary<string, Dictionary<string, object>> cache)
+        {
+            try
+            {
+                IEnumerable items = Json.ParseAny(File.ReadAllText(IndexFile, Encoding.UTF8)) as IEnumerable;
+                if (items == null) return;
+                foreach (object item in items)
+                {
+                    Dictionary<string, object> track = item as Dictionary<string, object>;
+                    if (track == null) continue;
+                    string path = Json.Str(track, "path");
+                    if (!string.IsNullOrEmpty(path)) cache[path] = track;
+                }
+            }
+            catch { }
+        }
+
         public static List<Dictionary<string, object>> ImportDroppedPaths(string[] rawPaths)
         {
             List<Dictionary<string, object>> added = new List<Dictionary<string, object>>();
             if (rawPaths == null) return added;
             Dictionary<string, Dictionary<string, object>> emptyCache = new Dictionary<string, Dictionary<string, object>>();
-            foreach (string p in rawPaths)
+            foreach (string path in rawPaths)
             {
-                if (File.Exists(p))
+                if (File.Exists(path))
                 {
-                    string ext = Path.GetExtension(p).ToLowerInvariant();
+                    string ext = Path.GetExtension(path).ToLowerInvariant();
                     if (Exts.Contains(ext))
                     {
-                        Dictionary<string, object> t = ScanSingleFile(p, emptyCache, true);
-                        if (t != null) added.Add(t);
+                        Dictionary<string, object> track = ScanSingleFile(path, emptyCache, true);
+                        if (track != null) added.Add(track);
                     }
                 }
-                else if (Directory.Exists(p))
+                else if (Directory.Exists(path))
                 {
-                    foreach (string f in EnumerateAudioFiles(p))
+                    foreach (string file in EnumerateAudioFiles(path))
                     {
-                        Dictionary<string, object> t = ScanSingleFile(f, emptyCache, true);
-                        if (t != null) added.Add(t);
+                        Dictionary<string, object> track = ScanSingleFile(file, emptyCache, true);
+                        if (track != null) added.Add(track);
                     }
                 }
             }
             return added;
         }
 
+        sealed class TrackTags
+        {
+            public string Title, Artist = "", Album = "", AlbumArtist = "", Genre = "";
+            public int TrackNo, Year, Bitrate;
+            public long DurationMs;
+            public bool HasArt;
+        }
+
         static Dictionary<string, object> ScanSingleFile(string file, Dictionary<string, Dictionary<string, object>> cache, bool force)
         {
             try
             {
-                FileInfo fi = new FileInfo(file);
-                if (!fi.Exists || fi.Length < 128) return null;
-                long mtime = fi.LastWriteTimeUtc.Ticks;
+                FileInfo info = new FileInfo(file);
+                if (!info.Exists || info.Length < 128) return null;
+                long modified = info.LastWriteTimeUtc.Ticks;
                 string id = IdOf(file);
                 lock (PathLock) { Paths[id] = file; }
 
-                Dictionary<string, object> prev;
-                if (!force && cache.TryGetValue(file, out prev) && Json.Long(prev, "mtime") == mtime)
-                {
-                    return prev;
-                }
+                Dictionary<string, object> cached;
+                if (!force && cache.TryGetValue(file, out cached) && Json.Long(cached, "mtime") == modified) return cached;
 
-                string title = Path.GetFileNameWithoutExtension(file);
-                string artist = "";
-                string album = "";
-                string albumArtist = "";
-                int trackNo = 0;
-                int year = 0;
-                string genre = "";
-                long durMs = 0;
-                int bitrate = 0;
-                bool hasArt = false;
-
-                try
-                {
-                    StorageFile sf = WaitWinRT(StorageFile.GetFileFromPathAsync(file));
-                    MusicProperties mp = WaitWinRT(sf.Properties.GetMusicPropertiesAsync());
-                    if (!string.IsNullOrWhiteSpace(mp.Title)) title = mp.Title.Trim();
-                    if (!string.IsNullOrWhiteSpace(mp.Artist)) artist = mp.Artist.Trim();
-                    if (!string.IsNullOrWhiteSpace(mp.Album)) album = mp.Album.Trim();
-                    if (!string.IsNullOrWhiteSpace(mp.AlbumArtist)) albumArtist = mp.AlbumArtist.Trim();
-                    trackNo = (int)mp.TrackNumber;
-                    year = (int)mp.Year;
-                    if (mp.Genre != null && mp.Genre.Count > 0) genre = (mp.Genre[0] ?? "").Trim();
-                    durMs = (long)mp.Duration.TotalMilliseconds;
-                    bitrate = (int)(mp.Bitrate / 1000);
-
-                    string artFile = TrackArtPath(id);
-                    if (!File.Exists(artFile))
-                    {
-                        try
-                        {
-                            StorageItemThumbnail thumb = WaitWinRT(sf.GetThumbnailAsync(ThumbnailMode.MusicView, 600, ThumbnailOptions.UseCurrentScale));
-                            if (thumb != null && thumb.Type == ThumbnailType.Image && thumb.Size > 256 && thumb.Size < 16 * 1024 * 1024)
-                            {
-                                uint sz = (uint)thumb.Size;
-                                byte[] bytes = new byte[sz];
-                                using (Windows.Storage.Streams.DataReader dr = new Windows.Storage.Streams.DataReader(thumb.GetInputStreamAt(0)))
-                                {
-                                    WaitWinRT(dr.LoadAsync(sz));
-                                    dr.ReadBytes(bytes);
-                                }
-                                File.WriteAllBytes(artFile, bytes);
-                                hasArt = true;
-                            }
-                            if (thumb != null) thumb.Dispose();
-                        }
-                        catch { }
-                    }
-                    else
-                    {
-                        hasArt = true;
-                    }
-                }
-                catch { }
-
-                if (!hasArt)
-                {
-                    string folderCover = FindFolderCover(Path.GetDirectoryName(file));
-                    if (folderCover != null)
-                    {
-                        try
-                        {
-                            File.Copy(folderCover, TrackArtPath(id), true);
-                            hasArt = true;
-                        }
-                        catch { }
-                    }
-                }
-
-                if (string.IsNullOrEmpty(artist)) artist = string.IsNullOrEmpty(albumArtist) ? "알 수 없는 아티스트" : albumArtist;
-                if (string.IsNullOrEmpty(album)) album = Path.GetFileName(Path.GetDirectoryName(file)) ?? "알 수 없는 앨범";
-
-                Dictionary<string, object> fmt = ReadAudioFormat(file, bitrate);
-                return new Dictionary<string, object>
-                {
-                    { "id", id },
-                    { "path", file },
-                    { "mtime", mtime },
-                    { "added", fi.CreationTimeUtc.Ticks / 10000 },
-                    { "title", title },
-                    { "artist", artist },
-                    { "album", album },
-                    { "albumArtist", string.IsNullOrEmpty(albumArtist) ? artist : albumArtist },
-                    { "trackNo", trackNo },
-                    { "year", year },
-                    { "genre", genre },
-                    { "duration", durMs },
-                    { "hasArt", hasArt },
-                    { "ext", Path.GetExtension(file).TrimStart('.').ToUpperInvariant() },
-                    { "bits", fmt["bits"] },
-                    { "sampleRate", fmt["sampleRate"] },
-                    { "bitrate", fmt["bitrate"] },
-                    { "codec", fmt["codec"] },
-                    { "lossless", fmt["lossless"] }
-                };
+                TrackTags tags = new TrackTags { Title = Path.GetFileNameWithoutExtension(file) };
+                try { ReadTags(file, TrackArtPath(id), tags); } catch { }
+                if (!tags.HasArt) UseFolderCover(file, TrackArtPath(id), tags);
+                if (string.IsNullOrEmpty(tags.Artist)) tags.Artist = string.IsNullOrEmpty(tags.AlbumArtist) ? "알 수 없는 아티스트" : tags.AlbumArtist;
+                if (string.IsNullOrEmpty(tags.Album)) tags.Album = Path.GetFileName(Path.GetDirectoryName(file)) ?? "알 수 없는 앨범";
+                return DescribeTrack(file, id, info, modified, tags);
             }
             catch { return null; }
+        }
+
+        /// <summary>Reads what Windows knows about the song; values read before a failure are kept.</summary>
+        static void ReadTags(string file, string artFile, TrackTags tags)
+        {
+            StorageFile storageFile = WaitWinRT(StorageFile.GetFileFromPathAsync(file));
+            MusicProperties music = WaitWinRT(storageFile.Properties.GetMusicPropertiesAsync());
+            if (!string.IsNullOrWhiteSpace(music.Title)) tags.Title = music.Title.Trim();
+            if (!string.IsNullOrWhiteSpace(music.Artist)) tags.Artist = music.Artist.Trim();
+            if (!string.IsNullOrWhiteSpace(music.Album)) tags.Album = music.Album.Trim();
+            if (!string.IsNullOrWhiteSpace(music.AlbumArtist)) tags.AlbumArtist = music.AlbumArtist.Trim();
+            tags.TrackNo = (int)music.TrackNumber;
+            tags.Year = (int)music.Year;
+            if (music.Genre != null && music.Genre.Count > 0) tags.Genre = (music.Genre[0] ?? "").Trim();
+            tags.DurationMs = (long)music.Duration.TotalMilliseconds;
+            tags.Bitrate = (int)(music.Bitrate / 1000);
+
+            if (File.Exists(artFile)) tags.HasArt = true;
+            else
+            {
+                try { SaveThumbnail(storageFile, artFile, tags); } catch { }
+            }
+        }
+
+        static void SaveThumbnail(StorageFile storageFile, string artFile, TrackTags tags)
+        {
+            StorageItemThumbnail thumb = WaitWinRT(storageFile.GetThumbnailAsync(ThumbnailMode.MusicView, 600, ThumbnailOptions.UseCurrentScale));
+            if (thumb != null && thumb.Type == ThumbnailType.Image && thumb.Size > 256 && thumb.Size < 16 * 1024 * 1024)
+            {
+                uint size = (uint)thumb.Size;
+                byte[] bytes = new byte[size];
+                using (Windows.Storage.Streams.DataReader reader = new Windows.Storage.Streams.DataReader(thumb.GetInputStreamAt(0)))
+                {
+                    WaitWinRT(reader.LoadAsync(size));
+                    reader.ReadBytes(bytes);
+                }
+                File.WriteAllBytes(artFile, bytes);
+                tags.HasArt = true;
+            }
+            if (thumb != null) thumb.Dispose();
+        }
+
+        static void UseFolderCover(string file, string artFile, TrackTags tags)
+        {
+            string folderCover = FindFolderCover(Path.GetDirectoryName(file));
+            if (folderCover == null) return;
+            try
+            {
+                File.Copy(folderCover, artFile, true);
+                tags.HasArt = true;
+            }
+            catch { }
+        }
+
+        static Dictionary<string, object> DescribeTrack(string file, string id, FileInfo info, long modified, TrackTags tags)
+        {
+            Dictionary<string, object> format = ReadAudioFormat(file, tags.Bitrate);
+            return new Dictionary<string, object>
+            {
+                { "id", id },
+                { "path", file },
+                { "mtime", modified },
+                { "added", info.CreationTimeUtc.Ticks / 10000 },
+                { "title", tags.Title },
+                { "artist", tags.Artist },
+                { "album", tags.Album },
+                { "albumArtist", string.IsNullOrEmpty(tags.AlbumArtist) ? tags.Artist : tags.AlbumArtist },
+                { "trackNo", tags.TrackNo },
+                { "year", tags.Year },
+                { "genre", tags.Genre },
+                { "duration", tags.DurationMs },
+                { "hasArt", tags.HasArt },
+                { "ext", Path.GetExtension(file).TrimStart('.').ToUpperInvariant() },
+                { "bits", format["bits"] },
+                { "sampleRate", format["sampleRate"] },
+                { "bitrate", format["bitrate"] },
+                { "codec", format["codec"] },
+                { "lossless", format["lossless"] }
+            };
         }
 
         static IEnumerable<string> EnumerateAudioFiles(string root)
@@ -312,20 +309,20 @@ namespace PrismPC
                 try { files = Directory.GetFiles(dir); } catch { }
                 if (files != null)
                 {
-                    foreach (string f in files)
+                    foreach (string file in files)
                     {
-                        string ext = Path.GetExtension(f).ToLowerInvariant();
-                        if (Exts.Contains(ext)) yield return f;
+                        string ext = Path.GetExtension(file).ToLowerInvariant();
+                        if (Exts.Contains(ext)) yield return file;
                     }
                 }
-                string[] subs = null;
-                try { subs = Directory.GetDirectories(dir); } catch { }
-                if (subs != null)
+                string[] subFolders = null;
+                try { subFolders = Directory.GetDirectories(dir); } catch { }
+                if (subFolders != null)
                 {
-                    foreach (string s in subs)
+                    foreach (string subFolder in subFolders)
                     {
-                        string name = Path.GetFileName(s);
-                        if (!string.IsNullOrEmpty(name) && !name.StartsWith(".")) dirs.Push(s);
+                        string name = Path.GetFileName(subFolder);
+                        if (!string.IsNullOrEmpty(name) && !name.StartsWith(".")) dirs.Push(subFolder);
                     }
                 }
             }
@@ -335,10 +332,10 @@ namespace PrismPC
         {
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return null;
             string[] names = { "cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "album.jpg", "artwork.jpg" };
-            foreach (string n in names)
+            foreach (string name in names)
             {
-                string p = Path.Combine(dir, n);
-                if (File.Exists(p)) return p;
+                string path = Path.Combine(dir, name);
+                if (File.Exists(path)) return path;
             }
             return null;
         }
@@ -348,85 +345,39 @@ namespace PrismPC
             if (string.IsNullOrEmpty(id)) return null;
             lock (PathLock)
             {
-                string p;
-                return Paths.TryGetValue(id, out p) ? p : null;
+                string path;
+                return Paths.TryGetValue(id, out path) ? path : null;
             }
         }
 
         public static Dictionary<string, object> FormatById(string id)
         {
-            string p = GetPathById(id);
-            if (string.IsNullOrEmpty(p) || !File.Exists(p))
+            string path = GetPathById(id);
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
                 return new Dictionary<string, object> { { "codec", "" }, { "bits", 16 }, { "sampleRate", 44100 }, { "bitrate", 0 }, { "lossless", false } };
-            return ReadAudioFormat(p, 0);
+            return ReadAudioFormat(path, 0);
+        }
+
+        sealed class AudioFormat
+        {
+            public int Bits = 16, SampleRate = 44100;
+            public bool Lossless;
         }
 
         /// <summary>Reads exact bit depth and sample rate from FLAC/WAV/MP3/M4A headers.</summary>
         public static Dictionary<string, object> ReadAudioFormat(string path, int fallbackBitrate)
         {
             string ext = Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
-            int bits = 16;
-            int sampleRate = 44100;
-            int bitrate = fallbackBitrate;
-            bool lossless = ext == "FLAC" || ext == "WAV";
+            AudioFormat format = new AudioFormat { Lossless = ext == "FLAC" || ext == "WAV" };
             try
             {
-                using (FileStream fs = File.OpenRead(path))
+                using (FileStream stream = File.OpenRead(path))
                 {
-                    byte[] h = new byte[Math.Min(4096, fs.Length)];
-                    int read = fs.Read(h, 0, h.Length);
-                    if (ext == "FLAC" && read >= 34 && h[0] == 'f' && h[1] == 'L' && h[2] == 'a' && h[3] == 'C')
-                    {
-                        // STREAMINFO starts at byte 8; bytes 18..21 contain sample rate (20b), channels (3b), bps-1 (5b)
-                        int sr = (h[18] << 12) | (h[19] << 4) | ((h[20] >> 4) & 0x0F);
-                        int bps = (((h[20] & 0x01) << 4) | ((h[21] >> 4) & 0x0F)) + 1;
-                        if (sr >= 8000 && sr <= 384000) sampleRate = sr;
-                        if (bps >= 8 && bps <= 32) bits = bps;
-                        lossless = true;
-                    }
-                    else if (ext == "WAV" && read >= 44 && h[0] == 'R' && h[1] == 'I' && h[2] == 'F' && h[3] == 'F')
-                    {
-                        int pos = 12;
-                        while (pos + 8 <= read)
-                        {
-                            string id = Encoding.ASCII.GetString(h, pos, 4);
-                            int sz = BitConverter.ToInt32(h, pos + 4);
-                            if (id == "fmt " && pos + 24 <= read)
-                            {
-                                sampleRate = BitConverter.ToInt32(h, pos + 12);
-                                bits = BitConverter.ToInt16(h, pos + 22);
-                                break;
-                            }
-                            if (sz <= 0) break;
-                            pos += 8 + sz + (sz & 1);
-                        }
-                        lossless = true;
-                    }
-                    else if (ext == "MP3" && read >= 16)
-                    {
-                        int pos = 0;
-                        if (h[0] == 'I' && h[1] == 'D' && h[2] == '3' && read >= 10)
-                        {
-                            int tagSize = ((h[6] & 0x7F) << 21) | ((h[7] & 0x7F) << 14) | ((h[8] & 0x7F) << 7) | (h[9] & 0x7F);
-                            pos = Math.Min(read - 4, 10 + tagSize);
-                            if (10 + tagSize > read && fs.Length > 10 + tagSize + 16)
-                            {
-                                fs.Position = 10 + tagSize;
-                                read = fs.Read(h, 0, Math.Min(1024, h.Length));
-                                pos = 0;
-                            }
-                        }
-                        int[] srTab = { 44100, 48000, 32000 };
-                        for (int i = pos; i < read - 3; i++)
-                        {
-                            if (h[i] == 0xFF && (h[i + 1] & 0xE0) == 0xE0)
-                            {
-                                int srIdx = (h[i + 2] >> 2) & 0x03;
-                                if (srIdx < 3) sampleRate = srTab[srIdx];
-                                break;
-                            }
-                        }
-                    }
+                    byte[] head = new byte[Math.Min(4096, stream.Length)];
+                    int length = stream.Read(head, 0, head.Length);
+                    if (ext == "FLAC" && length >= 34 && head[0] == 'f' && head[1] == 'L' && head[2] == 'a' && head[3] == 'C') ReadFlacHeader(head, format);
+                    else if (ext == "WAV" && length >= 44 && head[0] == 'R' && head[1] == 'I' && head[2] == 'F' && head[3] == 'F') ReadWavHeader(head, length, format);
+                    else if (ext == "MP3" && length >= 16) ReadMp3Header(stream, head, length, format);
                 }
             }
             catch { }
@@ -434,11 +385,62 @@ namespace PrismPC
             return new Dictionary<string, object>
             {
                 { "codec", ext },
-                { "bits", bits },
-                { "sampleRate", sampleRate },
-                { "bitrate", bitrate },
-                { "lossless", lossless }
+                { "bits", format.Bits },
+                { "sampleRate", format.SampleRate },
+                { "bitrate", fallbackBitrate },
+                { "lossless", format.Lossless }
             };
+        }
+
+        static void ReadFlacHeader(byte[] head, AudioFormat format)
+        {
+            // STREAMINFO starts at byte 8; bytes 18..21 contain sample rate (20b), channels (3b), bps-1 (5b)
+            int sampleRate = (head[18] << 12) | (head[19] << 4) | ((head[20] >> 4) & 0x0F);
+            int bits = (((head[20] & 0x01) << 4) | ((head[21] >> 4) & 0x0F)) + 1;
+            if (sampleRate >= 8000 && sampleRate <= 384000) format.SampleRate = sampleRate;
+            if (bits >= 8 && bits <= 32) format.Bits = bits;
+        }
+
+        static void ReadWavHeader(byte[] head, int length, AudioFormat format)
+        {
+            int pos = 12;
+            while (pos + 8 <= length)
+            {
+                string chunkId = Encoding.ASCII.GetString(head, pos, 4);
+                int chunkSize = BitConverter.ToInt32(head, pos + 4);
+                if (chunkId == "fmt " && pos + 24 <= length)
+                {
+                    format.SampleRate = BitConverter.ToInt32(head, pos + 12);
+                    format.Bits = BitConverter.ToInt16(head, pos + 22);
+                    break;
+                }
+                if (chunkSize <= 0) break;
+                pos += 8 + chunkSize + (chunkSize & 1);
+            }
+        }
+
+        static void ReadMp3Header(FileStream stream, byte[] head, int length, AudioFormat format)
+        {
+            int pos = 0;
+            if (head[0] == 'I' && head[1] == 'D' && head[2] == '3')
+            {
+                int tagSize = ((head[6] & 0x7F) << 21) | ((head[7] & 0x7F) << 14) | ((head[8] & 0x7F) << 7) | (head[9] & 0x7F);
+                pos = Math.Min(length - 4, 10 + tagSize);
+                if (10 + tagSize > length && stream.Length > 10 + tagSize + 16)
+                {
+                    stream.Position = 10 + tagSize;
+                    length = stream.Read(head, 0, Math.Min(1024, head.Length));
+                    pos = 0;
+                }
+            }
+            int[] sampleRates = { 44100, 48000, 32000 };
+            for (int i = pos; i < length - 3; i++)
+            {
+                if (head[i] != 0xFF || (head[i + 1] & 0xE0) != 0xE0) continue;
+                int rateIndex = (head[i + 2] >> 2) & 0x03;
+                if (rateIndex < 3) format.SampleRate = sampleRates[rateIndex];
+                break;
+            }
         }
 
         static bool IsSafeImageFile(string imagePath)
@@ -455,18 +457,18 @@ namespace PrismPC
             if (string.IsNullOrEmpty(key) || !IsSafeImageFile(imagePath)) return false;
             try
             {
-                using (Image src = Image.FromFile(imagePath))
+                using (Image image = Image.FromFile(imagePath))
                 {
-                    int side = Math.Min(src.Width, src.Height);
-                    int sx = (src.Width - side) / 2;
-                    int sy = (src.Height - side) / 2;
+                    int side = Math.Min(image.Width, image.Height);
+                    int cropLeft = (image.Width - side) / 2;
+                    int cropTop = (image.Height - side) / 2;
                     int target = Math.Min(640, side);
-                    using (Bitmap bmp = new Bitmap(target, target))
-                    using (Graphics g = Graphics.FromImage(bmp))
+                    using (Bitmap bitmap = new Bitmap(target, target))
+                    using (Graphics graphics = Graphics.FromImage(bitmap))
                     {
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.DrawImage(src, new Rectangle(0, 0, target, target), new Rectangle(sx, sy, side, side), GraphicsUnit.Pixel);
-                        bmp.Save(CoverPath(key), ImageFormat.Jpeg);
+                        graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        graphics.DrawImage(image, new Rectangle(0, 0, target, target), new Rectangle(cropLeft, cropTop, side, side), GraphicsUnit.Pixel);
+                        bitmap.Save(CoverPath(key), ImageFormat.Jpeg);
                     }
                 }
                 return true;
@@ -482,20 +484,20 @@ namespace PrismPC
             {
                 try
                 {
-                    StorageFile sf = WaitWinRT(StorageFile.GetFileFromPathAsync(audioFile));
-                    StorageItemThumbnail thumb = WaitWinRT(sf.GetThumbnailAsync(ThumbnailMode.MusicView, 600, ThumbnailOptions.UseCurrentScale));
+                    StorageFile storageFile = WaitWinRT(StorageFile.GetFileFromPathAsync(audioFile));
+                    StorageItemThumbnail thumb = WaitWinRT(storageFile.GetThumbnailAsync(ThumbnailMode.MusicView, 600, ThumbnailOptions.UseCurrentScale));
                     if (thumb != null)
                     {
                         using (thumb)
                         {
                             if (thumb.Type == ThumbnailType.Image && thumb.Size > 256 && thumb.Size < 16 * 1024 * 1024)
                             {
-                                uint sz = (uint)thumb.Size;
-                                byte[] bytes = new byte[sz];
-                                using (Windows.Storage.Streams.DataReader dr = new Windows.Storage.Streams.DataReader(thumb.GetInputStreamAt(0)))
+                                uint size = (uint)thumb.Size;
+                                byte[] bytes = new byte[size];
+                                using (Windows.Storage.Streams.DataReader reader = new Windows.Storage.Streams.DataReader(thumb.GetInputStreamAt(0)))
                                 {
-                                    WaitWinRT(dr.LoadAsync(sz));
-                                    dr.ReadBytes(bytes);
+                                    WaitWinRT(reader.LoadAsync(size));
+                                    reader.ReadBytes(bytes);
                                 }
                                 File.WriteAllBytes(artFile, bytes);
                                 return artFile;
@@ -519,31 +521,31 @@ namespace PrismPC
             if (!IsSafeImageFile(imagePath)) return "";
             try
             {
-                using (Image src = Image.FromFile(imagePath))
+                using (Image image = Image.FromFile(imagePath))
                 {
-                    int side = Math.Min(src.Width, src.Height);
-                    int sx = (src.Width - side) / 2;
-                    int sy = (src.Height - side) / 2;
+                    int side = Math.Min(image.Width, image.Height);
+                    int cropLeft = (image.Width - side) / 2;
+                    int cropTop = (image.Height - side) / 2;
                     int target = Math.Min(640, side);
-                    using (Bitmap bmp = new Bitmap(target, target))
-                    using (Graphics g = Graphics.FromImage(bmp))
+                    using (Bitmap bitmap = new Bitmap(target, target))
+                    using (Graphics graphics = Graphics.FromImage(bitmap))
                     {
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.DrawImage(src, new Rectangle(0, 0, target, target), new Rectangle(sx, sy, side, side), GraphicsUnit.Pixel);
-                        ImageCodecInfo jpg = ImageCodecInfo.GetImageEncoders().FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
-                        long[] quals = { 88, 76, 64, 50, 38 };
+                        graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        graphics.DrawImage(image, new Rectangle(0, 0, target, target), new Rectangle(cropLeft, cropTop, side, side), GraphicsUnit.Pixel);
+                        ImageCodecInfo jpegCodec = ImageCodecInfo.GetImageEncoders().FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
+                        long[] qualities = { 88, 76, 64, 50, 38 };
                         byte[] best = null;
-                        foreach (long q in quals)
+                        foreach (long quality in qualities)
                         {
                             using (MemoryStream ms = new MemoryStream())
                             {
-                                if (jpg != null)
+                                if (jpegCodec != null)
                                 {
-                                    EncoderParameters ep = new EncoderParameters(1);
-                                    ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, q);
-                                    bmp.Save(ms, jpg, ep);
+                                    EncoderParameters parameters = new EncoderParameters(1);
+                                    parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
+                                    bitmap.Save(ms, jpegCodec, parameters);
                                 }
-                                else bmp.Save(ms, ImageFormat.Jpeg);
+                                else bitmap.Save(ms, ImageFormat.Jpeg);
                                 best = ms.ToArray();
                                 if (best.Length <= 185000) break;
                             }
@@ -557,17 +559,17 @@ namespace PrismPC
 
         public static long CacheSizeBytes()
         {
-            long sum = 0;
+            long total = 0;
             try
             {
-                foreach (string d in new[] { ArtDir, CustomCoverDir })
+                foreach (string folder in new[] { ArtDir, CustomCoverDir })
                 {
-                    if (!Directory.Exists(d)) continue;
-                    foreach (string f in Directory.GetFiles(d)) sum += new FileInfo(f).Length;
+                    if (!Directory.Exists(folder)) continue;
+                    foreach (string file in Directory.GetFiles(folder)) total += new FileInfo(file).Length;
                 }
             }
             catch { }
-            return sum;
+            return total;
         }
 
         public static void ClearArtCache()
@@ -576,9 +578,9 @@ namespace PrismPC
             {
                 if (Directory.Exists(ArtDir))
                 {
-                    foreach (string f in Directory.GetFiles(ArtDir))
+                    foreach (string file in Directory.GetFiles(ArtDir))
                     {
-                        try { File.Delete(f); } catch { }
+                        try { File.Delete(file); } catch { }
                     }
                 }
             }
@@ -589,18 +591,18 @@ namespace PrismPC
         {
             try
             {
-                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM"))
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM"))
                 {
-                    if (k != null)
+                    if (key != null)
                     {
-                        object v = k.GetValue("AccentColor");
-                        if (v != null)
+                        object value = key.GetValue("AccentColor");
+                        if (value != null)
                         {
-                            uint abgr = unchecked((uint)Convert.ToInt32(v));
-                            byte r = (byte)(abgr & 0xFF);
-                            byte g = (byte)((abgr >> 8) & 0xFF);
-                            byte b = (byte)((abgr >> 16) & 0xFF);
-                            return string.Format("#{0:X2}{1:X2}{2:X2}", r, g, b);
+                            uint abgr = unchecked((uint)Convert.ToInt32(value));
+                            byte red = (byte)(abgr & 0xFF);
+                            byte green = (byte)((abgr >> 8) & 0xFF);
+                            byte blue = (byte)((abgr >> 16) & 0xFF);
+                            return string.Format("#{0:X2}{1:X2}{2:X2}", red, green, blue);
                         }
                     }
                 }

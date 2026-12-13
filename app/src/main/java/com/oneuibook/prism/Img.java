@@ -41,6 +41,13 @@ final class Img {
     /** Capped thread pool so image decoding never starves the UI thread. */
     private static final java.util.concurrent.ExecutorService POOL = java.util.concurrent.Executors.newFixedThreadPool(
             Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors())));
+    /** Downloads have their own threads: a slow server must not hold back pictures that are already on the disk. */
+    private static final java.util.concurrent.ExecutorService NET = java.util.concurrent.Executors.newFixedThreadPool(8, r -> {
+        Thread t = new Thread(r, "prism-img-net");
+        t.setDaemon(true);
+        return t;
+    });
+    private static final long MAX_BYTES = 12L * 1024 * 1024;
     private static final LruCache<Bitmap, int[]> PAL_CACHE = new LruCache<>(16);
 
     static void trimMemory(int level) {
@@ -59,6 +66,35 @@ final class Img {
     }
 
     static Bitmap cached(String url) { return url == null ? null : MEM.get(url); }
+
+    /** Shape of a YouTube video's own picture. */
+    static final float VIDEO_ASPECT = 16f / 9f;
+    private static final java.util.regex.Pattern YT_FRAME = java.util.regex.Pattern.compile(
+            "^(https://(?:i\\d*\\.ytimg\\.com|img\\.youtube\\.com)/vi(?:_webp)?/[\\w-]{11}/)[^?]*?(\\.\\w+)(?:\\?.*)?$");
+
+    /**
+     * An ordinary YouTube video's picture (16:9) rather than a song's square cover. YouTube Music serves song covers
+     * from googleusercontent.com and only video frames from ytimg.com, so the address alone tells — it also survives
+     * the queue, saved playlists and Override, which carry nothing but the address.
+     */
+    static boolean isWide(String url) { return url != null && url.contains("/vi") && YT_FRAME.matcher(url).matches(); }
+
+    /** Width of a track thumbnail {@code h} tall: square for a song, 16:9 at the same height for a video. */
+    static int thumbW(String url, int h) { return isWide(url) ? Math.round(h * VIDEO_ASPECT) : h; }
+
+    /** The largest rendition of a video's picture; not every video has one (404), so load it on top of the normal one. */
+    static String videoHiRes(String url) {
+        if (url == null) return null;
+        java.util.regex.Matcher m = YT_FRAME.matcher(url);
+        return m.matches() ? m.group(1) + "maxresdefault" + m.group(2) : null;
+    }
+
+    /** Fills {@code dst} with the middle of the picture (no stretching); for a shader's local matrix. */
+    static void centreCrop(Matrix m, Bitmap b, RectF dst) {
+        float s = Math.max(dst.width() / b.getWidth(), dst.height() / b.getHeight());
+        m.setScale(s, s);
+        m.postTranslate(dst.centerX() - b.getWidth() * s / 2f, dst.centerY() - b.getHeight() * s / 2f);
+    }
 
     /** Warms the cache (background decode) so a later setUrl shows the image at once. */
     static void prefetch(String url) { load(url, b -> {}); }
@@ -86,78 +122,78 @@ final class Img {
             l.add(cb);
             PENDING.put(url, l);
         }
-        POOL.execute(() -> {
-            Bitmap bm = null;
-            if (url.startsWith("content://") || url.startsWith("file://")) {
-                bm = localArt(url);
-                final Bitmap res = bm;
-                if (res != null) MEM.put(url, res);
-                Spotify.MAIN.post(() -> {
-                    List<Consumer<Bitmap>> l;
-                    synchronized (PENDING) { l = PENDING.remove(url); }
-                    if (l != null) for (Consumer<Bitmap> c : l) c.accept(res);
-                });
-                return;
-            }
-            try {
-                if (!url.startsWith("https://")) return;
-                File f = new File(dir, hash(url));
-                if (!f.exists()) {
-                    String cur = url;
-                    for (int hop = 0; hop <= 3; hop++) {
-                        if (!cur.startsWith("https://")) break;
-                        HttpURLConnection c = null;
-                        try {
-                            c = (HttpURLConnection) new URL(cur).openConnection();
-                            c.setInstanceFollowRedirects(false);
-                            c.setConnectTimeout(15000);
-                            c.setReadTimeout(20000);
-                            int code = c.getResponseCode();
-                            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                                String loc = c.getHeaderField("Location");
-                                if (loc == null || loc.isEmpty()) break;
-                                cur = new URL(new URL(cur), loc).toString();
-                                continue;
-                            }
-                            if (code != 200) break;
-                            long len = c.getContentLengthLong();
-                            if (len > 12L * 1024 * 1024) break;
-                            File tmp = new File(dir, f.getName() + "." + Thread.currentThread().getId() + ".part");
-                            long total = 0L;
-                            try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
-                                byte[] buf = new byte[16384];
-                                int n;
-                                while ((n = in.read(buf)) > 0) {
-                                    total += n;
-                                    if (total > 12L * 1024 * 1024) { tmp.delete(); total = -1L; break; }
-                                    out.write(buf, 0, n);
-                                }
-                            }
-                            if (total >= 0) tmp.renameTo(f);
-                            break;
-                        } finally {
-                            if (c != null) c.disconnect();
-                        }
-                    }
-                }
-                // decode no larger than ~640px: smaller bitmaps upload faster and keep scrolling smooth
-                BitmapFactory.Options probe = new BitmapFactory.Options();
-                probe.inJustDecodeBounds = true;
-                BitmapFactory.decodeFile(f.getAbsolutePath(), probe);
-                BitmapFactory.Options o = new BitmapFactory.Options();
-                o.inPreferredConfig = Bitmap.Config.ARGB_8888;
-                o.inSampleSize = 1;
-                while (Math.max(probe.outWidth, probe.outHeight) / (o.inSampleSize * 2) >= 640) o.inSampleSize *= 2;
-                bm = BitmapFactory.decodeFile(f.getAbsolutePath(), o);
-            } catch (Exception ignored) {}
-            final Bitmap res = bm;
-            if (res != null) MEM.put(url, res);
-            Spotify.MAIN.post(() -> {
-                List<Consumer<Bitmap>> l;
-                synchronized (PENDING) { l = PENDING.remove(url); }
-                if (l != null) for (Consumer<Bitmap> c : l) c.accept(res);
-            });
+        if (url.startsWith("content://") || url.startsWith("file://")) { POOL.execute(() -> deliver(url, localArt(url))); return; }
+        if (!url.startsWith("https://")) { deliver(url, null); return; }
+        File file = new File(dir, hash(url));
+        if (file.exists()) { POOL.execute(() -> deliver(url, decode(url, file))); return; }
+        NET.execute(() -> {
+            try { download(url, file); } catch (Exception ignored) {}
+            POOL.execute(() -> deliver(url, decode(url, file)));
         });
+    }
+
+    /** Puts the picture in the memory cache and hands it to everyone who asked for it. */
+    private static void deliver(String url, Bitmap bitmap) {
+        if (bitmap != null) MEM.put(url, bitmap);
+        Spotify.MAIN.post(() -> {
+            List<Consumer<Bitmap>> waiting;
+            synchronized (PENDING) { waiting = PENDING.remove(url); }
+            if (waiting != null) for (Consumer<Bitmap> c : waiting) c.accept(bitmap);
+        });
+    }
+
+    /** Saves the picture behind {@code url} to {@code file}; follows up to three redirects, https only. */
+    private static void download(String url, File file) throws Exception {
+        String address = url;
+        for (int hop = 0; hop <= 3 && address != null && address.startsWith("https://"); hop++) {
+            HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
+            try {
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(20000);
+                int code = connection.getResponseCode();
+                if (code != 301 && code != 302 && code != 303 && code != 307 && code != 308) {
+                    if (code == 200 && connection.getContentLengthLong() <= MAX_BYTES) saveBody(connection, file);
+                    return;
+                }
+                String location = connection.getHeaderField("Location");
+                address = location == null || location.isEmpty() ? null : new URL(new URL(address), location).toString();
+            } finally {
+                connection.disconnect();
+            }
+        }
+    }
+
+    private static void saveBody(HttpURLConnection connection, File file) throws Exception {
+        File part = new File(dir, file.getName() + "." + Thread.currentThread().getId() + ".part");
+        long total = 0L;
+        try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {
+            byte[] buf = new byte[16384];
+            int n;
+            while (total <= MAX_BYTES && (n = in.read(buf)) > 0) {
+                total += n;
+                out.write(buf, 0, n);
+            }
+        }
+        if (total > MAX_BYTES) part.delete();
+        else part.renameTo(file);
+    }
+
+    /** Decodes no larger than ~640px: smaller bitmaps upload faster and keep scrolling smooth. */
+    private static Bitmap decode(String url, File file) {
+        try {
+            BitmapFactory.Options probe = new BitmapFactory.Options();
+            probe.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(file.getAbsolutePath(), probe);
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            o.inSampleSize = 1;
+            int keep = url.contains("/maxresdefault.") ? 1280 : 640;   // a video picture shown across the whole screen
+            while (Math.max(probe.outWidth, probe.outHeight) / (o.inSampleSize * 2) >= keep) o.inSampleSize *= 2;
+            return BitmapFactory.decodeFile(file.getAbsolutePath(), o);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** Allows local file:// artwork strictly under app-private covers or cache directories (blocks shared_prefs/arbitrary FS). */
@@ -269,6 +305,8 @@ final class Img {
         boolean circle;
         int placeholderIcon = Icons.NOTE;
         private long fadeStart;
+        /** Told about every picture that is shown (the page takes its colour from the cover). */
+        Consumer<Bitmap> onBitmap;
 
         ArtView(Context c, float radiusDp) {
             super(c);
@@ -288,8 +326,18 @@ final class Img {
             load(u, b -> { if (want != null && want.equals(url)) setBitmap(b, true); });
         }
 
+        /** Like {@link #setUrl}, but what is on show stays until the new picture is there. */
+        void upgradeTo(String u) {
+            url = u;
+            Bitmap ready = cached(u);
+            if (ready != null) { setBitmap(ready, false); return; }
+            boolean empty = bmp == null;
+            load(u, b -> { if (b != null && u.equals(url)) setBitmap(b, empty); });
+        }
+
         void setBitmap(Bitmap b, boolean fade) {
             bmp = b;
+            if (b != null && onBitmap != null) onBitmap.accept(b);
             if (b != null) {
                 paint.setShader(new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
                 fadeStart = fade ? SystemClock.uptimeMillis() : 0;

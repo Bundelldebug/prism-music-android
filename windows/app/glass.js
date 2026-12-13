@@ -95,48 +95,7 @@
 
     for (var y = 0; y < ch; y++) {
       var py = (y + 0.5) - hh;
-      for (var x = 0; x < cw; x++) {
-        var px = (x + 0.5) - hw;
-        var qx = Math.abs(px) - (hw - rr);
-        var qy = Math.abs(py) - (hh - rr);
-        var mx = Math.max(qx, 0), my = Math.max(qy, 0);
-        var d = Math.hypot(mx, my) + Math.min(Math.max(qx, qy), 0) - rr;
-        var idx = y * cw + x;
-        if (d >= 0) continue;
-
-        var depth = -d;
-        if (depth >= eW) continue;
-
-        // Smooth outward SDF normal
-        var nx = 0, ny = 0;
-        var cx = Math.abs(px) - (hw - gradR);
-        var cy = Math.abs(py) - (hh - gradR);
-        if (cx >= 0 || cy >= 0) {
-          var mcx = Math.max(cx, 0), mcy = Math.max(cy, 0);
-          var ml = Math.hypot(mcx, mcy);
-          if (ml > 1e-4) {
-            nx = (px < 0 ? -1 : 1) * (mcx / ml);
-            ny = (py < 0 ? -1 : 1) * (mcy / ml);
-          }
-        } else if (cx >= cy) {
-          nx = px < 0 ? -1 : 1;
-        } else {
-          ny = py < 0 ? -1 : 1;
-        }
-
-        // Exact Glass.java:84-85 + liquid-glass-web lessons.md:
-        // sample INWARD (-nx, -ny) for convex liquid magnification, smoothstep over outer 1.6px to prevent edge stair-steps!
-        var lip = 1 - smoothstep(0, oW, depth);
-        var bend = refr * bevel(depth, eW) + outerRefr * bevel(depth, oW) * lip;
-        var edgeFade = smoothstep(0, Math.max(2.2, 2.4 * ratio), depth);
-
-        var dx = -nx * bend * edgeFade;
-        var dy = -ny * bend * edgeFade;
-        dxBuf[idx] = dx;
-        dyBuf[idx] = dy;
-        var m = Math.max(Math.abs(dx), Math.abs(dy));
-        if (m > maxDisp) maxDisp = m;
-      }
+      maxDisp = fillDisplacementRow(refr, outerRefr, ratio, cw, rr, eW, oW, hw, hh, gradR, dxBuf, dyBuf, maxDisp, y, py);
     }
 
     for (var i = 0; i < cw * ch; i++) {
@@ -148,6 +107,57 @@
     }
     ctx.putImageData(img, 0, 0);
     return canvas.toDataURL('image/png');
+  }
+
+  function fillDisplacementRow(refr, outerRefr, ratio, cw, rr, eW, oW, hw, hh, gradR, dxBuf, dyBuf, maxDisp, y, py) {
+    for (var x = 0; x < cw; x++) {
+      var px = (x + 0.5) - hw;
+      var qx = Math.abs(px) - (hw - rr);
+      var qy = Math.abs(py) - (hh - rr);
+      var mx = Math.max(qx, 0), my = Math.max(qy, 0);
+      var d = Math.hypot(mx, my) + Math.min(Math.max(qx, qy), 0) - rr;
+      var index = y * cw + x;
+      if (d >= 0) continue;
+
+      var depth = -d;
+      if (depth >= eW) continue;
+
+      // Smooth outward SDF normal
+      var nx = 0, ny = 0;
+      var cx = Math.abs(px) - (hw - gradR);
+      var cy = Math.abs(py) - (hh - gradR);
+      if (cx >= 0 || cy >= 0) {
+        var mcx = Math.max(cx, 0), mcy = Math.max(cy, 0);
+        var ml = Math.hypot(mcx, mcy);
+        if (ml > 1e-4) {
+          nx = (px < 0 ? -1 : 1) * (mcx / ml);
+          ny = (py < 0 ? -1 : 1) * (mcy / ml);
+        }
+      } else if (cx >= cy) {
+        nx = px < 0 ? -1 : 1;
+      } else {
+        ny = py < 0 ? -1 : 1;
+      }
+
+      // Exact Glass.java:84-85 + liquid-glass-web lessons.md:
+      // sample INWARD (-nx, -ny) for convex liquid magnification, smoothstep over outer 1.6px to prevent edge stair-steps!
+      maxDisp = storeShift(refr, outerRefr, ratio, eW, oW, dxBuf, dyBuf, maxDisp, index, depth, nx, ny);
+    }
+    return maxDisp;
+  }
+
+  function storeShift(refr, outerRefr, ratio, eW, oW, dxBuf, dyBuf, maxDisp, index, depth, nx, ny) {
+    var lip = 1 - smoothstep(0, oW, depth);
+    var bend = refr * bevel(depth, eW) + outerRefr * bevel(depth, oW) * lip;
+    var edgeFade = smoothstep(0, Math.max(2.2, 2.4 * ratio), depth);
+
+    var dx = -nx * bend * edgeFade;
+    var dy = -ny * bend * edgeFade;
+    dxBuf[index] = dx;
+    dyBuf[index] = dy;
+    var m = Math.max(Math.abs(dx), Math.abs(dy));
+    if (m > maxDisp) maxDisp = m;
+    return maxDisp;
   }
 
   function ensureDefs() {
@@ -167,51 +177,19 @@
 
     var id = 'pg-' + key;
     var mapUrl = buildOpticalMap(qw, qh, qr, 24, 6.5, 17, 12);
-    var flt = document.createElementNS(SVG_NS, 'filter');
-    flt.setAttribute('id', id);
-    flt.setAttribute('x', '0%');
-    flt.setAttribute('y', '0%');
-    flt.setAttribute('width', '100%');
-    flt.setAttribute('height', '100%');
-    flt.setAttribute('color-interpolation-filters', 'sRGB');
+    var filter = document.createElementNS(SVG_NS, 'filter');
+    filter.setAttribute('id', id);
+    filter.setAttribute('x', '0%');
+    filter.setAttribute('y', '0%');
+    filter.setAttribute('width', '100%');
+    filter.setAttribute('height', '100%');
+    filter.setAttribute('color-interpolation-filters', 'sRGB');
 
-    var feImg = document.createElementNS(SVG_NS, 'feImage');
-    feImg.setAttribute('href', mapUrl);
-    feImg.setAttributeNS(XLINK_NS, 'xlink:href', mapUrl);
-    feImg.setAttribute('preserveAspectRatio', 'none');
-    feImg.setAttribute('result', 'dispMap');
-    flt.appendChild(feImg);
+    addMapImage(mapUrl, filter);
 
     if (chroma) {
       // Exact Glass.java:89-98 RGB Chromatic Dispersion for Lifted Tab Lens!
-      var mkChannel = function (s, matrix, outName) {
-        var d = document.createElementNS(SVG_NS, 'feDisplacementMap');
-        d.setAttribute('in', 'SourceGraphic');
-        d.setAttribute('in2', 'dispMap');
-        d.setAttribute('scale', String(s));
-        d.setAttribute('xChannelSelector', 'R');
-        d.setAttribute('yChannelSelector', 'G');
-        d.setAttribute('result', outName + '_d');
-        flt.appendChild(d);
-
-        var cm = document.createElementNS(SVG_NS, 'feColorMatrix');
-        cm.setAttribute('in', outName + '_d');
-        cm.setAttribute('type', 'matrix');
-        cm.setAttribute('values', matrix);
-        cm.setAttribute('result', outName);
-        flt.appendChild(cm);
-      };
-      mkChannel((scale * 0.86).toFixed(1), '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0', 'chR');
-      mkChannel((scale * 1.00).toFixed(1), '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0', 'chG');
-      mkChannel((scale * 1.14).toFixed(1), '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0', 'chB');
-
-      var b1 = document.createElementNS(SVG_NS, 'feBlend');
-      b1.setAttribute('in', 'chR'); b1.setAttribute('in2', 'chG'); b1.setAttribute('mode', 'screen'); b1.setAttribute('result', 'chRG');
-      flt.appendChild(b1);
-
-      var b2 = document.createElementNS(SVG_NS, 'feBlend');
-      b2.setAttribute('in', 'chRG'); b2.setAttribute('in2', 'chB'); b2.setAttribute('mode', 'screen');
-      flt.appendChild(b2);
+      addChromaChannels(scale, filter);
     } else {
       var disp = document.createElementNS(SVG_NS, 'feDisplacementMap');
       disp.setAttribute('in', 'SourceGraphic');
@@ -219,11 +197,57 @@
       disp.setAttribute('scale', String(scale));
       disp.setAttribute('xChannelSelector', 'R');
       disp.setAttribute('yChannelSelector', 'G');
-      flt.appendChild(disp);
+      filter.appendChild(disp);
     }
 
-    defs.appendChild(flt);
+    defs.appendChild(filter);
     var ref = 'url(#' + id + ')';
+    dropOldestFilter();
+    filterCache.set(key, ref);
+    return ref;
+  }
+
+  function addMapImage(mapUrl, filter) {
+    var feImg = document.createElementNS(SVG_NS, 'feImage');
+    feImg.setAttribute('href', mapUrl);
+    feImg.setAttributeNS(XLINK_NS, 'xlink:href', mapUrl);
+    feImg.setAttribute('preserveAspectRatio', 'none');
+    feImg.setAttribute('result', 'dispMap');
+    filter.appendChild(feImg);
+  }
+
+  function addChromaChannels(scale, filter) {
+    var mkChannel = function (s, matrix, outName) {
+      var d = document.createElementNS(SVG_NS, 'feDisplacementMap');
+      d.setAttribute('in', 'SourceGraphic');
+      d.setAttribute('in2', 'dispMap');
+      d.setAttribute('scale', String(s));
+      d.setAttribute('xChannelSelector', 'R');
+      d.setAttribute('yChannelSelector', 'G');
+      d.setAttribute('result', outName + '_d');
+      filter.appendChild(d);
+
+      var cm = document.createElementNS(SVG_NS, 'feColorMatrix');
+      cm.setAttribute('in', outName + '_d');
+      cm.setAttribute('type', 'matrix');
+      cm.setAttribute('values', matrix);
+      cm.setAttribute('result', outName);
+      filter.appendChild(cm);
+    };
+    mkChannel((scale * 0.86).toFixed(1), '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0', 'chR');
+    mkChannel((scale * 1.00).toFixed(1), '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0', 'chG');
+    mkChannel((scale * 1.14).toFixed(1), '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0', 'chB');
+
+    var b1 = document.createElementNS(SVG_NS, 'feBlend');
+    b1.setAttribute('in', 'chR'); b1.setAttribute('in2', 'chG'); b1.setAttribute('mode', 'screen'); b1.setAttribute('result', 'chRG');
+    filter.appendChild(b1);
+
+    var b2 = document.createElementNS(SVG_NS, 'feBlend');
+    b2.setAttribute('in', 'chRG'); b2.setAttribute('in2', 'chB'); b2.setAttribute('mode', 'screen');
+    filter.appendChild(b2);
+  }
+
+  function dropOldestFilter() {
     if (filterCache.size >= 32) {
       var oldestKey = filterCache.keys().next().value;
       if (oldestKey) {
@@ -236,8 +260,6 @@
         }
       }
     }
-    filterCache.set(key, ref);
-    return ref;
   }
 
   // Exact Ui.java:151-159 piecewise glass blend (opaque -> medium -> crystal high)
@@ -248,15 +270,24 @@
 
   function applySurfaceFilter(el) {
     if (!el || !el.isConnected) return;
-    var glassOff = document.documentElement.getAttribute('data-glass-off') === '1';
-    if (currentStyle === 'g' || glassOff) {
+    if (plainGlass()) {
       el.style.removeProperty('--pg-filter');
       return;
     }
-    var r = el.getBoundingClientRect();
-    if (r.width < 12 || r.height < 12) return;
-    var cs = getComputedStyle(el);
-    var rad = parseFloat(cs.borderTopLeftRadius) || Math.min(r.width, r.height) * 0.5;
+    var optics = opticsOf(el);
+    if (optics) el.style.setProperty('--pg-filter', filterText(optics.ref, optics.blur, optics.sat));
+  }
+
+  function plainGlass() { return currentStyle === 'g' || document.documentElement.getAttribute('data-glass-off') === '1'; }
+
+  function filterText(ref, blur, sat) { return ref + ' blur(' + blur.toFixed(1) + 'px) saturate(' + sat + ')'; }
+
+  /** What makes this surface's glass: its refraction filter, blur (px) and saturation; null while it has no size. */
+  function opticsOf(el) {
+    var rect = el.getBoundingClientRect();
+    if (rect.width < 12 || rect.height < 12) return null;
+    var style = getComputedStyle(el);
+    var rad = parseFloat(style.borderTopLeftRadius) || Math.min(rect.width, rect.height) * 0.5;
     var isMini = el.id === 'mini-player';
     // Exact liquid-glass-web order: refract crisp pixels FIRST via url(#pg), THEN gentle blur + vibrance saturate!
     var blurPx = currentGlassT >= 0.5
@@ -264,9 +295,19 @@
       : (isMini ? 3.2 : 4.2);
     var sat = isMini ? 1.70 : 1.42;
     var scale = Math.round(lerp(16, 26, clamp(currentGlassT + 0.25, 0, 1)));
-    var ref = getOpticalFilter(r.width, r.height, rad, scale, false);
-    el.style.setProperty('--pg-filter', ref + ' blur(' + blurPx.toFixed(1) + 'px) saturate(' + sat + ')');
+    return { ref: getOpticalFilter(rect.width, rect.height, rad, scale, false), blur: blurPx, sat: sat };
   }
+
+  /**
+   * Glass for a copy of `el` that changes size: returns a function that sets it, from exactly el's own glass (k = 0)
+   * to a heavier blur (k = 1). The refraction map stretches with the copy, so nothing is rebuilt per frame.
+   */
+  Glass.growFrom = function (el) {
+    var optics = plainGlass() ? null : opticsOf(el);
+    return function (copy, k) {
+      if (optics) copy.style.setProperty('--pg-filter', filterText(optics.ref, lerp(optics.blur, 22, k), optics.sat));
+    };
+  };
 
   var resizeTimers = new WeakMap();
   function ensureObserver() {
@@ -355,112 +396,120 @@
   // Exact Dock.java Draggable Refracting Tab Lens (Spring X + Width + Lift + Velocity Stretch)
   // =========================================================================
   Glass.bindTabDock = function (dockEl, lensEl, onSelectTab) {
-    if (!dockEl || !lensEl) return { moveTo: function () {} };
-    Glass.attachSurface(dockEl);
+    var lens = { dockEl: dockEl, lensEl: lensEl, onSelectTab: onSelectTab };
+    if (!lens.dockEl || !lens.lensEl) return { moveTo: function () {} };
+    Glass.attachSurface(lens.dockEl);
 
-    var xSpring = new Spring(420, 0.72, 0.2);
-    var wSpring = new Spring(420, 0.76, 0.2);
-    var liftSpring = new Spring(560, 0.78, 0.002);
-    var stretchSpring = new Spring(320, 0.65, 0.002);
-    liftSpring.snap(0);
-    stretchSpring.snap(0);
+    lens.xSpring = new Spring(420, 0.72, 0.2);
+    lens.wSpring = new Spring(420, 0.76, 0.2);
+    lens.liftSpring = new Spring(560, 0.78, 0.002);
+    lens.stretchSpring = new Spring(320, 0.65, 0.002);
+    lens.liftSpring.snap(0);
+    lens.stretchSpring.snap(0);
 
-    var rafId = 0, lastTime = 0, dragging = false, activeTab = 'home';
-    var startX = 0, prevX = 0, moved = false;
+    lens.rafId = 0; lens.lastTime = 0; lens.dragging = false; lens.activeTab = 'home';
+    lens.startX = 0; lens.prevX = 0; lens.moved = false;
 
-    function tabs() { return Array.prototype.slice.call(dockEl.querySelectorAll('.tab-item')); }
-    function rectFor(key) {
-      var list = tabs();
-      var el = list.find(function (b) { return b.getAttribute('data-tab') === key; }) || list[0];
-      return el ? { x: el.offsetLeft, w: el.offsetWidth } : { x: 48, w: 72 };
-    }
-
-    function render(now) {
-      var dt = lastTime ? Math.min(0.032, (now - lastTime) / 1000) : 0.016;
-      lastTime = now;
-      var a = xSpring.step(dt), b = wSpring.step(dt), c = liftSpring.step(dt), d = stretchSpring.step(dt);
-
-      var lift = clamp(liftSpring.value, 0, 1.2);
-      var stretch = clamp(stretchSpring.value, -0.18, 0.18);
-      var sx = 1 + lift * 0.12 + Math.abs(stretch);
-      var sy = 1 + lift * 0.10 - Math.abs(stretch) * 0.45;
-
-      lensEl.style.width = Math.max(36, wSpring.value).toFixed(1) + 'px';
-      lensEl.style.transform = 'translate3d(' + (xSpring.value - 4).toFixed(1) + 'px,0,0) scale(' + sx.toFixed(3) + ',' + sy.toFixed(3) + ')';
-
-      if (a || b || c || d || dragging) rafId = requestAnimationFrame(render);
-      else { rafId = 0; lastTime = 0; }
-    }
-    function wake() { if (!rafId) rafId = requestAnimationFrame(render); }
-
-    function moveTo(key, immediate) {
-      activeTab = key;
-      var r = rectFor(key);
-      if (immediate) {
-        xSpring.snap(r.x); wSpring.snap(r.w);
-        lensEl.style.width = r.w + 'px';
-        lensEl.style.transform = 'translate3d(' + (r.x - 4) + 'px,0,0)';
-      } else {
-        xSpring.target = r.x; wSpring.target = r.w;
-        wake();
-      }
-    }
-
-    function hitTab(cx) {
-      var dr = dockEl.getBoundingClientRect();
-      var rel = cx - dr.left;
-      var list = tabs(), best = list[0], bestD = Infinity;
-      for (var i = 0; i < list.length; i++) {
-        var dist = Math.abs(rel - (list[i].offsetLeft + list[i].offsetWidth * 0.5));
-        if (dist < bestD) { bestD = dist; best = list[i]; }
-      }
-      return best;
-    }
-
-    dockEl.addEventListener('pointerdown', function (e) {
+    lens.dockEl.addEventListener('pointerdown', function (e) {
       if (e.button !== 0 || e.target.closest('.dock-side-btn')) return;
-      dragging = true; moved = false; startX = prevX = e.clientX;
-      liftSpring.target = 1;
-      lensEl.classList.add('is-lifted');
-      wake();
-      try { dockEl.setPointerCapture(e.pointerId); } catch (_) {}
+      lens.dragging = true; lens.moved = false; lens.startX = lens.prevX = e.clientX;
+      lens.liftSpring.target = 1;
+      lens.lensEl.classList.add('is-lifted');
+      wakeLens(lens);
+      try { lens.dockEl.setPointerCapture(e.pointerId); } catch (_) {}
     });
 
-    dockEl.addEventListener('pointermove', function (e) {
-      if (!dragging) return;
-      var vx = e.clientX - prevX;
-      prevX = e.clientX;
-      if (Math.abs(e.clientX - startX) > 4) moved = true;
-      if (!moved) return;
-      var dr = dockEl.getBoundingClientRect();
-      var hit = hitTab(e.clientX);
-      var w = hit ? hit.offsetWidth : 74;
-      var firstTab = tabs()[0];
-      var minX = firstTab ? firstTab.offsetLeft : 46;
-      var maxX = Math.max(minX, dr.width - w - 5);
-      xSpring.target = clamp(e.clientX - dr.left - w * 0.5, minX, maxX);
-      wSpring.target = w;
-      stretchSpring.target = clamp(vx * 0.012, -0.16, 0.16);
-      wake();
+    lens.dockEl.addEventListener('pointermove', function (e) {
+      return dragLens(lens, e);
     });
 
-    function endDrag(e) {
-      if (!dragging) return;
-      dragging = false;
-      liftSpring.target = 0;
-      stretchSpring.target = 0;
-      lensEl.classList.remove('is-lifted');
-      var hit = hitTab(e.clientX);
-      var key = hit ? hit.getAttribute('data-tab') : activeTab;
-      if (key && onSelectTab) onSelectTab(key);
-      moveTo(key || activeTab, false);
-    }
-    dockEl.addEventListener('pointerup', endDrag);
-    dockEl.addEventListener('pointercancel', endDrag);
-    window.addEventListener('resize', function () { moveTo(activeTab, true); });
-    setTimeout(function () { moveTo(activeTab, true); }, 40);
-    return { moveTo: moveTo };
+    lens.dockEl.addEventListener('pointerup', function (e) { endLensDrag(lens, e); });
+    lens.dockEl.addEventListener('pointercancel', function (e) { endLensDrag(lens, e); });
+    window.addEventListener('resize', function () { moveLens(lens, lens.activeTab, true); });
+    setTimeout(function () { moveLens(lens, lens.activeTab, true); }, 40);
+    return { moveTo: function (key, immediate) { moveLens(lens, key, immediate); } };
   };
+
+  function dragLens(lens, e) {
+    if (!lens.dragging) return;
+    var vx = e.clientX - lens.prevX;
+    lens.prevX = e.clientX;
+    if (Math.abs(e.clientX - lens.startX) > 4) lens.moved = true;
+    if (!lens.moved) return;
+    var dockRect = lens.dockEl.getBoundingClientRect();
+    var hitTab = lensTabAt(lens, e.clientX);
+    var w = hitTab ? hitTab.offsetWidth : 74;
+    var firstTab = lensTabs(lens)[0];
+    var minX = firstTab ? firstTab.offsetLeft : 46;
+    var maxX = Math.max(minX, dockRect.width - w - 5);
+    lens.xSpring.target = clamp(e.clientX - dockRect.left - w * 0.5, minX, maxX);
+    lens.wSpring.target = w;
+    lens.stretchSpring.target = clamp(vx * 0.012, -0.16, 0.16);
+    wakeLens(lens);
+  }
+
+  function endLensDrag(lens, e) {
+    if (!lens.dragging) return;
+    lens.dragging = false;
+    lens.liftSpring.target = 0;
+    lens.stretchSpring.target = 0;
+    lens.lensEl.classList.remove('is-lifted');
+    var hitTab = lensTabAt(lens, e.clientX);
+    var key = hitTab ? hitTab.getAttribute('data-tab') : lens.activeTab;
+    if (key && lens.onSelectTab) lens.onSelectTab(key);
+    moveLens(lens, key || lens.activeTab, false);
+  }
+
+  function lensTabAt(lens, cx) {
+    var dockRect = lens.dockEl.getBoundingClientRect();
+    var rel = cx - dockRect.left;
+    var list = lensTabs(lens), best = list[0], bestD = Infinity;
+    for (var i = 0; i < list.length; i++) {
+      var dist = Math.abs(rel - (list[i].offsetLeft + list[i].offsetWidth * 0.5));
+      if (dist < bestD) { bestD = dist; best = list[i]; }
+    }
+    return best;
+  }
+
+  function moveLens(lens, key, immediate) {
+    lens.activeTab = key;
+    var r = lensRect(lens, key);
+    if (immediate) {
+      lens.xSpring.snap(r.x); lens.wSpring.snap(r.w);
+      lens.lensEl.style.width = r.w + 'px';
+      lens.lensEl.style.transform = 'translate3d(' + (r.x - 4) + 'px,0,0)';
+    } else {
+      lens.xSpring.target = r.x; lens.wSpring.target = r.w;
+      wakeLens(lens);
+    }
+  }
+
+  function wakeLens(lens) { if (!lens.rafId) lens.rafId = requestAnimationFrame(function (now) { renderLens(lens, now); }); }
+
+  function renderLens(lens, now) {
+    var dt = lens.lastTime ? Math.min(0.032, (now - lens.lastTime) / 1000) : 0.016;
+    lens.lastTime = now;
+    var a = lens.xSpring.step(dt), b = lens.wSpring.step(dt), c = lens.liftSpring.step(dt), d = lens.stretchSpring.step(dt);
+
+    var lift = clamp(lens.liftSpring.value, 0, 1.2);
+    var stretch = clamp(lens.stretchSpring.value, -0.18, 0.18);
+    var sx = 1 + lift * 0.12 + Math.abs(stretch);
+    var sy = 1 + lift * 0.10 - Math.abs(stretch) * 0.45;
+
+    lens.lensEl.style.width = Math.max(36, lens.wSpring.value).toFixed(1) + 'px';
+    lens.lensEl.style.transform = 'translate3d(' + (lens.xSpring.value - 4).toFixed(1) + 'px,0,0) scale(' + sx.toFixed(3) + ',' + sy.toFixed(3) + ')';
+
+    if (a || b || c || d || lens.dragging) lens.rafId = requestAnimationFrame(function (now) { renderLens(lens, now); });
+    else { lens.rafId = 0; lens.lastTime = 0; }
+  }
+
+  function lensRect(lens, key) {
+    var list = lensTabs(lens);
+    var el = list.find(function (b) { return b.getAttribute('data-tab') === key; }) || list[0];
+    return el ? { x: el.offsetLeft, w: el.offsetWidth } : { x: 48, w: 72 };
+  }
+
+  function lensTabs(lens) { return Array.prototype.slice.call(lens.dockEl.querySelectorAll('.tab-item')); }
 
   // =========================================================================
   // Exact GlassMenu.java Single-Droplet Gather -> Swell Spring Morph & Reverse Close!
@@ -490,236 +539,290 @@
     }
     var portal = document.getElementById('glass-portal');
     if (!portal) return;
-    portal.classList.remove('is-active');
-    portal.setAttribute('aria-hidden', 'true');
-    portal.innerHTML = '';
+    hidePortal(portal);
   };
 
-  Glass.menu = function (anchorOrPoint, items, opts) {
-    if (activeCloser) { var old = activeCloser; activeCloser = null; old(true); }
-    var myGen = ++portalGen;
-    cancelActiveMenuRaf();
-    var portal = document.getElementById('glass-portal');
-    if (!portal || !items || !items.length) return;
+  function makeDiv(className) {
+    var div = document.createElement('div');
+    div.className = className;
+    return div;
+  }
+
+  function showEmptyPortal(portal) {
     portal.innerHTML = '';
     portal.classList.add('is-active');
     portal.setAttribute('aria-hidden', 'false');
+  }
 
-    var bd = document.createElement('div');
-    bd.className = 'glass-backdrop is-clear is-open';
-    portal.appendChild(bd);
+  function hidePortal(portal) {
+    portal.classList.remove('is-active');
+    portal.setAttribute('aria-hidden', 'true');
+    portal.innerHTML = '';
+  }
+
+  Glass.menu = function (anchorOrPoint, items, opts) {
+    var morph = {};
+    if (activeCloser) { var previous = activeCloser; activeCloser = null; previous(true); }
+    morph.myGen = ++portalGen;
+    cancelActiveMenuRaf();
+    morph.portal = document.getElementById('glass-portal');
+    if (!morph.portal || !items || !items.length) return;
+    showEmptyPortal(morph.portal);
+
+    var backdrop = makeDiv('glass-backdrop is-clear is-open');
+    morph.portal.appendChild(backdrop);
 
     // Resolve anchor rect & optional source pill element
     var sourceEl = (anchorOrPoint && anchorOrPoint.nodeType === 1) ? anchorOrPoint : null;
-    var headerPill = sourceEl && sourceEl.closest('.header-actions');
-    var morphSource = (currentStyle === 'a' && headerPill) ? headerPill : sourceEl;
-    var aRect;
-    if (morphSource) {
-      var r = morphSource.getBoundingClientRect();
-      aRect = { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, cx: r.left + r.width * 0.5, cy: r.top + r.height * 0.5 };
-    } else if (anchorOrPoint && typeof anchorOrPoint.x === 'number') {
-      aRect = { left: anchorOrPoint.x - 16, top: anchorOrPoint.y - 16, right: anchorOrPoint.x + 16, bottom: anchorOrPoint.y + 16, width: 32, height: 32, cx: anchorOrPoint.x, cy: anchorOrPoint.y };
-    } else {
-      aRect = { left: window.innerWidth - 100, top: 20, right: window.innerWidth - 20, bottom: 64, width: 80, height: 44, cx: window.innerWidth - 60, cy: 42 };
-    }
+    morph.headerPill = sourceEl && sourceEl.closest('.header-actions');
+    var morphSource = (currentStyle === 'a' && morph.headerPill) ? morph.headerPill : sourceEl;
+    morph.aRect = anchorRect(morphSource, anchorOrPoint);
 
     // Build menu droplet container
-    var menu = document.createElement('div');
-    menu.className = 'glass-menu-morph pg-surface';
-    var inner = document.createElement('div');
-    inner.className = 'glass-menu-inner';
+    morph.menu = makeDiv('glass-menu-morph pg-surface');
+    morph.inner = makeDiv('glass-menu-inner');
 
-    var closing = false;
-    function restoreHeader() {
-      if (headerPill) headerPill.style.visibility = '';
+    morph.closing = false;
+    morph.closer = function (immediate) { dismissMenu(morph, immediate); };
+    activeCloser = morph.closer;
+    backdrop.addEventListener('click', function () { dismissMenu(morph, false); });
+
+    fillMenu(morph, items, opts);
+
+    placeMenu(morph, opts);
+    Glass.attachSurface(morph.menu);
+
+    if (currentStyle === 'a' && morph.headerPill) {
+      morph.headerPill.style.visibility = 'hidden';
+      activeHeaderRestore = function () { restoreHeaderPill(morph); };
     }
-    function dismiss(immediate) {
-      if (closing && !immediate) return;
-      closing = true;
-      if (activeCloser === dismiss) activeCloser = null;
-      if (immediate) {
-        if (myGen === portalGen) {
-          cancelActiveMenuRaf();
-          restoreHeader();
-          portal.classList.remove('is-active');
-          portal.setAttribute('aria-hidden', 'true');
-          portal.innerHTML = '';
-        } else {
-          restoreHeader();
-        }
-        return;
+
+    startMenu(morph);
+  };
+
+  function dismissMenu(morph, immediate) {
+    if (morph.closing && !immediate) return;
+    morph.closing = true;
+    if (activeCloser === morph.closer) activeCloser = null;
+    if (immediate) {
+      if (morph.myGen === portalGen) {
+        cancelActiveMenuRaf();
+        restoreHeaderPill(morph);
+        hidePortal(morph.portal);
+      } else {
+        restoreHeaderPill(morph);
       }
-      pSpring.stiffness = 380;
-      pSpring.dampingRatio = 0.90;
-      pSpring.target = 0;
-      wake();
+      return;
     }
-    activeCloser = dismiss;
-    bd.addEventListener('click', function () { dismiss(false); });
+    morph.pSpring.stiffness = 380;
+    morph.pSpring.dampingRatio = 0.90;
+    morph.pSpring.target = 0;
+    wakeMenu(morph);
+  }
 
-    var anyCheck = items.some(function (it) { return it && typeof it === 'object' && (it.checked || it.checkable); });
+  function wakeMenu(morph) { if (!menuRaf) menuRaf = requestAnimationFrame(function (now) { stepMenu(morph, now); }); }
+
+  function stepMenu(morph, now) {
+    if (morph.myGen !== portalGen) {
+      menuRaf = 0;
+      restoreHeaderPill(morph);
+      return;
+    }
+    var dt = morph.prevT ? Math.min(0.032, (now - morph.prevT) / 1000) : 0.016;
+    morph.prevT = now;
+    var moving = morph.pSpring.step(dt);
+    var v = morph.pSpring.value;
+
+    if (currentStyle === 'g') {
+      // Exact GlassMenu.java:193-212: One UI 9.5 clean corner-anchored scale 0.78 -> 1.0
+      growFromCorner(morph.menu, morph.inner, morph.below, morph.alignRight, morph.tRect, v);
+    } else {
+      // Exact GlassMenu.java:214-236: Gather into droplet -> Swell into menu with travel stretch!
+      growFromDroplet(morph.headerPill, morph.aRect, morph.menu, morph.inner, morph.tRect, v);
+    }
+
+    if (moving) {
+      menuRaf = requestAnimationFrame(function (now) { stepMenu(morph, now); });
+    } else {
+      menuRaf = 0; morph.prevT = 0;
+      if (morph.closing) {
+        restoreHeaderPill(morph);
+        if (morph.myGen === portalGen) {
+          hidePortal(morph.portal);
+        }
+      } else {
+        Glass.attachSurface(morph.menu);
+      }
+    }
+  }
+
+  function fillMenu(morph, items, opts) {
+    var anyCheck = items.some(function (item) { return item && typeof item === 'object' && (item.checked || item.checkable); });
     // B1A1 rich card menu: square tiles on top (like / share …), icon-left rows with a second line
     if (opts && opts.tiles && opts.tiles.length) {
-      menu.classList.add('is-rich');
-      var tr = document.createElement('div');
-      tr.className = 'gm-tiles';
-      opts.tiles.forEach(function (tl) {
-        var tb = document.createElement('button');
-        tb.className = 'gm-tile' + (tl.active ? ' is-on' : '');
-        tb.innerHTML = window.Icons.svg(tl.icon) + '<span>' + escapeHtml(tl.label || '') + '</span>';
-        tb.addEventListener('click', function () {
-          dismiss(false);
-          if (typeof tl.onClick === 'function') setTimeout(tl.onClick, 140);
-        });
-        tr.appendChild(tb);
-      });
-      inner.appendChild(tr);
+      morph.menu.classList.add('is-rich');
+      addMenuTiles(opts, morph.inner, function (immediate) { dismissMenu(morph, immediate); });
     }
     var rich = !!(opts && opts.tiles);
-    items.forEach(function (it) {
-      if (it === '-' || it.sep) {
-        var sep = document.createElement('div'); sep.className = 'gm-sep';
-        inner.appendChild(sep); return;
-      }
-      var btn = document.createElement('button');
-      btn.className = 'gm-item' + (it.danger ? ' is-danger' : '') + (anyCheck ? ' has-check' : '');
-      var ckHtml = anyCheck ? ('<span class="gm-check' + (it.checked ? ' is-on' : '') + '">' + (it.checked ? window.Icons.svg('check') : '') + '</span>') : '';
-      if (rich) {
-        btn.className += ' gm-rich';
-        btn.innerHTML = (it.icon ? window.Icons.svg(it.icon) : '<span></span>') + '<span class="gm-lbl">' + escapeHtml(it.label || '')
-          + (it.sub ? '<small>' + escapeHtml(it.sub) + '</small>' : '') + '</span>';
-      } else
-      btn.innerHTML = ckHtml + '<span class="gm-lbl">' + escapeHtml(it.label || '') + '</span>' + (it.icon ? window.Icons.svg(it.icon) : '');
-      btn.addEventListener('click', function () {
-        dismiss(false);
-        if (typeof it.onClick === 'function') setTimeout(it.onClick, 140);
-      });
-      inner.appendChild(btn);
+    items.forEach(function (item) {
+      return addMenuRow(morph.inner, function (immediate) { dismissMenu(morph, immediate); }, anyCheck, rich, item);
     });
-    menu.appendChild(inner);
-    portal.appendChild(menu);
+    morph.menu.appendChild(morph.inner);
+    morph.portal.appendChild(morph.menu);
+  }
 
+  function startMenu(morph) {
+    // Exact GlassMenu.java:127-128 Spring(260, 0.68) for A-style wobble, Spring(320, 0.78) for G-style
+    morph.pSpring = new Spring(currentStyle === 'g' ? 320 : 260, currentStyle === 'g' ? 0.78 : 0.68, 0.002);
+    morph.pSpring.snap(0);
+    morph.pSpring.target = 1;
+
+    morph.prevT = 0;
+    wakeMenu(morph);
+  }
+
+  /** Where the menu grows out of: the pressed button, the pressed point, or the top right corner. */
+  function anchorRect(morphSource, anchorOrPoint) {
+    if (morphSource) {
+      var rect = morphSource.getBoundingClientRect();
+      return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height, cx: rect.left + rect.width * 0.5, cy: rect.top + rect.height * 0.5 };
+    } else if (anchorOrPoint && typeof anchorOrPoint.x === 'number') {
+      return { left: anchorOrPoint.x - 16, top: anchorOrPoint.y - 16, right: anchorOrPoint.x + 16, bottom: anchorOrPoint.y + 16, width: 32, height: 32, cx: anchorOrPoint.x, cy: anchorOrPoint.y };
+    } else {
+      return { left: window.innerWidth - 100, top: 20, right: window.innerWidth - 20, bottom: 64, width: 80, height: 44, cx: window.innerWidth - 60, cy: 42 };
+    }
+  }
+
+  function placeMenu(morph, opts) {
     // Measure natural target rect & apply optical refraction from frame 1 (GlassMenu.java:91-95)
-    var tw = Math.max(216, Math.min(opts && opts.width ? opts.width : 286, menu.offsetWidth || 240));
-    var th = menu.offsetHeight || 180;
+    var tw = Math.max(216, Math.min(opts && opts.width ? opts.width : 286, morph.menu.offsetWidth || 240));
+    var th = morph.menu.offsetHeight || 180;
     // B1A2: a long menu (e.g. 15 lyrics sources) scrolls inside the window instead of running off the top
     var maxH = window.innerHeight - 24;
     if (th > maxH) {
       th = maxH;
-      inner.style.maxHeight = maxH + 'px';
-      inner.style.overflowY = 'auto';
-      inner.style.overscrollBehavior = 'contain';
+      morph.inner.style.maxHeight = maxH + 'px';
+      morph.inner.style.overflowY = 'auto';
+      morph.inner.style.overscrollBehavior = 'contain';
     }
-    var below = aRect.cy < window.innerHeight * 0.58;
-    var alignRight = aRect.cx > window.innerWidth * 0.5;
-    var tl = alignRight ? Math.min(aRect.right, window.innerWidth - 14) - tw : Math.max(aRect.left, 14);
+    morph.below = morph.aRect.cy < window.innerHeight * 0.58;
+    morph.alignRight = morph.aRect.cx > window.innerWidth * 0.5;
+    var tl = morph.alignRight ? Math.min(morph.aRect.right, window.innerWidth - 14) - tw : Math.max(morph.aRect.left, 14);
     tl = clamp(tl, 12, window.innerWidth - 12 - tw);
-    var tt = below ? aRect.top : (aRect.bottom - th);
+    var tt = morph.below ? morph.aRect.top : (morph.aRect.bottom - th);
     tt = clamp(tt, 12, window.innerHeight - 12 - th);
-    var tRect = { left: tl, top: tt, width: tw, height: th, cx: tl + tw * 0.5, cy: tt + th * 0.5 };
-    Glass.attachSurface(menu);
+    morph.tRect = { left: tl, top: tt, width: tw, height: th, cx: tl + tw * 0.5, cy: tt + th * 0.5 };
+  }
 
-    if (currentStyle === 'a' && headerPill) {
-      headerPill.style.visibility = 'hidden';
-      activeHeaderRestore = restoreHeader;
+  function restoreHeaderPill(morph) {
+    if (morph.headerPill) morph.headerPill.style.visibility = '';
+  }
+
+  function addMenuTiles(opts, inner, dismiss) {
+    var tr = document.createElement('div');
+    tr.className = 'gm-tiles';
+    opts.tiles.forEach(function (tl) {
+      var tb = document.createElement('button');
+      tb.className = 'gm-tile' + (tl.active ? ' is-on' : '');
+      tb.innerHTML = window.Icons.svg(tl.icon) + '<span>' + escapeHtml(tl.label || '') + '</span>';
+      tb.addEventListener('click', function () {
+        dismiss(false);
+        if (typeof tl.onClick === 'function') setTimeout(tl.onClick, 140);
+      });
+      tr.appendChild(tb);
+    });
+    inner.appendChild(tr);
+  }
+
+  function addMenuRow(inner, dismiss, anyCheck, rich, item) {
+    if (item === '-' || item.sep) {
+      var sep = document.createElement('div'); sep.className = 'gm-sep';
+      inner.appendChild(sep); return;
     }
+    var button = document.createElement('button');
+    button.className = 'gm-item' + (item.danger ? ' is-danger' : '') + (anyCheck ? ' has-check' : '');
+    var ckHtml = anyCheck ? ('<span class="gm-check' + (item.checked ? ' is-on' : '') + '">' + (item.checked ? window.Icons.svg('check') : '') + '</span>') : '';
+    if (rich) {
+      button.className += ' gm-rich';
+      button.innerHTML = (item.icon ? window.Icons.svg(item.icon) : '<span></span>') + '<span class="gm-lbl">' + escapeHtml(item.label || '')
+        + (item.sub ? '<small>' + escapeHtml(item.sub) + '</small>' : '') + '</span>';
+    } else
+    button.innerHTML = ckHtml + '<span class="gm-lbl">' + escapeHtml(item.label || '') + '</span>' + (item.icon ? window.Icons.svg(item.icon) : '');
+    button.addEventListener('click', function () {
+      dismiss(false);
+      if (typeof item.onClick === 'function') setTimeout(item.onClick, 140);
+    });
+    inner.appendChild(button);
+  }
 
-    // Exact GlassMenu.java:127-128 Spring(260, 0.68) for A-style wobble, Spring(320, 0.78) for G-style
-    var pSpring = new Spring(currentStyle === 'g' ? 320 : 260, currentStyle === 'g' ? 0.78 : 0.68, 0.002);
-    pSpring.snap(0);
-    pSpring.target = 1;
+  function growFromCorner(menu, inner, below, alignRight, tRect, v) {
+    var sc = lerp(0.78, 1.0, clamp(v, 0, 1.08));
+    var w = tRect.width * sc, h = tRect.height * sc;
+    var l = alignRight ? (tRect.left + tRect.width - w) : tRect.left;
+    var t = below ? tRect.top : (tRect.top + tRect.height - h);
+    menu.style.left = l.toFixed(1) + 'px';
+    menu.style.top = t.toFixed(1) + 'px';
+    menu.style.width = w.toFixed(1) + 'px';
+    menu.style.height = h.toFixed(1) + 'px';
+    menu.style.borderRadius = (26 * sc).toFixed(1) + 'px';
+    menu.style.opacity = clamp(v * 1.4, 0, 1).toFixed(3);
+    inner.style.opacity = clamp((v - 0.15) / 0.65, 0, 1).toFixed(3);
+  }
 
-    var prevT = 0;
-    function stepMenu(now) {
-      if (myGen !== portalGen) {
-        menuRaf = 0;
-        restoreHeader();
-        return;
-      }
-      var dt = prevT ? Math.min(0.032, (now - prevT) / 1000) : 0.016;
-      prevT = now;
-      var moving = pSpring.step(dt);
-      var v = pSpring.value;
+  function growFromDroplet(headerPill, aRect, menu, inner, tRect, v) {
+    var gather = clamp(v / 0.42, 0, 1);
+    gather = gather * gather * (3 - 2 * gather);
+    var swell = clamp((v - 0.28) / 0.72, 0, 1.22);
+    var blob = Math.max(36, aRect.height * 1.16);
+    var bw = lerp(aRect.width, blob, gather), bh = lerp(aRect.height, blob, gather);
+    var w2 = lerp(bw, tRect.width, swell), h2 = lerp(bh, tRect.height, swell);
+    var travel = Math.sin(Math.PI * clamp(v, 0, 1)) * 0.08;
+    w2 *= (1 + travel);
+    h2 *= (1 - travel * 0.5);
+    var cx = lerp(aRect.cx, tRect.cx, clamp(v, 0, 1.14));
+    var cy = lerp(aRect.cy, tRect.cy, clamp(v, 0, 1.14));
+    var rad = lerp(Math.min(w2, h2) * 0.5, 22, clamp(swell, 0, 1));
 
-      if (currentStyle === 'g') {
-        // Exact GlassMenu.java:193-212: One UI 9.5 clean corner-anchored scale 0.78 -> 1.0
-        var sc = lerp(0.78, 1.0, clamp(v, 0, 1.08));
-        var w = tRect.width * sc, h = tRect.height * sc;
-        var l = alignRight ? (tRect.left + tRect.width - w) : tRect.left;
-        var t = below ? tRect.top : (tRect.top + tRect.height - h);
-        menu.style.left = l.toFixed(1) + 'px';
-        menu.style.top = t.toFixed(1) + 'px';
-        menu.style.width = w.toFixed(1) + 'px';
-        menu.style.height = h.toFixed(1) + 'px';
-        menu.style.borderRadius = (26 * sc).toFixed(1) + 'px';
-        menu.style.opacity = clamp(v * 1.4, 0, 1).toFixed(3);
-        inner.style.opacity = clamp((v - 0.15) / 0.65, 0, 1).toFixed(3);
-      } else {
-        // Exact GlassMenu.java:214-236: Gather into droplet -> Swell into menu with travel stretch!
-        var gather = clamp(v / 0.42, 0, 1);
-        gather = gather * gather * (3 - 2 * gather);
-        var swell = clamp((v - 0.28) / 0.72, 0, 1.22);
-        var blob = Math.max(36, aRect.height * 1.16);
-        var bw = lerp(aRect.width, blob, gather), bh = lerp(aRect.height, blob, gather);
-        var w2 = lerp(bw, tRect.width, swell), h2 = lerp(bh, tRect.height, swell);
-        var travel = Math.sin(Math.PI * clamp(v, 0, 1)) * 0.08;
-        w2 *= (1 + travel);
-        h2 *= (1 - travel * 0.5);
-        var cx = lerp(aRect.cx, tRect.cx, clamp(v, 0, 1.14));
-        var cy = lerp(aRect.cy, tRect.cy, clamp(v, 0, 1.14));
-        var rad = lerp(Math.min(w2, h2) * 0.5, 22, clamp(swell, 0, 1));
+    menu.style.left = (cx - w2 * 0.5).toFixed(1) + 'px';
+    menu.style.top = (cy - h2 * 0.5).toFixed(1) + 'px';
+    menu.style.width = Math.max(24, w2).toFixed(1) + 'px';
+    menu.style.height = Math.max(24, h2).toFixed(1) + 'px';
+    menu.style.borderRadius = rad.toFixed(1) + 'px';
+    menu.style.opacity = headerPill ? '1' : clamp(v / 0.12, 0, 1).toFixed(3);
+    var ca = clamp((v - 0.48) / 0.46, 0, 1);
+    inner.style.opacity = ca.toFixed(3);
+    inner.style.transform = 'scale(' + lerp(0.92, 1, ca).toFixed(3) + ')';
+  }
 
-        menu.style.left = (cx - w2 * 0.5).toFixed(1) + 'px';
-        menu.style.top = (cy - h2 * 0.5).toFixed(1) + 'px';
-        menu.style.width = Math.max(24, w2).toFixed(1) + 'px';
-        menu.style.height = Math.max(24, h2).toFixed(1) + 'px';
-        menu.style.borderRadius = rad.toFixed(1) + 'px';
-        menu.style.opacity = headerPill ? '1' : clamp(v / 0.12, 0, 1).toFixed(3);
-        var ca = clamp((v - 0.48) / 0.46, 0, 1);
-        inner.style.opacity = ca.toFixed(3);
-        inner.style.transform = 'scale(' + lerp(0.92, 1, ca).toFixed(3) + ')';
-      }
-
-      if (moving) {
-        menuRaf = requestAnimationFrame(stepMenu);
-      } else {
-        menuRaf = 0; prevT = 0;
-        if (closing) {
-          restoreHeader();
-          if (myGen === portalGen) {
-            portal.classList.remove('is-active');
-            portal.setAttribute('aria-hidden', 'true');
-            portal.innerHTML = '';
-          }
-        } else {
-          Glass.attachSurface(menu);
-        }
-      }
-    }
-    function wake() { if (!menuRaf) menuRaf = requestAnimationFrame(stepMenu); }
-    wake();
-  };
-
-  Glass.sheet = function (title, buildBodyFn) {
-    if (activeCloser) { var old = activeCloser; activeCloser = null; old(true); }
-    var myGen = ++portalGen;
-    cancelActiveMenuRaf();
-    var portal = document.getElementById('glass-portal');
-    if (!portal) return;
-    portal.innerHTML = '';
-    portal.classList.add('is-active');
-    portal.setAttribute('aria-hidden', 'false');
-
-    var bd = document.createElement('div');
-    bd.className = 'glass-backdrop';
-    portal.appendChild(bd);
-
+  function makeSheetBox(title) {
     var sheet = document.createElement('div');
     sheet.className = 'glass-sheet pg-surface';
     if (title) {
       var h = document.createElement('h3'); h.className = 'gs-title'; h.textContent = title;
       sheet.appendChild(h);
     }
+    return sheet;
+  }
+
+  function raiseSheet(myGen, backdrop, sheet) {
+    if (myGen !== portalGen) return;
+    backdrop.classList.add('is-open');
+    sheet.classList.add('is-open');
+    Glass.attachSurface(sheet);
+  }
+
+  Glass.sheet = function (title, buildBodyFn) {
+    if (activeCloser) { var previous = activeCloser; activeCloser = null; previous(true); }
+    var myGen = ++portalGen;
+    cancelActiveMenuRaf();
+    var portal = document.getElementById('glass-portal');
+    if (!portal) return;
+    showEmptyPortal(portal);
+
+    var backdrop = makeDiv('glass-backdrop');
+    portal.appendChild(backdrop);
+
+    var sheet = makeSheetBox(title);
     var body = document.createElement('div');
     sheet.appendChild(body);
     portal.appendChild(sheet);
@@ -728,74 +831,71 @@
       if (activeCloser === close) activeCloser = null;
       if (immediate) {
         if (myGen === portalGen) {
-          portal.classList.remove('is-active'); portal.setAttribute('aria-hidden', 'true'); portal.innerHTML = '';
+          hidePortal(portal);
         }
         return;
       }
-      bd.classList.remove('is-open');
+      backdrop.classList.remove('is-open');
       sheet.classList.remove('is-open');
       setTimeout(function () {
         if (myGen === portalGen && !activeCloser) {
-          portal.classList.remove('is-active'); portal.setAttribute('aria-hidden', 'true'); portal.innerHTML = '';
+          hidePortal(portal);
         }
       }, 240);
     }
     activeCloser = close;
-    bd.addEventListener('click', function () { close(false); });
+    backdrop.addEventListener('click', function () { close(false); });
     if (typeof buildBodyFn === 'function') buildBodyFn(body, function () { close(false); });
 
-    requestAnimationFrame(function () {
-      if (myGen !== portalGen) return;
-      bd.classList.add('is-open');
-      sheet.classList.add('is-open');
-      Glass.attachSurface(sheet);
-    });
+    requestAnimationFrame(function () { raiseSheet(myGen, backdrop, sheet); });
   };
+
+  function makeToggleButton(checked) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'l-toggle' + (checked ? ' is-on' : '');
+    button.setAttribute('role', 'switch');
+    button.setAttribute('aria-checked', checked ? 'true' : 'false');
+    button.innerHTML = '<div class="l-toggle-thumb"></div>';
+    return button;
+  }
 
   // True Kyant0 LiquidToggle (draggable + translucent clear refracting bubble on press!)
   Glass.toggle = function (checked, onChange) {
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'l-toggle' + (checked ? ' is-on' : '');
-    btn.setAttribute('role', 'switch');
-    btn.setAttribute('aria-checked', checked ? 'true' : 'false');
-    btn.innerHTML = '<div class="l-toggle-thumb"></div>';
+    var button = makeToggleButton(checked);
+
+    function flip(next) {
+      checked = next;
+      button.classList.toggle('is-on', checked);
+      button.setAttribute('aria-checked', checked ? 'true' : 'false');
+      if (typeof onChange === 'function') onChange(checked);
+    }
 
     var startX = 0, dragging = false, dragged = false;
-    btn.addEventListener('pointerdown', function (e) {
+    button.addEventListener('pointerdown', function (e) {
       e.stopPropagation();
       dragging = true; dragged = false; startX = e.clientX;
-      btn.classList.add('is-pressing');
-      try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+      button.classList.add('is-pressing');
+      try { button.setPointerCapture(e.pointerId); } catch (_) {}
     });
-    btn.addEventListener('pointermove', function (e) {
+    button.addEventListener('pointermove', function (e) {
       if (!dragging) return;
       var dx = e.clientX - startX;
       if (Math.abs(dx) > 6) {
         dragged = true;
         var next = dx > 0;
-        if (next !== checked) {
-          checked = next;
-          btn.classList.toggle('is-on', checked);
-          btn.setAttribute('aria-checked', checked ? 'true' : 'false');
-          if (typeof onChange === 'function') onChange(checked);
-        }
+        if (next !== checked) flip(next);
       }
     });
     var end = function (e) {
       if (!dragging) return;
       dragging = false;
-      btn.classList.remove('is-pressing');
-      if (!dragged) {
-        checked = !checked;
-        btn.classList.toggle('is-on', checked);
-        btn.setAttribute('aria-checked', checked ? 'true' : 'false');
-        if (typeof onChange === 'function') onChange(checked);
-      }
+      button.classList.remove('is-pressing');
+      if (!dragged) flip(!checked);
     };
-    btn.addEventListener('pointerup', end);
-    btn.addEventListener('pointercancel', end);
-    return btn;
+    button.addEventListener('pointerup', end);
+    button.addEventListener('pointercancel', end);
+    return button;
   };
 
   function escapeHtml(s) {

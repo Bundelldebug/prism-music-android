@@ -93,8 +93,8 @@
 
   function isMaxQuality() {
     if (isWebSignedIn()) {
-      var wq = detectedWebQuality();
-      if (wq) return wq === 'HI_RES_LOSSLESS' || wq === 'HI_RES';
+      var webQuality = detectedWebQuality();
+      if (webQuality) return webQuality === 'HI_RES_LOSSLESS' || webQuality === 'HI_RES';
     }
     return audioQuality() === 'HI_RES_LOSSLESS';
   }
@@ -127,12 +127,12 @@
     return out;
   }
 
-  function sha256B64Url(str) {
-    var data = new TextEncoder().encode(str);
+  function sha256B64Url(text) {
+    var data = new TextEncoder().encode(text);
     return crypto.subtle.digest('SHA-256', data).then(function (buf) {
-      var arr = new Uint8Array(buf);
+      var list = new Uint8Array(buf);
       var bin = '';
-      for (var i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]);
+      for (var i = 0; i < list.length; i++) bin += String.fromCharCode(list[i]);
       return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     });
   }
@@ -141,24 +141,22 @@
     onStateCb = callbacks && callbacks.onState;
     onEndedCb = callbacks && callbacks.onEnded;
 
+    bindTidalEvents();
+
+    return Promise.all([
+      window.Bridge.invoke('vault.get', { key: 'tidal_token' }).catch(function () { return ''; }),
+      window.Bridge.invoke('vault.get', { key: 'tidal_refresh' }).catch(function () { return ''; }),
+      window.Bridge.invoke('vault.get', { key: 'tidal_exp' }).catch(function () { return '0'; })
+    ]).then(function (vals) {
+      return restoreTokens(vals);
+    });
+  }
+
+  function bindTidalEvents() {
     window.Bridge.on('tidal.sdk', function (msg) {
       if (!msg) return;
       if (msg.type === 'needCreds') {
-        ensureToken().then(function (tok) {
-          var ensureUid = (profile && profile.id) ? Promise.resolve(profile) : loadProfile();
-          return ensureUid.then(function (p) {
-            return window.Bridge.invoke('tidal.sdkCreds', {
-              clientId: clientId(),
-              token: tok || '',
-              userId: (p && p.id) || '',
-              expires: expiresAt || (Date.now() + 3600000),
-              scopes: SCOPES,
-              quality: audioQuality()
-            });
-          });
-        }).catch(function () {
-          window.Bridge.invoke('tidal.sdkCreds', { clientId: clientId(), token: '', userId: '', expires: 0, scopes: SCOPES, quality: audioQuality() }).catch(function () {});
-        });
+        sendCredentials();
       } else if (msg.type === 'ready') {
         sdkReady = true;
         if (pendingLoad) {
@@ -167,24 +165,14 @@
           window.Bridge.invoke('tidal.sdkLoad', p).catch(function () {});
         }
       } else if (msg.type === 'state') {
-        if (msg.gen !== playGen) return;
-        if (onStateCb) {
-          onStateCb({
-            playing: !!msg.playing,
-            posMs: Number(msg.posMs || 0),
-            durMs: Number(msg.durMs || 0)
-          });
-        }
+        return onSdkState(msg);
       } else if (msg.type === 'quality') {
         var q = String(msg.quality || '');
         if (q && (q === 'HI_RES_LOSSLESS' || q === 'HI_RES' || !detectedWebQuality())) {
           setDetectedWebQuality(q);
         }
       } else if (msg.type === 'preview') {
-        if (!previewHintShown && !isWebSignedIn()) {
-          previewHintShown = true;
-          window.Bridge.toast('Third-party API 키는 30초 미리듣기만 지원됩니다. 설정 → TIDAL 계정에서 웹 플레이어에 로그인해 주세요.');
-        }
+        hintPreviewOnly();
       } else if (msg.type === 'ended') {
         if (msg.gen === playGen && onEndedCb) onEndedCb();
       } else if (msg.type === 'error') {
@@ -199,36 +187,72 @@
     });
 
     window.Bridge.on('tidal.webDialogDone', function (msg) {
-      if (!msg) return;
-      if (msg.mode === 'webLogin') {
-        setWebSignedIn(true);
-        window.Bridge.toast('TIDAL 웹 플레이어에 연결됐어요');
-      } else if (msg.mode === 'webSettings') {
-        if (msg.quality) setDetectedWebQuality(msg.quality);
-        if (isMaxQuality() || msg.quality === 'HI_RES_LOSSLESS' || msg.quality === 'HI_RES') {
-          resetCustomThemeForMax();
-        }
-        setWebSignedIn(true);
-      }
+      return onWebDialogDone(msg);
     });
+  }
 
-    return Promise.all([
-      window.Bridge.invoke('vault.get', { key: 'tidal_token' }).catch(function () { return ''; }),
-      window.Bridge.invoke('vault.get', { key: 'tidal_refresh' }).catch(function () { return ''; }),
-      window.Bridge.invoke('vault.get', { key: 'tidal_exp' }).catch(function () { return '0'; })
-    ]).then(function (vals) {
-      accessToken = vals[0] || '';
-      refreshToken = vals[1] || '';
-      expiresAt = Number(vals[2] || 0);
-      connected = !!(refreshToken || accessToken);
-      if (connected) {
-        loadProfile().then(function () {
-          window.Bridge.emit('tidal.authChanged');
-          if (window.Player && window.Player.syncOverrideConfig) window.Player.syncOverrideConfig();
-        }).catch(function () {});
-      }
-      return connected;
+  function hintPreviewOnly() {
+    if (!previewHintShown && !isWebSignedIn()) {
+      previewHintShown = true;
+      window.Bridge.toast('Third-party API 키는 30초 미리듣기만 지원됩니다. 설정 → TIDAL 계정에서 웹 플레이어에 로그인해 주세요.');
+    }
+  }
+
+  function sendCredentials() {
+    ensureToken().then(function (token) {
+      var ensureUid = (profile && profile.id) ? Promise.resolve(profile) : loadProfile();
+      return ensureUid.then(function (p) {
+        return window.Bridge.invoke('tidal.sdkCreds', {
+          clientId: clientId(),
+          token: token || '',
+          userId: (p && p.id) || '',
+          expires: expiresAt || (Date.now() + 3600000),
+          scopes: SCOPES,
+          quality: audioQuality()
+        });
+      });
+    }).catch(function () {
+      window.Bridge.invoke('tidal.sdkCreds', { clientId: clientId(), token: '', userId: '', expires: 0, scopes: SCOPES, quality: audioQuality() }).catch(function () {});
     });
+  }
+
+  function onSdkState(msg) {
+    if (msg.gen !== playGen) return;
+    if (onStateCb) {
+      onStateCb({
+        playing: !!msg.playing,
+        posMs: Number(msg.posMs || 0),
+        durMs: Number(msg.durMs || 0)
+      });
+    }
+  }
+
+  function onWebDialogDone(msg) {
+    if (!msg) return;
+    if (msg.mode === 'webLogin') {
+      setWebSignedIn(true);
+      window.Bridge.toast('TIDAL 웹 플레이어에 연결됐어요');
+    } else if (msg.mode === 'webSettings') {
+      if (msg.quality) setDetectedWebQuality(msg.quality);
+      if (isMaxQuality() || msg.quality === 'HI_RES_LOSSLESS' || msg.quality === 'HI_RES') {
+        resetCustomThemeForMax();
+      }
+      setWebSignedIn(true);
+    }
+  }
+
+  function restoreTokens(vals) {
+    accessToken = vals[0] || '';
+    refreshToken = vals[1] || '';
+    expiresAt = Number(vals[2] || 0);
+    connected = !!(refreshToken || accessToken);
+    if (connected) {
+      loadProfile().then(function () {
+        window.Bridge.emit('tidal.authChanged');
+        if (window.Player && window.Player.syncOverrideConfig) window.Player.syncOverrideConfig();
+      }).catch(function () {});
+    }
+    return connected;
   }
 
   // ---- OAuth 2.1 PKCE & In-App Dialogs ----
@@ -261,18 +285,18 @@
     return window.Bridge.invoke('tidal.webSignOut').catch(function () {});
   }
 
-  function saveTokens(tok) {
-    if (!tok) return Promise.resolve();
-    if (tok.access_token) accessToken = tok.access_token;
-    if (tok.refresh_token) refreshToken = tok.refresh_token;
-    var expSec = Number(tok.expires_in || 3600);
+  function saveTokens(token) {
+    if (!token) return Promise.resolve();
+    if (token.access_token) accessToken = token.access_token;
+    if (token.refresh_token) refreshToken = token.refresh_token;
+    var expSec = Number(token.expires_in || 3600);
     expiresAt = Date.now() + Math.max(60, expSec - 60) * 1000;
     connected = !!(refreshToken || accessToken);
-    if (tok.user) {
+    if (token.user) {
       profile = {
-        id: String(tok.user.userId || tok.user.id || ''),
-        name: String(tok.user.username || tok.user.email || 'TIDAL'),
-        country: String(tok.user.countryCode || country || 'US').toUpperCase()
+        id: String(token.user.userId || token.user.id || ''),
+        name: String(token.user.username || token.user.email || 'TIDAL'),
+        country: String(token.user.countryCode || country || 'US').toUpperCase()
       };
       if (profile.country.length === 2) country = profile.country;
     }
@@ -284,8 +308,8 @@
   }
 
   function login() {
-    var cid = clientId();
-    if (!cid) {
+    var clientIdText = clientId();
+    if (!clientIdText) {
       window.Bridge.toast('설정에서 TIDAL Client ID를 먼저 입력해 주세요');
       return Promise.reject(new Error('Client ID 없음'));
     }
@@ -294,10 +318,10 @@
     return Promise.all([
       window.Bridge.invoke('auth.reset', { state: state }),
       sha256B64Url(verifier)
-    ]).then(function (res) {
-      var challenge = res[1];
+    ]).then(function (result) {
+      var challenge = result[1];
       var url = AUTH_URL + '?response_type=code'
-        + '&client_id=' + encodeURIComponent(cid)
+        + '&client_id=' + encodeURIComponent(clientIdText)
         + '&redirect_uri=' + encodeURIComponent(redirectUri())
         + '&scope=' + encodeURIComponent(SCOPES)
         + '&state=' + encodeURIComponent(state)
@@ -336,14 +360,14 @@
       + '&code=' + encodeURIComponent(cb.code)
       + '&redirect_uri=' + encodeURIComponent(redirectUri())
       + '&code_verifier=' + encodeURIComponent(pa.verifier);
-    window.Bridge.invoke('tidal.tokenReq', { form: form }).then(function (r) {
-      if (!r || r.status >= 400) {
+    window.Bridge.invoke('tidal.tokenReq', { form: form }).then(function (response) {
+      if (!response || response.status >= 400) {
         var detail = '';
-        try { var j = JSON.parse((r && r.body) || '{}'); detail = j.error_description || j.error || ''; } catch (_) {}
-        throw new Error('토큰 교환 실패 (' + (r && r.status) + (detail ? ': ' + detail : '') + ')');
+        try { var json = JSON.parse((response && response.body) || '{}'); detail = json.error_description || json.error || ''; } catch (_) {}
+        throw new Error('토큰 교환 실패 (' + (response && response.status) + (detail ? ': ' + detail : '') + ')');
       }
-      var tok = JSON.parse(r.body || '{}');
-      return saveTokens(tok).then(loadProfile).then(function () {
+      var token = JSON.parse(response.body || '{}');
+      return saveTokens(token).then(loadProfile).then(function () {
         window.Bridge.toast('TIDAL에 연결됐어요');
         window.Bridge.emit('tidal.authChanged');
         if (window.Player && window.Player.syncOverrideConfig) window.Player.syncOverrideConfig();
@@ -406,23 +430,23 @@
     }
     var form = 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(refreshToken)
       + '&client_id=' + encodeURIComponent(clientId());
-    return window.Bridge.invoke('tidal.tokenReq', { form: form }).then(function (r) {
-      if (!r || r.status >= 400) throw new Error('TIDAL 토큰 갱신 실패');
-      var tok = JSON.parse(r.body || '{}');
-      return saveTokens(tok).then(function () { return accessToken; });
+    return window.Bridge.invoke('tidal.tokenReq', { form: form }).then(function (response) {
+      if (!response || response.status >= 400) throw new Error('TIDAL 토큰 갱신 실패');
+      var token = JSON.parse(response.body || '{}');
+      return saveTokens(token).then(function () { return accessToken; });
     });
   }
 
   function api(method, path, bodyObj) {
-    return ensureToken().then(function (tok) {
-      var args = { method: method || 'GET', path: path, token: tok };
+    return ensureToken().then(function (token) {
+      var args = { method: method || 'GET', path: path, token: token };
       if (bodyObj !== undefined && bodyObj !== null) {
         args.body = typeof bodyObj === 'string' ? bodyObj : JSON.stringify(bodyObj);
       }
-      return window.Bridge.invoke('tidal.api', args).then(function (r) {
-        if (!r || r.status >= 400) throw new Error('TIDAL API ' + (r && r.status));
-        if (!r.body || !r.body.trim()) return {};
-        return JSON.parse(r.body);
+      return window.Bridge.invoke('tidal.api', args).then(function (response) {
+        if (!response || response.status >= 400) throw new Error('TIDAL API ' + (response && response.status));
+        if (!response.body || !response.body.trim()) return {};
+        return JSON.parse(response.body);
       });
     });
   }
@@ -432,12 +456,12 @@
     return api('GET', '/users/me').then(function (doc) {
       var d = doc && doc.data;
       if (d) {
-        var attr = d.attributes || {};
-        var cc = String(attr.country || attr.countryCode || country || 'US').toUpperCase();
-        if (cc.length === 2) country = cc;
+        var attributes = d.attributes || {};
+        var countryCode = String(attributes.country || attributes.countryCode || country || 'US').toUpperCase();
+        if (countryCode.length === 2) country = countryCode;
         profile = {
           id: String(d.id || (profile && profile.id) || ''),
-          name: String(attr.username || attr.email || (profile && profile.name) || 'TIDAL'),
+          name: String(attributes.username || attributes.email || (profile && profile.name) || 'TIDAL'),
           country: country
         };
       }
@@ -448,47 +472,47 @@
   // ---- JSON:API v2 Parsers ----
   function parseIsoDurationMs(iso) {
     if (!iso) return 0;
-    var m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/i.exec(String(iso).trim());
-    if (!m) {
+    var match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/i.exec(String(iso).trim());
+    if (!match) {
       var sec = Number(iso);
       return isFinite(sec) ? Math.round(sec * 1000) : 0;
     }
-    var h = Number(m[1] || 0), min = Number(m[2] || 0), s = Number(m[3] || 0);
+    var h = Number(match[1] || 0), min = Number(match[2] || 0), s = Number(match[3] || 0);
     return Math.round(((h * 3600) + (min * 60) + s) * 1000);
   }
 
   function indexIncluded(doc) {
     var map = Object.create(null);
-    var inc = doc && doc.included;
-    if (Array.isArray(inc)) {
-      for (var i = 0; i < inc.length; i++) {
-        var o = inc[i];
+    var included = doc && doc.included;
+    if (Array.isArray(included)) {
+      for (var i = 0; i < included.length; i++) {
+        var o = included[i];
         if (o && o.type && o.id) map[o.type + ':' + o.id] = o;
       }
     }
     return map;
   }
 
-  function pickLink(arr, targetPx) {
-    if (!Array.isArray(arr) || !arr.length) return '';
+  function pickLink(list, targetPx) {
+    if (!Array.isArray(list) || !list.length) return '';
     var best = '', bestDiff = 1e9;
-    for (var i = 0; i < arr.length; i++) {
-      var it = arr[i];
-      if (!it || !it.href || String(it.href).indexOf('https://') !== 0) continue;
-      var w = (it.meta && it.meta.width) || 640;
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (!item || !item.href || String(item.href).indexOf('https://') !== 0) continue;
+      var w = (item.meta && item.meta.width) || 640;
       var diff = Math.abs(w - targetPx);
-      if (!best || diff < bestDiff) { best = it.href; bestDiff = diff; }
+      if (!best || diff < bestDiff) { best = item.href; bestDiff = diff; }
     }
     return best;
   }
 
-  function resolveArtwork(res, inc, targetPx) {
-    if (!res) return '';
-    var attr = res.attributes || {};
-    var u = pickLink(attr.imageLinks, targetPx) || pickLink(attr.files, targetPx);
+  function resolveArtwork(result, included, targetPx) {
+    if (!result) return '';
+    var attributes = result.attributes || {};
+    var u = pickLink(attributes.imageLinks, targetPx) || pickLink(attributes.files, targetPx);
     if (u) return u;
-    var rels = res.relationships;
-    if (rels && inc) {
+    var rels = result.relationships;
+    if (rels && included) {
       var keys = ['coverArt', 'profileArt', 'artworks'];
       for (var k = 0; k < keys.length; k++) {
         var r = rels[keys[k]];
@@ -496,7 +520,7 @@
         var list = Array.isArray(r.data) ? r.data : [r.data];
         for (var i = 0; i < list.length; i++) {
           var ref = list[i];
-          var hit = ref && inc[ref.type + ':' + ref.id];
+          var hit = ref && included[ref.type + ':' + ref.id];
           var found = resolveArtwork(hit, null, targetPx);
           if (found) return found;
         }
@@ -505,14 +529,14 @@
     return '';
   }
 
-  function related(res, relName, inc) {
+  function related(result, relName, included) {
     var out = [];
-    var r = res && res.relationships && res.relationships[relName];
-    if (!r || !r.data || !inc) return out;
+    var r = result && result.relationships && result.relationships[relName];
+    if (!r || !r.data || !included) return out;
     var list = Array.isArray(r.data) ? r.data : [r.data];
     for (var i = 0; i < list.length; i++) {
       var ref = list[i];
-      var hit = ref && inc[ref.type + ':' + ref.id];
+      var hit = ref && included[ref.type + ':' + ref.id];
       if (hit) out.push(hit);
     }
     return out;
@@ -530,28 +554,23 @@
     return { lossless: false, bits: 16, sampleRate: 44100, codec: 'AAC' };
   }
 
-  function parseTrack(tr, inc) {
+  function parseTrack(tr, included) {
     if (!tr || !tr.id || !tr.attributes) return null;
-    var attr = tr.attributes;
-    var title = String(attr.title || '').trim();
+    var attributes = tr.attributes;
+    var title = String(attributes.title || '').trim();
     if (!title) return null;
-    var version = String(attr.version || '').trim();
+    var version = String(attributes.version || '').trim();
     if (version && title.toLowerCase().indexOf(version.toLowerCase()) < 0) {
       title = title + ' (' + version + ')';
     }
-    var ars = related(tr, 'artists', inc);
+    var ars = related(tr, 'artists', included);
     var arName = ars.map(function (a) { return (a.attributes && a.attributes.name) || ''; }).filter(Boolean).join(', ') || 'TIDAL';
     var arId = (ars[0] && ars[0].id) || '';
-    var als = related(tr, 'albums', inc);
-    var al = als[0] || null;
-    var alId = (al && al.id) ? String(al.id) : '';
-    if (!alId) {
-      var alRel = tr.relationships && tr.relationships.albums && tr.relationships.albums.data;
-      if (Array.isArray(alRel) && alRel[0] && alRel[0].id) alId = String(alRel[0].id);
-      else if (alRel && alRel.id) alId = String(alRel.id);
-    }
-    var art = (al ? resolveArtwork(al, inc, 640) : '') || resolveArtwork(tr, inc, 640);
-    var q = qualityFromTags(attr.mediaTags);
+    var als = related(tr, 'albums', included);
+    var album = als[0] || null;
+    var alId = albumIdOf(tr, album);
+    var art = (album ? resolveArtwork(album, included, 640) : '') || resolveArtwork(tr, included, 640);
+    var q = qualityFromTags(attributes.mediaTags);
     return {
       id: 'tidal:' + tr.id,
       rawId: String(tr.id),
@@ -560,11 +579,11 @@
       title: title,
       artist: arName,
       artistId: arId ? ('tidal:' + arId) : '',
-      album: (al && al.attributes && al.attributes.title) || '',
+      album: (album && album.attributes && album.attributes.title) || '',
       albumId: alId ? ('tidal:' + alId) : '',
       albumRawId: alId,
       art: art,
-      duration: parseIsoDurationMs(attr.duration),
+      duration: parseIsoDurationMs(attributes.duration),
       lossless: q.lossless,
       bits: q.bits,
       sampleRate: q.sampleRate,
@@ -572,43 +591,53 @@
     };
   }
 
-  function parseAlbum(al, inc) {
-    if (!al || !al.id || !al.attributes) return null;
-    var ars = related(al, 'artists', inc);
+  function albumIdOf(tr, album) {
+    var alId = (album && album.id) ? String(album.id) : '';
+    if (!alId) {
+      var alRel = tr.relationships && tr.relationships.albums && tr.relationships.albums.data;
+      if (Array.isArray(alRel) && alRel[0] && alRel[0].id) alId = String(alRel[0].id);
+      else if (alRel && alRel.id) alId = String(alRel.id);
+    }
+    return alId;
+  }
+
+  function parseAlbum(album, included) {
+    if (!album || !album.id || !album.attributes) return null;
+    var ars = related(album, 'artists', included);
     var arName = ars.map(function (a) { return (a.attributes && a.attributes.name) || ''; }).filter(Boolean).join(', ');
     return {
-      id: 'tidal:' + al.id,
-      rawId: String(al.id),
+      id: 'tidal:' + album.id,
+      rawId: String(album.id),
       source: 'tidal',
-      title: String(al.attributes.title || 'Album'),
-      artist: arName || String(al.attributes.releaseDate || ''),
-      art: resolveArtwork(al, inc, 640),
-      year: String(al.attributes.releaseDate || '').slice(0, 4)
+      title: String(album.attributes.title || 'Album'),
+      artist: arName || String(album.attributes.releaseDate || ''),
+      art: resolveArtwork(album, included, 640),
+      year: String(album.attributes.releaseDate || '').slice(0, 4)
     };
   }
 
-  function parseArtist(ar, inc) {
-    if (!ar || !ar.id || !ar.attributes) return null;
+  function parseArtist(artist, included) {
+    if (!artist || !artist.id || !artist.attributes) return null;
     return {
-      id: 'tidal:' + ar.id,
-      rawId: String(ar.id),
+      id: 'tidal:' + artist.id,
+      rawId: String(artist.id),
       source: 'tidal',
-      name: String(ar.attributes.name || 'Artist'),
-      art: resolveArtwork(ar, inc, 480)
+      name: String(artist.attributes.name || 'Artist'),
+      art: resolveArtwork(artist, included, 480)
     };
   }
 
-  function parsePlaylist(pl, inc) {
-    if (!pl || !pl.id || !pl.attributes) return null;
+  function parsePlaylist(playlist, included) {
+    if (!playlist || !playlist.id || !playlist.attributes) return null;
     return {
-      id: 'tidal:' + pl.id,
-      rawId: String(pl.id),
+      id: 'tidal:' + playlist.id,
+      rawId: String(playlist.id),
       source: 'tidal',
-      name: String(pl.attributes.name || 'Playlist'),
-      title: String(pl.attributes.name || 'Playlist'),
-      desc: String(pl.attributes.description || ''),
-      count: Number(pl.attributes.numberOfItems || 0),
-      art: resolveArtwork(pl, inc, 640)
+      name: String(playlist.attributes.name || 'Playlist'),
+      title: String(playlist.attributes.name || 'Playlist'),
+      desc: String(playlist.attributes.description || ''),
+      count: Number(playlist.attributes.numberOfItems || 0),
+      art: resolveArtwork(playlist, included, 640)
     };
   }
 
@@ -622,13 +651,22 @@
     if (!items.length) return Promise.resolve(items);
 
     // Pass 1: resolve missing artist / albumId via repeated filter[id]
+    var p1 = fetchTrackDetails(items);
+
+    // Pass 2: batch-fetch /albums?filter[id]=...&include=coverArt for all tracks missing art
+    return p1.then(function () {
+      return fetchMissingArt(items);
+    });
+  }
+
+  function fetchTrackDetails(items) {
     var needTracks = [];
-    items.forEach(function (t) {
-      if (!t) return;
-      var hasAlbum = !!t.albumRawId;
-      var hasArtist = t.artist && t.artist !== 'TIDAL';
+    items.forEach(function (track) {
+      if (!track) return;
+      var hasAlbum = !!track.albumRawId;
+      var hasArtist = track.artist && track.artist !== 'TIDAL';
       if (hasAlbum && hasArtist) return;
-      if (t.rawId && needTracks.indexOf(t.rawId) < 0 && needTracks.length < 60) needTracks.push(t.rawId);
+      if (track.rawId && needTracks.indexOf(track.rawId) < 0 && needTracks.length < 60) needTracks.push(track.rawId);
     });
 
     var p1 = Promise.resolve();
@@ -638,10 +676,10 @@
           return api('GET', '/tracks?countryCode=' + encodeURIComponent(country)
             + '&' + buildFilterIds(chunk) + '&include=artists,albums')
             .then(function (doc) {
-              var inc = indexIncluded(doc);
+              var included = indexIncluded(doc);
               var map = Object.create(null);
               (doc.data || []).forEach(function (d) {
-                var pt = parseTrack(d, inc);
+                var pt = parseTrack(d, included);
                 if (pt) map[pt.rawId] = pt;
               });
               for (var i = 0; i < items.length; i++) {
@@ -651,47 +689,47 @@
         });
       })(needTracks.slice(off, off + 20));
     }
+    return p1;
+  }
 
-    // Pass 2: batch-fetch /albums?filter[id]=...&include=coverArt for all tracks missing art
-    return p1.then(function () {
-      var needAlbums = [];
-      items.forEach(function (t) {
-        if (!t || t.art || !t.albumRawId) return;
-        if (needAlbums.indexOf(t.albumRawId) < 0 && needAlbums.length < 60) needAlbums.push(t.albumRawId);
-      });
-      if (!needAlbums.length) return items;
-      var artMap = Object.create(null);
-      var p2 = Promise.resolve();
-      for (var off2 = 0; off2 < needAlbums.length; off2 += 20) {
-        (function (chunk) {
-          p2 = p2.then(function () {
-            return api('GET', '/albums?countryCode=' + encodeURIComponent(country)
-              + '&' + buildFilterIds(chunk) + '&include=coverArt')
-              .then(function (doc) {
-                var inc = indexIncluded(doc);
-                (doc.data || []).forEach(function (al) {
-                  if (!al || !al.id) return;
-                  var big = resolveArtwork(al, inc, 640);
-                  if (big) artMap[String(al.id)] = big;
-                });
-              }).catch(function () {});
-          });
-        })(needAlbums.slice(off2, off2 + 20));
-      }
-      return p2.then(function () {
-        items.forEach(function (t) {
-          if (t && !t.art && t.albumRawId && artMap[t.albumRawId]) t.art = artMap[t.albumRawId];
+  function fetchMissingArt(items) {
+    var needAlbums = [];
+    items.forEach(function (t) {
+      if (!t || t.art || !t.albumRawId) return;
+      if (needAlbums.indexOf(t.albumRawId) < 0 && needAlbums.length < 60) needAlbums.push(t.albumRawId);
+    });
+    if (!needAlbums.length) return items;
+    var artMap = Object.create(null);
+    var p2 = Promise.resolve();
+    for (var off2 = 0; off2 < needAlbums.length; off2 += 20) {
+      (function (chunk) {
+        p2 = p2.then(function () {
+          return api('GET', '/albums?countryCode=' + encodeURIComponent(country)
+            + '&' + buildFilterIds(chunk) + '&include=coverArt')
+            .then(function (doc) {
+              var included = indexIncluded(doc);
+              (doc.data || []).forEach(function (album) {
+                if (!album || !album.id) return;
+                var big = resolveArtwork(album, included, 640);
+                if (big) artMap[String(album.id)] = big;
+              });
+            }).catch(function () {});
         });
-        return items;
+      })(needAlbums.slice(off2, off2 + 20));
+    }
+    return p2.then(function () {
+      items.forEach(function (t) {
+        if (t && !t.art && t.albumRawId && artMap[t.albumRawId]) t.art = artMap[t.albumRawId];
       });
+      return items;
     });
   }
 
   function hydrateAlbums(list) {
     var items = (list || []).slice();
     var need = [];
-    items.forEach(function (al) {
-      if (al && !al.art && al.rawId && need.indexOf(al.rawId) < 0 && need.length < 40) need.push(al.rawId);
+    items.forEach(function (album) {
+      if (album && !album.art && album.rawId && need.indexOf(album.rawId) < 0 && need.length < 40) need.push(album.rawId);
     });
     if (!need.length) return Promise.resolve(items);
     var p = Promise.resolve();
@@ -701,10 +739,10 @@
           return api('GET', '/albums?countryCode=' + encodeURIComponent(country)
             + '&' + buildFilterIds(chunk) + '&include=artists,coverArt')
             .then(function (doc) {
-              var inc = indexIncluded(doc);
+              var included = indexIncluded(doc);
               var map = Object.create(null);
               (doc.data || []).forEach(function (d) {
-                var pa = parseAlbum(d, inc);
+                var pa = parseAlbum(d, included);
                 if (pa) map[pa.rawId] = pa;
               });
               for (var i = 0; i < items.length; i++) {
@@ -720,8 +758,8 @@
   function hydrateArtists(list) {
     var items = (list || []).slice();
     var need = [];
-    items.forEach(function (ar) {
-      if (ar && !ar.art && ar.rawId && need.indexOf(ar.rawId) < 0 && need.length < 40) need.push(ar.rawId);
+    items.forEach(function (artist) {
+      if (artist && !artist.art && artist.rawId && need.indexOf(artist.rawId) < 0 && need.length < 40) need.push(artist.rawId);
     });
     if (!need.length) return Promise.resolve(items);
     var p = Promise.resolve();
@@ -731,10 +769,10 @@
           return api('GET', '/artists?countryCode=' + encodeURIComponent(country)
             + '&' + buildFilterIds(chunk) + '&include=profileArt')
             .then(function (doc) {
-              var inc = indexIncluded(doc);
+              var included = indexIncluded(doc);
               var map = Object.create(null);
               (doc.data || []).forEach(function (d) {
-                var pa = parseArtist(d, inc);
+                var pa = parseArtist(d, included);
                 if (pa) map[pa.rawId] = pa;
               });
               for (var i = 0; i < items.length; i++) {
@@ -753,31 +791,31 @@
     return Array.isArray(raw) ? (raw[0] || null) : (raw || null);
   }
 
-  function searchApi(q, include) {
-    return api('GET', '/searchResults?filter[query]=' + encodeURIComponent(q)
+  function searchApi(query, include) {
+    return api('GET', '/searchResults?filter[query]=' + encodeURIComponent(query)
       + '&countryCode=' + encodeURIComponent(country)
       + '&include=' + include);
   }
 
-  function search(q) {
-    var trimmed = String(q || '').trim();
+  function search(query) {
+    var trimmed = String(query || '').trim();
     if (!connected || !trimmed) return Promise.resolve({ tracks: [], albums: [], artists: [], playlists: [] });
     return searchApi(trimmed, 'topHits,tracks,albums,artists,playlists')
       .catch(function () { return searchApi(trimmed, 'tracks,albums,artists,playlists'); })
       .then(function (doc) {
-        var inc = indexIncluded(doc);
+        var included = indexIncluded(doc);
         var data = unwrapSearchDoc(doc);
-        var tracks = related(data, 'tracks', inc).map(function (x) { return parseTrack(x, inc); }).filter(Boolean);
-        var albums = related(data, 'albums', inc).map(function (x) { return parseAlbum(x, inc); }).filter(Boolean);
-        var artists = related(data, 'artists', inc).map(function (x) { return parseArtist(x, inc); }).filter(Boolean);
-        var playlists = related(data, 'playlists', inc).map(function (x) { return parsePlaylist(x, inc); }).filter(Boolean);
+        var tracks = related(data, 'tracks', included).map(function (x) { return parseTrack(x, included); }).filter(Boolean);
+        var albums = related(data, 'albums', included).map(function (x) { return parseAlbum(x, included); }).filter(Boolean);
+        var artists = related(data, 'artists', included).map(function (x) { return parseArtist(x, included); }).filter(Boolean);
+        var playlists = related(data, 'playlists', included).map(function (x) { return parsePlaylist(x, included); }).filter(Boolean);
         if (!tracks.length && !albums.length && !artists.length && !playlists.length && Array.isArray(doc && doc.included)) {
-          doc.included.forEach(function (obj) {
-            if (!obj || !obj.type) return;
-            if (obj.type === 'tracks') { var pt = parseTrack(obj, inc); if (pt) tracks.push(pt); }
-            else if (obj.type === 'albums') { var pa = parseAlbum(obj, inc); if (pa) albums.push(pa); }
-            else if (obj.type === 'artists') { var par = parseArtist(obj, inc); if (par) artists.push(par); }
-            else if (obj.type === 'playlists') { var ppl = parsePlaylist(obj, inc); if (ppl) playlists.push(ppl); }
+          doc.included.forEach(function (node) {
+            if (!node || !node.type) return;
+            if (node.type === 'tracks') { var pt = parseTrack(node, included); if (pt) tracks.push(pt); }
+            else if (node.type === 'albums') { var pa = parseAlbum(node, included); if (pa) albums.push(pa); }
+            else if (node.type === 'artists') { var par = parseArtist(node, included); if (par) artists.push(par); }
+            else if (node.type === 'playlists') { var ppl = parsePlaylist(node, included); if (ppl) playlists.push(ppl); }
           });
         }
         return Promise.all([
@@ -785,8 +823,8 @@
           hydrateAlbums(albums),
           hydrateArtists(artists),
           hydratePlaylists(playlists)
-        ]).then(function (res) {
-          return { tracks: res[0], albums: res[1], artists: res[2], playlists: res[3] };
+        ]).then(function (result) {
+          return { tracks: result[0], albums: result[1], artists: result[2], playlists: result[3] };
         });
       }).catch(function () { return { tracks: [], albums: [], artists: [], playlists: [] }; });
   }
@@ -798,23 +836,7 @@
       var uid = p && p.id;
       if (!uid) return [];
       if (kind === 'playlists') {
-        var plPath = '/playlists?countryCode=' + encodeURIComponent(country)
-          + '&filter[owners.id]=' + encodeURIComponent(uid) + '&include=coverArt';
-        var pls = [], seen = new Set();
-        function stepPl(path, idx) {
-          if (!path || idx >= 10 || pls.length >= 500 || seen.has(path)) return Promise.resolve(pls);
-          seen.add(path);
-          return api('GET', path).then(function (doc) {
-            var inc = indexIncluded(doc);
-            var before = pls.length;
-            (doc.data || []).forEach(function (x) { var item = parsePlaylist(x, inc); if (item) pls.push(item); });
-            if (pls.length <= before) return pls;
-            var nxt = doc && doc.links && doc.links.next;
-            if (!nxt || nxt === 'null') return pls;
-            return stepPl((nxt.indexOf('http') === 0 || nxt.indexOf('/') === 0) ? nxt : ('/' + nxt), idx + 1);
-          }).catch(function () { return pls; });
-        }
-        return stepPl(plPath, 0);
+        return fetchPlaylistPages(uid);
       }
 
       // 1) Current TIDAL OpenAPI v2 resource-specific collection endpoints (/userCollection*/me)
@@ -828,19 +850,7 @@
       function tryCandidates(i) {
         if (i >= candidates.length) return Promise.resolve([]);
         return api('GET', candidates[i]).then(function (doc) {
-          var inc = indexIncluded(doc);
-          var refs = doc && doc.data && doc.data.relationships && doc.data.relationships.items && doc.data.relationships.items.data;
-          var list = [];
-          if (Array.isArray(refs)) {
-            refs.forEach(function (ref) {
-              var hit = ref && inc[ref.type + ':' + ref.id];
-              if (!hit) return;
-              var item = kind === 'tracks' ? parseTrack(hit, inc)
-                : kind === 'albums' ? parseAlbum(hit, inc) : parseArtist(hit, inc);
-              if (item) list.push(item);
-            });
-          }
-          return list.length ? list : tryCandidates(i + 1);
+          return readCandidate(kind, i, doc, tryCandidates);
         }).catch(function () { return tryCandidates(i + 1); });
       }
 
@@ -852,22 +862,58 @@
     });
   }
 
+  function fetchPlaylistPages(uid) {
+    var plPath = '/playlists?countryCode=' + encodeURIComponent(country)
+      + '&filter[owners.id]=' + encodeURIComponent(uid) + '&include=coverArt';
+    var playlists = [], seen = new Set();
+    function stepPl(path, index) {
+      if (!path || index >= 10 || playlists.length >= 500 || seen.has(path)) return Promise.resolve(playlists);
+      seen.add(path);
+      return api('GET', path).then(function (doc) {
+        var included = indexIncluded(doc);
+        var before = playlists.length;
+        (doc.data || []).forEach(function (x) { var item = parsePlaylist(x, included); if (item) playlists.push(item); });
+        if (playlists.length <= before) return playlists;
+        var nxt = doc && doc.links && doc.links.next;
+        if (!nxt || nxt === 'null') return playlists;
+        return stepPl((nxt.indexOf('http') === 0 || nxt.indexOf('/') === 0) ? nxt : ('/' + nxt), index + 1);
+      }).catch(function () { return playlists; });
+    }
+    return stepPl(plPath, 0);
+  }
+
+  function readCandidate(kind, i, doc, tryCandidates) {
+    var included = indexIncluded(doc);
+    var refs = doc && doc.data && doc.data.relationships && doc.data.relationships.items && doc.data.relationships.items.data;
+    var list = [];
+    if (Array.isArray(refs)) {
+      refs.forEach(function (ref) {
+        var hit = ref && included[ref.type + ':' + ref.id];
+        if (!hit) return;
+        var item = kind === 'tracks' ? parseTrack(hit, included)
+          : kind === 'albums' ? parseAlbum(hit, included) : parseArtist(hit, included);
+        if (item) list.push(item);
+      });
+    }
+    return list.length ? list : tryCandidates(i + 1);
+  }
+
   function getLibrary() {
     return Promise.all([
       fetchCollection('tracks'),
       fetchCollection('albums'),
       fetchCollection('artists'),
       fetchCollection('playlists')
-    ]).then(function (res) {
-      return { tracks: res[0], albums: res[1], artists: res[2], playlists: res[3] };
+    ]).then(function (result) {
+      return { tracks: result[0], albums: result[1], artists: result[2], playlists: result[3] };
     });
   }
 
   function hydratePlaylists(list) {
     var items = (list || []).slice();
     var need = [];
-    items.forEach(function (pl) {
-      if (pl && !pl.art && pl.rawId && need.indexOf(pl.rawId) < 0 && need.length < 40) need.push(pl.rawId);
+    items.forEach(function (playlist) {
+      if (playlist && !playlist.art && playlist.rawId && need.indexOf(playlist.rawId) < 0 && need.length < 40) need.push(playlist.rawId);
     });
     if (!need.length) return Promise.resolve(items);
     var p = Promise.resolve();
@@ -877,10 +923,10 @@
           return api('GET', '/playlists?countryCode=' + encodeURIComponent(country)
             + '&' + buildFilterIds(chunk) + '&include=coverArt')
             .then(function (doc) {
-              var inc = indexIncluded(doc);
+              var included = indexIncluded(doc);
               var map = Object.create(null);
               (doc.data || []).forEach(function (d) {
-                var pp = parsePlaylist(d, inc);
+                var pp = parsePlaylist(d, included);
                 if (pp) map[pp.rawId] = pp;
               });
               for (var i = 0; i < items.length; i++) {
@@ -898,14 +944,14 @@
     function tryIdx(i) {
       if (i >= paths.length) return Promise.resolve([]);
       return api('GET', paths[i]).then(function (doc) {
-        var inc = indexIncluded(doc);
+        var included = indexIncluded(doc);
         var refs = doc && doc.data && doc.data.relationships && doc.data.relationships.items && doc.data.relationships.items.data;
         var out = [];
         if (Array.isArray(refs)) {
           refs.forEach(function (ref) {
             if (!ref || !ref.id) return;
-            var hit = inc[ref.type + ':' + ref.id];
-            var pl = parsePlaylist(hit, inc);
+            var hit = included[ref.type + ':' + ref.id];
+            var pl = parsePlaylist(hit, included);
             if (pl) out.push(pl);
             else out.push({ id: 'tidal:' + ref.id, rawId: String(ref.id), source: 'tidal', name: 'TIDAL Mix', title: 'TIDAL Mix', desc: '', count: 0, art: '' });
           });
@@ -920,8 +966,8 @@
     if (!plId) return Promise.resolve([]);
     return api('GET', '/playlists/' + encodeURIComponent(plId) + '?countryCode=' + encodeURIComponent(country) + '&include=items')
       .then(function (doc) {
-        var inc = indexIncluded(doc);
-        var list = related(doc.data, 'items', inc).map(function (x) { return parseTrack(x, inc); }).filter(Boolean).slice(0, limit || 24);
+        var included = indexIncluded(doc);
+        var list = related(doc.data, 'items', included).map(function (x) { return parseTrack(x, included); }).filter(Boolean).slice(0, limit || 24);
         if (list.length) return hydrateTracks(list);
         return api('GET', '/playlists/' + encodeURIComponent(plId) + '/relationships/items?countryCode=' + encodeURIComponent(country) + '&include=items')
           .then(function (doc2) {
@@ -942,7 +988,7 @@
         mixes.slice(0, 2).forEach(function (mx) {
           p = p.then(function (acc) {
             if (acc.length >= 24) return acc;
-            return fetchPlaylistTracks(mx.rawId, 24 - acc.length).then(function (trs) { return acc.concat(trs); });
+            return fetchPlaylistTracks(mx.rawId, 24 - acc.length).then(function (tracks) { return acc.concat(tracks); });
           });
         });
         return p;
@@ -955,35 +1001,39 @@
       });
     }).then(function (tracks) {
       if (tracks.length || !favTracks || !favTracks.length) return tracks;
-      var seen = Object.create(null);
-      var out = [];
-      var p = Promise.resolve();
-      favTracks.slice(0, 2).forEach(function (ft) {
-        if (!ft || !ft.rawId) return;
-        p = p.then(function () {
-          if (out.length >= 20) return;
-          return api('GET', '/tracks/' + encodeURIComponent(ft.rawId) + '/relationships/similarTracks?countryCode=' + encodeURIComponent(country) + '&include=similarTracks')
-            .then(function (doc) {
-              var inc = indexIncluded(doc);
-              (doc.data || []).forEach(function (ref) {
-                if (out.length >= 20 || !ref || !ref.id) return;
-                var tr = parseTrack(inc[ref.type + ':' + ref.id], inc);
-                if (tr && !seen[tr.rawId]) { seen[tr.rawId] = true; out.push(tr); }
-              });
-            }).catch(function () {});
-        });
-      });
-      return p.then(function () { return hydrateTracks(out); });
+      return similarTracks(favTracks);
     });
+  }
+
+  function similarTracks(favTracks) {
+    var seen = Object.create(null);
+    var out = [];
+    var p = Promise.resolve();
+    favTracks.slice(0, 2).forEach(function (ft) {
+      if (!ft || !ft.rawId) return;
+      p = p.then(function () {
+        if (out.length >= 20) return;
+        return api('GET', '/tracks/' + encodeURIComponent(ft.rawId) + '/relationships/similarTracks?countryCode=' + encodeURIComponent(country) + '&include=similarTracks')
+          .then(function (doc) {
+            var included = indexIncluded(doc);
+            (doc.data || []).forEach(function (ref) {
+              if (out.length >= 20 || !ref || !ref.id) return;
+              var tr = parseTrack(included[ref.type + ':' + ref.id], included);
+              if (tr && !seen[tr.rawId]) { seen[tr.rawId] = true; out.push(tr); }
+            });
+          }).catch(function () {});
+      });
+    });
+    return p.then(function () { return hydrateTracks(out); });
   }
 
   function fetchAlbumsYoullLove(favAlbums, seedTracks) {
     var seen = Object.create(null);
     var seeds = [];
-    (favAlbums || []).forEach(function (al) {
-      if (!al || !al.rawId) return;
-      seen[al.rawId] = true;
-      if (seeds.length < 3) seeds.push(al.rawId);
+    (favAlbums || []).forEach(function (album) {
+      if (!album || !album.rawId) return;
+      seen[album.rawId] = true;
+      if (seeds.length < 3) seeds.push(album.rawId);
     });
     if (seeds.length < 3) {
       (seedTracks || []).forEach(function (t) {
@@ -998,11 +1048,11 @@
         if (out.length >= 16) return;
         return api('GET', '/albums/' + encodeURIComponent(seedId) + '/relationships/similarAlbums?countryCode=' + encodeURIComponent(country) + '&include=similarAlbums')
           .then(function (doc) {
-            var inc = indexIncluded(doc);
+            var included = indexIncluded(doc);
             (doc.data || []).forEach(function (ref) {
               if (out.length >= 16 || !ref || !ref.id) return;
-              var al = parseAlbum(inc[ref.type + ':' + ref.id], inc);
-              if (al && !seen[al.rawId]) { seen[al.rawId] = true; out.push(al); }
+              var album = parseAlbum(included[ref.type + ':' + ref.id], included);
+              if (album && !seen[album.rawId]) { seen[album.rawId] = true; out.push(album); }
             });
           }).catch(function () {});
       });
@@ -1012,29 +1062,29 @@
 
   function fetchPlaylistsYoullLove(myPls, favArtists) {
     var seen = Object.create(null);
-    (myPls || []).forEach(function (pl) { if (pl && pl.rawId) seen[pl.rawId] = true; });
+    (myPls || []).forEach(function (playlist) { if (playlist && playlist.rawId) seen[playlist.rawId] = true; });
     var out = [];
     return Promise.all([
       fetchUserMixPlaylists('/userDailyMixes/me'),
       fetchUserMixPlaylists('/userDiscoveryMixes/me')
-    ]).then(function (res) {
-      res[0].concat(res[1]).forEach(function (pl) {
-        if (pl && pl.rawId && !seen[pl.rawId] && out.length < 16) { seen[pl.rawId] = true; out.push(pl); }
+    ]).then(function (result) {
+      result[0].concat(result[1]).forEach(function (playlist) {
+        if (playlist && playlist.rawId && !seen[playlist.rawId] && out.length < 16) { seen[playlist.rawId] = true; out.push(playlist); }
       });
       var p = Promise.resolve();
-      (favArtists || []).slice(0, 2).forEach(function (ar) {
-        var nm = ar && ar.name ? String(ar.name).trim() : '';
+      (favArtists || []).slice(0, 2).forEach(function (artist) {
+        var nm = artist && artist.name ? String(artist.name).trim() : '';
         if (!nm) return;
         p = p.then(function () {
           if (out.length >= 16) return;
           return searchApi(nm, 'playlists')
             .then(function (doc) {
-              var inc = indexIncluded(doc);
+              var included = indexIncluded(doc);
               var data = unwrapSearchDoc(doc);
-              related(data, 'playlists', inc).forEach(function (x) {
+              related(data, 'playlists', included).forEach(function (x) {
                 if (out.length >= 16) return;
-                var pl = parsePlaylist(x, inc);
-                if (pl && !seen[pl.rawId]) { seen[pl.rawId] = true; out.push(pl); }
+                var playlist = parsePlaylist(x, included);
+                if (playlist && !seen[playlist.rawId]) { seen[playlist.rawId] = true; out.push(playlist); }
               });
             }).catch(function () {});
         });
@@ -1044,24 +1094,24 @@
   }
 
   function getHome() {
-    return getLibrary().then(function (lib) {
-      if (!lib.tracks.length && !lib.albums.length && !lib.playlists.length && !lib.artists.length) {
+    return getLibrary().then(function (library) {
+      if (!library.tracks.length && !library.albums.length && !library.playlists.length && !library.artists.length) {
         return search('top hits');
       }
-      return fetchRecommendedNewTracks(lib.tracks).then(function (recTracks) {
-        var seedTracks = recTracks.length ? recTracks : lib.tracks;
+      return fetchRecommendedNewTracks(library.tracks).then(function (recTracks) {
+        var seedTracks = recTracks.length ? recTracks : library.tracks;
         return Promise.all([
-          fetchAlbumsYoullLove(lib.albums, seedTracks),
-          fetchPlaylistsYoullLove(lib.playlists, lib.artists)
+          fetchAlbumsYoullLove(library.albums, seedTracks),
+          fetchPlaylistsYoullLove(library.playlists, library.artists)
         ]).then(function (extra) {
           return {
-            recommendedTracks: recTracks.length ? recTracks : lib.tracks,
+            recommendedTracks: recTracks.length ? recTracks : library.tracks,
             recommendedAlbums: extra[0] || [],
             recommendedPlaylists: extra[1] || [],
-            tracks: lib.tracks,
-            albums: lib.albums,
-            artists: lib.artists,
-            playlists: lib.playlists
+            tracks: library.tracks,
+            albums: library.albums,
+            artists: library.artists,
+            playlists: library.playlists
           };
         });
       });
@@ -1073,51 +1123,51 @@
     var raw = String(id || '').replace(/^tidal:(?:album:)?/, '');
     return api('GET', '/albums/' + encodeURIComponent(raw) + '?countryCode=' + encodeURIComponent(country)
       + '&include=artists,coverArt,items').then(function (doc) {
-      var inc = indexIncluded(doc);
-      var al = parseAlbum(doc.data, inc) || { id: 'tidal:' + raw, rawId: raw, source: 'tidal', title: 'Album', artist: '', art: '' };
-      var tracks = related(doc.data, 'items', inc).map(function (x) {
-        var t = parseTrack(x, inc);
-        if (t && !t.art) t.art = al.art;
+      var included = indexIncluded(doc);
+      var album = parseAlbum(doc.data, included) || { id: 'tidal:' + raw, rawId: raw, source: 'tidal', title: 'Album', artist: '', art: '' };
+      var tracks = related(doc.data, 'items', included).map(function (x) {
+        var t = parseTrack(x, included);
+        if (t && !t.art) t.art = album.art;
         return t;
       }).filter(Boolean);
       return hydrateTracks(tracks).then(function (ht) {
-        al.tracks = ht;
-        return al;
+        album.tracks = ht;
+        return album;
       });
     });
   }
 
   function getArtist(id) {
     var raw = String(id || '').replace(/^tidal:(?:artist:)?/, '');
-    var cc = encodeURIComponent(country);
+    var countryCode = encodeURIComponent(country);
     var encId = encodeURIComponent(raw);
-    var infoP = api('GET', '/artists/' + encId + '?countryCode=' + cc + '&include=profileArt')
+    var infoP = api('GET', '/artists/' + encId + '?countryCode=' + countryCode + '&include=profileArt')
       .then(function (doc) {
-        var inc = indexIncluded(doc);
-        return parseArtist(doc.data, inc);
+        var included = indexIncluded(doc);
+        return parseArtist(doc.data, included);
       }).catch(function () { return null; });
-    var tracksP = api('GET', '/artists/' + encId + '/relationships/tracks?collapseBy=FINGERPRINT&countryCode=' + cc + '&include=tracks')
+    var tracksP = api('GET', '/artists/' + encId + '/relationships/tracks?collapseBy=FINGERPRINT&countryCode=' + countryCode + '&include=tracks')
       .then(function (doc) {
-        var inc = indexIncluded(doc);
+        var included = indexIncluded(doc);
         var list = (doc.data || []).map(function (ref) {
-          return ref ? parseTrack(inc[ref.type + ':' + ref.id], inc) : null;
+          return ref ? parseTrack(included[ref.type + ':' + ref.id], included) : null;
         }).filter(Boolean).slice(0, 20);
         return hydrateTracks(list);
       }).catch(function () { return []; });
-    var albumsP = api('GET', '/artists/' + encId + '/relationships/albums?countryCode=' + cc + '&include=albums')
+    var albumsP = api('GET', '/artists/' + encId + '/relationships/albums?countryCode=' + countryCode + '&include=albums')
       .then(function (doc) {
-        var inc = indexIncluded(doc);
+        var included = indexIncluded(doc);
         var list = (doc.data || []).map(function (ref) {
-          return ref ? parseAlbum(inc[ref.type + ':' + ref.id], inc) : null;
+          return ref ? parseAlbum(included[ref.type + ':' + ref.id], included) : null;
         }).filter(Boolean).slice(0, 24);
         return hydrateAlbums(list);
       }).catch(function () { return []; });
-    return Promise.all([infoP, tracksP, albumsP]).then(function (res) {
-      var ar = res[0] || { id: 'tidal:' + raw, rawId: raw, source: 'tidal', name: 'Artist', art: '' };
-      ar.tracks = res[1] || [];
-      ar.topTracks = ar.tracks;
-      ar.albums = res[2] || [];
-      return ar;
+    return Promise.all([infoP, tracksP, albumsP]).then(function (result) {
+      var artist = result[0] || { id: 'tidal:' + raw, rawId: raw, source: 'tidal', name: 'Artist', art: '' };
+      artist.tracks = result[1] || [];
+      artist.topTracks = artist.tracks;
+      artist.albums = result[2] || [];
+      return artist;
     });
   }
 
@@ -1125,12 +1175,12 @@
     var raw = String(id || '').replace(/^tidal:(?:playlist:)?/, '');
     return api('GET', '/playlists/' + encodeURIComponent(raw) + '?countryCode=' + encodeURIComponent(country)
       + '&include=coverArt,items').then(function (doc) {
-      var inc = indexIncluded(doc);
-      var pl = parsePlaylist(doc.data, inc) || { id: 'tidal:' + raw, rawId: raw, source: 'tidal', name: 'Playlist', art: '' };
-      var tracks = related(doc.data, 'items', inc).map(function (x) { return parseTrack(x, inc); }).filter(Boolean);
+      var included = indexIncluded(doc);
+      var playlist = parsePlaylist(doc.data, included) || { id: 'tidal:' + raw, rawId: raw, source: 'tidal', name: 'Playlist', art: '' };
+      var tracks = related(doc.data, 'items', included).map(function (x) { return parseTrack(x, included); }).filter(Boolean);
       return hydrateTracks(tracks).then(function (ht) {
-        pl.tracks = ht;
-        return pl;
+        playlist.tracks = ht;
+        return playlist;
       });
     });
   }

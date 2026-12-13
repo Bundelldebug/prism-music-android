@@ -463,85 +463,103 @@ final class TidalWeb {
             failed = false;
             lastError = "";
             WebView w = new TidalWebView(new MutableContextWrapper(ctx.getApplicationContext()));
-            WebSettings s = w.getSettings();
-            s.setJavaScriptEnabled(true);
-            s.setDomStorageEnabled(true);
-            s.setDatabaseEnabled(true);
-            s.setMediaPlaybackRequiresUserGesture(false);
-            s.setCacheMode(WebSettings.LOAD_DEFAULT);
-            if (webPlayerMode) {
-                s.setUserAgentString(Tidal.DESKTOP_UA);
-                s.setUseWideViewPort(true);
-                s.setLoadWithOverviewMode(true);
-                CookieManager.getInstance().setAcceptCookie(true);
-                CookieManager.getInstance().setAcceptThirdPartyCookies(w, true);
-            }
+            applyPlayerSettings(w);
             w.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-            w.setWebChromeClient(new WebChromeClient() {
-                @Override public void onPermissionRequest(PermissionRequest r) {
-                    if (r == null) return;
-                    if (!isTrustedOrigin(r.getOrigin())) { r.deny(); return; }
-                    for (String res : r.getResources()) {
-                        if (PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID.equals(res)) {
-                            r.grant(new String[]{PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID});
-                            return;
-                        }
-                    }
-                    r.deny();
-                }
-            });
-            w.setWebViewClient(new WebViewClient() {
-                @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
-                    return req == null || !isTrustedOrigin(req.getUrl());
-                }
-
-                @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-                    Uri u = req == null ? null : req.getUrl();
-                    if (u != null && "prism.local".equalsIgnoreCase(u.getHost()) && "/favicon.ico".equals(u.getPath())) {
-                        return new WebResourceResponse("image/x-icon", null, 204, "No Content",
-                                java.util.Collections.emptyMap(), new java.io.ByteArrayInputStream(new byte[0]));
-                    }
-                    if (!webPlayerMode && u != null && !isAllowedCdnRequest(u)) {
-                        return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
-                                java.util.Collections.emptyMap(), new java.io.ByteArrayInputStream(new byte[0]));
-                    }
-                    return super.shouldInterceptRequest(view, req);
-                }
-
-                @Override public void onPageFinished(WebView view, String url) {
-                    super.onPageFinished(view, url);
-                    if (!webPlayerMode || url == null) return;
-                    if (url.contains("login.tidal.com")) {
-                        lastError = "TIDAL Web Player session expired";
-                        Spotify.MAIN.post(() -> {
-                            if (Player.activity != null) {
-                                Toast.makeText(Player.activity, R.string.tidal_web_connect_hint, Toast.LENGTH_LONG).show();
-                            }
-                        });
-                        return;
-                    }
-                    if (url.startsWith("https://tidal.com/") || url.startsWith("https://listen.tidal.com/")) {
-                        view.evaluateJavascript(WEB_BRIDGE_JS.replace("__PRISM_TIDAL_NONCE__", bridgeNonce), null);
-                    }
-                }
-
-                @Override public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
-                    if (err != null) Log.w(TAG, "WebView error " + err.getErrorCode() + ": " + err.getDescription());
-                }
-            });
+            allowMedia(w);
+            watchPlayerPages(w);
             w.addJavascriptInterface(new Bridge(), "PrismTidal");
             web = w;
             attach(ctx, host);
-            if (webPlayerMode) {
-                w.loadUrl("https://tidal.com/");
-            } else {
-                String html = SDK_HTML.replace("__PRISM_TIDAL_NONCE__", bridgeNonce);
-                w.loadDataWithBaseURL("https://prism.local/__tidal_sdk.html", html, "text/html", "UTF-8", null);
-            }
+            loadPlayerPage(w);
         } catch (Throwable t) {
             failed = true;
             lastError = t.getMessage() == null ? "WebView init failed" : t.getMessage();
             Log.w(TAG, "WebView init failed: " + lastError);
+        }
+    }
+
+    private static void applyPlayerSettings(WebView w) {
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        if (webPlayerMode) {
+            s.setUserAgentString(Tidal.DESKTOP_UA);
+            s.setUseWideViewPort(true);
+            s.setLoadWithOverviewMode(true);
+            CookieManager.getInstance().setAcceptCookie(true);
+            CookieManager.getInstance().setAcceptThirdPartyCookies(w, true);
+        }
+    }
+
+    private static void allowMedia(WebView w) {
+        w.setWebChromeClient(new WebChromeClient() {
+            @Override public void onPermissionRequest(PermissionRequest r) {
+                if (r == null) return;
+                if (!isTrustedOrigin(r.getOrigin())) { r.deny(); return; }
+                for (String res : r.getResources()) {
+                    if (PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID.equals(res)) {
+                        r.grant(new String[]{PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID});
+                        return;
+                    }
+                }
+                r.deny();
+            }
+        });
+    }
+
+    private static void watchPlayerPages(WebView w) {
+        w.setWebViewClient(new PlayerPages());
+    }
+
+    private static final class PlayerPages extends WebViewClient {
+        @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+            return req == null || !isTrustedOrigin(req.getUrl());
+        }
+
+        @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+            Uri u = req == null ? null : req.getUrl();
+            if (u != null && "prism.local".equalsIgnoreCase(u.getHost()) && "/favicon.ico".equals(u.getPath())) {
+                return new WebResourceResponse("image/x-icon", null, 204, "No Content",
+                        java.util.Collections.emptyMap(), new java.io.ByteArrayInputStream(new byte[0]));
+            }
+            if (!webPlayerMode && u != null && !isAllowedCdnRequest(u)) {
+                return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
+                        java.util.Collections.emptyMap(), new java.io.ByteArrayInputStream(new byte[0]));
+            }
+            return super.shouldInterceptRequest(view, req);
+        }
+
+        @Override public void onPageFinished(WebView view, String url) {
+            super.onPageFinished(view, url);
+            if (!webPlayerMode || url == null) return;
+            if (url.contains("login.tidal.com")) {
+                lastError = "TIDAL Web Player session expired";
+                Spotify.MAIN.post(() -> {
+                    if (Player.activity != null) {
+                        Toast.makeText(Player.activity, R.string.tidal_web_connect_hint, Toast.LENGTH_LONG).show();
+                    }
+                });
+                return;
+            }
+            if (url.startsWith("https://tidal.com/") || url.startsWith("https://listen.tidal.com/")) {
+                view.evaluateJavascript(WEB_BRIDGE_JS.replace("__PRISM_TIDAL_NONCE__", bridgeNonce), null);
+            }
+        }
+
+        @Override public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
+            if (err != null) Log.w(TAG, "WebView error " + err.getErrorCode() + ": " + err.getDescription());
+        }
+    }
+
+    private static void loadPlayerPage(WebView w) {
+        if (webPlayerMode) {
+            w.loadUrl("https://tidal.com/");
+        } else {
+            String html = SDK_HTML.replace("__PRISM_TIDAL_NONCE__", bridgeNonce);
+            w.loadDataWithBaseURL("https://prism.local/__tidal_sdk.html", html, "text/html", "UTF-8", null);
         }
     }
 

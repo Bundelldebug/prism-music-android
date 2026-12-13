@@ -53,6 +53,16 @@ final class Recap {
         return new File(ctx.getFilesDir(), "prism_recap_v1.json");
     }
 
+    /** This month's songs, the only ones a play can change; the full file is written once a month. */
+    private static File monthFile(Context c) {
+        File history = storeFile(c);
+        return history == null ? null : new File(history.getParentFile(), "prism_recap_month_v1.json");
+    }
+
+    /** The month that {@link #monthFile} holds while {@link #storeFile} has everything before it; null = write both. */
+    private static String splitMonth;
+    private static final int MAX_ENTRIES = 20_000;
+
     private static String currentYm() {
         return new SimpleDateFormat("yyyy-MM", Locale.US).format(new Date());
     }
@@ -88,11 +98,11 @@ final class Recap {
         return quarterKeyOfYm(currentYm());
     }
 
-    private static boolean matchesSource(Entry e, String source) {
+    private static boolean matchesSource(Entry entry, String source) {
         if (source == null || source.isEmpty() || "all".equals(source)) return true;
-        boolean isYtm = (e.uri != null && e.uri.startsWith("ytm:")) || (e.id != null && e.id.startsWith("ytm:"));
-        boolean isTidal = (e.uri != null && e.uri.startsWith("tidal:")) || (e.id != null && e.id.startsWith("tidal:"));
-        boolean isSp = (e.uri != null && e.uri.startsWith("spotify:")) || (e.id != null && e.id.startsWith("sp:"));
+        boolean isYtm = (entry.uri != null && entry.uri.startsWith("ytm:")) || (entry.id != null && entry.id.startsWith("ytm:"));
+        boolean isTidal = (entry.uri != null && entry.uri.startsWith("tidal:")) || (entry.id != null && entry.id.startsWith("tidal:"));
+        boolean isSp = (entry.uri != null && entry.uri.startsWith("spotify:")) || (entry.id != null && entry.id.startsWith("sp:"));
         if ("ytm".equals(source)) return isYtm;
         if ("tidal".equals(source)) return isTidal;
         if ("spotify".equals(source)) return isSp;
@@ -132,53 +142,87 @@ final class Recap {
 
     private static List<Entry> loadLocked(Context c) {
         if (cache != null) return cache;
-        cache = new ArrayList<>();
-        try {
-            File f = storeFile(c);
-            if (f == null || !f.exists()) return cache;
-            JSONArray a = new JSONArray(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
-            for (int i = 0; i < a.length(); i++) {
-                JSONObject o = a.optJSONObject(i);
-                if (o == null) continue;
-                Entry e = new Entry();
-                e.id = o.optString("id");
-                e.uri = o.optString("uri");
-                e.name = o.optString("name");
-                e.artist = o.optString("artist");
-                e.album = o.optString("album");
-                e.art = o.optString("art");
-                e.durationMs = o.optLong("dur", 180_000L);
-                e.plays = o.optInt("plays", 1);
-                e.listenedMs = o.optLong("ms", e.durationMs);
-                e.lastPlayedAt = o.optLong("ts", 0L);
-                e.ym = o.optString("ym", currentYm());
-                cache.add(e);
-            }
-        } catch (Exception ignored) {}
+        if (storeFile(c) == null) return new ArrayList<>();
+        Map<String, Entry> byMonthAndSong = new LinkedHashMap<>();
+        for (Entry e : read(storeFile(c))) byMonthAndSong.put(e.ym + "|" + e.id, e);
+        List<Entry> recent = read(monthFile(c));
+        boolean current = !recent.isEmpty();
+        for (Entry e : recent) {
+            byMonthAndSong.put(e.ym + "|" + e.id, e);
+            if (!currentYm().equals(e.ym)) current = false;
+        }
+        splitMonth = current ? currentYm() : null;
+        cache = new ArrayList<>(byMonthAndSong.values());
         return cache;
     }
 
-    private static void saveLocked(Context c) {
+    private static List<Entry> read(File f) {
+        List<Entry> out = new ArrayList<>();
+        if (!f.isFile() || f.length() == 0) return out;
         try {
-            File f = storeFile(c);
-            if (f == null || cache == null) return;
-            JSONArray a = new JSONArray();
-            for (Entry e : cache) {
-                a.put(new JSONObject()
-                        .put("id", e.id)
-                        .put("uri", e.uri)
-                        .put("name", e.name)
-                        .put("artist", e.artist)
-                        .put("album", e.album)
-                        .put("art", e.art == null ? "" : e.art)
-                        .put("dur", e.durationMs)
-                        .put("plays", e.plays)
-                        .put("ms", e.listenedMs)
-                        .put("ts", e.lastPlayedAt)
-                        .put("ym", e.ym));
+            JSONArray array = new JSONArray(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject json = array.optJSONObject(i);
+                if (json == null) continue;
+                Entry entry = new Entry();
+                entry.id = json.optString("id");
+                entry.uri = json.optString("uri");
+                entry.name = json.optString("name");
+                entry.artist = json.optString("artist");
+                entry.album = json.optString("album");
+                entry.art = json.optString("art");
+                entry.durationMs = json.optLong("dur", 180_000L);
+                entry.plays = json.optInt("plays", 1);
+                entry.listenedMs = json.optLong("ms", entry.durationMs);
+                entry.lastPlayedAt = json.optLong("ts", 0L);
+                entry.ym = json.optString("ym", currentYm());
+                out.add(entry);
             }
-            java.nio.file.Files.write(f.toPath(), a.toString().getBytes(StandardCharsets.UTF_8));
-        } catch (Exception ignored) {}
+        } catch (Exception unreadable) {
+            UnifiedPlaylist.keepUnreadable(f);
+        }
+        return out;
+    }
+
+    private static void saveLocked(Context c) {
+        if (storeFile(c) == null || cache == null) return;
+        String month = currentYm();
+        // the full file first: it must hold last month's songs before the month file is started anew
+        if (!month.equals(splitMonth) && !write(storeFile(c), null)) return;
+        splitMonth = write(monthFile(c), month) ? month : null;
+    }
+
+    /** Writes the songs of one month (null: all of them). The old file stays until the new one is complete. */
+    private static boolean write(File f, String month) {
+        try {
+            JSONArray array = new JSONArray();
+            for (Entry entry : cache) {
+                if (month != null && !month.equals(entry.ym)) continue;
+                array.put(new JSONObject()
+                        .put("id", entry.id)
+                        .put("uri", entry.uri)
+                        .put("name", entry.name)
+                        .put("artist", entry.artist)
+                        .put("album", entry.album)
+                        .put("art", entry.art == null ? "" : entry.art)
+                        .put("dur", entry.durationMs)
+                        .put("plays", entry.plays)
+                        .put("ms", entry.listenedMs)
+                        .put("ts", entry.lastPlayedAt)
+                        .put("ym", entry.ym));
+            }
+            return replaceFile(f, array.toString());
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static boolean replaceFile(File f, String text) throws java.io.IOException {
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        File tmp = new File(f.getPath() + ".tmp");
+        java.nio.file.Files.write(tmp.toPath(), bytes);
+        if (!tmp.renameTo(f)) java.nio.file.Files.write(f.toPath(), bytes);
+        return true;
     }
 
     /** Records a track play into the on-device Recap store (used for Local & YouTube Music). */
@@ -212,40 +256,24 @@ final class Recap {
                 hit.listenedMs += dur;
                 hit.lastPlayedAt = now;
                 if (hit.art == null || hit.art.isEmpty()) hit.art = t.artSmall != null ? t.artSmall : t.art;
-                // Keep store compact (up to 600 monthly-track buckets)
-                if (list.size() > 600) {
-                    list.sort((x, y) -> Long.compare(y.lastPlayedAt, x.lastPlayedAt));
-                    while (list.size() > 500) list.remove(list.size() - 1);
-                }
+                dropOldestLocked(list);
                 saveLocked(ctx);
                 logEventLocked(ctx, t, now, dur);
             }
         });
     }
 
-    /** Computes Recap summary for all sources combined ("all"). */
-    static Summary prismSummary(Context c, String period) {
-        return summaryForSource(c, period, "all");
-    }
-
-    /** Computes Local/Device Recap summary for period: "month", "quarter[:YYYY-Qn]", "year[:YYYY]", or "all". */
-    static Summary localSummary(Context c, String period) {
-        return summaryForSource(c, period, "local");
-    }
-
-    /** Computes YouTube Music Recap summary. */
-    static Summary ytmSummary(Context c, String period) {
-        return summaryForSource(c, period, "ytm");
+    /** Far more than a year of heavy listening fits; beyond that the songs not heard for longest go. */
+    private static void dropOldestLocked(List<Entry> list) {
+        if (list.size() <= MAX_ENTRIES) return;
+        list.sort((x, y) -> Long.compare(y.lastPlayedAt, x.lastPlayedAt));
+        list.subList(MAX_ENTRIES - MAX_ENTRIES / 10, list.size()).clear();
+        splitMonth = null;
     }
 
     /** Computes Spotify on-device Recap summary. */
     static Summary spotifySummary(Context c, String period) {
         return summaryForSource(c, period, "spotify");
-    }
-
-    /** Computes TIDAL on-device Recap summary. */
-    static Summary tidalSummary(Context c, String period) {
-        return summaryForSource(c, period, "tidal");
     }
 
     private static boolean matchesPeriod(Entry e, String period, String curYm, String curQ, String curY) {
@@ -260,7 +288,7 @@ final class Recap {
 
     /** Computes Recap summary filtered by source ("local", "ytm", "spotify", or "all") and period. */
     static Summary summaryForSource(Context c, String period, String source) {
-        Summary s = new Summary();
+        Summary summary = new Summary();
         String curYm = currentYm();
         String curQ = currentQuarterKey();
         String curY = currentYear();
@@ -269,65 +297,88 @@ final class Recap {
         Map<String, Entry> albums = new LinkedHashMap<>();
         synchronized (LOCK) {
             List<Entry> list = loadLocked(c);
-            for (Entry e : list) {
-                if (!matchesSource(e, source)) continue;
-                if (!matchesPeriod(e, period, curYm, curQ, curY)) continue;
-                s.totalPlays += e.plays;
-                s.totalMs += e.listenedMs;
-                int mo = monthOfYm(e.ym);
-                if (mo >= 1 && mo <= 12) s.monthlyPlays[mo - 1] += e.plays;
-
-                String tid = e.id != null ? e.id : (e.name + "|" + e.artist);
-                Entry t = tracks.get(tid);
-                if (t == null) {
-                    t = copy(e);
-                    tracks.put(tid, t);
-                } else {
-                    t.plays += e.plays;
-                    t.listenedMs += e.listenedMs;
-                }
-                if (e.artist != null && !e.artist.isEmpty()) {
-                    Entry ar = artists.get(e.artist);
-                    if (ar == null) {
-                        ar = copy(e);
-                        ar.name = e.artist;
-                        artists.put(e.artist, ar);
-                    } else {
-                        ar.plays += e.plays;
-                        ar.listenedMs += e.listenedMs;
-                    }
-                }
-                if (e.album != null && !e.album.isEmpty()) {
-                    Entry al = albums.get(e.album);
-                    if (al == null) {
-                        al = copy(e);
-                        al.name = e.album;
-                        albums.put(e.album, al);
-                    } else {
-                        al.plays += e.plays;
-                        al.listenedMs += e.listenedMs;
-                    }
-                }
-            }
+            countEntry(list, source, period, curYm, curQ, curY, summary, tracks, artists, albums);
         }
         int bestMo = 0, bestMoPlays = 0;
         for (int i = 0; i < 12; i++) {
-            if (s.monthlyPlays[i] > bestMoPlays) { bestMoPlays = s.monthlyPlays[i]; bestMo = i + 1; }
+            if (summary.monthlyPlays[i] > bestMoPlays) { bestMoPlays = summary.monthlyPlays[i]; bestMo = i + 1; }
         }
-        s.peakMonth = bestMo;
-        s.uniqueTracks = tracks.size();
-        s.uniqueArtists = artists.size();
-        s.topTracks.addAll(tracks.values());
-        s.topArtists.addAll(artists.values());
-        s.topAlbums.addAll(albums.values());
-        Collections.sort(s.topTracks, (a, b) -> Integer.compare(b.plays, a.plays));
-        Collections.sort(s.topArtists, (a, b) -> Integer.compare(b.plays, a.plays));
-        Collections.sort(s.topAlbums, (a, b) -> Integer.compare(b.plays, a.plays));
-        for (Entry t : s.topTracks) {
+        summary.peakMonth = bestMo;
+        summary.uniqueTracks = tracks.size();
+        summary.uniqueArtists = artists.size();
+        summary.topTracks.addAll(tracks.values());
+        summary.topArtists.addAll(artists.values());
+        summary.topAlbums.addAll(albums.values());
+        Collections.sort(summary.topTracks, (a, b) -> Integer.compare(b.plays, a.plays));
+        Collections.sort(summary.topArtists, (a, b) -> Integer.compare(b.plays, a.plays));
+        Collections.sort(summary.topAlbums, (a, b) -> Integer.compare(b.plays, a.plays));
+        fillMissingArt(summary);
+        return summary;
+    }
+
+    private static void countEntry(List<Recap.Entry> list, String source, String period, String curYm, String curQ, String curY,
+            Recap.Summary summary, Map<String, Recap.Entry> tracks, Map<String, Recap.Entry> artists, Map<String, Recap.Entry> albums) {
+        for (Entry entry : list) {
+            if (!matchesSource(entry, source)) continue;
+            if (!matchesPeriod(entry, period, curYm, curQ, curY)) continue;
+            summary.totalPlays += entry.plays;
+            summary.totalMs += entry.listenedMs;
+            int mo = monthOfYm(entry.ym);
+            if (mo >= 1 && mo <= 12) summary.monthlyPlays[mo - 1] += entry.plays;
+
+            String tid = entry.id != null ? entry.id : (entry.name + "|" + entry.artist);
+            Entry t = tracks.get(tid);
+            countByTrackArtistAlbum(t, entry, tracks, tid, artists, albums);
+        }
+    }
+
+    private static void countByTrackArtistAlbum(Recap.Entry t, Recap.Entry entry, Map<String, Recap.Entry> tracks, String trackId,
+            Map<String, Recap.Entry> artists, Map<String, Recap.Entry> albums) {
+        if (t == null) {
+            t = copy(entry);
+            tracks.put(trackId, t);
+        } else {
+            t.plays += entry.plays;
+            t.listenedMs += entry.listenedMs;
+        }
+        countArtist(entry, artists);
+        countAlbum(entry, albums);
+    }
+
+    private static void countArtist(Recap.Entry entry, Map<String, Recap.Entry> artists) {
+        if (entry.artist != null && !entry.artist.isEmpty()) {
+            Entry ar = artists.get(entry.artist);
+            if (ar == null) {
+                ar = copy(entry);
+                ar.name = entry.artist;
+                artists.put(entry.artist, ar);
+            } else {
+                ar.plays += entry.plays;
+                ar.listenedMs += entry.listenedMs;
+            }
+        }
+    }
+
+    private static void countAlbum(Recap.Entry entry, Map<String, Recap.Entry> albums) {
+        if (entry.album != null && !entry.album.isEmpty()) {
+            Entry al = albums.get(entry.album);
+            if (al == null) {
+                al = copy(entry);
+                al.name = entry.album;
+                albums.put(entry.album, al);
+            } else {
+                al.plays += entry.plays;
+                al.listenedMs += entry.listenedMs;
+            }
+        }
+    }
+
+    private static void fillMissingArt(Recap.Summary summary) {
+        for (Entry t : summary.topTracks) {
             if (t.art != null && !t.art.isEmpty()) continue;
-            String vid = YouTubeMusic.videoIdOf(t.uri != null && t.uri.startsWith("ytm:") ? t.uri : t.id);
+            String videoId = YouTubeMusic.videoIdOf(t.uri != null && t.uri.startsWith("ytm:") ? t.uri : t.id);
             if ((t.uri != null && t.uri.startsWith("ytm:")) || (t.id != null && t.id.startsWith("ytm:"))) {
-                if (!vid.isEmpty()) t.art = "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg";
+                if (!videoId.isEmpty()) t.art = "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg";
                 continue;
             }
             for (Player.Track lt : LocalMusic.songs) {
@@ -338,27 +389,27 @@ final class Recap {
                 }
             }
         }
-        return s;
     }
 
     /** Seeds a specific (track, yyyy-MM, plays) bucket synchronously for tests. */
-    static void seedEntryForTest(Context c, Player.Track t, String ym, int plays) {
-        if (t == null || t.id == null) return;
+    static void seedEntryForTest(Context c, Player.Track track, String ym, int plays) {
+        if (track == null || track.id == null) return;
         synchronized (LOCK) {
             if (cache == null) loadLocked(c);
-            Entry e = new Entry();
-            e.id = t.id;
-            e.uri = t.uri;
-            e.name = t.name;
-            e.artist = t.artist == null ? "" : t.artist;
-            e.album = t.album == null ? "" : t.album;
-            e.art = t.artSmall != null ? t.artSmall : t.art;
-            e.durationMs = t.duration > 0 ? t.duration : 210_000L;
-            e.plays = Math.max(1, plays);
-            e.listenedMs = e.plays * e.durationMs;
-            e.lastPlayedAt = System.currentTimeMillis();
-            e.ym = (ym == null || ym.length() < 7) ? currentYm() : ym;
-            cache.add(e);
+            Entry entry = new Entry();
+            entry.id = track.id;
+            entry.uri = track.uri;
+            entry.name = track.name;
+            entry.artist = track.artist == null ? "" : track.artist;
+            entry.album = track.album == null ? "" : track.album;
+            entry.art = track.artSmall != null ? track.artSmall : track.art;
+            entry.durationMs = track.duration > 0 ? track.duration : 210_000L;
+            entry.plays = Math.max(1, plays);
+            entry.listenedMs = entry.plays * entry.durationMs;
+            entry.lastPlayedAt = System.currentTimeMillis();
+            entry.ym = (ym == null || ym.length() < 7) ? currentYm() : ym;
+            cache.add(entry);
+            splitMonth = null;
             saveLocked(c);
         }
     }
@@ -367,23 +418,24 @@ final class Recap {
     static void seedForTest(Context c, List<Player.Track> demo) {
         synchronized (LOCK) {
             cache = new ArrayList<>();
+            splitMonth = null;
             String ym = currentYm();
             long now = System.currentTimeMillis();
             for (int i = 0; i < demo.size(); i++) {
-                Player.Track t = demo.get(i);
-                Entry e = new Entry();
-                e.id = t.id;
-                e.uri = t.uri;
-                e.name = t.name;
-                e.artist = t.artist;
-                e.album = t.album;
-                e.art = t.artSmall != null ? t.artSmall : t.art;
-                e.durationMs = t.duration > 0 ? t.duration : 210_000L;
-                e.plays = Math.max(2, 18 - i * 3);
-                e.listenedMs = e.plays * e.durationMs;
-                e.lastPlayedAt = now - i * 60_000L;
-                e.ym = ym;
-                cache.add(e);
+                Player.Track track = demo.get(i);
+                Entry entry = new Entry();
+                entry.id = track.id;
+                entry.uri = track.uri;
+                entry.name = track.name;
+                entry.artist = track.artist;
+                entry.album = track.album;
+                entry.art = track.artSmall != null ? track.artSmall : track.art;
+                entry.durationMs = track.duration > 0 ? track.duration : 210_000L;
+                entry.plays = Math.max(2, 18 - i * 3);
+                entry.listenedMs = entry.plays * entry.durationMs;
+                entry.lastPlayedAt = now - i * 60_000L;
+                entry.ym = ym;
+                cache.add(entry);
             }
             saveLocked(c);
         }
@@ -426,12 +478,12 @@ final class Recap {
     private static List<Event> eventsLocked(Context c) {
         if (events != null) return events;
         events = new ArrayList<>();
+        File f = eventsFile(c);
+        if (f == null || !f.isFile() || f.length() == 0) return events;
         try {
-            File f = eventsFile(c);
-            if (f == null || !f.exists()) return events;
-            JSONArray a = new JSONArray(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
-            for (int i = 0; i < a.length(); i++) {
-                JSONArray o = a.optJSONArray(i);
+            JSONArray array = new JSONArray(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            for (int i = 0; i < array.length(); i++) {
+                JSONArray o = array.optJSONArray(i);
                 if (o == null || o.length() < 6) continue;
                 Event e = new Event();
                 e.ts = o.optLong(0);
@@ -442,7 +494,9 @@ final class Recap {
                 e.ms = o.optLong(5);
                 events.add(e);
             }
-        } catch (Exception ignored) {}
+        } catch (Exception unreadable) {
+            UnifiedPlaylist.keepUnreadable(f);
+        }
         return events;
     }
 
@@ -455,20 +509,18 @@ final class Recap {
                 a.put(new JSONArray().put(e.ts).put(e.id).put(e.artist == null ? "" : e.artist)
                         .put(e.album == null ? "" : e.album).put(e.src).put(e.ms));
             }
-            File tmp = new File(f.getPath() + ".tmp");
-            java.nio.file.Files.write(tmp.toPath(), a.toString().getBytes(StandardCharsets.UTF_8));
-            if (!tmp.renameTo(f)) java.nio.file.Files.write(f.toPath(), a.toString().getBytes(StandardCharsets.UTF_8));
+            replaceFile(f, a.toString());
         } catch (Exception ignored) {}
     }
 
-    private static void logEventLocked(Context c, Player.Track t, long now, long dur) {
+    private static void logEventLocked(Context c, Player.Track track, long now, long dur) {
         List<Event> l = eventsLocked(c);
         Event e = new Event();
         e.ts = now;
-        e.id = t.id;
-        e.artist = t.artist == null ? "" : t.artist;
-        e.album = t.album == null ? "" : t.album;
-        e.src = sourceOf(t.id, t.uri);
+        e.id = track.id;
+        e.artist = track.artist == null ? "" : track.artist;
+        e.album = track.album == null ? "" : track.album;
+        e.src = sourceOf(track.id, track.uri);
         e.ms = dur;
         l.add(e);
         if (l.size() > MAX_EVENTS) l.subList(0, l.size() - MAX_EVENTS).clear();
@@ -507,6 +559,25 @@ final class Recap {
         w.sum = summaryForSource(c, "year:" + w.year, w.source);
         w.minutes = w.sum.totalMs / 60_000L;
         // service split from the monthly buckets (works for history recorded before the play log existed)
+        countSources(c, w);
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        Map<String, Integer> perDay = new java.util.TreeMap<>();
+        java.util.Set<String> before = new java.util.HashSet<>(), during = new java.util.HashSet<>();
+        SimpleDateFormat dayFmt = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        countEvents(c, w, cal, before, dayFmt, perDay, during);
+        int best = 0;
+        for (int i = 0; i < 24; i++) if (w.hours[i] > best) { best = w.hours[i]; w.peakHour = i; }
+        best = 0;
+        for (int i = 0; i < 7; i++) if (w.weekdays[i] > best) { best = w.weekdays[i]; w.peakWeekday = i; }
+        w.activeDays = perDay.size();
+        for (Map.Entry<String, Integer> d : perDay.entrySet()) if (d.getValue() > w.topDayPlays) { w.topDayPlays = d.getValue(); w.topDay = d.getKey(); }
+        // longest run of consecutive listening days
+        longestStreak(perDay, dayFmt, w);
+        for (String a : during) if (!before.contains(a)) w.newArtists++;
+        return w;
+    }
+
+    private static void countSources(Context c, Recap.Wrapped w) {
         synchronized (LOCK) {
             for (Entry e : loadLocked(c)) {
                 if (!w.year.equals(yearOfYm(e.ym)) || !matchesSource(e, w.source)) continue;
@@ -515,10 +586,10 @@ final class Recap {
                 w.sources.put(s, (v == null ? 0 : v) + e.plays);
             }
         }
-        java.util.Calendar cal = java.util.Calendar.getInstance();
-        Map<String, Integer> perDay = new java.util.TreeMap<>();
-        java.util.Set<String> before = new java.util.HashSet<>(), during = new java.util.HashSet<>();
-        SimpleDateFormat dayFmt = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+    }
+
+    private static void countEvents(Context c, Recap.Wrapped w, java.util.Calendar cal, java.util.Set<String> before,
+            SimpleDateFormat dayFmt, Map<String, Integer> perDay, java.util.Set<String> during) {
         synchronized (LOCK) {
             for (Event e : eventsLocked(c)) {
                 if (!"all".equals(w.source) && !w.source.equals(e.src)) continue;
@@ -536,13 +607,9 @@ final class Recap {
                 if (e.artist != null && !e.artist.isEmpty()) during.add(e.artist);
             }
         }
-        int best = 0;
-        for (int i = 0; i < 24; i++) if (w.hours[i] > best) { best = w.hours[i]; w.peakHour = i; }
-        best = 0;
-        for (int i = 0; i < 7; i++) if (w.weekdays[i] > best) { best = w.weekdays[i]; w.peakWeekday = i; }
-        w.activeDays = perDay.size();
-        for (Map.Entry<String, Integer> d : perDay.entrySet()) if (d.getValue() > w.topDayPlays) { w.topDayPlays = d.getValue(); w.topDay = d.getKey(); }
-        // longest run of consecutive listening days
+    }
+
+    private static void longestStreak(Map<String, Integer> perDay, SimpleDateFormat dayFmt, Recap.Wrapped w) {
         int run = 0;
         long prev = Long.MIN_VALUE;
         for (String d : perDay.keySet()) {
@@ -552,8 +619,6 @@ final class Recap {
             prev = day;
             w.longestStreak = Math.max(w.longestStreak, run);
         }
-        for (String a : during) if (!before.contains(a)) w.newArtists++;
-        return w;
     }
 
     /** Test helper: a play at a given moment (the story's clock / streak slides). */

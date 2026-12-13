@@ -68,12 +68,12 @@ namespace PrismPC
             {
                 string icon = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app", "assets", "icon.png");
                 if (!File.Exists(icon)) icon = System.Windows.Forms.Application.ExecutablePath;
-                using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Classes\AppUserModelId\" + appId))
+                using (Microsoft.Win32.RegistryKey key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Classes\AppUserModelId\" + appId))
                 {
-                    if (k == null) return;
-                    if (!displayName.Equals(k.GetValue("DisplayName") as string)) k.SetValue("DisplayName", displayName);
-                    if (!icon.Equals(k.GetValue("IconUri") as string, StringComparison.OrdinalIgnoreCase)) k.SetValue("IconUri", icon);
-                    if (!"0".Equals(k.GetValue("IconBackgroundColor") as string)) k.SetValue("IconBackgroundColor", "0");
+                    if (key == null) return;
+                    if (!displayName.Equals(key.GetValue("DisplayName") as string)) key.SetValue("DisplayName", displayName);
+                    if (!icon.Equals(key.GetValue("IconUri") as string, StringComparison.OrdinalIgnoreCase)) key.SetValue("IconUri", icon);
+                    if (!"0".Equals(key.GetValue("IconBackgroundColor") as string)) key.SetValue("IconBackgroundColor", "0");
                 }
                 StampShortcutAumid(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), displayName + ".lnk"), appId);
             }
@@ -83,70 +83,70 @@ namespace PrismPC
         static void StampShortcutAumid(string lnkPath, string appId)
         {
             if (string.IsNullOrEmpty(lnkPath) || !File.Exists(lnkPath)) return;
-            object sl = null;
+            object shellLink = null;
             try
             {
-                sl = new ShellLinkCoClass();
-                System.Runtime.InteropServices.ComTypes.IPersistFile pf = (System.Runtime.InteropServices.ComTypes.IPersistFile)sl;
-                pf.Load(lnkPath, 2 /* STGM_READWRITE */);
-                IPropertyStore ps = (IPropertyStore)sl;
+                shellLink = new ShellLinkCoClass();
+                System.Runtime.InteropServices.ComTypes.IPersistFile persistFile = (System.Runtime.InteropServices.ComTypes.IPersistFile)shellLink;
+                persistFile.Load(lnkPath, 2 /* STGM_READWRITE */);
+                IPropertyStore properties = (IPropertyStore)shellLink;
                 PROPERTYKEY key = new PROPERTYKEY("{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}", 5);
                 PROPVARIANT cur;
-                if (ps.GetValue(ref key, out cur) == 0 && cur.vt == 31 && cur.ptr != IntPtr.Zero)
+                if (properties.GetValue(ref key, out cur) == 0 && cur.vt == 31 && cur.ptr != IntPtr.Zero)
                 {
                     string existing = Marshal.PtrToStringUni(cur.ptr);
                     Marshal.FreeCoTaskMem(cur.ptr);
                     if (string.Equals(existing, appId, StringComparison.OrdinalIgnoreCase)) return;
                 }
-                SetPropStr(ps, key, appId);
-                ps.Commit();
-                pf.Save(lnkPath, true);
+                SetPropStr(properties, key, appId);
+                properties.Commit();
+                persistFile.Save(lnkPath, true);
             }
             catch { }
-            finally { if (sl != null) Marshal.ReleaseComObject(sl); }
+            finally { if (shellLink != null) Marshal.ReleaseComObject(shellLink); }
         }
 
         public static void SetWindowAppId(IntPtr hwnd, string appId, string exePath, string iconPath, string displayName)
         {
-            IPropertyStore ps = null;
+            IPropertyStore properties = null;
             try
             {
                 Guid iid = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
-                if (SHGetPropertyStoreForWindow(hwnd, ref iid, out ps) != 0 || ps == null) return;
+                if (SHGetPropertyStoreForWindow(hwnd, ref iid, out properties) != 0 || properties == null) return;
                 string aumid = "{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}";
-                SetPropStr(ps, new PROPERTYKEY(aumid, 5), appId);
-                SetPropStr(ps, new PROPERTYKEY(aumid, 2), "\"" + exePath + "\"");
-                SetPropStr(ps, new PROPERTYKEY(aumid, 3), iconPath + ",0");
-                SetPropStr(ps, new PROPERTYKEY(aumid, 4), displayName);
-                ps.Commit();
+                SetPropStr(properties, new PROPERTYKEY(aumid, 5), appId);
+                SetPropStr(properties, new PROPERTYKEY(aumid, 2), "\"" + exePath + "\"");
+                SetPropStr(properties, new PROPERTYKEY(aumid, 3), iconPath + ",0");
+                SetPropStr(properties, new PROPERTYKEY(aumid, 4), displayName);
+                properties.Commit();
             }
             catch (Exception ex) { Log("SetWindowAppId: " + ex); }
-            finally { if (ps != null) Marshal.ReleaseComObject(ps); }
+            finally { if (properties != null) Marshal.ReleaseComObject(properties); }
         }
 
-        static void SetPropStr(IPropertyStore ps, PROPERTYKEY key, string value)
+        static void SetPropStr(IPropertyStore properties, PROPERTYKEY key, string value)
         {
-            PROPVARIANT pv = new PROPVARIANT();
-            pv.vt = 31; // VT_LPWSTR
-            pv.ptr = Marshal.StringToCoTaskMemUni(value);
-            try { ps.SetValue(ref key, ref pv); }
-            finally { Marshal.FreeCoTaskMem(pv.ptr); }
+            PROPVARIANT variant = new PROPVARIANT();
+            variant.vt = 31; // VT_LPWSTR
+            variant.ptr = Marshal.StringToCoTaskMemUni(value);
+            try { properties.SetValue(ref key, ref variant); }
+            finally { Marshal.FreeCoTaskMem(variant.ptr); }
         }
 
-        static void Log(string m)
+        static void Log(string message)
         {
             try
             {
                 if (string.IsNullOrEmpty(Program.DataDir)) return;
-                string p = Path.Combine(Program.DataDir, "smtc.log");
+                string path = Path.Combine(Program.DataDir, "smtc.log");
                 Directory.CreateDirectory(Program.DataDir);
-                if (File.Exists(p))
+                if (File.Exists(path))
                 {
-                    FileInfo fi = new FileInfo(p);
-                    if ((fi.Attributes & FileAttributes.ReparsePoint) != 0) return;
-                    if (fi.Length > 262144) File.WriteAllText(p, "", System.Text.Encoding.UTF8);
+                    FileInfo info = new FileInfo(path);
+                    if ((info.Attributes & FileAttributes.ReparsePoint) != 0) return;
+                    if (info.Length > 262144) File.WriteAllText(path, "", System.Text.Encoding.UTF8);
                 }
-                File.AppendAllText(p, DateTime.Now.ToString("HH:mm:ss.fff") + " " + m + "\r\n");
+                File.AppendAllText(path, DateTime.Now.ToString("HH:mm:ss.fff") + " " + message + "\r\n");
             }
             catch { }
         }
@@ -165,16 +165,7 @@ namespace PrismPC
             try
             {
                 onCommand = commandCallback;
-                Guid interopIid = new Guid("ddb0472d-c911-4a1f-86d9-dc3d71a95f5a");
-                Guid smtcIid = new Guid("99FA3FF4-1742-42A6-902E-087D41F965EC");
-                IntPtr hs;
-                WindowsCreateString("Windows.Media.SystemMediaTransportControls", "Windows.Media.SystemMediaTransportControls".Length, out hs);
-                IntPtr factory;
-                int hr = RoGetActivationFactory(hs, ref interopIid, out factory);
-                WindowsDeleteString(hs);
-                if (hr != 0) { Log("RoGetActivationFactory hr=" + hr); return false; }
-                ISystemMediaTransportControlsInterop interop = (ISystemMediaTransportControlsInterop)Marshal.GetObjectForIUnknown(factory);
-                ctrl = interop.GetForWindow(hwnd, ref smtcIid);
+                if (!CreateControls(hwnd)) return false;
                 ctrl.IsEnabled = true;
                 ctrl.IsPlayEnabled = true;
                 ctrl.IsPauseEnabled = true;
@@ -182,19 +173,7 @@ namespace PrismPC
                 ctrl.IsNextEnabled = true;
                 ctrl.IsPreviousEnabled = true;
                 ctrl.PlaybackStatus = MediaPlaybackStatus.Closed;
-                ctrl.ButtonPressed += delegate(SystemMediaTransportControls s, SystemMediaTransportControlsButtonPressedEventArgs e)
-                {
-                    string cmd = null;
-                    switch (e.Button)
-                    {
-                        case SystemMediaTransportControlsButton.Play: cmd = "play"; break;
-                        case SystemMediaTransportControlsButton.Pause: cmd = "pause"; break;
-                        case SystemMediaTransportControlsButton.Stop: cmd = "pause"; break;
-                        case SystemMediaTransportControlsButton.Next: cmd = "next"; break;
-                        case SystemMediaTransportControlsButton.Previous: cmd = "prev"; break;
-                    }
-                    if (cmd != null && onCommand != null) onCommand(cmd, 0);
-                };
+                ctrl.ButtonPressed += OnButtonPressed;
                 ctrl.PlaybackPositionChangeRequested += delegate(SystemMediaTransportControls s, PlaybackPositionChangeRequestedEventArgs e)
                 {
                     if (onCommand != null) onCommand("seek", e.RequestedPlaybackPosition.TotalSeconds);
@@ -210,65 +189,101 @@ namespace PrismPC
             }
         }
 
+        /// <summary>Gets the media controls of this window from Windows; false when Windows has none to give.</summary>
+        static bool CreateControls(IntPtr hwnd)
+        {
+            const string ControlsClass = "Windows.Media.SystemMediaTransportControls";
+            Guid interopIid = new Guid("ddb0472d-c911-4a1f-86d9-dc3d71a95f5a");
+            Guid smtcIid = new Guid("99FA3FF4-1742-42A6-902E-087D41F965EC");
+            IntPtr className;
+            WindowsCreateString(ControlsClass, ControlsClass.Length, out className);
+            IntPtr factory;
+            int hr = RoGetActivationFactory(className, ref interopIid, out factory);
+            WindowsDeleteString(className);
+            if (hr != 0) { Log("RoGetActivationFactory hr=" + hr); return false; }
+            ISystemMediaTransportControlsInterop interop = (ISystemMediaTransportControlsInterop)Marshal.GetObjectForIUnknown(factory);
+            ctrl = interop.GetForWindow(hwnd, ref smtcIid);
+            return true;
+        }
+
+        static void OnButtonPressed(SystemMediaTransportControls sender, SystemMediaTransportControlsButtonPressedEventArgs e)
+        {
+            string cmd = null;
+            switch (e.Button)
+            {
+                case SystemMediaTransportControlsButton.Play: cmd = "play"; break;
+                case SystemMediaTransportControlsButton.Pause: cmd = "pause"; break;
+                case SystemMediaTransportControlsButton.Stop: cmd = "pause"; break;
+                case SystemMediaTransportControlsButton.Next: cmd = "next"; break;
+                case SystemMediaTransportControlsButton.Previous: cmd = "prev"; break;
+            }
+            if (cmd != null && onCommand != null) onCommand(cmd, 0);
+        }
+
         static bool IsAllowedArtHost(string host)
         {
             if (string.IsNullOrEmpty(host)) return false;
-            string h = host.ToLowerInvariant();
-            return h == "scdn.co" || h.EndsWith(".scdn.co")
-                || h == "spotifycdn.com" || h.EndsWith(".spotifycdn.com")
-                || h.EndsWith(".ytimg.com")
-                || h.EndsWith(".googleusercontent.com")
-                || h.EndsWith(".ggpht.com");
+            string lowerHost = host.ToLowerInvariant();
+            return lowerHost == "scdn.co" || lowerHost.EndsWith(".scdn.co")
+                || lowerHost == "spotifycdn.com" || lowerHost.EndsWith(".spotifycdn.com")
+                || lowerHost.EndsWith(".ytimg.com")
+                || lowerHost.EndsWith(".googleusercontent.com")
+                || lowerHost.EndsWith(".ggpht.com");
         }
+
+        const int MaxArtBytes = 8 * 1024 * 1024;
 
         static byte[] DownloadBoundedArt(string url)
         {
-            const int MaxArtBytes = 8 * 1024 * 1024;
-            Uri cur;
-            if (!Uri.TryCreate(url, UriKind.Absolute, out cur) || cur.Scheme != Uri.UriSchemeHttps || !IsAllowedArtHost(cur.Host))
+            Uri address;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out address) || address.Scheme != Uri.UriSchemeHttps || !IsAllowedArtHost(address.Host))
                 return null;
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
             for (int hop = 0; hop <= 2; hop++)
             {
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(cur);
-                req.Method = "GET";
-                req.AllowAutoRedirect = false;
-                req.Timeout = 8000;
-                req.ReadWriteTimeout = 8000;
-                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(address);
+                request.Method = "GET";
+                request.AllowAutoRedirect = false;
+                request.Timeout = 8000;
+                request.ReadWriteTimeout = 8000;
+                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
                 {
-                    int code = (int)resp.StatusCode;
-                    if ((code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && hop < 2)
-                    {
-                        string loc = resp.Headers["Location"];
-                        Uri next;
-                        if (!string.IsNullOrEmpty(loc) && Uri.TryCreate(cur, loc, out next)
-                            && next.Scheme == Uri.UriSchemeHttps && IsAllowedArtHost(next.Host))
-                        {
-                            cur = next;
-                            continue;
-                        }
-                        return null;
-                    }
-                    if (code != 200) return null;
-                    if (resp.ContentLength > MaxArtBytes) return null;
-                    using (Stream s = resp.GetResponseStream())
-                    using (MemoryStream ms = new MemoryStream())
-                    {
-                        if (s == null) return null;
-                        byte[] buf = new byte[16384];
-                        int n, total = 0;
-                        while ((n = s.Read(buf, 0, buf.Length)) > 0)
-                        {
-                            total += n;
-                            if (total > MaxArtBytes) return null;
-                            ms.Write(buf, 0, n);
-                        }
-                        return ms.ToArray();
-                    }
+                    int code = (int)response.StatusCode;
+                    bool redirect = code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
+                    if (!redirect || hop >= 2) return code == 200 ? ReadArt(response) : null;
+                    address = RedirectedArtAddress(address, response);
+                    if (address == null) return null;
                 }
             }
             return null;
+        }
+
+        static Uri RedirectedArtAddress(Uri from, HttpWebResponse response)
+        {
+            string location = response.Headers["Location"];
+            Uri next;
+            if (!string.IsNullOrEmpty(location) && Uri.TryCreate(from, location, out next)
+                && next.Scheme == Uri.UriSchemeHttps && IsAllowedArtHost(next.Host)) return next;
+            return null;
+        }
+
+        static byte[] ReadArt(HttpWebResponse response)
+        {
+            if (response.ContentLength > MaxArtBytes) return null;
+            using (Stream body = response.GetResponseStream())
+            using (MemoryStream bytes = new MemoryStream())
+            {
+                if (body == null) return null;
+                byte[] buffer = new byte[16384];
+                int count, total = 0;
+                while ((count = body.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    total += count;
+                    if (total > MaxArtBytes) return null;
+                    bytes.Write(buffer, 0, count);
+                }
+                return bytes.ToArray();
+            }
         }
 
         static byte[] ResolveArtBytes(string artUrl, out string key)
@@ -278,43 +293,40 @@ namespace PrismPC
             try
             {
                 Uri uri;
-                if (Uri.TryCreate(artUrl, UriKind.Absolute, out uri))
-                {
-                    string host = (uri.Host ?? "").ToLowerInvariant();
-                    if (host == "art.prism.local" || host == "covers.prism.local")
-                    {
-                        string fileName = Path.GetFileName(Uri.UnescapeDataString(uri.AbsolutePath));
-                        string dir = host == "art.prism.local" ? Library.ArtDir : Library.CustomCoverDir;
-                        string full = Path.Combine(dir, fileName);
-                        if (File.Exists(full))
-                        {
-                            key = "file:" + full;
-                            return File.ReadAllBytes(full);
-                        }
-                        return null;
-                    }
-                    if (uri.Scheme == Uri.UriSchemeHttps && IsAllowedArtHost(host))
-                    {
-                        string hdUrl = artUrl;
-                        if (host.EndsWith(".googleusercontent.com") || host.EndsWith(".ggpht.com"))
-                        {
-                            hdUrl = System.Text.RegularExpressions.Regex.Replace(hdUrl, @"=w\d+-h\d+[^&]*", "=w1000-h1000-l90-rj");
-                            hdUrl = System.Text.RegularExpressions.Regex.Replace(hdUrl, @"=s\d+[^&]*", "=s1000-l90-rj");
-                        }
-                        key = "url:" + hdUrl;
-                        if (hdUrl == remoteUrl && remoteBytes != null) return remoteBytes;
-                        byte[] b = DownloadBoundedArt(hdUrl);
-                        if (b != null)
-                        {
-                            remoteUrl = hdUrl;
-                            remoteBytes = b;
-                            return b;
-                        }
-                    }
-                }
+                if (!Uri.TryCreate(artUrl, UriKind.Absolute, out uri)) return null;
+                string host = (uri.Host ?? "").ToLowerInvariant();
+                if (host == "art.prism.local" || host == "covers.prism.local") return ReadCoverFile(uri, host, ref key);
+                if (uri.Scheme == Uri.UriSchemeHttps && IsAllowedArtHost(host)) return ReadRemoteCover(artUrl, host, ref key);
             }
             catch { }
             return null;
+        }
+
+        static byte[] ReadCoverFile(Uri uri, string host, ref string key)
+        {
+            string fileName = Path.GetFileName(Uri.UnescapeDataString(uri.AbsolutePath));
+            string dir = host == "art.prism.local" ? Library.ArtDir : Library.CustomCoverDir;
+            string full = Path.Combine(dir, fileName);
+            if (!File.Exists(full)) return null;
+            key = "file:" + full;
+            return File.ReadAllBytes(full);
+        }
+
+        static byte[] ReadRemoteCover(string artUrl, string host, ref string key)
+        {
+            string largeUrl = artUrl;
+            if (host.EndsWith(".googleusercontent.com") || host.EndsWith(".ggpht.com"))
+            {
+                largeUrl = System.Text.RegularExpressions.Regex.Replace(largeUrl, @"=w\d+-h\d+[^&]*", "=w1000-h1000-l90-rj");
+                largeUrl = System.Text.RegularExpressions.Regex.Replace(largeUrl, @"=s\d+[^&]*", "=s1000-l90-rj");
+            }
+            key = "url:" + largeUrl;
+            if (largeUrl == remoteUrl && remoteBytes != null) return remoteBytes;
+            byte[] bytes = DownloadBoundedArt(largeUrl);
+            if (bytes == null) return null;
+            remoteUrl = largeUrl;
+            remoteBytes = bytes;
+            return bytes;
         }
 
         // Builds the WinRT stream on a background MTA thread so WaitOp NEVER blocks the STA UI thread!
@@ -323,19 +335,19 @@ namespace PrismPC
             key = "default";
             try
             {
-                byte[] b = ResolveArtBytes(artUrl, out key);
-                if (b == null || b.Length == 0) { key = "default"; b = DefaultCoverPng(); }
+                byte[] bytes = ResolveArtBytes(artUrl, out key);
+                if (bytes == null || bytes.Length == 0) { key = "default"; bytes = DefaultCoverPng(); }
                 if (key == lastCoverKey && coverStream != null) return coverStream;
-                InMemoryRandomAccessStream ras = new InMemoryRandomAccessStream();
-                using (DataWriter dw = new DataWriter(ras.GetOutputStreamAt(0)))
+                InMemoryRandomAccessStream stream = new InMemoryRandomAccessStream();
+                using (DataWriter writer = new DataWriter(stream.GetOutputStreamAt(0)))
                 {
-                    dw.WriteBytes(b);
-                    WaitOp(dw.StoreAsync());
-                    WaitOp(dw.FlushAsync());
-                    dw.DetachStream();
+                    writer.WriteBytes(bytes);
+                    WaitOp(writer.StoreAsync());
+                    WaitOp(writer.FlushAsync());
+                    writer.DetachStream();
                 }
-                ras.Seek(0);
-                return ras;
+                stream.Seek(0);
+                return stream;
             }
             catch (Exception ex) { Log("PrepareArtStream: " + ex); return null; }
         }
@@ -357,21 +369,21 @@ namespace PrismPC
                     ctrl.IsPauseEnabled = true;
                     ctrl.IsNextEnabled = true;
                     ctrl.IsPreviousEnabled = true;
-                    SystemMediaTransportControlsDisplayUpdater u = ctrl.DisplayUpdater;
-                    u.Type = MediaPlaybackType.Music;
-                    u.AppMediaId = "OneUIBook.Prism";
-                    u.MusicProperties.Title = string.IsNullOrEmpty(title) ? "프리즘" : title;
-                    u.MusicProperties.Artist = artist ?? "";
-                    u.MusicProperties.AlbumTitle = album ?? "";
+                    SystemMediaTransportControlsDisplayUpdater updater = ctrl.DisplayUpdater;
+                    updater.Type = MediaPlaybackType.Music;
+                    updater.AppMediaId = "OneUIBook.Prism";
+                    updater.MusicProperties.Title = string.IsNullOrEmpty(title) ? "프리즘" : title;
+                    updater.MusicProperties.Artist = artist ?? "";
+                    updater.MusicProperties.AlbumTitle = album ?? "";
                     if (ras != null)
                     {
                         coverStream = ras;
                         lastCoverKey = artKey;
-                        u.Thumbnail = RandomAccessStreamReference.CreateFromStream(coverStream);
+                        updater.Thumbnail = RandomAccessStreamReference.CreateFromStream(coverStream);
                     }
-                    u.Update();
+                    updater.Update();
                     ctrl.PlaybackStatus = playing ? MediaPlaybackStatus.Playing : MediaPlaybackStatus.Paused;
-                    Log("ApplyUpdate OK title=" + u.MusicProperties.Title + " playing=" + playing + " hasArt=" + (ras != null));
+                    Log("ApplyUpdate OK title=" + updater.MusicProperties.Title + " playing=" + playing + " hasArt=" + (ras != null));
                 }
                 catch (Exception ex) { Log("ApplyUpdateStream failed: " + ex); }
             }
@@ -415,13 +427,13 @@ namespace PrismPC
             if (ctrl == null || durSec <= 0) return;
             try
             {
-                SystemMediaTransportControlsTimelineProperties tp = new SystemMediaTransportControlsTimelineProperties();
-                tp.StartTime = TimeSpan.Zero;
-                tp.MinSeekTime = TimeSpan.Zero;
-                tp.EndTime = TimeSpan.FromSeconds(durSec);
-                tp.MaxSeekTime = TimeSpan.FromSeconds(durSec);
-                tp.Position = TimeSpan.FromSeconds(Math.Max(0, Math.Min(posSec, durSec)));
-                ctrl.UpdateTimelineProperties(tp);
+                SystemMediaTransportControlsTimelineProperties timeline = new SystemMediaTransportControlsTimelineProperties();
+                timeline.StartTime = TimeSpan.Zero;
+                timeline.MinSeekTime = TimeSpan.Zero;
+                timeline.EndTime = TimeSpan.FromSeconds(durSec);
+                timeline.MaxSeekTime = TimeSpan.FromSeconds(durSec);
+                timeline.Position = TimeSpan.FromSeconds(Math.Max(0, Math.Min(posSec, durSec)));
+                ctrl.UpdateTimelineProperties(timeline);
             }
             catch { }
         }
@@ -439,12 +451,12 @@ namespace PrismPC
                 }
             }
             catch { }
-            using (System.Drawing.Bitmap bmp = new System.Drawing.Bitmap(256, 256))
-            using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bmp))
+            using (System.Drawing.Bitmap bitmap = new System.Drawing.Bitmap(256, 256))
+            using (System.Drawing.Graphics graphics = System.Drawing.Graphics.FromImage(bitmap))
             using (MemoryStream ms = new MemoryStream())
             {
-                g.Clear(System.Drawing.Color.FromArgb(0xE9, 0x2D, 0x44));
-                bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                graphics.Clear(System.Drawing.Color.FromArgb(0xE9, 0x2D, 0x44));
+                bitmap.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
                 defaultCover = ms.ToArray();
             }
             return defaultCover;

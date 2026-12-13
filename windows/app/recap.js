@@ -11,8 +11,8 @@
   function load() {
     return window.Bridge.invoke('store.read', { name: 'recap_history', fallback: '[]' }).then(function (raw) {
       try {
-        var arr = JSON.parse(raw || '[]');
-        if (Array.isArray(arr)) events = arr;
+        var list = JSON.parse(raw || '[]');
+        if (Array.isArray(list)) events = list;
       } catch (_) { events = []; }
       return events;
     }).catch(function () { return events; });
@@ -34,45 +34,40 @@
     window.Bridge.invoke('store.write', { name: 'recap_history', data: JSON.stringify(events) }).catch(function () {});
   }
 
-  function ymOfTs(ts) {
-    var d = new Date(Number(ts || 0));
-    if (isNaN(d.getTime())) return '';
-    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
-  }
-
-  function quarterKeyOfTs(ts) {
-    var d = new Date(Number(ts || 0));
+  function quarterKeyOfTs(time) {
+    var d = new Date(Number(time || 0));
     if (isNaN(d.getTime())) return '';
     var q = Math.floor(d.getMonth() / 3) + 1;
     return d.getFullYear() + '-Q' + q;
   }
 
-  function yearOfTs(ts) {
-    var d = new Date(Number(ts || 0));
+  function yearOfTs(time) {
+    var d = new Date(Number(time || 0));
     return isNaN(d.getTime()) ? '' : String(d.getFullYear());
   }
 
   function listQuarters(sourceFilter) {
     var set = new Set([quarterKeyOfTs(Date.now())]);
-    events.forEach(function (ev) {
-      if (sourceFilter && sourceFilter !== 'all' && (ev.source || 'local') !== sourceFilter) return;
-      var qk = quarterKeyOfTs(ev.ts);
-      if (qk) set.add(qk);
+    events.forEach(function (play) {
+      if (sourceFilter && sourceFilter !== 'all' && (play.source || 'local') !== sourceFilter) return;
+      var quarterKey = quarterKeyOfTs(play.ts);
+      if (quarterKey) set.add(quarterKey);
     });
     return Array.from(set).sort().reverse();
   }
 
   function listYears(sourceFilter) {
     var set = new Set([yearOfTs(Date.now())]);
-    events.forEach(function (ev) {
-      if (sourceFilter && sourceFilter !== 'all' && (ev.source || 'local') !== sourceFilter) return;
-      var y = yearOfTs(ev.ts);
+    events.forEach(function (play) {
+      if (sourceFilter && sourceFilter !== 'all' && (play.source || 'local') !== sourceFilter) return;
+      var y = yearOfTs(play.ts);
       if (y) set.add(y);
     });
     return Array.from(set).sort().reverse();
   }
 
-  function aggregate(period, sourceFilter) {
+  /** Which plays belong to the chosen period and service. */
+  function playFilter(period, sourceFilter) {
     var cutoff = 0;
     var p = String(period || 'all');
     var targetQuarter = '';
@@ -84,6 +79,30 @@
     else if (p === 'year' || p === 'yearend' || p === '365d') targetYear = yearOfTs(Date.now());
     else if (p.indexOf('year:') === 0) targetYear = p.slice(5);
 
+    return function (play) {
+      if (cutoff && play.ts < cutoff) return false;
+      if (targetQuarter && quarterKeyOfTs(play.ts) !== targetQuarter) return false;
+      if (targetYear && yearOfTs(play.ts) !== targetYear) return false;
+      if (sourceFilter && sourceFilter !== 'all' && (play.source || 'local') !== sourceFilter) return false;
+      return true;
+    };
+  }
+
+  function mostPlayed(map, limit) {
+    return Array.from(map.values()).sort(function (a, b) { return b.count - a.count; }).slice(0, limit);
+  }
+
+  /** 1–12, or 0 when nothing was played. */
+  function busiestMonth(monthlyPlays) {
+    var peakMonth = 0, peakPlays = 0;
+    for (var month = 0; month < 12; month++) {
+      if (monthlyPlays[month] > peakPlays) { peakPlays = monthlyPlays[month]; peakMonth = month + 1; }
+    }
+    return peakMonth;
+  }
+
+  function aggregate(period, sourceFilter) {
+    var wanted = playFilter(period, sourceFilter);
     var trackMap = new Map();
     var artistMap = new Map();
     var albumMap = new Map();
@@ -91,45 +110,15 @@
     var totalMs = 0;
     var playCount = 0;
 
-    events.forEach(function (ev) {
-      if (cutoff && ev.ts < cutoff) return;
-      if (targetQuarter && quarterKeyOfTs(ev.ts) !== targetQuarter) return;
-      if (targetYear && yearOfTs(ev.ts) !== targetYear) return;
-      if (sourceFilter && sourceFilter !== 'all' && (ev.source || 'local') !== sourceFilter) return;
+    events.forEach(function (play) {
+      if (!wanted(play)) return;
       playCount++;
-      totalMs += Math.min(600000, Number(ev.duration || 180000));
-      var d = new Date(Number(ev.ts || 0));
+      totalMs += Math.min(600000, Number(play.duration || 180000));
+      var d = new Date(Number(play.ts || 0));
       if (!isNaN(d.getTime())) monthlyPlays[d.getMonth()]++;
 
-      var tk = (ev.title + '|' + ev.artist).toLowerCase();
-      if (!trackMap.has(tk)) {
-        trackMap.set(tk, { count: 0, track: ev });
-      }
-      trackMap.get(tk).count++;
-
-      var ak = (ev.artist || '알 수 없는 아티스트').toLowerCase();
-      if (!artistMap.has(ak)) {
-        artistMap.set(ak, { name: ev.artist || '알 수 없는 아티스트', art: ev.art || '', count: 0 });
-      }
-      artistMap.get(ak).count++;
-
-      if (ev.album) {
-        var alk = ev.album.toLowerCase();
-        if (!albumMap.has(alk)) {
-          albumMap.set(alk, { title: ev.album, name: ev.album, artist: ev.artist || '', art: ev.art || '', count: 0 });
-        }
-        albumMap.get(alk).count++;
-      }
+      countPlay(trackMap, artistMap, albumMap, play);
     });
-
-    var peakMonth = 0, peakPlays = 0;
-    for (var mi = 0; mi < 12; mi++) {
-      if (monthlyPlays[mi] > peakPlays) { peakPlays = monthlyPlays[mi]; peakMonth = mi + 1; }
-    }
-
-    var topTracks = Array.from(trackMap.values()).sort(function (a, b) { return b.count - a.count; }).slice(0, 20);
-    var topArtists = Array.from(artistMap.values()).sort(function (a, b) { return b.count - a.count; }).slice(0, 15);
-    var topAlbums = Array.from(albumMap.values()).sort(function (a, b) { return b.count - a.count; }).slice(0, 12);
 
     return {
       playCount: playCount,
@@ -138,24 +127,45 @@
       uniqueTracks: trackMap.size,
       uniqueArtists: artistMap.size,
       monthlyPlays: monthlyPlays,
-      peakMonth: peakMonth,
-      topTracks: topTracks,
-      topArtists: topArtists,
-      topAlbums: topAlbums
+      peakMonth: busiestMonth(monthlyPlays),
+      topTracks: mostPlayed(trackMap, 20),
+      topArtists: mostPlayed(artistMap, 15),
+      topAlbums: mostPlayed(albumMap, 12)
     };
+  }
+
+  function countPlay(trackMap, artistMap, albumMap, play) {
+    var tk = (play.title + '|' + play.artist).toLowerCase();
+    if (!trackMap.has(tk)) {
+      trackMap.set(tk, { count: 0, track: play });
+    }
+    trackMap.get(tk).count++;
+
+    var ak = (play.artist || '알 수 없는 아티스트').toLowerCase();
+    if (!artistMap.has(ak)) {
+      artistMap.set(ak, { name: play.artist || '알 수 없는 아티스트', art: play.art || '', count: 0 });
+    }
+    artistMap.get(ak).count++;
+
+    if (play.album) {
+      var alk = play.album.toLowerCase();
+      if (!albumMap.has(alk)) {
+        albumMap.set(alk, { title: play.album, name: play.album, artist: play.artist || '', art: play.art || '', count: 0 });
+      }
+      albumMap.get(alk).count++;
+    }
   }
 
   // B1A1: Wrapped-style story — hour of day, weekday, streak, new artists, then a poster.
   function storyStats(period, src) {
     var d = aggregate(period, src);
     var hours = new Array(24).fill(0), days = new Array(7).fill(0), daySet = {}, firstSeen = {};
-    var cutoff = period === '7d' ? Date.now() - 7 * 86400000 : (period === '30d' ? Date.now() - 30 * 86400000 : 0);
-    events.forEach(function (ev) {
-      var ak = (ev.artist || '').toLowerCase();
-      if (ak && !(ak in firstSeen)) firstSeen[ak] = ev.ts;
-      if (cutoff && ev.ts < cutoff) return;
-      if (src && src !== 'all' && (ev.source || 'local') !== src) return;
-      var t = new Date(ev.ts);
+    var inPeriod = playFilter(period, 'all'), wanted = playFilter(period, src);
+    events.forEach(function (play) {
+      var ak = (play.artist || '').toLowerCase();
+      if (ak && !(ak in firstSeen)) firstSeen[ak] = play.ts;
+      if (!wanted(play)) return;
+      var t = new Date(play.ts);
       hours[t.getHours()]++; days[t.getDay()]++;
       daySet[t.getFullYear() + '-' + t.getMonth() + '-' + t.getDate()] = 1;
     });
@@ -164,7 +174,7 @@
     var keys = Object.keys(daySet).map(function (k) { var a = k.split('-'); return new Date(+a[0], +a[1], +a[2], 12).getTime(); }).sort();
     for (var i = 0; i < keys.length; i++) { streak = (i && keys[i] - keys[i - 1] < 90000000) ? streak + 1 : 1; best = Math.max(best, streak); }
     var newArtists = 0;
-    if (cutoff) Object.keys(firstSeen).forEach(function (k) { if (firstSeen[k] >= cutoff) newArtists++; });
+    if (String(period || 'all') !== 'all') Object.keys(firstSeen).forEach(function (k) { if (inPeriod({ ts: firstSeen[k] })) newArtists++; });
     d.peakHour = peakH; d.peakDay = peakD; d.bestStreak = best; d.newArtists = newArtists; d.activeDays = keys.length;
     return d;
   }
@@ -177,6 +187,35 @@
     var hourTxt = function (h) { return h < 6 ? '새벽' : h < 12 ? '아침' : h < 18 ? '오후' : '밤'; };
     var topAr = d.topArtists[0], topTr = d.topTracks[0] && d.topTracks[0].track;
     var art = (topTr && topTr.art) || (topAr && topAr.art) || '';
+    var slides = storySlides(label, d, esc, DAYS, hourTxt, topAr, topTr);
+    var ov = document.createElement('div');
+    ov.className = 'rcp-story';
+    ov.innerHTML = '<div class="rcp-story-bg"' + (art ? ' style="background-image:url(\'' + esc(art) + '\')"' : '') + '></div>'
+      + '<div class="rcp-story-bars">' + slides.map(function () { return '<i><b></b></i>'; }).join('') + '</div>'
+      + '<button class="rcp-story-x" title="닫기">✕</button><div class="rcp-story-card"></div>'
+      + '<button class="rcp-story-nav is-prev"></button><button class="rcp-story-nav is-next"></button>';
+    document.body.appendChild(ov);
+    var index = -1, timer = 0;
+    function close() { clearTimeout(timer); document.removeEventListener('keydown', onKey); ov.classList.add('is-out'); setTimeout(function () { ov.remove(); }, 260); }
+    function show(i) {
+      if (i >= slides.length) { close(); return; }
+      index = Math.max(0, i);
+      var slide = slides[index], card = ov.querySelector('.rcp-story-card');
+      drawStoryCard(label, d, esc, slide, card);
+      ov.querySelectorAll('.rcp-story-bars i').forEach(function (b, j) { b.className = j < index ? 'is-done' : (j === index ? 'is-on' : ''); });
+      clearTimeout(timer);
+      if (!slide.poster) timer = setTimeout(function () { show(index + 1); }, 5200);
+    }
+    function onKey(e) { if (e.key === 'Escape') close(); else if (e.key === 'ArrowRight') show(index + 1); else if (e.key === 'ArrowLeft') show(index - 1); }
+    document.addEventListener('keydown', onKey);
+    ov.querySelector('.rcp-story-x').onclick = close;
+    ov.querySelector('.is-prev').onclick = function () { show(index - 1); };
+    ov.querySelector('.is-next').onclick = function () { show(index + 1); };
+    show(0);
+    return ov;
+  }
+
+  function storySlides(label, d, esc, DAYS, hourTxt, topAr, topTr) {
     var slides = [
       { k: '이번 리캡', big: esc(label || '나의 리캡'), sub: '프리즘이 들려 준 당신의 음악 이야기' },
       { k: '들은 시간', big: (d.totalMinutes || 0).toLocaleString() + '분', sub: '총 ' + d.playCount + '번 재생 · ' + d.uniqueTracks + '곡' },
@@ -186,46 +225,26 @@
       { k: '꾸준함', big: d.bestStreak + '일 연속', sub: d.activeDays + '일 동안 음악을 들었어요' + (d.newArtists ? ' · 새 아티스트 ' + d.newArtists + '명' : '') },
       { k: '나의 TOP 5', list: d.topTracks.slice(0, 5).map(function (x, i) { return (i + 1) + '. ' + esc(x.track.title) + ' <span>' + esc(x.track.artist || '') + '</span>'; }), poster: true }
     ].filter(Boolean);
-    var ov = document.createElement('div');
-    ov.className = 'rcp-story';
-    ov.innerHTML = '<div class="rcp-story-bg"' + (art ? ' style="background-image:url(\'' + esc(art) + '\')"' : '') + '></div>'
-      + '<div class="rcp-story-bars">' + slides.map(function () { return '<i><b></b></i>'; }).join('') + '</div>'
-      + '<button class="rcp-story-x" title="닫기">✕</button><div class="rcp-story-card"></div>'
-      + '<button class="rcp-story-nav is-prev"></button><button class="rcp-story-nav is-next"></button>';
-    document.body.appendChild(ov);
-    var idx = -1, timer = 0;
-    function close() { clearTimeout(timer); document.removeEventListener('keydown', onKey); ov.classList.add('is-out'); setTimeout(function () { ov.remove(); }, 260); }
-    function show(i) {
-      if (i >= slides.length) { close(); return; }
-      idx = Math.max(0, i);
-      var sl = slides[idx], card = ov.querySelector('.rcp-story-card');
-      card.innerHTML = '<div class="rcp-st-in">' + (sl.img ? '<img class="rcp-st-img' + (sl.round ? ' is-round' : '') + '" src="' + esc(sl.img) + '">' : '')
-        + '<div class="rcp-st-k">' + sl.k + '</div>'
-        + (sl.big ? '<div class="rcp-st-big">' + sl.big + '</div>' : '')
-        + (sl.sub ? '<div class="rcp-st-sub">' + sl.sub + '</div>' : '')
-        + (sl.list ? '<ol class="rcp-st-list">' + sl.list.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>' : '')
-        + (sl.poster ? '<button class="rcp-st-copy">결과 복사</button>' : '') + '</div>';
-      var cp = card.querySelector('.rcp-st-copy');
-      if (cp) cp.onclick = function (e) {
-        e.stopPropagation();
-        var txt = '프리즘 리캡 · ' + (label || '') + '\n' + d.totalMinutes + '분 · ' + d.playCount + '번 재생\n' + d.topTracks.slice(0, 5).map(function (x, i) { return (i + 1) + '. ' + x.track.title + ' - ' + (x.track.artist || ''); }).join('\n');
-        navigator.clipboard.writeText(txt).then(function () { window.Bridge.toast('리캡을 복사했어요'); });
-      };
-      ov.querySelectorAll('.rcp-story-bars i').forEach(function (b, j) { b.className = j < idx ? 'is-done' : (j === idx ? 'is-on' : ''); });
-      clearTimeout(timer);
-      if (!sl.poster) timer = setTimeout(function () { show(idx + 1); }, 5200);
-    }
-    function onKey(e) { if (e.key === 'Escape') close(); else if (e.key === 'ArrowRight') show(idx + 1); else if (e.key === 'ArrowLeft') show(idx - 1); }
-    document.addEventListener('keydown', onKey);
-    ov.querySelector('.rcp-story-x').onclick = close;
-    ov.querySelector('.is-prev').onclick = function () { show(idx - 1); };
-    ov.querySelector('.is-next').onclick = function () { show(idx + 1); };
-    show(0);
-    return ov;
+    return slides;
   }
 
-  function seedForTest(arr) {
-    events = Array.isArray(arr) ? arr.slice() : [];
+  function drawStoryCard(label, d, esc, slide, card) {
+    card.innerHTML = '<div class="rcp-st-in">' + (slide.img ? '<img class="rcp-st-img' + (slide.round ? ' is-round' : '') + '" src="' + esc(slide.img) + '">' : '')
+      + '<div class="rcp-st-k">' + slide.k + '</div>'
+      + (slide.big ? '<div class="rcp-st-big">' + slide.big + '</div>' : '')
+      + (slide.sub ? '<div class="rcp-st-sub">' + slide.sub + '</div>' : '')
+      + (slide.list ? '<ol class="rcp-st-list">' + slide.list.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>' : '')
+      + (slide.poster ? '<button class="rcp-st-copy">결과 복사</button>' : '') + '</div>';
+    var cp = card.querySelector('.rcp-st-copy');
+    if (cp) cp.onclick = function (e) {
+      e.stopPropagation();
+      var text = '프리즘 리캡 · ' + (label || '') + '\n' + d.totalMinutes + '분 · ' + d.playCount + '번 재생\n' + d.topTracks.slice(0, 5).map(function (x, i) { return (i + 1) + '. ' + x.track.title + ' - ' + (x.track.artist || ''); }).join('\n');
+      navigator.clipboard.writeText(text).then(function () { window.Bridge.toast('리캡을 복사했어요'); });
+    };
+  }
+
+  function seedForTest(list) {
+    events = Array.isArray(list) ? list.slice() : [];
   }
 
   window.Recap = {

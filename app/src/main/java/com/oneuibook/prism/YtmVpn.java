@@ -175,10 +175,6 @@ final class YtmVpn {
         return REGION_OFF;
     }
 
-    static boolean isEnabled(Context c) {
-        return !REGION_OFF.equals(region(c));
-    }
-
     static boolean isBuiltInConnected() {
         return activeRelay != null;
     }
@@ -293,42 +289,50 @@ final class YtmVpn {
 
         connecting = true;
         notifyChanged();
+        connectRegion(app, target, onDone);
+    }
+
+    private static void connectRegion(Context app, String target, Consumer<Boolean> onDone) {
         NET.execute(() -> {
-            RelayNode found = findWorkingRelay(app, target);
-            if (!target.equals(region(app))) {
-                // User changed selection while probing
-                return;
-            }
-            if (found == null) {
-                connecting = false;
-                activeRelay = null;
-                backupRelays.clear();
-                stopLocalProxy();
-                clearWebViewProxy();
-                lastError = app.getString(R.string.ytm_vpn_connect_failed, regionLabel(app, target));
-                notifyChanged();
-                Spotify.MAIN.post(() -> { if (onDone != null) onDone.accept(false); });
-                return;
-            }
-            activeRelay = found;
-            lastError = "";
-            cachedRegion = new RegionInfo(found.country, found.exitIp, isExternalVpnActive(app), true, SystemClock.elapsedRealtime());
-            int port = startLocalProxy();
-            if (port > 0) {
-                Spotify.MAIN.post(() -> {
-                    webViewProxyApplied = applyWebViewProxy(port);
-                    connecting = false;
-                    YouTubeMusic.stopWeb(); // Reset WebView sockets so next play uses the new US/JP exit IP
-                    notifyChanged();
-                    if (onDone != null) onDone.accept(true);
-                });
-            } else {
-                connecting = false;
-                webViewProxyApplied = false;
-                notifyChanged();
-                Spotify.MAIN.post(() -> { if (onDone != null) onDone.accept(true); });
-            }
+            useRelay(app, target, onDone);
         });
+    }
+
+    private static void useRelay(Context app, String target, Consumer<Boolean> onDone) {
+        RelayNode found = findWorkingRelay(app, target);
+        if (!target.equals(region(app))) {
+            // User changed selection while probing
+            return;
+        }
+        if (found == null) {
+            connecting = false;
+            activeRelay = null;
+            backupRelays.clear();
+            stopLocalProxy();
+            clearWebViewProxy();
+            lastError = app.getString(R.string.ytm_vpn_connect_failed, regionLabel(app, target));
+            notifyChanged();
+            Spotify.MAIN.post(() -> { if (onDone != null) onDone.accept(false); });
+            return;
+        }
+        activeRelay = found;
+        lastError = "";
+        cachedRegion = new RegionInfo(found.country, found.exitIp, isExternalVpnActive(app), true, SystemClock.elapsedRealtime());
+        int port = startLocalProxy();
+        if (port > 0) {
+            Spotify.MAIN.post(() -> {
+                webViewProxyApplied = applyWebViewProxy(port);
+                connecting = false;
+                YouTubeMusic.stopWeb(); // Reset WebView sockets so next play uses the new US/JP exit IP
+                notifyChanged();
+                if (onDone != null) onDone.accept(true);
+            });
+        } else {
+            connecting = false;
+            webViewProxyApplied = false;
+            notifyChanged();
+            Spotify.MAIN.post(() -> { if (onDone != null) onDone.accept(true); });
+        }
     }
 
     /** Restores a previously enabled US/JP YTM VPN mode at app startup without blocking the UI thread. */
@@ -341,10 +345,6 @@ final class YtmVpn {
                 setRegion(app, reg, null);
             }
         }
-    }
-
-    static void shutdown() {
-        disconnectInternal();
     }
 
     private static void disconnectInternal() {
@@ -534,14 +534,14 @@ final class YtmVpn {
         return "";
     }
 
-    static String extractGeoBlockReason(JSONObject res) {
-        if (res == null) return "";
+    static String extractGeoBlockReason(JSONObject response) {
+        if (response == null) return "";
         try {
             // music.youtube.com answers a blocked region with a "music unavailable" message instead of shelves;
             // its text is localized, so the icon is what identifies it
-            String unavailable = findUnavailableMessage(res, 0);
+            String unavailable = findUnavailableMessage(response, 0);
             if (!unavailable.isEmpty()) return unavailable;
-            JSONObject ps = res.optJSONObject("playabilityStatus");
+            JSONObject ps = response.optJSONObject("playabilityStatus");
             if (ps != null) {
                 String st = ps.optString("status", "");
                 String reason = ps.optString("reason", "");
@@ -551,7 +551,7 @@ final class YtmVpn {
                 }
             }
             // Check top-level error / upsell alerts returned by music.youtube.com in KR without Premium
-            String text = res.toString();
+            String text = response.toString();
             if (text.length() < 60_000) {
                 String low = text.toLowerCase(Locale.ROOT);
                 if ((low.contains("musicpremium") || low.contains("youtube music premium"))
@@ -599,34 +599,34 @@ final class YtmVpn {
     }
 
     /** Shows an accurate Korea IP restriction guidance dialog with 1-tap US / JP VPN activation. */
-    static void showKoreaIpDialog(Activity a, String detail, Runnable onVpnConnected) {
-        if (a == null || a.isFinishing() || a.isDestroyed()) return;
+    static void showKoreaIpDialog(Activity activity, String detail, Runnable onVpnConnected) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         long now = SystemClock.elapsedRealtime();
         if (now - lastNoticeAtMs < 15_000L) return;
         lastNoticeAtMs = now;
         RegionInfo ri = cachedRegionInfo();
         String locLine = (ri != null && !ri.country.isEmpty())
-                ? a.getString(R.string.ytm_kr_block_loc, ri.country, ri.ip.isEmpty() ? "-" : ri.ip)
-                : a.getString(R.string.ytm_kr_block_loc_unknown);
-        String msg = a.getString(R.string.ytm_kr_block_body) + "\n\n" + locLine
+                ? activity.getString(R.string.ytm_kr_block_loc, ri.country, ri.ip.isEmpty() ? "-" : ri.ip)
+                : activity.getString(R.string.ytm_kr_block_loc_unknown);
+        String msg = activity.getString(R.string.ytm_kr_block_body) + "\n\n" + locLine
                 + (detail != null && !detail.isEmpty() ? ("\n(" + detail + ")") : "");
-        new AlertDialog.Builder(a,
+        new AlertDialog.Builder(activity,
                 Ui.dark ? android.R.style.Theme_DeviceDefault_Dialog_Alert : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
                 .setTitle(R.string.ytm_kr_block_title)
                 .setMessage(msg)
                 .setPositiveButton(R.string.ytm_vpn_connect_us, (d, w) -> {
-                    Toast.makeText(a, a.getString(R.string.ytm_vpn_connecting, a.getString(R.string.ytm_vpn_us)), Toast.LENGTH_SHORT).show();
-                    setRegion(a, REGION_US, ok -> {
-                        Toast.makeText(a, ok ? a.getString(R.string.ytm_vpn_connected, a.getString(R.string.ytm_vpn_us))
-                                : a.getString(R.string.ytm_vpn_connect_failed, a.getString(R.string.ytm_vpn_us)), Toast.LENGTH_LONG).show();
+                    Toast.makeText(activity, activity.getString(R.string.ytm_vpn_connecting, activity.getString(R.string.ytm_vpn_us)), Toast.LENGTH_SHORT).show();
+                    setRegion(activity, REGION_US, ok -> {
+                        Toast.makeText(activity, ok ? activity.getString(R.string.ytm_vpn_connected, activity.getString(R.string.ytm_vpn_us))
+                                : activity.getString(R.string.ytm_vpn_connect_failed, activity.getString(R.string.ytm_vpn_us)), Toast.LENGTH_LONG).show();
                         if (ok && onVpnConnected != null) onVpnConnected.run();
                     });
                 })
                 .setNeutralButton(R.string.ytm_vpn_connect_jp, (d, w) -> {
-                    Toast.makeText(a, a.getString(R.string.ytm_vpn_connecting, a.getString(R.string.ytm_vpn_jp)), Toast.LENGTH_SHORT).show();
-                    setRegion(a, REGION_JP, ok -> {
-                        Toast.makeText(a, ok ? a.getString(R.string.ytm_vpn_connected, a.getString(R.string.ytm_vpn_jp))
-                                : a.getString(R.string.ytm_vpn_connect_failed, a.getString(R.string.ytm_vpn_jp)), Toast.LENGTH_LONG).show();
+                    Toast.makeText(activity, activity.getString(R.string.ytm_vpn_connecting, activity.getString(R.string.ytm_vpn_jp)), Toast.LENGTH_SHORT).show();
+                    setRegion(activity, REGION_JP, ok -> {
+                        Toast.makeText(activity, ok ? activity.getString(R.string.ytm_vpn_connected, activity.getString(R.string.ytm_vpn_jp))
+                                : activity.getString(R.string.ytm_vpn_connect_failed, activity.getString(R.string.ytm_vpn_jp)), Toast.LENGTH_LONG).show();
                         if (ok && onVpnConnected != null) onVpnConnected.run();
                     });
                 })
@@ -775,6 +775,11 @@ final class YtmVpn {
         int maxProbe = Math.min(24, cands.size());
         ExecutorService probePool = Executors.newFixedThreadPool(Math.min(12, maxProbe));
         List<Future<RelayNode>> futs = new ArrayList<>();
+        return firstWorking(maxProbe, cands, futs, probePool, wantCountry);
+    }
+
+    private static YtmVpn.RelayNode firstWorking(int maxProbe, List<YtmVpn.RelayNode> cands, List<Future<YtmVpn.RelayNode>> futs,
+            ExecutorService probePool, String wantCountry) {
         try {
             for (int i = 0; i < maxProbe; i++) {
                 final RelayNode cand = cands.get(i);
@@ -799,7 +804,7 @@ final class YtmVpn {
         }
     }
 
-    private static void addLinesAsRelays(String body, String cc, java.net.Proxy.Type type, java.util.Set<String> seen, List<RelayNode> out, int cap) {
+    private static void addLinesAsRelays(String body, String country, java.net.Proxy.Type type, java.util.Set<String> seen, List<RelayNode> out, int cap) {
         if (body == null) return;
         String prefix = type == java.net.Proxy.Type.SOCKS ? "socks5://" : "http://";
         for (String line : body.split("\\r?\\n")) {
@@ -807,7 +812,7 @@ final class YtmVpn {
             if (t.isEmpty() || !t.contains(":")) continue;
             String key = prefix + t;
             if (!seen.add(key)) continue;
-            RelayNode n = parseProxySpec(key, cc);
+            RelayNode n = parseProxySpec(key, country);
             if (n != null) out.add(n);
             if (out.size() >= cap) break;
         }
@@ -835,33 +840,7 @@ final class YtmVpn {
             } catch (Exception ignored) {}
         }
         // Source 4: GeoNode open proxy API (SOCKS5 & HTTP in US / JP)
-        if (out.size() < 20) {
-            try {
-                String u2 = "https://proxylist.geonode.com/api/proxy-list?limit=30&page=1&sort_by=lastChecked&sort_type=desc&country="
-                        + cc + "&protocols=socks5,http";
-                String body = httpGetViaRelay(u2, null, 5000);
-                if (body != null && body.startsWith("{")) {
-                    JSONArray data = new JSONObject(body).optJSONArray("data");
-                    if (data != null) {
-                        for (int i = 0; i < data.length() && out.size() < 28; i++) {
-                            JSONObject o = data.optJSONObject(i);
-                            if (o == null) continue;
-                            String ip = o.optString("ip", "").trim();
-                            int port = o.optInt("port", 0);
-                            if (ip.isEmpty() || port <= 0) continue;
-                            JSONArray protos = o.optJSONArray("protocols");
-                            java.net.Proxy.Type ptype = java.net.Proxy.Type.HTTP;
-                            if (protos != null && protos.length() > 0 && "socks5".equalsIgnoreCase(protos.optString(0))) {
-                                ptype = java.net.Proxy.Type.SOCKS;
-                            }
-                            String key = (ptype == java.net.Proxy.Type.SOCKS ? "socks5://" : "http://") + ip + ":" + port;
-                            if (!seen.add(key)) continue;
-                            out.add(new RelayNode(ip, port, ptype, "", "", cc, 0L, ""));
-                        }
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
+        readGeoNode(out, cc, seen);
         // Source 5: proxy-list.download SOCKS5/HTTPS fallback
         if (out.size() < 24) {
             try {
@@ -876,18 +855,48 @@ final class YtmVpn {
         return out;
     }
 
+    private static void readGeoNode(List<YtmVpn.RelayNode> out, String cc, java.util.Set<String> seen) {
+        if (out.size() < 20) {
+            try {
+                String u2 = "https://proxylist.geonode.com/api/proxy-list?limit=30&page=1&sort_by=lastChecked&sort_type=desc&country="
+                        + cc + "&protocols=socks5,http";
+                String body = httpGetViaRelay(u2, null, 5000);
+                if (body != null && body.startsWith("{")) {
+                    JSONArray data = new JSONObject(body).optJSONArray("data");
+                    if (data != null) {
+                        for (int i = 0; i < data.length() && out.size() < 28; i++) {
+                            JSONObject json = data.optJSONObject(i);
+                            if (json == null) continue;
+                            String address = json.optString("ip", "").trim();
+                            int port = json.optInt("port", 0);
+                            if (address.isEmpty() || port <= 0) continue;
+                            JSONArray protos = json.optJSONArray("protocols");
+                            java.net.Proxy.Type ptype = java.net.Proxy.Type.HTTP;
+                            if (protos != null && protos.length() > 0 && "socks5".equalsIgnoreCase(protos.optString(0))) {
+                                ptype = java.net.Proxy.Type.SOCKS;
+                            }
+                            String key = (ptype == java.net.Proxy.Type.SOCKS ? "socks5://" : "http://") + address + ":" + port;
+                            if (!seen.add(key)) continue;
+                            out.add(new RelayNode(address, port, ptype, "", "", cc, 0L, ""));
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+    }
+
     /** Verifies real end-to-end TLS CONNECT tunneling, confirms exit country matches US/JP, and tests YouTube Music reachability. */
     private static RelayNode verifyRelay(RelayNode cand, String wantCountry, boolean allowAnyNonKr) {
         long t0 = SystemClock.elapsedRealtime();
         try {
             // 1) Confirm TLS CONNECT + real exit country (with ipwho.is fallback if api.country.is rate-limits)
-            String cc = "", ip = "";
+            String cc = "", address = "";
             try {
                 String geoBody = httpGetViaRelay("https://api.country.is/", cand, 4000);
                 if (geoBody != null && geoBody.startsWith("{")) {
                     JSONObject geo = new JSONObject(geoBody);
                     cc = geo.optString("country", "").trim().toUpperCase(Locale.US);
-                    ip = geo.optString("ip", "").trim();
+                    address = geo.optString("ip", "").trim();
                 }
             } catch (Exception ignored) {}
             if (cc.isEmpty()) {
@@ -895,7 +904,7 @@ final class YtmVpn {
                 if (geoBody2 != null && geoBody2.startsWith("{")) {
                     JSONObject geo2 = new JSONObject(geoBody2);
                     cc = geo2.optString("country_code", "").trim().toUpperCase(Locale.US);
-                    ip = geo2.optString("ip", "").trim();
+                    address = geo2.optString("ip", "").trim();
                 }
             }
             if (cc.isEmpty() || "KR".equals(cc)) return null;
@@ -912,7 +921,7 @@ final class YtmVpn {
             try { code = yt.getResponseCode(); } finally { yt.disconnect(); }
             if (code != 204 && code != 200 && code != 301 && code != 302) return null;
             long ms = Math.max(1L, SystemClock.elapsedRealtime() - t0);
-            return new RelayNode(cand.host, cand.port, cand.type, cand.user, cand.pass, cc, ms, ip);
+            return new RelayNode(cand.host, cand.port, cand.type, cand.user, cand.pass, cc, ms, address);
         } catch (Exception e) {
             return null;
         }
@@ -920,22 +929,22 @@ final class YtmVpn {
 
     private static String httpGetViaRelay(String rawUrl, RelayNode relay, int timeoutMs) throws Exception {
         URL u = new URL(rawUrl);
-        HttpURLConnection c = relay != null
+        HttpURLConnection connection = relay != null
                 ? (HttpURLConnection) u.openConnection(relay.toJavaProxy())
                 : (HttpURLConnection) u.openConnection();
-        c.setInstanceFollowRedirects(false);
-        c.setConnectTimeout(timeoutMs);
-        c.setReadTimeout(timeoutMs);
-        c.setRequestProperty("User-Agent", "Prism/9.5 (Android)");
+        connection.setInstanceFollowRedirects(false);
+        connection.setConnectTimeout(timeoutMs);
+        connection.setReadTimeout(timeoutMs);
+        connection.setRequestProperty("User-Agent", "Prism/9.5 (Android)");
         if (relay != null && relay.type == java.net.Proxy.Type.HTTP) {
             String auth = relay.basicAuthHeader();
-            if (auth != null) c.setRequestProperty("Proxy-Authorization", auth);
+            if (auth != null) connection.setRequestProperty("Proxy-Authorization", auth);
         }
         try {
-            if (c.getResponseCode() != 200) return null;
-            return Spotify.read(c.getInputStream());
+            if (connection.getResponseCode() != 200) return null;
+            return Spotify.read(connection.getInputStream());
         } finally {
-            c.disconnect();
+            connection.disconnect();
         }
     }
 
@@ -1028,14 +1037,18 @@ final class YtmVpn {
                     out.flush();
                     return;
                 }
-                try (Socket up = upstream) {
-                    out.write("HTTP/1.1 200 Connection Established\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
-                    out.flush();
-                    Future<?> f = TUN.submit(() -> pipe(in, up));
-                    pipe(up.getInputStream(), c);
-                    try { f.get(2, TimeUnit.SECONDS); } catch (Exception ignored) {}
-                }
+                tunnel(upstream, out, in, c);
             } catch (Exception ignored) {}
+        }
+
+        private void tunnel(Socket upstream, OutputStream out, BufferedInputStream in, Socket c) throws IOException {
+            try (Socket up = upstream) {
+                out.write("HTTP/1.1 200 Connection Established\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                out.flush();
+                Future<?> f = TUN.submit(() -> pipe(in, up));
+                pipe(up.getInputStream(), c);
+                try { f.get(2, TimeUnit.SECONDS); } catch (Exception ignored) {}
+            }
         }
 
         private Socket openUpstream(String host, int port) {

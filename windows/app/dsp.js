@@ -46,6 +46,31 @@
   var limiter = null;
   var bypassActive = false;
 
+  /** One filter per band, each feeding the next: shelves at both ends, peaks between. */
+  function chainPeaks(freqs, q, input) {
+    var from = input;
+    return freqs.map(function (f, i) {
+      var b = ctx.createBiquadFilter();
+      b.type = i === 0 ? 'lowshelf' : (i === freqs.length - 1 ? 'highshelf' : 'peaking');
+      b.frequency.value = f;
+      b.Q.value = q;
+      b.gain.value = 0;
+      from.connect(b);
+      from = b;
+      return b;
+    });
+  }
+
+  function makeLimiter() {
+    var brake = ctx.createDynamicsCompressor();
+    brake.threshold.value = -0.8;
+    brake.knee.value = 4;
+    brake.ratio.value = 18;
+    brake.attack.value = 0.002;
+    brake.release.value = 0.08;
+    return brake;
+  }
+
   function ensureContext(audioEl) {
     if (ctx) {
       if (ctx.state === 'suspended') ctx.resume().catch(function () {});
@@ -55,29 +80,10 @@
     if (!AC || !audioEl) return;
     ctx = new AC();
     srcNode = ctx.createMediaElementSource(audioEl);
-    var chain = srcNode;
 
-    voiceFilters = VOICE_FREQS.map(function (f, i) {
-      var b = ctx.createBiquadFilter();
-      b.type = i === 0 ? 'lowshelf' : (i === VOICE_FREQS.length - 1 ? 'highshelf' : 'peaking');
-      b.frequency.value = f;
-      b.Q.value = 1.15;
-      b.gain.value = 0;
-      chain.connect(b);
-      chain = b;
-      return b;
-    });
-
-    eqFilters = EQ_FREQS.map(function (f, i) {
-      var b = ctx.createBiquadFilter();
-      b.type = i === 0 ? 'lowshelf' : (i === EQ_FREQS.length - 1 ? 'highshelf' : 'peaking');
-      b.frequency.value = f;
-      b.Q.value = 1.4;
-      b.gain.value = 0;
-      chain.connect(b);
-      chain = b;
-      return b;
-    });
+    voiceFilters = chainPeaks(VOICE_FREQS, 1.15, srcNode);
+    eqFilters = chainPeaks(EQ_FREQS, 1.4, voiceFilters[voiceFilters.length - 1]);
+    var chain = eqFilters[eqFilters.length - 1];
 
     shaper = ctx.createWaveShaper();
     shaper.oversample = '2x';
@@ -96,12 +102,7 @@
     chain.connect(panner);
     chain = panner;
 
-    limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -0.8;
-    limiter.knee.value = 4;
-    limiter.ratio.value = 18;
-    limiter.attack.value = 0.002;
-    limiter.release.value = 0.08;
+    limiter = makeLimiter();
     chain.connect(limiter);
     limiter.connect(ctx.destination);
 
@@ -109,15 +110,15 @@
   }
 
   // Computes the 12-band voicing gains directly from the 6 tuning sliders + oversampling filter rolloff!
-  function computeVoicingGains(d) {
-    var st = (Number(d.strength || 0) / 100);
-    var bass = (Number(d.bass || 0) - 40) / 15;       // -2.6..+4 dB
-    var vocal = (Number(d.vocal || 0) - 40) / 16;     // -2.5..+3.7 dB
-    var air = (Number(d.air || 0) - 35) / 14;         // -2.5..+4.6 dB
-    var space = (Number(d.space || 0) - 30) / 28;     // subtle presence/air width
-    var filt = d.filter || 'sharp';
+  function computeVoicingGains(dsp) {
+    var st = (Number(dsp.strength || 0) / 100);
+    var bass = (Number(dsp.bass || 0) - 40) / 15;       // -2.6..+4 dB
+    var vocal = (Number(dsp.vocal || 0) - 40) / 16;     // -2.5..+3.7 dB
+    var air = (Number(dsp.air || 0) - 35) / 14;         // -2.5..+4.6 dB
+    var space = (Number(dsp.space || 0) - 30) / 28;     // subtle presence/air width
+    var filt = dsp.filter || 'sharp';
     var roll = filt === 'slow' ? -0.9 : (filt === 'min' ? 0.45 : 0);
-    var sib = d.sibilanceSmooth !== false ? 1 : 0;
+    var sib = dsp.sibilanceSmooth !== false ? 1 : 0;
 
     var raw = [
       bass * 0.95,               // 32
@@ -153,29 +154,33 @@
   }
 
   function applySettings() {
-    var d = window.Bridge.prefs.dsp;
+    var dsp = window.Bridge.prefs.dsp;
     if (!ctx) return;
 
-    var bpBypass = !!d.bitPerfect || bypassActive;
-    var active = !!d.enabled && !bpBypass;
-    var gains = computeVoicingGains(d);
+    var bpBypass = !!dsp.bitPerfect || bypassActive;
+    var active = !!dsp.enabled && !bpBypass;
+    var gains = computeVoicingGains(dsp);
 
     voiceFilters.forEach(function (b, i) {
       b.gain.setTargetAtTime(active ? gains[i] : 0, ctx.currentTime, 0.02);
     });
 
-    var eqOn = !!d.eqEnabled && !bpBypass;
+    var eqOn = !!dsp.eqEnabled && !bpBypass;
     eqFilters.forEach(function (b, i) {
-      var g = eqOn ? Number((d.eqBands && d.eqBands[i]) || 0) : 0;
+      var g = eqOn ? Number((dsp.eqBands && dsp.eqBands[i]) || 0) : 0;
       b.gain.setTargetAtTime(Math.max(-12, Math.min(12, g)), ctx.currentTime, 0.02);
     });
 
+    applyOutputStage(dsp, bpBypass, active, eqOn);
+  }
+
+  function applyOutputStage(dsp, bpBypass, active, eqOn) {
     if (shaper) {
-      shaper.curve = makeHarmonicCurve(active ? (d.harmonicMode || 'studio') : 'off', active ? d.strength : 0);
+      shaper.curve = makeHarmonicCurve(active ? (dsp.harmonicMode || 'studio') : 'off', active ? dsp.strength : 0);
     }
 
     if (comp) {
-      var dyn = active ? Math.max(0, Math.min(1, Number(d.dyn || 0) / 100)) : 0;
+      var dyn = active ? Math.max(0, Math.min(1, Number(dsp.dyn || 0) / 100)) : 0;
       comp.threshold.setTargetAtTime(dyn > 0.02 ? (-6 - dyn * 18) : 0, ctx.currentTime, 0.02);
       comp.ratio.setTargetAtTime(dyn > 0.02 ? (1.2 + dyn * 2.8) : 1, ctx.currentTime, 0.02);
       comp.knee.value = 18;
@@ -184,16 +189,16 @@
     }
 
     if (rgGain) {
-      rgGain.gain.setTargetAtTime(!bpBypass && d.replayGain ? 0.86 : 1.0, ctx.currentTime, 0.02);
+      rgGain.gain.setTargetAtTime(!bpBypass && dsp.replayGain ? 0.86 : 1.0, ctx.currentTime, 0.02);
     }
 
     if (panner) {
-      var bal = !bpBypass ? Math.max(-1, Math.min(1, Number(d.balance || 0) / 100)) : 0;
-      panner.pan.setTargetAtTime(d.mono && !bpBypass ? 0 : bal, ctx.currentTime, 0.02);
+      var bal = !bpBypass ? Math.max(-1, Math.min(1, Number(dsp.balance || 0) / 100)) : 0;
+      panner.pan.setTargetAtTime(dsp.mono && !bpBypass ? 0 : bal, ctx.currentTime, 0.02);
     }
 
     if (limiter) {
-      var limOn = (active || eqOn) && d.limiter !== false;
+      var limOn = (active || eqOn) && dsp.limiter !== false;
       limiter.threshold.setTargetAtTime(limOn ? -0.8 : 0, ctx.currentTime, 0.02);
       limiter.ratio.setTargetAtTime(limOn ? 18 : 1, ctx.currentTime, 0.02);
     }
@@ -201,27 +206,27 @@
 
   function applyProfile(key) {
     var pr = PROFILES[key];
-    var d = window.Bridge.prefs.dsp;
-    d.profile = key;
+    var dsp = window.Bridge.prefs.dsp;
+    dsp.profile = key;
     if (pr && key !== 'custom') {
-      d.strength = pr.strength;
-      d.air = pr.air;
-      d.dyn = pr.dyn;
-      d.vocal = pr.vocal;
-      d.bass = pr.bass;
-      d.space = pr.space;
+      dsp.strength = pr.strength;
+      dsp.air = pr.air;
+      dsp.dyn = pr.dyn;
+      dsp.vocal = pr.vocal;
+      dsp.bass = pr.bass;
+      dsp.space = pr.space;
     }
     window.Bridge.savePrefs();
     applySettings();
   }
 
-  function applyEqPreset(idx) {
-    var pr = EQ_PRESETS[idx];
+  function applyEqPreset(index) {
+    var pr = EQ_PRESETS[index];
     if (!pr) return;
-    var d = window.Bridge.prefs.dsp;
-    d.eqPreset = idx;
-    d.eqBands = pr.bands.slice();
-    d.eqEnabled = true;
+    var dsp = window.Bridge.prefs.dsp;
+    dsp.eqPreset = index;
+    dsp.eqBands = pr.bands.slice();
+    dsp.eqEnabled = true;
     window.Bridge.savePrefs();
     applySettings();
   }
@@ -241,24 +246,37 @@
     g.scale(dpr, dpr);
     g.clearRect(0, 0, w, h);
 
-    var d = window.Bridge.prefs.dsp;
-    var bpBypass = !!d.bitPerfect || bypassActive;
-    var active = !!d.enabled && !bpBypass;
-    var eqOn = !!d.eqEnabled && !bpBypass;
-    var gains = active ? computeVoicingGains(d) : null;
+    var dsp = window.Bridge.prefs.dsp;
+    var bpBypass = !!dsp.bitPerfect || bypassActive;
+    var active = !!dsp.enabled && !bpBypass;
+    var eqOn = !!dsp.eqEnabled && !bpBypass;
+    var gains = active ? computeVoicingGains(dsp) : null;
 
     var accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#E92D44';
     var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
 
+    drawGridLines(w, h, g, isDark);
+
+    var pts = [], steps = 96;
+    var minLog = Math.log10(20), maxLog = Math.log10(20000);
+    fillCurvePoints(w, h, dsp, eqOn, gains, pts, steps, minLog, maxLog);
+
+    strokeCurve(h, g, accent, pts);
+
+    drawFreqLabels(w, h, g, isDark, minLog, maxLog);
+    g.restore();
+  }
+
+  function drawGridLines(w, h, g, isDark) {
     g.strokeStyle = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,20,34,0.08)';
     g.lineWidth = 1;
     [-6, 0, 6].forEach(function (db) {
       var y = h * 0.5 - (db / 14) * (h * 0.44);
       g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
     });
+  }
 
-    var pts = [], steps = 96;
-    var minLog = Math.log10(20), maxLog = Math.log10(20000);
+  function fillCurvePoints(w, h, d, eqOn, gains, pts, steps, minLog, maxLog) {
     for (var i = 0; i <= steps; i++) {
       var frac = i / steps;
       var freq = Math.pow(10, minLog + frac * (maxLog - minLog));
@@ -278,7 +296,9 @@
       dbSum = Math.max(-13, Math.min(13, dbSum));
       pts.push({ x: frac * w, y: h * 0.5 - (dbSum / 14) * (h * 0.44) });
     }
+  }
 
+  function strokeCurve(h, g, accent, pts) {
     var strokeCol = bypassActive ? '#ff9f0a' : accent;
     var grad = g.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, strokeCol + '40');
@@ -292,25 +312,26 @@
     g.fill();
 
     g.beginPath();
-    pts.forEach(function (p, idx) { if (idx === 0) g.moveTo(p.x, p.y); else g.lineTo(p.x, p.y); });
+    pts.forEach(function (p, index) { if (index === 0) g.moveTo(p.x, p.y); else g.lineTo(p.x, p.y); });
     g.strokeStyle = strokeCol;
     g.lineWidth = 2.6;
     g.lineJoin = 'round';
     g.stroke();
+  }
 
+  function drawFreqLabels(w, h, g, isDark, minLog, maxLog) {
     g.fillStyle = isDark ? 'rgba(255,255,255,0.42)' : 'rgba(15,20,34,0.45)';
     g.font = '600 10px Segoe UI, sans-serif';
     [32, 125, 500, 2000, 8000, 16000].forEach(function (f) {
       var lx = ((Math.log10(f) - minLog) / (maxLog - minLog)) * w;
       g.fillText(f >= 1000 ? (f / 1000) + 'k' : String(f), Math.max(4, Math.min(w - 24, lx - 10)), h - 6);
     });
-    g.restore();
   }
 
-  function isSpeakerDevice(dev) {
-    if (!dev) return false;
-    var k = String(dev.kind || '').toLowerCase();
-    var nm = String(dev.name || '').toLowerCase();
+  function isSpeakerDevice(device) {
+    if (!device) return false;
+    var k = String(device.kind || '').toLowerCase();
+    var nm = String(device.name || '').toLowerCase();
     var ic = window.Icons && window.Icons.deviceIconForName ? window.Icons.deviceIconForName(nm, k) : '';
     if (k === 'speaker' || k === 'hdmi') return true;
     if (ic === 'speaker' || ic === 'pebble' || ic === 'pebbleRgb' || ic === 'pebbleNova'
@@ -321,28 +342,28 @@
 
   // Exact Android AudioInfo.java:101-115 4-tier Hi-Res & Bit-Perfect Assist evaluation!
   // Also auto-elevates to Ultra mode when a speaker output device is active.
-  function evaluateHiRes(fmt, dev) {
-    if (!fmt) return { tier: 'none', label: '', spec: '' };
+  function evaluateHiRes(format, device) {
+    if (!format) return { tier: 'none', label: '', spec: '' };
     var d = (window.Bridge && window.Bridge.prefs && window.Bridge.prefs.dsp) || {};
     var assistOn = d.enabled !== false && !bypassActive;
     var isBp = !!d.bitPerfect && !bypassActive;
-    var speakerUltra = isSpeakerDevice(dev) && !bypassActive;
+    var speakerUltra = isSpeakerDevice(device) && !bypassActive;
     var cfgRate = Number(d.sampleRate || 0);
 
-    var bits = Number(fmt.bits || fmt.bitDepth || (assistOn ? 24 : 16));
-    var sr = Number(fmt.sampleRate || (cfgRate > 0 ? cfgRate : 48000));
-    if (cfgRate > sr) sr = cfgRate;
-    var br = Number(fmt.bitrate || 0);
-    var codec = String(fmt.codec || (fmt.source === 'spotify' ? 'OGG' : (fmt.source === 'ytm' ? 'OPUS' : ''))).toUpperCase();
-    var lossless = !!fmt.lossless || codec === 'FLAC' || codec === 'WAV' || codec === 'ALAC';
-    var khzNum = sr / 1000;
+    var bits = Number(format.bits || format.bitDepth || (assistOn ? 24 : 16));
+    var sampleRate = Number(format.sampleRate || (cfgRate > 0 ? cfgRate : 48000));
+    if (cfgRate > sampleRate) sampleRate = cfgRate;
+    var bitrate = Number(format.bitrate || 0);
+    var codec = String(format.codec || (format.source === 'spotify' ? 'OGG' : (format.source === 'ytm' ? 'OPUS' : ''))).toUpperCase();
+    var lossless = !!format.lossless || codec === 'FLAC' || codec === 'WAV' || codec === 'ALAC';
+    var khzNum = sampleRate / 1000;
     var khz = (Math.abs(khzNum - Math.round(khzNum)) < 0.05 ? Math.round(khzNum) : khzNum.toFixed(1)) + 'kHz';
 
     // Exact AudioInfo.evaluateHiResTier(assistOn, bits, khz, isBitPerfect) + speaker Ultra elevation
     var conds = (assistOn ? 1 : 0) + (bits > 16 ? 1 : 0) + (khzNum >= 96 ? 1 : 0);
     var tier = 'none';
-    if (isBp || speakerUltra || conds >= 3 || (lossless && bits >= 24 && sr >= 176400)) tier = 'master';
-    else if (conds === 2 || (lossless && bits >= 24 && sr >= 88200)) tier = 'blue';
+    if (isBp || speakerUltra || conds >= 3 || (lossless && bits >= 24 && sampleRate >= 176400)) tier = 'master';
+    else if (conds === 2 || (lossless && bits >= 24 && sampleRate >= 88200)) tier = 'blue';
     else if (conds === 1 || lossless) tier = 'gold';
 
     if (tier === 'master') {
@@ -352,11 +373,11 @@
       return { tier: 'blue', label: 'HI-RES+', spec: (codec ? codec + ' · ' : '') + bits + 'bit / ' + khz };
     }
     if (tier === 'gold') {
-      var lbl = lossless ? 'LOSSLESS' : 'HI-RES ASSIST';
-      var sp = lossless ? ((codec ? codec + ' · ' : '') + bits + 'bit / ' + khz) : ((codec ? codec + ' · ' : '') + (br ? br + 'kbps · ' : '') + bits + 'bit / ' + khz);
-      return { tier: 'gold', label: lbl, spec: sp };
+      var label = lossless ? 'LOSSLESS' : 'HI-RES ASSIST';
+      var sp = lossless ? ((codec ? codec + ' · ' : '') + bits + 'bit / ' + khz) : ((codec ? codec + ' · ' : '') + (bitrate ? bitrate + 'kbps · ' : '') + bits + 'bit / ' + khz);
+      return { tier: 'gold', label: label, spec: sp };
     }
-    if (codec) return { tier: 'none', label: codec, spec: codec + (br ? ' · ' + br + 'kbps' : '') };
+    if (codec) return { tier: 'none', label: codec, spec: codec + (bitrate ? ' · ' + bitrate + 'kbps' : '') };
     return { tier: 'none', label: '', spec: '' };
   }
 

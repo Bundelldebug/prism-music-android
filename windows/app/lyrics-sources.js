@@ -14,7 +14,7 @@
 
   function netGet(url, ms) {
     return window.Bridge.invoke('net.get', { url: url, referer: '', timeout: ms || 6000 })
-      .then(function (r) { return r && r.status === 200 ? r.body : null; })
+      .then(function (response) { return response && response.status === 200 ? response.body : null; })
       .catch(function () { return null; });
   }
   function q(s) { return encodeURIComponent(s == null ? '' : s); }
@@ -100,12 +100,23 @@
     if (!doc || doc.getElementsByTagName('parsererror').length) return null;
     var appLang = (window.Bridge && window.Bridge.prefs && window.Bridge.prefs.lang) || (navigator.language || 'ko').slice(0, 2);
     var trans = {}, roman = {};
+    var all = readTtmlNotes(doc, appLang, trans, roman);
+    var lines = [];
+    readTtmlLines(trans, roman, all, lines);
+    if (!lines.length) return null;
+    var timed = lines.some(function (l) { return l.t > 0 || l.words; });
+    if (!timed) lines = lines.map(function (l) { return { t: -1, text: l.text, trans: l.trans || '', roman: l.roman }; });
+    lines.sort(function (a, b) { return a.t - b.t; });
+    return { synced: timed, lines: lines };
+  }
+
+  function readTtmlNotes(doc, appLang, trans, roman) {
     var all = doc.getElementsByTagName('*');
     for (var i = 0; i < all.length; i++) {
-      var el = all[i], ln = localName(el);
-      if (ln !== 'translation' && ln !== 'transliteration') continue;
+      var el = all[i], line = localName(el);
+      if (line !== 'translation' && line !== 'transliteration') continue;
       var lang = (attr(el, 'lang') || '').toLowerCase();
-      var mode = ln === 'transliteration' ? 2 : (lang.indexOf(appLang) === 0 ? 1 : 3);
+      var mode = line === 'transliteration' ? 2 : (lang.indexOf(appLang) === 0 ? 1 : 3);
       var texts = el.getElementsByTagName('*');
       for (var k = 0; k < texts.length; k++) {
         if (localName(texts[k]) !== 'text') continue;
@@ -114,7 +125,10 @@
         if (mode === 1) trans[f] = v; else if (mode === 2) roman[f] = v;
       }
     }
-    var lines = [];
+    return all;
+  }
+
+  function readTtmlLines(trans, roman, all, lines) {
     for (var j = 0; j < all.length; j++) {
       var p = all[j];
       if (localName(p) !== 'p') continue;
@@ -153,23 +167,18 @@
       if (key && roman[key]) line.roman = roman[key];
       lines.push(line);
     }
-    if (!lines.length) return null;
-    var timed = lines.some(function (l) { return l.t > 0 || l.words; });
-    if (!timed) lines = lines.map(function (l) { return { t: -1, text: l.text, trans: l.trans || '', roman: l.roman }; });
-    lines.sort(function (a, b) { return a.t - b.t; });
-    return { synced: timed, lines: lines };
   }
 
   // ---------------------------------------------------------------- QRC / YRC karaoke and envelopes
   function parseKaraoke(v) {
     var rows = v.split('\n');
-    var any = rows.some(function (l) { var m = /^\[(\d{1,8}),(\d{1,8})\](.*)$/.exec(l.trim()); return m && m[3].indexOf('(') >= 0; });
+    var any = rows.some(function (l) { var match = /^\[(\d{1,8}),(\d{1,8})\](.*)$/.exec(l.trim()); return match && match[3].indexOf('(') >= 0; });
     if (!any) return null;
     var lines = [];
     rows.forEach(function (row) {
-      var m = /^\[(\d{1,8}),(\d{1,8})\](.*)$/.exec(row.trim());
-      if (!m) return;
-      var ls = +m[1], ld = +m[2], body = m[3], words = [], text = '';
+      var match = /^\[(\d{1,8}),(\d{1,8})\](.*)$/.exec(row.trim());
+      if (!match) return;
+      var ls = +match[1], ld = +match[2], body = match[3], words = [], text = '';
       var yrc = /\((\d+),(\d+),\d+\)([^(]*)/g, w;
       if (/^\(\d+,\d+,\d+\)/.test(body)) {
         while ((w = yrc.exec(body)) !== null) { if (w[3]) { words.push({ t: +w[1], dur: +w[2], text: w[3] }); text += w[3]; } }
@@ -265,8 +274,8 @@
       : 'track=' + q(title) + '&artist=' + q(artist) + (album ? '&album=' + q(album) : '') + (durMs > 0 ? '&duration=' + Math.round(durMs / 1000) : ''));
     return netGet(u, 5500).then(function (body) {
       if (!body) return null;
-      var res = (JSON.parse(body) || {}).results || [];
-      var hit = res.find(function (h) { return known || sameRecording(title, artist, durMs, h.track_name, h.artist_name, Number(h.duration || 0)); });
+      var result = (JSON.parse(body) || {}).results || [];
+      var hit = result.find(function (h) { return known || sameRecording(title, artist, durMs, h.track_name, h.artist_name, Number(h.duration || 0)); });
       if (!hit) return null;
       rememberIsrc(id, String(hit.isrc || '').trim().toUpperCase());
       var url = String(hit.lyricsUrl || '');
@@ -377,18 +386,18 @@
     return netGet('https://genius.com/api/search/multi?q=' + q((artist + ' ' + title).trim()), 6000).then(function (body) {
       if (!body) return null;
       var sections = ((JSON.parse(body) || {}).response || {}).sections || [];
-      var url = null, bestScore = 0, nt = title.toLowerCase(), na = artist.toLowerCase();
+      var url = null, bestScore = 0, track = title.toLowerCase(), na = artist.toLowerCase();
       sections.forEach(function (s) {
         if (!s || s.type !== 'song') return;
         (s.hits || []).forEach(function (h) {
-          var res = h && h.result;
-          if (!res) return;
-          var ht = String(res.title || '').toLowerCase(), ha = String(res.artist_names || '').toLowerCase();
-          var tm = nt && (ht === nt || ht.indexOf(nt) >= 0 || nt.indexOf(ht) >= 0);
+          var result = h && h.result;
+          if (!result) return;
+          var ht = String(result.title || '').toLowerCase(), ha = String(result.artist_names || '').toLowerCase();
+          var tm = track && (ht === track || ht.indexOf(track) >= 0 || track.indexOf(ht) >= 0);
           var am = na && (ha === na || ha.indexOf(na) >= 0 || na.indexOf(ha) >= 0);
           if (!tm || !am) return;
-          var score = (ht === nt ? 50 : 25) + (ha === na ? 40 : 20) - (String(res.path || '').indexOf('translation') >= 0 ? 40 : 0);
-          if (score > bestScore) { bestScore = score; url = res.url; }
+          var score = (ht === track ? 50 : 25) + (ha === na ? 40 : 20) - (String(result.path || '').indexOf('translation') >= 0 ? 40 : 0);
+          if (score > bestScore) { bestScore = score; url = result.url; }
         });
       });
       if (!url || url.indexOf('https://genius.com/') !== 0) return null;
