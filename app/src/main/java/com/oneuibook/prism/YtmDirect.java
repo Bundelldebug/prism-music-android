@@ -72,30 +72,84 @@ final class YtmDirect {
     private static final Map<String, Long> REFUSED = new LinkedHashMap<String, Long>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Long> e) { return size() > 200; }
     };
-    /** How often the stream check failed in a row: after several, direct playback rests for a while. */
+    /** Streams that passed the check (the next song is looked up ahead); their addresses stay valid for hours. */
+    private static final Map<String, Object[]> READY = new LinkedHashMap<String, Object[]>(16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Object[]> e) { return size() > 8; }
+    };
+    private static final long READY_MS = 30 * 60_000L;
+    private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.FutureTask<Stream>> ASKING =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    /** Look-ups have their own threads so that a song never waits behind a home page or a search. */
+    static final java.util.concurrent.ExecutorService LOOKUP_IO = java.util.concurrent.Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "ytm-direct-lookup");
+        t.setDaemon(true);
+        return t;
+    });
+    /** How often the stream check failed in a row: after several, direct playback rests for a while (longer each time). */
     private static int strikes;
-    private static long restUntil;
+    private static final long[] REST_MS = {15 * 60_000L, 60 * 60_000L, 3 * 60 * 60_000L};
+    private static final String PREF_REST_UNTIL = "ytm_direct_rest_until", PREF_REST_LEVEL = "ytm_direct_rest_level";
 
     /** Worker thread. Null = use the web player. */
     static Stream resolve(Context c, String videoId) {
         Stream off = offline(c, videoId);
         if (off != null) return off;
         if (videoId == null || videoId.isEmpty() || !enabled(c)) return null;
-        long now = SystemClock.elapsedRealtime();
-        if (now < restUntil) return null;
+        synchronized (READY) {
+            Object[] ready = READY.get(videoId);
+            if (ready != null && SystemClock.elapsedRealtime() - (long) ready[1] < READY_MS) return (Stream) ready[0];
+        }
+        android.content.SharedPreferences prefs = MainActivity.prefs(c != null ? c : YouTubeMusic.app);
+        if (System.currentTimeMillis() < prefs.getLong(PREF_REST_UNTIL, 0L)) return null;
         synchronized (REFUSED) {
             Long t = REFUSED.get(videoId);
-            if (t != null && now - t < 30 * 60_000L) return null;
+            if (t != null && SystemClock.elapsedRealtime() - t < 30 * 60_000L) return null;
         }
+        // asked ahead of time and still under way: wait for that answer instead of asking twice
+        java.util.concurrent.FutureTask<Stream> mine = new java.util.concurrent.FutureTask<>(() -> ask(prefs, videoId));
+        java.util.concurrent.FutureTask<Stream> running = ASKING.putIfAbsent(videoId, mine);
+        try {
+            if (running != null) return running.get();
+            mine.run();
+            return mine.get();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (running == null) ASKING.remove(videoId, mine);
+        }
+    }
+
+    private static Stream ask(android.content.SharedPreferences prefs, String videoId) {
         try {
             Stream s = request(videoId);
-            if (s != null && probe(s)) { strikes = 0; return s; }
+            if (s != null && probe(s)) {
+                synchronized (READY) { READY.put(videoId, new Object[]{s, SystemClock.elapsedRealtime()}); }
+                accepted(prefs);
+                return s;
+            }
+        } catch (IOException offline) {
+            return null;   // no answer at all says nothing about whether YouTube would serve it
         } catch (Throwable ignored) {}
-        synchronized (REFUSED) { REFUSED.put(videoId, now); }
-        // three refusals in a row: YouTube isn't serving this network now — rest 15 minutes, no point asking per song
-        if (++strikes >= 3) { restUntil = now + 15 * 60_000L; strikes = 0; }
+        refused(prefs, videoId);
         return null;
     }
+
+    private static synchronized void accepted(android.content.SharedPreferences prefs) {
+        strikes = 0;
+        if (prefs.contains(PREF_REST_LEVEL)) prefs.edit().remove(PREF_REST_LEVEL).remove(PREF_REST_UNTIL).apply();
+    }
+
+    /** Three refusals in a row: YouTube isn't serving this network now — no point asking per song. */
+    private static synchronized void refused(android.content.SharedPreferences prefs, String videoId) {
+        synchronized (REFUSED) { REFUSED.put(videoId, SystemClock.elapsedRealtime()); }
+        if (++strikes < 3) return;
+        strikes = 0;
+        int level = Math.min(REST_MS.length - 1, prefs.getInt(PREF_REST_LEVEL, 0));
+        prefs.edit().putLong(PREF_REST_UNTIL, System.currentTimeMillis() + REST_MS[level]).putInt(PREF_REST_LEVEL, level + 1).apply();
+    }
+
+    /** A stream that stopped answering is looked up afresh next time. */
+    static void forget(String videoId) { synchronized (READY) { READY.remove(videoId); } }
 
     private static Stream request(String videoId) throws Exception {
         JSONObject client = new JSONObject()
@@ -190,7 +244,10 @@ final class YtmDirect {
     private static boolean probe(Stream s) {
         long len = s.contentLength;
         long mid = Math.max(CHUNK, len / 2);
-        return len > 0 && fetch(s, Math.min(mid, len - 1), 1) != null && fetch(s, len - 1, 1) != null;
+        if (len <= 0) return false;
+        java.util.concurrent.Future<byte[]> end = LOOKUP_IO.submit(() -> fetch(s, len - 1, 1));
+        if (fetch(s, Math.min(mid, len - 1), 1) == null) return false;
+        try { return end.get() != null; } catch (Exception e) { return false; }
     }
 
     /** One range request; null when refused. */

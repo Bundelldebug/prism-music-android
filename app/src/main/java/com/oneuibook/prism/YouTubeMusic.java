@@ -270,6 +270,8 @@ final class YouTubeMusic {
             cm.removeAllCookies(null);
             cm.flush();
         } catch (Throwable ignored) {}
+        app = ctx.getApplicationContext();
+        forgetSaved();
         Spotify.MAIN.post(YouTubeMusic::stopWeb);
     }
 
@@ -307,6 +309,7 @@ final class YouTubeMusic {
                         SecureVault.put(sp, PREF_COOKIE, merged);
                         sp.edit().putString(PREF_ACCOUNT, a.getString(R.string.ytm_signed_in)).apply();
                         stopWeb();
+                        forgetSaved();
                         refreshAccountHandle(a, MainActivity::syncOverrideGlobal);
                         if (dlg[0] != null && dlg[0].isShowing()) dlg[0].dismiss();
                         Toast.makeText(a, R.string.ytm_signed_in, Toast.LENGTH_SHORT).show();
@@ -474,6 +477,7 @@ final class YouTubeMusic {
                     return postJsonInner(url, body, userAgent, false, false);
                 }
             }
+            if (code < 400 && (url.contains("/like/") || url.contains("/subscription/"))) forgetDetails();
             if (code >= 400 || txt.isEmpty()) return null;
             return new JSONObject(txt);
         } finally {
@@ -483,64 +487,119 @@ final class YouTubeMusic {
 
     // ---------------------------------------------------------------- Catalog: Home / Charts / Search
     static void fetchHome(Consumer<Map<String, List<Widgets.Item>>> cb) {
+        Map<String, List<Widgets.Item>> all = new LinkedHashMap<>();
+        fetchHomeSteps(all::putAll, () -> cb.accept(all));
+    }
+
+    /** {@code step} gets the new sections of each page as it arrives, {@code done} runs after the last one (main thread). */
+    static void fetchHomeSteps(Consumer<Map<String, List<Widgets.Item>>> step, Runnable done) {
         if (testFixtures != null) {
             Map<String, List<Widgets.Item>> m = new LinkedHashMap<>();
             m.put("quick", testFixtures.apply("home_quick"));
             m.put("charts", testFixtures.apply("home_charts"));
-            Spotify.MAIN.post(() -> cb.accept(m));
+            Spotify.MAIN.post(() -> { step.accept(m); done.run(); });
             return;
         }
         IO.execute(() -> {
-            Map<String, List<Widgets.Item>> sections = new LinkedHashMap<>();
+            java.util.Set<String> sent = new java.util.HashSet<>();
             lastHomeGeoReason = "";
             lastHomeLoginExpired = false;
             try {
-                JSONObject req = new JSONObject()
-                        .put("context", webRemixContext())
-                        .put("browseId", "FEmusic_home");
-                JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
+                JSONObject res = browse("FEmusic_home", true);
                 if (res != null) {
-                    String geo = YtmVpn.extractGeoBlockReason(res);
-                    if (!geo.isEmpty()) lastHomeGeoReason = geo;
+                    lastHomeGeoReason = YtmVpn.extractGeoBlockReason(res);
                     lastHomeLoginExpired = app != null && signedIn(app) && answeredSignedOut(res);
-                    extractShelves(res, sections);
-                    // Follow up to 2 Home continuation tokens so YTM Home is rich like Spotify Home
-                    String cont = findContinuationToken(res);
-                    for (int page = 0; page < 2 && !cont.isEmpty() && sections.size() < 10; page++) {
-                        try {
-                            JSONObject creq = new JSONObject().put("context", webRemixContext());
-                            JSONObject cres = postJson(API_BASE + "browse?ctoken=" + Spotify.enc(cont)
-                                    + "&continuation=" + Spotify.enc(cont) + "&type=next&prettyPrint=false", creq, null, true);
-                            if (cres == null) break;
-                            extractShelves(cres, sections);
-                            String next = findContinuationToken(cres);
-                            if (next.equals(cont)) break;
-                            cont = next;
-                        } catch (Exception ignored) { break; }
-                    }
+                    if (sendSections(res, sent, step) && lastHomeGeoReason.isEmpty() && !lastHomeLoginExpired) saveHome(res);
+                    followHome(findContinuationToken(res), sent, step);
+                }
+                // Supplement with Explore (New releases, Moods, Charts) when Home has few shelves
+                if (sent.size() < 5) sendSections(browse("FEmusic_explore", true), sent, step);
+                if (sent.isEmpty()) sendSections(browse("FEmusic_charts", false), sent, step);
+            } catch (Exception ignored) {}
+            Spotify.MAIN.post(done);
+        });
+    }
+
+    /** Up to 2 Home continuation pages so YTM Home is rich like Spotify Home. */
+    private static void followHome(String firstToken, java.util.Set<String> sent, Consumer<Map<String, List<Widgets.Item>>> step) {
+        String token = firstToken;
+        for (int page = 0; page < 2 && !token.isEmpty() && sent.size() < 10; page++) {
+            JSONObject res = browseNext(token);
+            if (res == null) return;
+            sendSections(res, sent, step);
+            String next = findContinuationToken(res);
+            if (next.equals(token)) return;
+            token = next;
+        }
+    }
+
+    /** Hands over the sections of {@code res} that were not sent yet; false when there were none. */
+    private static boolean sendSections(JSONObject res, java.util.Set<String> sent, Consumer<Map<String, List<Widgets.Item>>> step) {
+        if (res == null) return false;
+        Map<String, List<Widgets.Item>> sections = new LinkedHashMap<>();
+        extractShelves(res, sections);
+        sections.keySet().removeAll(sent);
+        if (sections.isEmpty()) return false;
+        sent.addAll(sections.keySet());
+        Spotify.MAIN.post(() -> step.accept(sections));
+        return true;
+    }
+
+    private static JSONObject browse(String browseId, boolean sendAuth) {
+        try {
+            JSONObject req = new JSONObject().put("context", webRemixContext()).put("browseId", browseId);
+            return postJson(API_BASE + "browse?prettyPrint=false", req, null, sendAuth);
+        } catch (Exception e) { return null; }
+    }
+
+    private static JSONObject browseNext(String token) {
+        try {
+            JSONObject req = new JSONObject().put("context", webRemixContext());
+            return postJson(API_BASE + "browse?ctoken=" + Spotify.enc(token) + "&continuation=" + Spotify.enc(token)
+                    + "&type=next&prettyPrint=false", req, null, true);
+        } catch (Exception e) { return null; }
+    }
+
+    // ---- the last home page, shown at once the next time while the new one loads
+    private static final long SAVED_HOME_MS = 24 * 60 * 60_000L;
+
+    private static java.io.File homeFile() { return app == null ? null : new java.io.File(app.getCacheDir(), "ytm_home.json"); }
+
+    /** Whose home page it is: another account or region must not see it. */
+    private static String homeOwner() {
+        return MainActivity.prefs(app).getString(PREF_ACCOUNT_HANDLE, "") + "|" + signedIn(app) + "|" + YtmVpn.effectiveGl(app)
+                + "|" + Locale.getDefault().getLanguage();
+    }
+
+    private static void saveHome(JSONObject res) {
+        try {
+            JSONObject box = new JSONObject().put("owner", homeOwner()).put("at", System.currentTimeMillis()).put("res", res);
+            java.nio.file.Files.write(homeFile().toPath(), box.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {}
+    }
+
+    /** The saved home page, or an empty map (main thread). */
+    static void savedHome(Consumer<Map<String, List<Widgets.Item>>> cb) {
+        if (testFixtures != null || app == null) return;
+        YtmDirect.LOOKUP_IO.execute(() -> {
+            Map<String, List<Widgets.Item>> sections = new LinkedHashMap<>();
+            try {
+                java.io.File f = homeFile();
+                if (f.exists()) {
+                    JSONObject box = new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+                    boolean recent = System.currentTimeMillis() - box.optLong("at") < SAVED_HOME_MS;
+                    if (recent && homeOwner().equals(box.optString("owner"))) extractShelves(box.optJSONObject("res"), sections);
                 }
             } catch (Exception ignored) {}
-            // Supplement with Explore (New releases, Moods, Charts) when Home has few shelves
-            if (sections.size() < 5) {
-                try {
-                    JSONObject req = new JSONObject()
-                            .put("context", webRemixContext())
-                            .put("browseId", "FEmusic_explore");
-                    JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
-                    if (res != null) extractShelves(res, sections);
-                } catch (Exception ignored) {}
-            }
-            if (sections.isEmpty()) {
-                try {
-                    JSONObject req = new JSONObject()
-                            .put("context", webRemixContext())
-                            .put("browseId", "FEmusic_charts");
-                    JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, false);
-                    if (res != null) extractShelves(res, sections);
-                } catch (Exception ignored) {}
-            }
             Spotify.MAIN.post(() -> cb.accept(sections));
         });
+    }
+
+    /** The account changed: nothing saved may be shown. */
+    private static void forgetSaved() {
+        forgetDetails();
+        java.io.File f = homeFile();
+        if (f != null) f.delete();
     }
 
     private static String findContinuationToken(Object node) {
@@ -574,7 +633,10 @@ final class YouTubeMusic {
     }
 
     /** Fetches a YouTube Music browse endpoint (Library playlists/albums/artists/liked songs/history or playlist tracks). */
-    static void fetchBrowseList(String browseId, Consumer<List<Widgets.Item>> cb) {
+    static void fetchBrowseList(String browseId, Consumer<List<Widgets.Item>> cb) { fetchBrowseList(browseId, cb, null); }
+
+    /** With {@code more}, {@code cb} gets the first page at once and {@code more} each further one. */
+    static void fetchBrowseList(String browseId, Consumer<List<Widgets.Item>> cb, Consumer<List<Widgets.Item>> more) {
         if (testFixtures != null) {
             List<Widgets.Item> list = testFixtures.apply("browse:" + browseId);
             if (list == null || list.isEmpty()) list = testFixtures.apply("charts");
@@ -583,36 +645,42 @@ final class YouTubeMusic {
             return;
         }
         IO.execute(() -> {
-            List<Widgets.Item> out = fetchBrowseListSync(browseId, 2000);
-            Spotify.MAIN.post(() -> cb.accept(out));
+            List<Widgets.Item> all = new ArrayList<>();
+            if (more == null) {
+                collectBrowseList(browseId, 2000, all, null);
+                Spotify.MAIN.post(() -> cb.accept(all));
+                return;
+            }
+            boolean[] first = {true};
+            collectBrowseList(browseId, 2000, all, batch -> {
+                Consumer<List<Widgets.Item>> target = first[0] ? cb : more;
+                first[0] = false;
+                Spotify.MAIN.post(() -> target.accept(batch));
+            });
+            if (first[0]) Spotify.MAIN.post(() -> cb.accept(Collections.emptyList()));
         });
     }
 
     static List<Widgets.Item> fetchBrowseListSync(String browseId, int limit) {
         List<Widgets.Item> out = new ArrayList<>();
-        if (browseId == null || browseId.isEmpty()) return out;
-        try {
-            JSONObject req = new JSONObject()
-                    .put("context", webRemixContext())
-                    .put("browseId", browseId);
-            JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
-            if (res != null) {
-                extractAnyItemsRecursive(res, out, limit);
-                java.util.Set<String> seenCont = new java.util.HashSet<>();
-                String cont = findContinuationToken(res);
-                for (int page = 0; page < 25 && !cont.isEmpty() && out.size() < limit && seenCont.add(cont); page++) {
-                    int before = out.size();
-                    JSONObject creq = new JSONObject().put("context", webRemixContext());
-                    JSONObject cres = postJson(API_BASE + "browse?ctoken=" + Spotify.enc(cont)
-                            + "&continuation=" + Spotify.enc(cont) + "&type=next&prettyPrint=false", creq, null, true);
-                    if (cres == null) break;
-                    extractAnyItemsRecursive(cres, out, limit);
-                    if (out.size() == before) break;
-                    cont = findContinuationToken(cres);
-                }
-            }
-        } catch (Exception ignored) {}
+        collectBrowseList(browseId, limit, out, null);
         return out;
+    }
+
+    /** Reads a list page by page into {@code out}; {@code onPage} (may be null) gets a copy of what each page added. */
+    private static void collectBrowseList(String browseId, int limit, List<Widgets.Item> out, Consumer<List<Widgets.Item>> onPage) {
+        if (browseId == null || browseId.isEmpty()) return;
+        java.util.Set<String> followed = new java.util.HashSet<>();
+        JSONObject res = browse(browseId, true);
+        for (int page = 0; res != null; page++) {
+            int before = out.size();
+            extractAnyItemsRecursive(res, out, limit);
+            if (out.size() > before && onPage != null) onPage.accept(new ArrayList<>(out.subList(before, out.size())));
+            if (page > 0 && out.size() == before) return;
+            String token = findContinuationToken(res);
+            if (page >= 25 || token.isEmpty() || out.size() >= limit || !followed.add(token)) return;
+            res = browseNext(token);
+        }
     }
 
     /**
@@ -1034,6 +1102,15 @@ final class YouTubeMusic {
 
     /** Fetches structured album / playlist / artist details (header art, artist, tracklist, related shelves). */
     static void fetchDetail(String rawBrowseId, String fallbackTitle, String fallbackSubtitle, String fallbackImage, String fallbackType, Consumer<DetailData> cb) {
+        fetchDetail(rawBrowseId, fallbackTitle, fallbackSubtitle, fallbackImage, fallbackType, cb, null);
+    }
+
+    /**
+     * {@code more} (may be null) gets the songs after the first page as each further page arrives, so a long playlist
+     * shows after one request. Without it {@code cb} waits for the complete list.
+     */
+    static void fetchDetail(String rawBrowseId, String fallbackTitle, String fallbackSubtitle, String fallbackImage, String fallbackType,
+                            Consumer<DetailData> cb, Consumer<List<Widgets.Item>> more) {
         if (rawBrowseId == null || rawBrowseId.isEmpty()) {
             Spotify.MAIN.post(() -> cb.accept(null));
             return;
@@ -1061,6 +1138,12 @@ final class YouTubeMusic {
             Spotify.MAIN.post(() -> cb.accept(d));
             return;
         }
+        Object[] saved = DETAILS.get(browseId);
+        if (saved != null && SystemClock.elapsedRealtime() - (long) saved[1] < DETAIL_MS) {
+            DetailData copy = copyOf((DetailData) saved[0]);
+            Spotify.MAIN.post(() -> cb.accept(copy));
+            return;
+        }
         IO.execute(() -> {
             DetailData d = new DetailData();
             d.browseId = browseId;
@@ -1068,50 +1151,92 @@ final class YouTubeMusic {
             d.title = fallbackTitle != null ? fallbackTitle : "";
             d.subtitle = fallbackSubtitle != null ? fallbackSubtitle : "";
             d.image = fallbackImage != null ? fallbackImage : "";
+            String continuation = "";
             try {
-                JSONObject req = new JSONObject()
-                        .put("context", webRemixContext())
-                        .put("browseId", browseId);
+                JSONObject req = new JSONObject().put("context", webRemixContext()).put("browseId", browseId);
                 JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
                 if (res != null) {
                     parseDetailResponse(res, d);
-                    if (!"ytm_artist".equals(d.type)) {
-                        java.util.Set<String> seenCont = new java.util.HashSet<>();
-                        String cont = findContinuationToken(res);
-                        for (int page = 0; page < 25 && !cont.isEmpty() && d.tracks.size() < 2500 && seenCont.add(cont); page++) {
-                            int before = d.tracks.size();
-                            JSONObject creq = new JSONObject().put("context", webRemixContext());
-                            JSONObject cres = postJson(API_BASE + "browse?ctoken=" + Spotify.enc(cont)
-                                    + "&continuation=" + Spotify.enc(cont) + "&type=next&prettyPrint=false", creq, null, true);
-                            if (cres == null) break;
-                            parseDetailContinuationTracks(cres, d);
-                            if (d.tracks.size() == before) break;
-                            cont = findContinuationToken(cres);
-                        }
-                    }
+                    if (!"ytm_artist".equals(d.type)) continuation = findContinuationToken(res);
                 }
-                // If artist page came back without albums/singles shelves (e.g. topic channel), supplement via YTM search!
-                if ("ytm_artist".equals(d.type) && d.shelves.isEmpty() && d.title != null && !d.title.isEmpty()) {
-                    try {
-                        JSONObject sreq = new JSONObject().put("context", webRemixContext()).put("query", d.title);
-                        JSONObject sres = postJson(API_BASE + "search?prettyPrint=false", sreq, null, false);
-                        if (sres != null) {
-                            List<Widgets.Item> all = new ArrayList<>();
-                            extractAnyItemsRecursive(sres, all, 40);
-                            List<Widgets.Item> albs = new ArrayList<>();
-                            List<Widgets.Item> pls = new ArrayList<>();
-                            for (Widgets.Item it : all) {
-                                if ("ytm_album".equals(it.type) && !containsId(albs, it.id)) albs.add(it);
-                                else if ("ytm_playlist".equals(it.type) && !containsId(pls, it.id)) pls.add(it);
-                            }
-                            if (!albs.isEmpty()) d.shelves.put("앨범", albs);
-                            if (!pls.isEmpty()) d.shelves.put("재생목록", pls);
-                        }
-                    } catch (Exception ignored) {}
-                }
+                if (more == null) fetchRemainingSongs(d, continuation, null);
+                if ("ytm_artist".equals(d.type) && d.shelves.isEmpty() && d.title != null && !d.title.isEmpty()) addShelvesFromSearch(d);
             } catch (Exception ignored) {}
+            if (more == null) { Spotify.MAIN.post(() -> cb.accept(d)); return; }
+            // the page shows d from here on, so the further pages are gathered in a copy
+            DetailData rest = copyOf(d);
             Spotify.MAIN.post(() -> cb.accept(d));
+            if (fetchRemainingSongs(rest, continuation, more)) rememberDetail(rest);
         });
+    }
+
+    /** Albums, playlists and artists opened in the last minutes: going back to one shows it without a request. */
+    private static final Map<String, Object[]> DETAILS = Collections.synchronizedMap(new LinkedHashMap<String, Object[]>(32, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Object[]> e) { return size() > 24; }
+    });
+    private static final long DETAIL_MS = 10 * 60_000L;
+
+    static void forgetDetails() { DETAILS.clear(); }
+
+    private static void rememberDetail(DetailData d) {
+        if (d.tracks.isEmpty() && d.shelves.isEmpty()) return;
+        DETAILS.put(d.browseId, new Object[]{d, SystemClock.elapsedRealtime()});
+    }
+
+    private static DetailData copyOf(DetailData from) {
+        DetailData d = new DetailData();
+        d.browseId = from.browseId;
+        d.type = from.type;
+        d.title = from.title;
+        d.subtitle = from.subtitle;
+        d.image = from.image;
+        d.artistBrowseId = from.artistBrowseId;
+        d.channelId = from.channelId;
+        d.subscribed = from.subscribed;
+        d.meta = from.meta;
+        d.subscriberText = from.subscriberText;
+        d.tracks.addAll(from.tracks);
+        d.shelves.putAll(from.shelves);
+        return d;
+    }
+
+    /** Follows a long playlist's continuation links; every page is added to {@code d} and, if given, handed to {@code more}.
+     *  False when a page could not be loaded, so the list is cut short. */
+    private static boolean fetchRemainingSongs(DetailData d, String firstToken, Consumer<List<Widgets.Item>> more) {
+        java.util.Set<String> followed = new java.util.HashSet<>();
+        String token = firstToken;
+        try {
+            for (int page = 0; page < 25 && !token.isEmpty() && d.tracks.size() < 2500 && followed.add(token); page++) {
+                int before = d.tracks.size();
+                JSONObject res = browseNext(token);
+                if (res == null) return false;
+                parseDetailContinuationTracks(res, d);
+                if (d.tracks.size() == before) return true;
+                if (more != null) {
+                    List<Widgets.Item> batch = new ArrayList<>(d.tracks.subList(before, d.tracks.size()));
+                    Spotify.MAIN.post(() -> more.accept(batch));
+                }
+                token = findContinuationToken(res);
+            }
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    /** An artist page without albums / singles shelves (e.g. a topic channel) gets them from a search for the name. */
+    private static void addShelvesFromSearch(DetailData d) {
+        try {
+            JSONObject req = new JSONObject().put("context", webRemixContext()).put("query", d.title);
+            JSONObject res = postJson(API_BASE + "search?prettyPrint=false", req, null, false);
+            if (res == null) return;
+            List<Widgets.Item> found = new ArrayList<>(), albums = new ArrayList<>(), playlists = new ArrayList<>();
+            extractAnyItemsRecursive(res, found, 40);
+            for (Widgets.Item it : found) {
+                if ("ytm_album".equals(it.type) && !containsId(albums, it.id)) albums.add(it);
+                else if ("ytm_playlist".equals(it.type) && !containsId(playlists, it.id)) playlists.add(it);
+            }
+            if (!albums.isEmpty()) d.shelves.put("앨범", albums);
+            if (!playlists.isEmpty()) d.shelves.put("재생목록", playlists);
+        } catch (Exception ignored) {}
     }
 
     static void parseDetailResponse(JSONObject res, DetailData d) {
@@ -2629,6 +2754,7 @@ final class YouTubeMusic {
         if (isPlaying && posMs > 100L) {
             if (everStartedGen != gen) {
                 everStartedGen = gen;
+                prepareNext();
                 Player.endLoading();
                 if (app != null) LocalMusic.PlaybackService.claimControl(app);
                 applyChannelBalance();
@@ -2849,18 +2975,38 @@ final class YouTubeMusic {
         YtmDirect.stop();
         if (YtmDirect.enabled(app) || YtmDirect.isDownloaded(app, vid)) {
             Player.holdLoading();
-            final long seekMs = Math.max(0L, seekTo);
-            IO.execute(() -> {
-                YtmDirect.Stream s = YtmDirect.resolve(app, vid);
-                Spotify.MAIN.post(() -> {
-                    if (gen != playGen) return;
-                    if (s != null) startDirect(gen, s, seekMs);
-                    else startWeb(gen, vid);
-                });
-            });
+            startFastest(gen, vid, Math.max(0L, seekTo));
             return;
         }
         startWeb(gen, vid);
+    }
+
+    /** How long the look-up of a direct stream may keep the listener waiting before the web player starts instead. */
+    private static final long DIRECT_DEADLINE_MS = 1200L;
+
+    private static void startFastest(int gen, String vid, long seekMs) {
+        final boolean[] decided = {false};
+        YtmDirect.LOOKUP_IO.execute(() -> {
+            YtmDirect.Stream s = YtmDirect.resolve(app, vid);
+            Spotify.MAIN.post(() -> {
+                if (gen != playGen || decided[0]) return;
+                decided[0] = true;
+                if (s != null) startDirect(gen, s, seekMs);
+                else startWeb(gen, vid);
+            });
+        });
+        Spotify.MAIN.postDelayed(() -> {
+            if (gen != playGen || decided[0]) return;
+            decided[0] = true;
+            startWeb(gen, vid);
+        }, DIRECT_DEADLINE_MS);
+    }
+
+    /** Looks up the following song's stream while this one plays, so that it can start without a pause. */
+    private static void prepareNext() {
+        if (index + 1 >= queue.size() || !YtmDirect.enabled(app)) return;
+        String next = sanitizeVideoId(videoIdOf(queue.get(index + 1).uri));
+        if (!next.isEmpty()) YtmDirect.LOOKUP_IO.execute(() -> YtmDirect.resolve(app, next));
     }
 
     /** Whether the playing song comes from {@link YtmDirect} (true) or the hidden web player. */
@@ -2875,6 +3021,7 @@ final class YouTubeMusic {
             @Override public void onStarted() {
                 if (gen != playGen) return;
                 everStartedGen = gen;
+                prepareNext();
                 if (!wantPlaying) YtmDirect.pause();
                 Player.playing = wantPlaying;
                 Player.progress = seekMs;
@@ -2897,6 +3044,7 @@ final class YouTubeMusic {
                 // the stream stopped answering: carry on from here in the web player
                 long at = Math.max(0L, YtmDirect.active() ? YtmDirect.position() : Player.position());
                 YtmDirect.stop();
+                YtmDirect.forget(s.videoId);
                 pendingSeekSec = at / 1000.0;
                 startWeb(gen, s.videoId);
             }

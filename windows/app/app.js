@@ -483,6 +483,7 @@
     if (!stage) return;
     stage.scrollTop = 0;
     stage.innerHTML = '';
+    window.Detail.clearWash();
     var inner = document.createElement('div');
     if (transitionMode) inner.className = 'stage-fade-in';
     stage.appendChild(inner);

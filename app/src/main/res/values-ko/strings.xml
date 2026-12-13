@@ -776,4 +776,11 @@
     <string name="override_icon_tablet">태블릿</string>
     <string name="override_icon_pc">PC</string>
     <string name="override_icon_watch">워치</string>
+    <string name="sort_default">기본 순서</string>
+    <string name="n_hours_minutes">%1$d시간 %2$d분</string>
+    <string name="detail_search_hint">이 목록에서 찾기</string>
+    <string name="more">더 보기</string>
+    <string name="kind_album">앨범</string>
+    <string name="kind_playlist">재생목록</string>
+    <string name="detail_no_match">일치하는 곡이 없어요</string>
 </resources>

@@ -948,6 +948,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     void refreshCurrentPage() {
         Page cur = currentPage();
         if (cur == null) return;
+        YouTubeMusic.forgetDetails();
         if (cur.onPullRefresh != null) cur.onPullRefresh.run();
         else cur.rebuild();
         if (sidebar != null) { sidebar.buildLibrary(); sidebar.refreshPlaylists(); sidebar.refreshProfile(); }
@@ -976,8 +977,16 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     private void updateScrollChrome(Page p) {
         float t = p.titleProgress();
+        header.setStage(p.stage);
         header.setScroll(t, p.blurProgress());
         if (p.bigTitle != null) p.bigTitle.setAlpha(1f - t);
+    }
+
+    /** The page in front took its cover's colour: the header's wash follows. */
+    void onPageStage(Page p) {
+        if (p != currentPage()) return;
+        header.setStage(p.stage);
+        if (backdrop != null) backdrop.invalidate();
     }
 
     private float collapseAcc;
@@ -1278,10 +1287,16 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 }));
             }
             GlassMenu.show(this, anchor, e);
+        } else if (icon == Icons.SORT || icon == Icons.SEARCH) {
+            DetailPanel detail = currentPage().detail;
+            if (detail == null) return;
+            if (icon == Icons.SORT) detail.sortMenu(anchor);
+            else detail.toggleSearch();
         } else if (icon == Icons.MORE) {
             Page p = currentPage();
             if (p instanceof Pages.DetailPage) ((Pages.DetailPage) p).openMenu(anchor);
             else if (p instanceof Pages.YtmDetailPage) ((Pages.YtmDetailPage) p).openMenu(anchor);
+            else if (p instanceof Pages.LocalListPage) ((Pages.LocalListPage) p).openMenu(anchor);
             else if (p instanceof Pages.UnifiedPlaylistDetailPage) ((Pages.UnifiedPlaylistDetailPage) p).openMenu(anchor);
         }
     }
@@ -2378,6 +2393,10 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     /** Lets the user add any Spotify, YouTube Music, or Local track to a cross-platform Unified Playlist. */
     void addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry entry) {
         if (entry == null || entry.uri == null || entry.uri.isEmpty()) { Player.toast(R.string.action_failed); return; }
+        addToUnifiedPlaylistDialog(Collections.singletonList(entry));
+    }
+
+    void addToUnifiedPlaylistDialog(List<UnifiedPlaylist.Entry> entries) {
         List<UnifiedPlaylist.Playlist> pls = UnifiedPlaylist.list(this);
         List<String> names = new ArrayList<>();
         names.add("+ " + getString(R.string.upl_create));
@@ -2389,14 +2408,14 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 .setItems(names.toArray(new String[0]), (d, which) -> {
                     if (which == 0) {
                         createUnifiedPlaylistDialog(created -> {
-                            if (created != null && UnifiedPlaylist.addEntry(this, created.id, entry)) {
+                            if (created != null && UnifiedPlaylist.addEntries(this, created.id, entries)) {
                                 Player.toast(R.string.upl_added);
                             }
                         });
                         return;
                     }
                     UnifiedPlaylist.Playlist target = pls.get(which - 1);
-                    if (UnifiedPlaylist.addEntry(this, target.id, entry)) {
+                    if (UnifiedPlaylist.addEntries(this, target.id, entries)) {
                         Player.toast(R.string.upl_added);
                     }
                 })

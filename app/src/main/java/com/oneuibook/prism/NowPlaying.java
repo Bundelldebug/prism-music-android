@@ -383,6 +383,7 @@ final class NowPlaying extends FrameLayout {
         miniR.set((W - w) / 2f, H + Ui.dpf(24), (W + w) / 2f, H + Ui.dpf(24) + h);
         float s = Ui.dpf(44);
         miniArt.set(miniR.left + Ui.dpf(14), miniR.centerY() - s / 2f, miniR.left + Ui.dpf(14) + s, miniR.centerY() + s / 2f);
+        barCarried = false;   // comes from below the screen, not out of the bar
         hideMini();
         Player.setFast(true);
         View host = (View) getParent();
@@ -435,8 +436,7 @@ final class NowPlaying extends FrameLayout {
             onTrack();
             onPlayer();
         }
-        miniR.set(dock.miniRect());
-        miniArt.set(dock.miniArtRect());
+        takeBar();
         hideMini();
         Player.setFast(true);
         // tablet / unfolded: the right pane is part of the layout and opens on the queue
@@ -501,9 +501,18 @@ final class NowPlaying extends FrameLayout {
         GlassMenu.show(main, anchor, e);
     }
 
-    /** The cover flies out of the music bar; in A style the rest of the bar stays where it is, under the sheet. */
+    /** The card started as (or is about to become) the music bar, so the bar's title and buttons travel with it. */
+    private boolean barCarried;
+
+    private void takeBar() {
+        miniR.set(dock.miniRect());
+        miniArt.set(dock.miniArtRect());
+        barCarried = true;
+    }
+
+    /** The whole music bar turns into the player; in A style its place can still be touched while the player closes. */
     private void hideMini() {
-        if (fluid()) dock.setMiniArtHidden(true);
+        if (fluid()) dock.setMiniCarried(true);
         else dock.setMiniHidden(true);
     }
 
@@ -532,8 +541,7 @@ final class NowPlaying extends FrameLayout {
     void close() {
         if (getVisibility() != VISIBLE || closing()) return;
         if (dragAnim != null) { dragAnim.cancel(); dragAnim = null; }
-        miniR.set(dock.miniRect());
-        miniArt.set(dock.miniArtRect());
+        takeBar();
         Player.setFast(false);
         animateOpen(0f, 460, new PathInterpolator(0.3f, 0f, 0.1f, 1f));
     }
@@ -566,7 +574,7 @@ final class NowPlaying extends FrameLayout {
         setVisibility(GONE);
         endSkip(false);
         dock.setMiniHidden(false);
-        dock.setMiniArtHidden(false);
+        dock.setMiniCarried(false);
         dock.invalidateGlassCaches();
         if (main.backdrop != null) main.backdrop.invalidate();
         dock.invalidate();
@@ -941,10 +949,11 @@ final class NowPlaying extends FrameLayout {
             float W = getWidth();
             float s = W > 0 ? rect.width() / W : 1f;
             if (fluid()) {
-                // the sheet carries its controls up with it, unscaled, and they fade in with its background
+                // the card carries its controls up with it, unscaled, and they fade in once the bar's own are gone
                 float fa = sheetAlpha(openP);
                 if (fa <= 0.004f) return;
                 int fs = fa >= 0.999f ? c.save() : c.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (255 * fa));
+                if (openP < 0.999f) c.clipPath(clip);
                 c.translate(0, rect.top);
                 super.dispatchDraw(c);
                 c.restoreToCount(fs);
@@ -1149,8 +1158,8 @@ final class NowPlaying extends FrameLayout {
         canvas.drawRenderNode(node);
     }
 
-    /** A style: how solid the sheet (background and controls) is; the cover is already on its way before it shows. */
-    private static float sheetAlpha(float p) { return Ui.clamp((p - 0.15f) / 0.85f, 0f, 1f); }
+    /** A style: how solid the controls are; the bar's own title and buttons have left before they show. */
+    private static float sheetAlpha(float p) { return Ui.clamp((p - 0.22f) / 0.6f, 0f, 1f); }
 
     @Override protected void dispatchDraw(Canvas c) {
         int W = getWidth(), H = getHeight();
@@ -1166,11 +1175,6 @@ final class NowPlaying extends FrameLayout {
         float endRadius = Ui.clamp(dragY / Ui.dpf(40), 0f, 1f) * Ui.dpf(38);
         float radius = Ui.lerp(miniR.height() / 2f, Math.max(endRadius, Ui.dpf(38) * (1f - p) * 1.4f), Ui.clamp(p * 1.2f, 0f, 1f));
         if (p >= 0.999f) radius = endRadius;
-        if (fl) {
-            float off = (1f - p) * H;
-            rect.set(0, off, W, off + H);
-            radius = 0f;
-        }
 
         // artwork target in full-screen coordinates, then mapped into the (possibly dragged) container
         float sc = W > 0 ? rect.width() / W : 1f;
@@ -1182,11 +1186,8 @@ final class NowPlaying extends FrameLayout {
         RectF mapped = new RectF(rect.left + tmp.left * sc, rect.top + tmp.top * sc, rect.left + tmp.right * sc, rect.top + tmp.bottom * sc);
         float ap = Ui.clamp(p * 1.08f, 0f, 1f);
         if (fl) {
-            // the cover rides only as much of the sheet's travel as it needs to leave from the bar's own height, so it
-            // glides in one line from the bar to its place instead of dipping below first
-            float ride = Ui.clamp((miniArt.top - tmp.top) / H, 0f, 1f);
+            // one straight line from the bar to its place, always inside the card that grows around it
             mapped.set(tmp);
-            mapped.offset(0f, rect.top * ride);
             ap = p;
         }
         art.set(Ui.lerp(miniArt.left, mapped.left, ap), Ui.lerp(miniArt.top, mapped.top, ap),
@@ -1198,9 +1199,9 @@ final class NowPlaying extends FrameLayout {
         clip.reset();
         clip.addRoundRect(rect, radius, radius, Path.Direction.CW);
         int save = c.save();
-        if (!fl) c.clipPath(clip);
-        float bgMix = fl ? sheetAlpha(p) : Ui.clamp((p - 0.12f) / 0.5f, 0f, 1f);
-        if (bgMix < 1f && !fl) {
+        c.clipPath(clip);
+        float bgMix = fl ? Ui.clamp((p - 0.06f) / 0.42f, 0f, 1f) : Ui.clamp((p - 0.12f) / 0.5f, 0f, 1f);
+        if (bgMix < 1f) {
             glass.shapes(rect, radius, null, 0, null, 0);
             // starts as exactly the music bar's glass and thickens as it grows, instead of switching material
             float gk = Ui.clamp(p / 0.4f, 0f, 1f);
@@ -1220,10 +1221,9 @@ final class NowPlaying extends FrameLayout {
                 int bsave = brc.save();
                 brc.clipPath(clip);
                 if (bgMix > 0f) drawBackground(brc, bgMix);
-                if (fl) brc.restoreToCount(bsave);   // the cover flies over the sheet's edge
                 if (aodHideControls < 0.99f && !ovDragActive) drawArt(brc, artRadius);
                 if (ovWaveP > 0.01f && ovWaveP < 0.99f) drawOverrideBorderWave(brc, artRadius);
-                if (!fl) brc.restoreToCount(bsave);
+                brc.restoreToCount(bsave);
             } finally {
                 bgNode.endRecording();
             }
@@ -1236,6 +1236,7 @@ final class NowPlaying extends FrameLayout {
             if (aodHideControls < 0.99f && !ovDragActive) drawArt(c, artRadius);
             if (ovWaveP > 0.01f && ovWaveP < 0.99f) drawOverrideBorderWave(c, artRadius);
         }
+        if (fl && barCarried) dock.drawCarriedRow(c, rect.top - miniR.top, 1f - Ui.clamp(p / 0.1f, 0f, 1f));
         c.restoreToCount(save);
         super.dispatchDraw(c);
         if (ovDockP > 0.01f || ovDragActive || ovSucking || ovEatActive) drawOverrideDragDock(c);

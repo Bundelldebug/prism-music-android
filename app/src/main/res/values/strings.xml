@@ -776,4 +776,11 @@
     <string name="override_icon_tablet">Tablet</string>
     <string name="override_icon_pc">PC</string>
     <string name="override_icon_watch">Watch</string>
+    <string name="sort_default">Default order</string>
+    <string name="n_hours_minutes">%1$d hr %2$d min</string>
+    <string name="detail_search_hint">Find in this list</string>
+    <string name="more">More</string>
+    <string name="kind_album">Album</string>
+    <string name="kind_playlist">Playlist</string>
+    <string name="detail_no_match">No matching songs</string>
 </resources>

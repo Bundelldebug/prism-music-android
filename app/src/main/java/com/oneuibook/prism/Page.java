@@ -18,6 +18,12 @@ abstract class Page extends FrameLayout {
     boolean back;
     boolean grouped;
     boolean dirty;
+    /** Background of this page when it has its own colour (an album's), else 0 = the app's. */
+    int stage;
+    /** Album / playlist screens: the shared header and song list. */
+    DetailPanel detail;
+    /** The long song list on this page, told about scrolling. */
+    RowWindow window;
     private boolean started;
     Runnable onPullRefresh;
     private PullSpinner pullSpinner;
@@ -72,6 +78,7 @@ abstract class Page extends FrameLayout {
             super.onScrollChanged(l, t, ol, ot);
             if (Ui.eStyle) Page.this.invalidate();
             main.onPageScroll(Page.this, t, t - ot);
+            if (window != null) window.sync();
             Page.this.onScrolled(t);
             // a fling that runs into an end keeps its speed in the band (spring with that start velocity)
             long now = System.nanoTime();
@@ -318,6 +325,12 @@ abstract class Page extends FrameLayout {
         setBackgroundColor(g ? Ui.groupedBg() : Ui.bg());
     }
 
+    void setStage(int color) {
+        stage = color;
+        setBackgroundColor(color);
+        main.onPageStage(this);
+    }
+
     boolean isStarted() { return started; }
 
     /** Called when the page becomes visible; builds content once or lazily rebuilds if marked dirty. */
@@ -348,6 +361,7 @@ abstract class Page extends FrameLayout {
         dirty = false;
         started = false;
         slotHost = null;
+        window = null;
         content.removeAllViews();
         if (bigTitle != null) addBigTitle();
         show();
@@ -360,6 +374,7 @@ abstract class Page extends FrameLayout {
     /** 0 → large title fully visible, 1 → small header title shown. */
     float titleProgress() {
         int y = scroll.getScrollY();
+        if (detail != null) return detail.titleProgress(y);
         if (Ui.gStyle && back && !(this instanceof Pages.LocalListPage)) return 1f;
         if (compactRoot()) return 1f;
         if (bigTitle == null) return Ui.clamp((y - Ui.dp(140)) / (float) Ui.dp(24), 0f, 1f);

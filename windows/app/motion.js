@@ -183,10 +183,10 @@
   }
 
   // ---------------------------------------------------------------- the player sheet
-  // p: 0 = only the mini bar, 1 = open. The sheet rises square-cornered from the bottom edge, and the cover
-  // travels on its own above it, from the mini bar to its place in the player.
+  // p: 0 = only the mini bar, 1 = open. The whole bar turns into the player: its pill grows to the window's size with
+  // its title and buttons fading, the player shows inside that growing shape, and the cover travels above both.
   var sheet = (function () {
-    var p = 0, moving = false, flight = null, scrim = null, offset = 0, round = 20;
+    var p = 0, moving = false, flight = null, scrim = null, pill = null, offset = 0, round = 20;
     var spring = new Spring(195, 1, place, rest);
     spring.eps = 0.0004;
 
@@ -216,9 +216,34 @@
         flight.setAttribute('aria-hidden', 'true');
         document.body.appendChild(flight);
         dress();
+        pill = carry($('mini-player'));
+        el.parentNode.insertBefore(pill, el);
         document.body.classList.add('np-flying');
       }
       place(from);
+    }
+
+    /** A copy of the bar (glass, title, buttons) that can grow while the real one keeps its place in the layout. */
+    function carry(bar) {
+      var box = document.createElement('div'), row = bar.cloneNode(true);
+      box.className = 'np-pill';
+      box.setAttribute('aria-hidden', 'true');
+      row.removeAttribute('id');
+      row.classList.remove('pg-surface');
+      Array.prototype.forEach.call(row.querySelectorAll('[id]'), function (n) { n.removeAttribute('id'); });
+      row.style.width = bar.offsetWidth + 'px';
+      box.appendChild(row);
+      return box;
+    }
+
+    /** The shape the player has right now, between the bar (p = 0) and the window (p = 1). */
+    function shape(bar, H) {
+      var W = window.innerWidth;
+      return {
+        left: lerp(bar.left, 0, p), top: lerp(bar.top, 0, p),
+        right: lerp(bar.right, W, p), bottom: lerp(bar.bottom, H, p),
+        corner: lerp(bar.height / 2, 0, clamp((p - 0.1) / 0.9, 0, 1))
+      };
     }
 
     function dress() {
@@ -240,27 +265,39 @@
     function place(v) {
       p = clamp(v, 0, 1);
       var H = window.innerHeight, el = np(), art = $('np-art-wrap');
-      var target = null, mini = null;
+      var target = null, mini = null, bar = null;
       if (flight) {                         // measured before anything is written
         target = art.getBoundingClientRect();
         mini = miniWrap().getBoundingClientRect();
+        bar = $('mini-player').getBoundingClientRect();
       }
       var was = offset;
-      offset = (1 - p) * H;
+      var box = bar && bar.width ? shape(bar, H) : null;
+      offset = box ? box.top : (1 - p) * H;
       el.style.transform = 'translate3d(0,' + offset.toFixed(2) + 'px,0)';
-      el.style.opacity = clamp((p - 0.15) / 0.85, 0, 1).toFixed(4);
+      el.style.opacity = clamp((p - 0.06) / 0.42, 0, 1).toFixed(4);
+      if (box) {
+        var corner = box.corner.toFixed(2) + 'px';
+        el.style.clipPath = 'inset(0 ' + (window.innerWidth - box.right).toFixed(2) + 'px ' + (H - box.bottom + offset).toFixed(2) + 'px '
+          + box.left.toFixed(2) + 'px round ' + corner + ')';
+        pill.style.transform = 'translate3d(' + box.left.toFixed(2) + 'px,' + box.top.toFixed(2) + 'px,0)';
+        pill.style.width = (box.right - box.left).toFixed(2) + 'px';
+        pill.style.height = (box.bottom - box.top).toFixed(2) + 'px';
+        pill.style.borderRadius = corner;
+        pill.firstChild.style.transform = 'translate3d(' + (bar.left - box.left).toFixed(2) + 'px,0,0)';
+        pill.firstChild.style.opacity = (1 - clamp(p / 0.2, 0, 1)).toFixed(3);
+      }
       scrim.style.opacity = (0.32 * p).toFixed(4);
       document.body.classList.toggle('np-is-open', p > 0.5);
       if (!flight || !target.width) return;
       var ty = target.top - was;
-      var ride = clamp((mini.top - ty) / H, 0, 1);
       var x = lerp(mini.left, target.left, p);
-      var y = lerp(mini.top, ty + offset * ride, p);
+      var y = lerp(mini.top, ty, p);
       var s = lerp(mini.width, target.width, p) / target.width;
-      var corner = lerp(8, round * target.width / Math.max(1, art.offsetWidth), p);
+      var coverCorner = lerp(8, round * target.width / Math.max(1, art.offsetWidth), p);
       flight.style.width = target.width + 'px';
       flight.style.height = target.height + 'px';
-      flight.style.borderRadius = (corner / s).toFixed(2) + 'px';
+      flight.style.borderRadius = (coverCorner / s).toFixed(2) + 'px';
       flight.style.transform = 'translate3d(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px,0) scale(' + s.toFixed(5) + ')';
       flight.style.setProperty('--shade', p.toFixed(3));
     }
@@ -271,11 +308,13 @@
       var el = np();
       document.body.classList.remove('np-flying');
       if (flight) { flight.remove(); flight = null; }
+      if (pill) { pill.remove(); pill = null; }
       scrim.style.display = 'none';
       el.classList.toggle('is-open', v >= 1);
       el.setAttribute('aria-hidden', v >= 1 ? 'false' : 'true');
       el.style.transform = '';
       el.style.opacity = '';
+      el.style.clipPath = '';
       void el.offsetWidth;                  // settle before the other styles' transition applies again
       el.classList.remove('is-fluid');
     }

@@ -433,7 +433,7 @@ final class Widgets {
         }
     }
 
-    private static void bindPlayingIndicator(final View row, final Item it, final TextView titleTv,
+    static void bindPlayingIndicator(final View row, final Item it, final TextView titleTv,
                                              final TextView indexTv, final View waveContainer, final RowWaveView wave) {
         final Runnable sync = () -> {
             boolean active = isCurrentTrack(it);

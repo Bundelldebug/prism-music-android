@@ -65,7 +65,28 @@
       window.Bridge.toast('이미 플레이리스트에 있는 곡이에요');
       return false;
     }
-    pl.tracks.push({
+    pl.tracks.push(toEntry(track));
+    save();
+    window.Bridge.toast('"' + pl.name + '"에 추가했어요');
+    return true;
+  }
+
+  /** Adds several songs with one write; songs already in the list are skipped. Returns how many were added. */
+  function addTracks(id, tracks) {
+    var pl = get(id);
+    if (!pl) return 0;
+    var have = new Set(pl.tracks.map(function (t) { return t.id; }));
+    var fresh = tracks.filter(function (t) { return t && t.id && !have.has(t.id) && have.add(t.id); });
+    if (fresh.length) {
+      pl.tracks.push.apply(pl.tracks, fresh.map(toEntry));
+      save();
+    }
+    window.Bridge.toast(fresh.length ? '"' + pl.name + '"에 ' + fresh.length + '곡을 추가했어요' : '이미 플레이리스트에 있는 곡이에요');
+    return fresh.length;
+  }
+
+  function toEntry(track) {
+    return {
       id: track.id,
       rawId: track.rawId || '',
       uri: track.uri || '',
@@ -82,10 +103,7 @@
       sampleRate: track.sampleRate || 44100,
       bitrate: track.bitrate || 0,
       lossless: !!track.lossless
-    });
-    save();
-    window.Bridge.toast('"' + pl.name + '"에 추가했어요');
-    return true;
+    };
   }
 
   function removeTrack(id, index) {
@@ -105,8 +123,10 @@
     return true;
   }
 
+  /** track: one song or a list of songs. */
   function openAddSheet(track) {
     if (!track) return;
+    var add = function (plId) { return Array.isArray(track) ? addTracks(plId, track) : addTrack(plId, track); };
     window.Glass.sheet('공용 플레이리스트에 추가', function (body, close) {
       var createRow = document.createElement('div');
       createRow.style.display = 'flex';
@@ -122,7 +142,7 @@
         var nm = inp.value.trim();
         if (!nm) return;
         var pl = create(nm, '');
-        addTrack(pl.id, track);
+        add(pl.id);
         close();
       };
       createRow.appendChild(inp);
@@ -144,7 +164,7 @@
           row.innerHTML = '<div class="t-art">' + (pl.tracks[0] && pl.tracks[0].art ? '<img src="' + window.Bridge.escapeHtml(pl.tracks[0].art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('unified') + '</div>') + '</div>'
             + '<div class="t-meta"><div class="t-title">' + window.Bridge.escapeHtml(pl.name) + '</div>'
             + '<div class="t-sub">' + pl.tracks.length + '곡</div></div>';
-          row.onclick = function () { addTrack(pl.id, track); close(); };
+          row.onclick = function () { add(pl.id); close(); };
           listWrap.appendChild(row);
         });
       }

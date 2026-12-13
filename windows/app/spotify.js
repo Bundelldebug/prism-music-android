@@ -44,8 +44,17 @@
   var inFlightGets = new Map();
   var followCache = new Map();
   var followEndpointMode = 0; // 0 = unknown, 1 = /me/library, 2 = /me/following
-  var browseQueue = Promise.resolve();
-  var lastBrowseTs = 0;
+  var nextBrowseTs = 0;
+  var BROWSE_GAP = 220, BROWSE_BURST = 4;
+
+  /** Start time of the next request: a few at once when it was quiet, then one per BROWSE_GAP. */
+  function browseTurn() {
+    var now = Date.now();
+    nextBrowseTs = Math.max(now, nextBrowseTs);
+    var wait = Math.max(0, nextBrowseTs - now - (BROWSE_BURST - 1) * BROWSE_GAP);
+    nextBrowseTs += BROWSE_GAP;
+    return wait > 0 ? new Promise(function (r) { setTimeout(r, wait); }) : Promise.resolve();
+  }
   var lastPlayTs = 0;
   var refreshInFlight = null;
   var initPromise = null;
@@ -411,12 +420,7 @@
         lastPlayTs = Date.now() + wPlay;
         pacingPromise = wPlay > 0 ? new Promise(function (r) { setTimeout(r, wPlay); }) : Promise.resolve();
       } else {
-        pacingPromise = browseQueue = browseQueue.catch(function () {}).then(function () {
-          var gap = Math.max(0, 220 - (Date.now() - lastBrowseTs));
-          return gap > 0 ? new Promise(function (r) { setTimeout(r, gap); }) : Promise.resolve();
-        }).then(function () {
-          lastBrowseTs = Date.now();
-        });
+        pacingPromise = browseTurn();
       }
 
       return pacingPromise.then(ensureToken).then(function (tok) {
@@ -651,7 +655,8 @@
     });
   }
 
-  function fetchAllPages(firstPage, mapFn, maxItems, maxPages) {
+  /** onPage (optional) gets the growing list each time another page is needed. */
+  function fetchAllPages(firstPage, mapFn, maxItems, maxPages, onPage) {
     var out = [];
     var seenNext = new Set();
     function collect(pg) {
@@ -675,6 +680,7 @@
       var n = nextUrlOf(pg);
       if (!n || pageIdx >= maxPages || out.length >= maxItems || seenNext.has(n)) return Promise.resolve(out);
       seenNext.add(n);
+      if (onPage) onPage(out);
       return api('GET', n).then(function (pg2) {
         var before = out.length;
         collect(pg2);
@@ -725,7 +731,7 @@
     return String(id || '').replace(/^sp_(pl|album|artist):/, '').trim();
   }
 
-  function getAlbum(albumId) {
+  function getAlbum(albumId, onPage) {
     var raw = stripSpPrefix(albumId);
     if (!raw) return Promise.resolve(null);
     return api('GET', '/albums/' + encodeURIComponent(raw)).then(function (a) {
@@ -737,7 +743,8 @@
         t.album = { id: a.id, name: a.name, images: a.images };
         return normTrack(t, art);
       };
-      return fetchAllPages(a && a.tracks, mapAlbumTrack, 500, 12).then(function (trs) {
+      var onMore = onPage && function (trs) { al.tracks = trs; onPage(al); };
+      return fetchAllPages(a && a.tracks, mapAlbumTrack, 500, 12, onMore).then(function (trs) {
         al.tracks = trs;
         return al;
       });
@@ -752,7 +759,7 @@
   }
 
   // Spotify 2026 Dev Mode uses p.items.items (and /playlists/{id}/items) instead of p.tracks.items!
-  function getPlaylist(plId) {
+  function getPlaylist(plId, onPage) {
     var raw = stripSpPrefix(plId);
     if (!raw) return Promise.resolve(null);
     var mapPlTrack = function (it) { return it ? normTrack(it.item || it.track || it) : null; };
@@ -761,8 +768,9 @@
       if (!pl) return null;
       var pageObj = (p && p.items && Array.isArray(p.items.items)) ? p.items
         : ((p && p.tracks && Array.isArray(p.tracks.items)) ? p.tracks : null);
+      var onMore = onPage && function (trs) { pl.tracks = trs; onPage(pl); };
       if (pageObj && pageObj.items.length) {
-        return fetchAllPages(pageObj, mapPlTrack, 2000, 40).then(function (trs) {
+        return fetchAllPages(pageObj, mapPlTrack, 2000, 40, onMore).then(function (trs) {
           pl.tracks = trs;
           if (!pl.count || trs.length > pl.count) pl.count = trs.length;
           return pl;
@@ -771,7 +779,7 @@
       return api('GET', '/playlists/' + encodeURIComponent(raw) + '/items?limit=50')
         .catch(function () { return api('GET', '/playlists/' + encodeURIComponent(raw) + '/tracks?limit=50').catch(function () { return null; }); })
         .then(function (sub) {
-          return fetchAllPages(sub, mapPlTrack, 2000, 40).then(function (trs) {
+          return fetchAllPages(sub, mapPlTrack, 2000, 40, onMore).then(function (trs) {
             pl.tracks = trs;
             if (!pl.count || trs.length > pl.count) pl.count = trs.length;
             return pl;

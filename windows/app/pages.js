@@ -229,8 +229,8 @@
     var badge = opts.showSource ? window.Unified.badgeHtml(track.source) : '';
     var eqHtml = '<span class="t-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>';
     row.innerHTML = (opts.numbered ? '<div class="t-idx"><span class="t-idx-num">' + (idx + 1) + '</span>' + eqHtml + '</div>' : '')
-      + '<div class="t-art' + window.Motion.wideCls(track.art) + '">' + (track.art ? '<img loading="lazy" decoding="async" src="' + esc(track.art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('music') + '</div>')
-      + (opts.numbered ? '' : '<span class="t-art-eq" aria-hidden="true">' + eqHtml + '</span>') + '</div>'
+      + (opts.noArt ? '' : '<div class="t-art' + window.Motion.wideCls(track.art) + '">' + (track.art ? '<img loading="lazy" decoding="async" src="' + esc(track.art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('music') + '</div>')
+      + (opts.numbered ? '' : '<span class="t-art-eq" aria-hidden="true">' + eqHtml + '</span>') + '</div>')
       + '<div class="t-meta"><div class="t-title">' + esc(track.title) + '</div>'
       + '<div class="t-sub">' + esc(track.artist) + '</div></div>'
       + '<div class="t-right">' + badge
@@ -1384,47 +1384,34 @@
   function renderUnifiedDetail(container, params) {
     var pl = window.Unified.get(params.id);
     if (!pl) { window.App.popView(); return; }
-    container.innerHTML = '';
-    var wrap = document.createElement('div'); wrap.className = 'page-enter';
-    var art = pl.tracks[0] && pl.tracks[0].art;
-    var c = { spotify: 0, ytm: 0, tidal: 0, local: 0 };
-    pl.tracks.forEach(function (t) { c[t.source || 'local'] = (c[t.source || 'local'] || 0) + 1; });
-    var parts = [];
-    if (c.spotify) parts.push('Spotify ' + c.spotify);
-    if (c.ytm) parts.push('YouTube Music ' + c.ytm);
-    if (c.tidal) parts.push('TIDAL ' + c.tidal);
-    if (c.local) parts.push('기기 ' + c.local);
-
-    wrap.innerHTML = '<div class="detail-center-hero">'
-      + '<div class="detail-center-art">' + (art ? '<img src="' + esc(art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('unified') + '</div>') + '</div>'
-      + '<h1 class="detail-center-title">' + esc(pl.name) + '</h1>'
-      + '<div class="detail-center-sub">' + esc(parts.join(' · ') || '공용 플레이리스트') + '</div>'
-      + '<div class="detail-pill-pair">'
-      + '<button id="u-play" class="detail-big-pill is-primary">' + window.Icons.svg('play') + '재생</button>'
-      + '<button id="u-shuf" class="detail-big-pill is-soft">' + window.Icons.svg('shuffle') + '셔플</button>'
-      + '</div></div>';
-
-    pl.tracks.forEach(function (t, i) {
-      wrap.appendChild(makeTrackRow(t, i, pl.tracks, pl.name, {
-        showSource: true, hideDur: true,
-        onMore: function (anchor, trk, idx) {
-          window.Glass.menu(anchor, [
-            { icon: 'play', label: '바로 재생', onClick: function () { window.Player.playQueue(pl.tracks, idx, pl.name); } },
-            { icon: 'edit', label: '플레이리스트 편집', onClick: function () { openRenameUnified(pl, container, params); } },
-            { icon: 'trash', label: '플레이리스트에서 삭제', danger: true, onClick: function () { window.Unified.removeTrack(pl.id, idx); renderUnifiedDetail(container, params); } },
-            '-',
-            { icon: 'trash', label: '공용 플레이리스트 삭제', danger: true, onClick: function () { window.Unified.remove(pl.id); window.App.popView(); } }
-          ]);
-        }
-      }));
+    var rename = function () { openRenameUnified(pl, container, params); };
+    var page = window.Detail.open(container, {
+      kind: serviceCounts(pl.tracks) || '공용 플레이리스트', title: pl.name, sub: pl.desc, phIcon: 'unified',
+      art: pl.tracks[0] && pl.tracks[0].art, showSource: true, ctxLabel: pl.name,
+      addIcon: 'edit', addTitle: '플레이리스트 편집', onAdd: rename,
+      moreMenu: function () {
+        return [
+          { icon: 'edit', label: '플레이리스트 편집', onClick: rename },
+          { icon: 'trash', label: '공용 플레이리스트 삭제', danger: true, onClick: function () { window.Unified.remove(pl.id); window.App.popView(); } }
+        ];
+      },
+      onMore: function (anchor, trk, idx) {
+        window.Glass.menu(anchor, [
+          { icon: 'play', label: '바로 재생', onClick: function () { window.Player.playQueue(pl.tracks, idx, pl.name); } },
+          { icon: 'trash', label: '플레이리스트에서 삭제', danger: true, onClick: function () { window.Unified.removeTrack(pl.id, idx); renderUnifiedDetail(container, params); } }
+        ]);
+      }
     });
-    var foot = document.createElement('div');
-    foot.style.padding = '12px 10px'; foot.style.color = 'var(--fg-2)'; foot.style.fontSize = '13px';
-    foot.textContent = pl.tracks.length + '곡';
-    wrap.appendChild(foot);
-    container.appendChild(wrap);
-    wrap.querySelector('#u-play').onclick = function () { if (pl.tracks.length) window.Player.playQueue(pl.tracks, 0, pl.name); };
-    wrap.querySelector('#u-shuf').onclick = function () { if (pl.tracks.length) { window.Bridge.prefs.shuffle = true; window.Player.playQueue(pl.tracks, Math.floor(Math.random() * pl.tracks.length), pl.name); } };
+    page.setTracks(pl.tracks, true);
+  }
+
+  /** How many songs come from each service, e.g. "Spotify 3 · YouTube Music 4". */
+  function serviceCounts(tracks) {
+    var names = { spotify: 'Spotify', ytm: 'YouTube Music', tidal: 'TIDAL', local: '기기' };
+    return Object.keys(names).map(function (src) {
+      var n = tracks.filter(function (t) { return (t.source || 'local') === src; }).length;
+      return n ? names[src] + ' ' + n : '';
+    }).filter(Boolean).join(' · ');
   }
 
   function stripEntityPrefix(id) {
@@ -1449,78 +1436,69 @@
   }
 
   function renderAlbumDetail(container, params) {
-    container.innerHTML = '<div style="padding:24px;color:var(--fg-2)">불러오는 중…</div>';
     var rid = stripEntityPrefix(params.rawId || params.browseId || params.id);
-    var ctxNav = { view: 'album', params: Object.assign({}, params, { rawId: rid }) };
-    var p = params.source === 'local' ? Promise.resolve(params.item || params.albumObj)
-      : (params.source === 'spotify' ? window.Spotify.getAlbum(rid)
-      : (params.source === 'tidal' ? window.Tidal.getAlbum(rid) : window.YouTubeMusic.getAlbumOrPlaylist(rid)));
-    p.then(function (al) {
-      if (!document.body.contains(container)) return;
-      if (!al) { paintLoadError(container, '앨범을 찾을 수 없어요', '', function () { renderAlbumDetail(container, params); }); return; }
-      if (window.App && window.App.setPageHeader) window.App.setPageHeader(al.title || al.name || '앨범', '');
-      container.innerHTML = '';
-      var wrap = document.createElement('div'); wrap.className = 'page-enter';
-      wrap.innerHTML = '<div class="detail-center-hero">'
-        + '<div class="detail-center-art">' + (al.art ? '<img src="' + esc(al.art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('album') + '</div>') + '</div>'
-        + '<h1 class="detail-center-title">' + esc(al.title || al.name) + '</h1>'
-        + '<div class="detail-center-sub">' + esc(al.artist) + (al.year ? ' · ' + al.year : '') + '</div>'
-        + '<div class="detail-pill-pair">'
-        + '<button id="dt-play" class="detail-big-pill is-primary">' + window.Icons.svg('play') + '재생</button>'
-        + '<button id="dt-shuf" class="detail-big-pill is-soft">' + window.Icons.svg('shuffle') + '셔플</button>'
-        + '</div></div>';
-      var tracks = al.tracks || [];
-      tracks.forEach(function (t, i) { wrap.appendChild(makeTrackRow(t, i, tracks, al.title || al.name, { numbered: true, ctxNav: ctxNav })); });
-      container.appendChild(wrap);
-      wrap.querySelector('#dt-play').onclick = function () { if (tracks.length) window.Player.playQueue(tracks, 0, al.title || al.name, ctxNav); };
-      wrap.querySelector('#dt-shuf').onclick = function () { if (tracks.length) { window.Bridge.prefs.shuffle = true; window.Player.playQueue(tracks, Math.floor(Math.random() * tracks.length), al.title || al.name, ctxNav); } };
-    }).catch(function (err) {
-      paintLoadError(container, '앨범을 불러오지 못했어요', (err && err.message) || '', function () { renderAlbumDetail(container, params); });
+    renderCollection(container, params, rid, {
+      view: 'album', kind: '앨범', phIcon: 'album', numbered: true,
+      retry: function () { renderAlbumDetail(container, params); },
+      load: function (onPage) {
+        if (params.source === 'local') return Promise.resolve(params.item || params.albumObj);
+        if (params.source === 'spotify') return window.Spotify.getAlbum(rid, onPage);
+        if (params.source === 'tidal') return window.Tidal.getAlbum(rid);
+        return window.YouTubeMusic.getAlbumOrPlaylist(rid, null, onPage);
+      },
+      subOf: function (al) { return (al.artist || '') + (al.year ? ', ' + al.year : ''); }
     });
   }
 
   function renderPlaylistDetail(container, params) {
-    container.innerHTML = '<div style="padding:24px;color:var(--fg-2)">불러오는 중…</div>';
     var rid = stripEntityPrefix(params.rawId || params.browseId || params.id);
-    var ctxNav = { view: 'playlist', params: Object.assign({}, params, { rawId: rid }) };
-    if (!rid) {
-      paintLoadError(container, '플레이리스트 ID가 올바르지 않아요', '', function () { renderPlaylistDetail(container, params); });
-      return;
-    }
-    var fbMeta = { title: params.name || (params.item && (params.item.title || params.item.name)) || '', art: params.art || (params.item && params.item.art) || '' };
-    var p = params.source === 'spotify' ? window.Spotify.getPlaylist(rid)
-      : (params.source === 'tidal' ? window.Tidal.getPlaylist(rid) : window.YouTubeMusic.getAlbumOrPlaylist(rid, fbMeta));
-    p.then(function (pl) {
-      if (!document.body.contains(container)) return;
-      if (!pl) { paintLoadError(container, '플레이리스트를 불러오지 못했어요', '', function () { renderPlaylistDetail(container, params); }); return; }
-      if (window.App && window.App.setPageHeader) window.App.setPageHeader(pl.title || params.name || '플레이리스트', '');
-      container.innerHTML = '';
-      var wrap = document.createElement('div'); wrap.className = 'page-enter';
-      wrap.innerHTML = '<div class="detail-center-hero">'
-        + '<div class="detail-center-art">' + (pl.art ? '<img src="' + esc(pl.art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('music') + '</div>') + '</div>'
-        + '<h1 class="detail-center-title">' + esc(pl.title) + '</h1>'
-        + '<div class="detail-center-sub">' + esc(pl.desc || pl.owner || '') + '</div>'
-        + '<div class="detail-pill-pair">'
-        + '<button id="pl-play" class="detail-big-pill is-primary">' + window.Icons.svg('play') + '재생</button>'
-        + '<button id="pl-shuf" class="detail-big-pill is-soft">' + window.Icons.svg('shuffle') + '셔플</button>'
-        + '</div></div>';
-      var tracks = pl.tracks || [];
-      if (!tracks.length) {
-        var emp = document.createElement('div');
-        emp.style.cssText = 'padding:28px 12px;text-align:center;color:var(--fg-2);font-size:13.5px';
-        emp.textContent = '이 플레이리스트에 표시할 트랙이 없어요.';
-        wrap.appendChild(emp);
-      } else {
-        var frag = document.createDocumentFragment();
-        tracks.forEach(function (t, i) { frag.appendChild(makeTrackRow(t, i, tracks, pl.title, { numbered: true, ctxNav: ctxNav })); });
-        wrap.appendChild(frag);
-      }
-      container.appendChild(wrap);
-      wrap.querySelector('#pl-play').onclick = function () { if (tracks.length) window.Player.playQueue(tracks, 0, pl.title, ctxNav); };
-      wrap.querySelector('#pl-shuf').onclick = function () { if (tracks.length) { window.Bridge.prefs.shuffle = true; window.Player.playQueue(tracks, Math.floor(Math.random() * tracks.length), pl.title, ctxNav); } };
-    }).catch(function (err) {
-      paintLoadError(container, '플레이리스트를 불러오지 못했어요', (err && err.message) || '', function () { renderPlaylistDetail(container, params); });
+    var retry = function () { renderPlaylistDetail(container, params); };
+    if (!rid) { paintLoadError(container, '플레이리스트 ID가 올바르지 않아요', '', retry); return; }
+    var known = params.item || {};
+    var fallbackMeta = { title: params.name || known.title || known.name || '', art: params.art || known.art || '' };
+    renderCollection(container, params, rid, {
+      view: 'playlist', kind: '플레이리스트', phIcon: 'music', numbered: false, retry: retry,
+      load: function (onPage) {
+        if (params.source === 'spotify') return window.Spotify.getPlaylist(rid, onPage);
+        if (params.source === 'tidal') return window.Tidal.getPlaylist(rid);
+        return window.YouTubeMusic.getAlbumOrPlaylist(rid, fallbackMeta, onPage);
+      },
+      subOf: function (pl) { return pl.desc || pl.owner || ''; }
     });
+  }
+
+  /** An album or playlist of any service: what the previous screen knew at once, the songs as they load. */
+  function renderCollection(container, params, rid, how) {
+    var known = params.item || params.albumObj || {};
+    var name = known.title || known.name || params.name || how.kind;
+    var latest = known;
+    var page = window.Detail.open(container, {
+      kind: how.kind, phIcon: how.phIcon, numbered: how.numbered, title: name, sub: how.subOf(known), art: known.art || params.art,
+      ctxLabel: name, ctxNav: { view: how.view, params: Object.assign({}, params, { rawId: rid }) },
+      onSub: how.view === 'album' ? function () { openArtistOf(latest, params.source); } : null
+    });
+    var show = function (data, finished) {
+      if (!page.alive()) return;
+      latest = data;
+      var title = data.title || data.name;
+      if (title) page.spec.ctxLabel = title;
+      if (window.App && window.App.setPageHeader) window.App.setPageHeader(title || name, '');
+      page.setHeader({ title: title, sub: how.subOf(data), art: data.art });
+      page.setTracks(data.tracks || [], finished);
+    };
+    var failed = how.kind + (how.view === 'album' ? '을' : '를') + ' 불러오지 못했어요';
+    how.load(function (partial) { show(partial, false); }).then(function (data) {
+      if (!page.alive()) return;
+      if (data) show(data, true);
+      else paintLoadError(container, failed, '', how.retry);
+    }).catch(function (err) {
+      if (page.alive()) paintLoadError(container, failed, (err && err.message) || '', how.retry);
+    });
+  }
+
+  function openArtistOf(album, source) {
+    var first = album.tracks && album.tracks[0];
+    if (first) window.App.openArtistFromTrack(first.source ? first : Object.assign({ source: source }, first));
   }
 
   function renderArtistDetail(container, params) {
@@ -2910,6 +2888,7 @@
   }
 
   window.Pages = {
+    makeTrackRow: makeTrackRow,
     renderHome: renderHome, renderExplore: renderExplore, renderLibrary: renderLibrary, renderSearch: renderSearch,
     renderRecent: renderRecent, renderLikedView: renderLikedView, renderArtistsSplit: renderArtistsSplit, renderAlbumsView: renderAlbumsView,
     renderSongsTable: renderSongsTable, renderPlaylistsGrid: renderPlaylistsGrid, openSortMenu: openSortMenu,

@@ -127,8 +127,17 @@
   }
 
   var inFlightPosts = new Map();
-  var postQueue = Promise.resolve();
-  var lastPostTs = 0;
+  var nextPostTs = 0;
+  var POST_GAP = 220, POST_BURST = 4;
+
+  /** Start time of the next request: a few at once when it was quiet, then one per POST_GAP. */
+  function postTurn() {
+    var now = Date.now();
+    nextPostTs = Math.max(now, nextPostTs);
+    var wait = Math.max(0, nextPostTs - now - (POST_BURST - 1) * POST_GAP);
+    nextPostTs += POST_GAP;
+    return wait > 0 ? new Promise(function (r) { setTimeout(r, wait); }) : Promise.resolve();
+  }
 
   function post(endpoint, bodyObj, cacheKey, continuation) {
     var staleHit = cacheKey ? cache.get(cacheKey) : null;
@@ -144,20 +153,14 @@
     if (inFlightPosts.has(flightKey)) return inFlightPosts.get(flightKey);
 
     var sendAttempt = function () {
-      postQueue = postQueue.catch(function () {}).then(function () {
-        var gap = Math.max(0, 220 - (Date.now() - lastPostTs));
-        return gap > 0 ? new Promise(function (r) { setTimeout(r, gap); }) : Promise.resolve();
-      }).then(function () {
-        lastPostTs = Date.now();
+      return postTurn().then(function () {
         return window.Bridge.invoke('ytm.api', {
           endpoint: endpoint,
           body: bodyJson,
           continuation: continuation || '',
           auth: true
         });
-      });
-
-      return postQueue.then(function (r) {
+      }).then(function (r) {
         if (r.status === 429 || r.status === 403) {
           rateLimitedUntil = Date.now() + 60000;
           if (staleHit) return staleHit.v;
@@ -692,7 +695,8 @@
     return findFirstKey(j, 'musicResponsiveHeaderRenderer') || findFirstKey(j, 'musicDetailHeaderRenderer');
   }
 
-  function getAlbumOrPlaylist(browseId, fallbackMeta) {
+  /** onPage (optional) gets the same object each time more songs of it have loaded. */
+  function getAlbumOrPlaylist(browseId, fallbackMeta, onPage) {
     var raw = stripYtmPrefix(browseId);
     if (!raw) return Promise.resolve(null);
     if (raw === 'LM') raw = 'VLLM';
@@ -724,6 +728,7 @@
         var cont = doc ? findContinuationToken(doc) : '';
         if (!cont || pageIdx >= 25 || parsed.tracks.length >= 2500 || seenCont.has(cont)) return Promise.resolve(parsed);
         seenCont.add(cont);
+        if (onPage) onPage(describe(parsed));
         var before = parsed.tracks.length;
         return post('browse', {}, cachePrefix + '_c' + (pageIdx + 1), cont).then(function (cj) {
           parsed.addRows(cj);
@@ -751,6 +756,10 @@
       return followDetailConts(parsed, j, 'col_' + bid);
     }).then(function (parsed) {
       if (!parsed.tracks.length && !parsed.hdr) cache.delete('col_' + bid);
+      return describe(parsed);
+    });
+
+    function describe(parsed) {
       return {
         id: (bid.indexOf('MPRE') === 0 ? 'ytm_album:' : 'ytm_pl:') + bid,
         rawId: bid,
@@ -761,7 +770,7 @@
         art: parsed.art || (parsed.tracks[0] && parsed.tracks[0].art) || '',
         tracks: parsed.tracks
       };
-    });
+    }
   }
 
   // Full Artist Detail (Songs, Albums, Singles, Videos — 1:1 Spotify parity!)

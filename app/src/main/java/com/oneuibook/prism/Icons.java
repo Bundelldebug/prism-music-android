@@ -49,7 +49,9 @@ final class Icons {
             PLAY_NEXT = 136, ADD_QUEUE = 137, TRASH = 138, MIC = 139, SLEEP = 140, AUTOMIX = 141, PLAYLIST_ADD = 142,
             ALBUM_STACK = 143, VIDEO_CAM = 144,
             // B1A2
-            CAST = 145;
+            CAST = 145,
+            // B1A9
+            PLUS = 146, SORT = 147, MORE_VERT = 148;
 
     private static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final CornerPathEffect ROUND2 = new CornerPathEffect(2.2f);
@@ -2189,6 +2191,26 @@ final class Icons {
                     float x = 3.0f + i * 3.0f;
                     c.drawLine(x, 12f - hs[i] / 2f, x, 12f + hs[i] / 2f, P);
                 }
+                break;
+            }
+            case PLUS: {
+                stroke(2.1f);
+                c.drawLine(12f, 4.6f, 12f, 19.4f, P);
+                c.drawLine(4.6f, 12f, 19.4f, 12f, P);
+                break;
+            }
+            case SORT: {
+                stroke(2.1f);
+                c.drawLine(4f, 6.8f, 20f, 6.8f, P);
+                c.drawLine(4f, 12f, 15.4f, 12f, P);
+                c.drawLine(4f, 17.2f, 10.6f, 17.2f, P);
+                break;
+            }
+            case MORE_VERT: {
+                fill();
+                c.drawCircle(12f, 5.2f, 1.9f, P);
+                c.drawCircle(12f, 12f, 1.9f, P);
+                c.drawCircle(12f, 18.8f, 1.9f, P);
                 break;
             }
             case PLAYLIST_ADD: {

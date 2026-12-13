@@ -39,6 +39,8 @@ final class Header extends View {
     float titleAlpha, blurAlpha;
     private float contentAlpha = 1f;
     boolean onDarkContent;
+    /** The page's own background (an album's colour); 0 = the app's. */
+    int stage;
 
     final RectF pill = new RectF(), backRect = new RectF();
     private int pressed = -1; // index into icons, or 99 for back
@@ -145,6 +147,14 @@ final class Header extends View {
     /** While a menu grows out of the pill, the menu *is* the pill: hide the original. */
     void setPillHidden(boolean h) { pillHidden = h; invalidate(); }
 
+    private int pageBg() { return stage != 0 ? stage : Ui.bg(); }
+
+    void setStage(int color) {
+        if (stage == color) return;
+        stage = color;
+        invalidate();
+    }
+
     int barBottom() { return Ui.statusInset + Ui.dp(60); }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
@@ -171,7 +181,7 @@ final class Header extends View {
         backOnRight = rail;
         // folded wide cover right-rail uses compact 54dp pills; unfolded foldable uses 60dp
         float h = Ui.dpf(coverRail ? 54 : (rail ? 60 : 46));
-        float len = icons.length <= 1 ? h : Ui.dpf(coverRail ? 102 : (rail ? 112 : 100));
+        float len = icons.length <= 1 ? h : Ui.dpf(coverRail ? 102 : (rail ? 112 : 100)) + (icons.length - 2) * Ui.dpf(rail ? 50 : 48);
         float right = getWidth() - Ui.dpf(coverRail ? 12 : (rail ? 20 : 16));
         if (vertical) pill.set(right - h, top, right, top + len);
         else pill.set(right - len, top, right, top + h);
@@ -204,7 +214,7 @@ final class Header extends View {
                 rc.drawRenderNode(backdrop.node);
             } finally { blurNode.endRecording(); }
             c.drawRenderNode(blurNode);
-            int bg = onDarkContent ? 0xFF000000 : Ui.bg();
+            int bg = onDarkContent ? 0xFF000000 : pageBg();
             if (washGrad == null || washW != w || washH != blurH || washBg != bg) {
                 washW = w; washH = blurH; washBg = bg;
                 washGrad = new LinearGradient(0, 0, 0, blurH, new int[]{Ui.alpha(bg, 0.72f), Ui.alpha(bg, 0.35f), Ui.alpha(bg, 0f)},
@@ -221,7 +231,7 @@ final class Header extends View {
             c.drawRect(0, 0, w, blurH, mask);
             c.restoreToCount(sc);
         } else if (blurAlpha > 0.01f) {
-            wash.setShader(new LinearGradient(0, 0, 0, blurH, new int[]{Ui.alpha(Ui.bg(), 0.95f * blurAlpha), Ui.alpha(Ui.bg(), 0f)},
+            wash.setShader(new LinearGradient(0, 0, 0, blurH, new int[]{Ui.alpha(pageBg(), 0.95f * blurAlpha), Ui.alpha(pageBg(), 0f)},
                     null, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, blurH, wash);
         }
@@ -331,7 +341,7 @@ final class Header extends View {
         {
             for (int i = 0; i < n; i++) {
                 float along = n == 1 ? 0.5f : (i * 2 + 1) / (2f * n);
-                float nudge = n == 1 ? 0 : (i == 0 ? Ui.dpf(3) : -Ui.dpf(3));
+                float nudge = i == 0 && n > 1 ? Ui.dpf(3) : (i == n - 1 && n > 1 ? -Ui.dpf(3) : 0f);
                 float cx = vert ? box.centerX() : box.left + box.width() * along + nudge;
                 float cy = vert ? box.top + box.height() * along + nudge : box.centerY();
                 if (pressed == i && press.value > 0.01f && !Glass.shadersOk) {

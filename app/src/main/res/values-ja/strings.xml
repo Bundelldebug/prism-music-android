@@ -746,4 +746,11 @@
     <string name="override_icon_tablet">タブレット</string>
     <string name="override_icon_pc">PC</string>
     <string name="override_icon_watch">ウォッチ</string>
+    <string name="sort_default">標準の順序</string>
+    <string name="n_hours_minutes">%1$d時間%2$d分</string>
+    <string name="detail_search_hint">このリスト内を検索</string>
+    <string name="more">その他</string>
+    <string name="kind_album">アルバム</string>
+    <string name="kind_playlist">プレイリスト</string>
+    <string name="detail_no_match">一致する曲がありません</string>
 </resources>

@@ -259,25 +259,23 @@ final class Spotify {
     private static final Object PACE_LOCK = new Object();
     private static long nextPaceMs;
     private static volatile long elevatedPaceUntil;
-    /** Caps concurrent non-play HTTP connections to 2 so parallel screen builds never trigger burst 429s. */
-    private static final Semaphore NET_SLOTS = new Semaphore(2, true);
+    /** Requests that may go out back to back after a quiet moment; the average rate stays one per interval. */
+    private static final int PACE_BURST = 4;
+    /** Caps concurrent non-play HTTP connections so parallel screen builds never trigger burst 429s. */
+    private static final Semaphore NET_SLOTS = new Semaphore(3, true);
 
     static boolean isRateLimited() { return System.currentTimeMillis() < cooldownUntil; }
 
-    /** Adaptive pacing: 260ms baseline, widens to 700ms after any 429, and never bypasses wait on deep queues. */
+    /** Adaptive pacing: a few at once when it was quiet, then a 260ms baseline, widens to 700ms after any 429, and never bypasses wait on deep queues. */
     private static void paceRequest() throws InterruptedException {
         long wait;
         synchronized (PACE_LOCK) {
             long now = System.currentTimeMillis();
-            long interval = now < elevatedPaceUntil ? 700L : 260L;
-            if (nextPaceMs > now + 8000L) nextPaceMs = now + 8000L;
-            if (nextPaceMs > now) {
-                wait = nextPaceMs - now;
-                nextPaceMs += interval;
-            } else {
-                wait = 0;
-                nextPaceMs = now + interval;
-            }
+            boolean elevated = now < elevatedPaceUntil;
+            long interval = elevated ? 700L : 260L;
+            nextPaceMs = Math.max(now, Math.min(nextPaceMs, now + 8000L));
+            wait = Math.max(0L, nextPaceMs - now - (elevated ? 0L : (PACE_BURST - 1) * interval));
+            nextPaceMs += interval;
         }
         if (wait > 0) Thread.sleep(Math.min(wait, 6000L));
     }
@@ -708,6 +706,32 @@ final class Spotify {
                 if (cb != null) MAIN.post(() -> cb.err(code, msg));
             }
         });
+    }
+
+    /**
+     * Like {@link #get}, but an older saved answer is handed over at once, followed by the fresh one when it differs:
+     * {@code cb.ok} may run twice. An error is only reported when there was nothing saved.
+     */
+    static void getSavedFirst(String path, Cb cb) {
+        IO.execute(() -> {
+            Object[] saved = lookupCache(path);
+            JSONObject old = saved == null ? null : (JSONObject) saved[1];
+            if (old != null) MAIN.post(() -> cb.ok(old));
+            if (old != null && System.currentTimeMillis() - (long) saved[0] < cacheTtlMs(path)) return;
+            try {
+                JSONObject fresh = callCached(path);
+                if (old == null || (fresh != old && !sameContent(old, fresh))) MAIN.post(() -> cb.ok(fresh));
+            } catch (Exception e) {
+                int code = e instanceof ApiError ? ((ApiError) e).code : 0;
+                if (old == null) MAIN.post(() -> cb.err(code, String.valueOf(e.getMessage())));
+            }
+        });
+    }
+
+    /** A playlist says itself when it changed (snapshot_id); anything else is compared as a whole. */
+    private static boolean sameContent(JSONObject a, JSONObject b) {
+        String snapshot = a.optString("snapshot_id");
+        return snapshot.isEmpty() ? a.toString().equals(b.toString()) : snapshot.equals(b.optString("snapshot_id"));
     }
 
     /** Tries several endpoints in order (uses cache/dedup and aborts immediately on 429 so rate limits are never amplified). */

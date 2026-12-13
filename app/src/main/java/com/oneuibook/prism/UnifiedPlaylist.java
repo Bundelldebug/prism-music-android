@@ -274,6 +274,17 @@ final class UnifiedPlaylist {
         return true;
     }
 
+    /** Adds several songs with one write of the file. */
+    static synchronized boolean addEntries(Context c, String id, List<Entry> entries) {
+        Playlist p = get(c, id);
+        if (p == null || entries == null) return false;
+        int before = p.tracks.size();
+        for (Entry e : entries) if (e != null && !e.uri.isEmpty()) p.tracks.add(e);
+        if (p.tracks.size() == before) return false;
+        saveLocked(c);
+        return true;
+    }
+
     static synchronized boolean removeTrack(Context c, String id, int index) {
         Playlist p = get(c, id);
         if (p == null || index < 0 || index >= p.tracks.size()) return false;

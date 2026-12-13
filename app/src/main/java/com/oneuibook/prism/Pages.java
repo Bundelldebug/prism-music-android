@@ -133,13 +133,15 @@ final class Pages {
         final Widgets.Item group;
 
         LocalListPage(MainActivity m, Widgets.Item group) {
-            super(m, group.title, true);
+            super(m, group.title, !isAlbum(group));
             this.group = group;
             back = true;
-            headerIcons = new int[0];
+            headerIcons = isAlbum() ? DetailPanel.HEADER_ICONS : new int[0];
         }
 
-        private boolean isAlbum() { return group.uri != null && group.uri.startsWith("lalbum"); }
+        private static boolean isAlbum(Widgets.Item group) { return group.uri != null && group.uri.startsWith("lalbum"); }
+
+        private boolean isAlbum() { return isAlbum(group); }
 
         /** Sort for this kind of list: albums default to track order, everything else to recently added. */
         private String sortKey() { return isAlbum() ? "lsort_album" : "lsort_list"; }
@@ -169,68 +171,98 @@ final class Pages {
             List<Player.Track> tracks = sorted();
             List<Widgets.Item> l = new ArrayList<>();
             for (Player.Track t : tracks) l.add(LocalMusic.item(t));
-            LinearLayout row = new LinearLayout(main);
-            row.setPadding(Ui.dp(16), Ui.dp(8), Ui.dp(16), Ui.dp(10));
-            row.addView(DetailPage.pillButton(main, Icons.PLAY_SMALL, main.getString(R.string.play), true, v -> main.playList(l, 0, group.uri)),
-                    new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
-            row.addView(new View(main), new LinearLayout.LayoutParams(Ui.dp(12), 1));
-            row.addView(DetailPage.pillButton(main, Icons.SHUFFLE, main.getString(R.string.shuffle), false, v -> {
-                Player.shuffle = true;
-                main.playList(l, (int) (Math.random() * l.size()), group.uri);
-            }), new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
-            content.addView(row, Widgets.MW);
+            if (isAlbum()) { buildAlbum(tracks, l); return; }
+            content.addView(playRow(l), Widgets.MW);
             content.addView(sortBar(), Widgets.MW);
-            boolean numbers = isAlbum() && "track".equals(sort());
-            // several discs (merged "Disc 1 / Disc 2" albums, or disc tags): a heading before each disc
-            java.util.Set<Integer> discs = new java.util.TreeSet<>();
-            for (Player.Track t : tracks) discs.add(t.disc);
-            boolean discHeads = numbers && discs.size() > 1;
-            int lastDisc = Integer.MIN_VALUE;
-            for (int i = 0; i < l.size(); i++) {
-                final int idx = i;
-                if (discHeads && tracks.get(i).disc != lastDisc) {
-                    lastDisc = tracks.get(i).disc;
-                    TextView dh = Ui.text(main, lastDisc > 0 ? main.getString(R.string.disc_n, lastDisc) : main.getString(R.string.disc_other), 15, Ui.semibold, Ui.text2());
-                    dh.setPadding(Ui.dp(20), Ui.dp(i == 0 ? 6 : 18), Ui.dp(20), Ui.dp(6));
-                    content.addView(dh, Widgets.MW);
-                }
-                LinearLayout r = (LinearLayout) Widgets.trackRow(main, l.get(i), 0, v -> main.playList(l, idx, group.uri), null);
-                // album in track order: the track number sits at the very left, before the cover
-                Player.Track t = tracks.get(i);
-                if (numbers) {
-                    TextView n = Ui.text(main, t.trackNo > 0 ? String.valueOf(t.trackNo) : "–", 14, Ui.medium, Ui.text2());
-                    n.setGravity(Gravity.CENTER);
-                    r.addView(n, 0, new LinearLayout.LayoutParams(Ui.dp(26), Ui.dp(44)));
-                    r.setPadding(Ui.dp(8), r.getPaddingTop(), r.getPaddingRight(), r.getPaddingBottom());
-                }
-                content.addView(r, Widgets.MW);
-            }
+            window = new RowWindow(main, this, DetailPanel.SongRow.height());
+            content.addView(window, Widgets.MW);
+            window.show(l.size(), i -> new DetailPanel.SongRow(main, l.get(i), 0, Ui.text2(), null, tracks.get(i).duration,
+                    v -> main.playList(l, i, group.uri), null));
         }
 
-        /** Sort chips, plus "set cover" / "reset cover" for albums. */
+        private View playRow(List<Widgets.Item> songs) {
+            LinearLayout row = new LinearLayout(main);
+            row.setPadding(Ui.dp(16), Ui.dp(8), Ui.dp(16), Ui.dp(10));
+            row.addView(DetailPage.pillButton(main, Icons.PLAY_SMALL, main.getString(R.string.play), true, v -> main.playList(songs, 0, group.uri)),
+                    new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
+            row.addView(new View(main), new LinearLayout.LayoutParams(Ui.dp(12), 1));
+            row.addView(DetailPage.pillButton(main, Icons.SHUFFLE, main.getString(R.string.shuffle), false, v -> playShuffled(songs)),
+                    new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
+            return row;
+        }
+
+        private void playShuffled(List<Widgets.Item> songs) {
+            Player.shuffle = true;
+            main.playList(songs, (int) (Math.random() * songs.size()), group.uri);
+        }
+
+        private void buildAlbum(List<Player.Track> tracks, List<Widgets.Item> songs) {
+            detail = new DetailPanel(this, main.getString(R.string.kind_album), new DetailPanel.Host() {
+                @Override public void play(List<Widgets.Item> order, int index, boolean shuffle, boolean natural) {
+                    if (shuffle) playShuffled(order);
+                    else main.playList(order, index, group.uri);
+                }
+                @Override public void menu(Widgets.Item it, int index, View anchor) {}
+                @Override public boolean hasMenu() { return false; }
+                @Override public boolean numbered() { return "track".equals(sort()); }
+                @Override public int number(Widgets.Item it, int index) { return it.track.trackNo > 0 ? it.track.trackNo : index + 1; }
+                @Override public String heading(int index) { return discHeading(tracks, index); }
+                @Override public boolean showSort(RectF anchor) { albumSortMenu(anchor); return true; }
+                @Override public void add(View anchor) { detail.addAllToShared(); }
+            });
+            detail.build(group.title, group.subtitle, group.image, group.image);
+            detail.setTracks(songs);
+        }
+
+        /** Several discs (merged "Disc 1 / Disc 2" albums, or disc tags): a heading before each disc. */
+        private String discHeading(List<Player.Track> tracks, int index) {
+            if (!"track".equals(sort())) return null;
+            int disc = tracks.get(index).disc;
+            boolean severalDiscs = tracks.get(0).disc != tracks.get(tracks.size() - 1).disc;   // the list is in disc order
+            if (!severalDiscs || (index > 0 && tracks.get(index - 1).disc == disc)) return null;
+            return disc > 0 ? main.getString(R.string.disc_n, disc) : main.getString(R.string.disc_other);
+        }
+
+        private void albumSortMenu(RectF anchor) {
+            List<GlassMenu.Entry> e = new ArrayList<>();
+            for (String[] option : sortOptions()) {
+                boolean on = option[0].equals(sort());
+                e.add(new GlassMenu.Entry(option[1], on ? Icons.CHECK : 0, on, () -> setSort(option[0])));
+            }
+            GlassMenu.show(main, anchor, e);
+        }
+
+        private void setSort(String key) {
+            MainActivity.prefs(main).edit().putString(sortKey(), key).apply();
+            rebuild();
+        }
+
+        private String[][] sortOptions() {
+            String title = main.getString(R.string.sort_title), added = main.getString(R.string.sort_added), length = main.getString(R.string.sort_duration);
+            return isAlbum()
+                    ? new String[][]{{"track", main.getString(R.string.sort_track)}, {"title", title}, {"added", added}, {"duration", length}}
+                    : new String[][]{{"added", added}, {"title", title}, {"artist", main.getString(R.string.sort_artist)}, {"duration", length}};
+        }
+
+        /** Album: pick a cover for it, or go back to its own. */
+        void openMenu(RectF anchor) {
+            List<GlassMenu.Entry> e = new ArrayList<>();
+            e.add(new GlassMenu.Entry(main.getString(R.string.cover_set), Icons.APPEARANCE, false, () -> main.pickCover(group.uri)));
+            if (LocalMusic.hasCover(group.uri))
+                e.add(new GlassMenu.Entry(main.getString(R.string.cover_reset), Icons.CLOSE, false, () -> LocalMusic.clearCover(group.uri)));
+            GlassMenu.show(main, anchor, e);
+        }
+
         private View sortBar() {
-            MainActivity m = main;
-            android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(m);
+            android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(main);
             hs.setHorizontalScrollBarEnabled(false);
-            LinearLayout bar = new LinearLayout(m);
+            LinearLayout bar = new LinearLayout(main);
             bar.setGravity(Gravity.CENTER_VERTICAL);
             bar.setPadding(Ui.dp(16), Ui.dp(2), Ui.dp(16), Ui.dp(8));
             hs.addView(bar);
-            String[][] opts = isAlbum()
-                    ? new String[][]{{"track", m.getString(R.string.sort_track)}, {"title", m.getString(R.string.sort_title)}, {"added", m.getString(R.string.sort_added)}, {"duration", m.getString(R.string.sort_duration)}}
-                    : new String[][]{{"added", m.getString(R.string.sort_added)}, {"title", m.getString(R.string.sort_title)}, {"artist", m.getString(R.string.sort_artist)}, {"duration", m.getString(R.string.sort_duration)}};
-            String cur = sort();
-            for (String[] o : opts) bar.addView(chip(o[1], o[0].equals(cur), v -> {
-                MainActivity.prefs(m).edit().putString(sortKey(), o[0]).apply();
-                rebuild();
-            }), chipLp());
-            if (isAlbum()) {
-                String albumId = group.uri;
-                bar.addView(chip(m.getString(R.string.cover_set), false, v -> m.pickCover(albumId)), chipLp());
-                if (LocalMusic.hasCover(albumId)) bar.addView(chip(m.getString(R.string.cover_reset), false, v -> {
-                    LocalMusic.clearCover(albumId);
-                }), chipLp());
-            }
+            String current = sort();
+            for (String[] option : sortOptions())
+                bar.addView(chip(option[1], option[0].equals(current), v -> setSort(option[0])), chipLp());
             return hs;
         }
 
@@ -443,66 +475,131 @@ final class Pages {
                 }
             });
         }
-        YouTubeMusic.fetchHome(sections -> {
-            c.removeView(sp);
-            if (sections == null || sections.isEmpty()) {
-                ytmHomeFailed(p, ipBannerSlot);
-                return;
+        YtmHomeFeed feed = new YtmHomeFeed(p, sp, ipBannerSlot);
+        c.addView(feed, Widgets.MW);
+        YouTubeMusic.savedHome(feed::showSaved);
+        YouTubeMusic.fetchHomeSteps(feed::add, feed::finish);
+    }
+
+    /** The sections of YouTube Music's home: the saved page at once, then the fresh one as its parts arrive. */
+    static final class YtmHomeFeed extends LinearLayout {
+        private final Page page;
+        private final MainActivity main;
+        private final View spinner;
+        private final LinearLayout notice;
+        private int sectionCount;
+        private boolean posterUsed, gotFresh, keepSaved;
+        private String savedKey = "";
+
+        YtmHomeFeed(Page page, View spinner, LinearLayout notice) {
+            super(page.main);
+            setOrientation(VERTICAL);
+            this.page = page;
+            this.main = page.main;
+            this.spinner = spinner;
+            this.notice = notice;
+        }
+
+        void showSaved(Map<String, List<Widgets.Item>> sections) {
+            if (gotFresh || sections.isEmpty()) return;
+            savedKey = keyOf(sections);
+            render(sections);
+        }
+
+        /** One part of the fresh page. */
+        void add(Map<String, List<Widgets.Item>> sections) {
+            if (keepSaved) return;
+            boolean first = !gotFresh;
+            gotFresh = true;
+            if (first && !savedKey.isEmpty()) {
+                if (savedKey.equals(keyOf(sections))) return;                             // nothing new: leave what is there
+                if (page.scroll.getScrollY() > Ui.dp(60)) { keepSaved = true; return; }   // in use: don't swap it away
+                removeAllViews();
+                sectionCount = 0;
+                posterUsed = false;
             }
-            int idx = 0;
-            boolean usedPoster = false;
+            render(sections);
+        }
+
+        void finish() {
+            if (spinner.getParent() != null) ((ViewGroup) spinner.getParent()).removeView(spinner);
+            boolean empty = sectionCount == 0;
+            if (empty || !gotFresh) ytmHomeFailed(page, notice);
+            if (!empty) addTiles();
+        }
+
+        private static String keyOf(Map<String, List<Widgets.Item>> sections) {
+            StringBuilder key = new StringBuilder();
+            for (Map.Entry<String, List<Widgets.Item>> e : sections.entrySet()) {
+                key.append(e.getKey());
+                if (e.getValue() != null) for (Widgets.Item it : e.getValue()) key.append('|').append(it.id);
+            }
+            return key.toString();
+        }
+
+        private void render(Map<String, List<Widgets.Item>> sections) {
             for (Map.Entry<String, List<Widgets.Item>> e : sections.entrySet()) {
                 List<Widgets.Item> items = e.getValue();
                 if (items == null || items.isEmpty()) continue;
-                String secTitle = (e.getKey() == null || e.getKey().isEmpty() || "YouTube Music".equals(e.getKey()))
-                        ? (idx == 0 ? m.getString(R.string.ytm_quick_picks) : m.getString(R.string.home_for_you))
-                        : e.getKey();
-                List<Widgets.Item> shelfTracks = new ArrayList<>();
-                for (Widgets.Item x : items) if (x != null && x.track != null) shelfTracks.add(x);
-                boolean mostlyTracks = !shelfTracks.isEmpty() && shelfTracks.size() * 2 >= items.size();
-
-                if (!usedPoster && !mostlyTracks && items.size() >= 2) {
-                    usedPoster = true;
-                    if (idx > 0) c.addView(Widgets.section(m, secTitle));
-                    LinearLayout row = Widgets.rail(c, 8);
-                    for (int i = 0; i < Math.min(12, items.size()); i++) {
-                        final Widgets.Item it = items.get(i);
-                        it.caption = secTitle;
-                        it.icon = Icons.YTM;
-                        View.OnClickListener click = it.track != null
-                                ? (v -> m.playList(shelfTracks, Math.max(0, shelfTracks.indexOf(it)), secTitle))
-                                : (v -> m.openItem(it));
-                        Widgets.addToRail(row, Widgets.posterCard(m, it, click), Widgets.posterW());
-                    }
-                } else if (mostlyTracks) {
-                    c.addView(Widgets.section(m, secTitle));
-                    Widgets.trackColumns(c, shelfTracks.subList(0, Math.min(18, shelfTracks.size())),
-                            i -> m.playList(shelfTracks, i, secTitle));
-                } else {
-                    c.addView(Widgets.section(m, secTitle));
-                    LinearLayout row = Widgets.rail(c, 8);
-                    int sz = Widgets.squareDp();
-                    for (int i = 0; i < Math.min(20, items.size()); i++) {
-                        final Widgets.Item it = items.get(i);
-                        View.OnClickListener click = it.track != null
-                                ? (v -> m.playList(shelfTracks, Math.max(0, shelfTracks.indexOf(it)), secTitle))
-                                : (v -> m.openItem(it));
-                        Widgets.addToRail(row, Widgets.squareCard(m, it, sz, click), Ui.dp(sz));
-                    }
-                }
-                idx++;
+                spinner.setVisibility(View.GONE);
+                addSection(titleOf(e.getKey()), items);
+                sectionCount++;
             }
-            // Quick-access YTM discovery & personal tiles (matching Spotify Home's rich bottom section)
-            c.addView(Widgets.section(m, m.getString(R.string.ytm_charts)));
-            LinearLayout tiles = Widgets.rail(c, 8);
-            int tsz = Widgets.squareDp();
-            Widgets.addToRail(tiles, Widgets.gradientTile(m, m.getString(R.string.ytm_charts), null, 0xFFFF2D55, 0xFFFF7A59, tsz,
-                    v -> m.push(new YtmListPage(m, m.getString(R.string.ytm_charts), "FEmusic_charts"))), Ui.dp(tsz));
-            Widgets.addToRail(tiles, Widgets.gradientTile(m, m.getString(R.string.lib_liked), null, 0xFF5E3BEE, 0xFF2E2A8F, tsz,
-                    v -> m.push(new YtmListPage(m, m.getString(R.string.lib_liked), "VLLM"))), Ui.dp(tsz));
-            Widgets.addToRail(tiles, Widgets.gradientTile(m, m.getString(R.string.lib_recent), null, 0xFF0FB59D, 0xFF198754, tsz,
-                    v -> m.push(new YtmListPage(m, m.getString(R.string.lib_recent), "FEmusic_history"))), Ui.dp(tsz));
-        });
+        }
+
+        private String titleOf(String name) {
+            if (name != null && !name.isEmpty() && !"YouTube Music".equals(name)) return name;
+            return main.getString(sectionCount == 0 ? R.string.ytm_quick_picks : R.string.home_for_you);
+        }
+
+        private void addSection(String title, List<Widgets.Item> items) {
+            List<Widgets.Item> songs = new ArrayList<>();
+            for (Widgets.Item x : items) if (x != null && x.track != null) songs.add(x);
+            boolean mostlySongs = !songs.isEmpty() && songs.size() * 2 >= items.size();
+            boolean poster = !posterUsed && !mostlySongs && items.size() >= 2;
+            if (!poster || sectionCount > 0) addView(Widgets.section(main, title));
+            if (poster) addPosters(title, items, songs);
+            else if (mostlySongs) Widgets.trackColumns(this, songs.subList(0, Math.min(18, songs.size())), i -> main.playList(songs, i, title));
+            else addSquares(title, items, songs);
+        }
+
+        private void addPosters(String title, List<Widgets.Item> items, List<Widgets.Item> songs) {
+            posterUsed = true;
+            LinearLayout row = Widgets.rail(this, 8);
+            for (Widgets.Item it : items.subList(0, Math.min(12, items.size()))) {
+                it.caption = title;
+                it.icon = Icons.YTM;
+                Widgets.addToRail(row, Widgets.posterCard(main, it, open(it, songs, title)), Widgets.posterW());
+            }
+        }
+
+        private void addSquares(String title, List<Widgets.Item> items, List<Widgets.Item> songs) {
+            LinearLayout row = Widgets.rail(this, 8);
+            int size = Widgets.squareDp();
+            for (Widgets.Item it : items.subList(0, Math.min(20, items.size())))
+                Widgets.addToRail(row, Widgets.squareCard(main, it, size, open(it, songs, title)), Ui.dp(size));
+        }
+
+        private View.OnClickListener open(Widgets.Item it, List<Widgets.Item> songs, String title) {
+            if (it.track == null) return v -> main.openItem(it);
+            return v -> main.playList(songs, Math.max(0, songs.indexOf(it)), title);
+        }
+
+        /** Quick-access YTM discovery & personal tiles (matching Spotify Home's rich bottom section). */
+        private void addTiles() {
+            addView(Widgets.section(main, main.getString(R.string.ytm_charts)));
+            LinearLayout tiles = Widgets.rail(this, 8);
+            addTile(tiles, R.string.ytm_charts, "FEmusic_charts", 0xFFFF2D55, 0xFFFF7A59);
+            addTile(tiles, R.string.lib_liked, "VLLM", 0xFF5E3BEE, 0xFF2E2A8F);
+            addTile(tiles, R.string.lib_recent, "FEmusic_history", 0xFF0FB59D, 0xFF198754);
+        }
+
+        private void addTile(LinearLayout tiles, int label, String browseId, int from, int to) {
+            String title = main.getString(label);
+            int size = Widgets.squareDp();
+            Widgets.addToRail(tiles, Widgets.gradientTile(main, title, null, from, to, size,
+                    v -> main.push(new YtmListPage(main, title, browseId))), Ui.dp(size));
+        }
     }
 
     /** The home feed came back empty: say why (expired sign-in, blocked region, network) and offer the way out. */
@@ -1617,39 +1714,70 @@ final class Pages {
             }
             LinearLayout list = slot();
             list.addView(Widgets.spinner(m, 140));
-            YouTubeMusic.fetchBrowseList(browseId, items -> {
-                list.removeAllViews();
-                if (items == null || items.isEmpty()) {
-                    list.addView(Widgets.caption(m, m.getString(R.string.empty)));
-                    return;
-                }
-                List<Widgets.Item> playable = new ArrayList<>();
-                for (Widgets.Item x : items) if (x.track != null) playable.add(x);
-                if (!playable.isEmpty()) {
-                    LinearLayout row = new LinearLayout(m);
-                    row.setPadding(Ui.dp(16), Ui.dp(6), Ui.dp(16), Ui.dp(10));
-                    row.addView(DetailPage.pillButton(m, Icons.PLAY_SMALL, m.getString(R.string.play), true,
-                            v -> m.playYtmList(playable, 0, "ytm:browse:" + browseId, title)), new LinearLayout.LayoutParams(0, Ui.dp(46), 1f));
-                    row.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(10), 1));
-                    row.addView(DetailPage.pillButton(m, Icons.SHUFFLE, m.getString(R.string.shuffle), false, v -> {
-                        Player.shuffle = true;
-                        m.playYtmList(playable, (int) (Math.random() * playable.size()), "ytm:browse:" + browseId, title);
-                    }), new LinearLayout.LayoutParams(0, Ui.dp(46), 1f));
-                    list.addView(row, Widgets.MW);
-                }
-                for (int i = 0; i < items.size(); i++) {
-                    Widgets.Item it = items.get(i);
-                    if (it.track != null) {
-                        final int pIdx = playable.indexOf(it);
-                        list.addView(Widgets.trackRow(m, it, 0, v -> m.playYtmList(playable, Math.max(0, pIdx), "ytm:browse:" + browseId, title),
-                                v -> m.trackMenu(it, v)), Widgets.MW);
-                    } else {
-                        View er = entityRow(m, it);
-                        er.setOnClickListener(v -> m.openItem(it));
-                        list.addView(er, Widgets.MW);
-                    }
-                }
+            YouTubeMusic.fetchBrowseList(browseId, first -> showFirst(list, first), more -> {
+                if (window != null) appendSongs(more);
+                else addMixed(list, more);
             });
+        }
+
+        private final List<Widgets.Item> songs = new ArrayList<>();
+
+        private void showFirst(LinearLayout list, List<Widgets.Item> first) {
+            list.removeAllViews();
+            songs.clear();
+            if (first == null || first.isEmpty()) { list.addView(Widgets.caption(main, main.getString(R.string.empty))); return; }
+            boolean onlySongs = true;
+            for (Widgets.Item x : first) onlySongs &= x.track != null;
+            if (onlySongs) showSongs(list, first);
+            else addMixed(list, first);
+        }
+
+        private void showSongs(LinearLayout list, List<Widgets.Item> first) {
+            songs.addAll(first);
+            list.addView(playRow(), Widgets.MW);
+            window = new RowWindow(main, this, DetailPanel.SongRow.height());
+            list.addView(window, Widgets.MW);
+            window.show(songs.size(), i -> {
+                Widgets.Item it = songs.get(i);
+                return new DetailPanel.SongRow(main, it, 0, Ui.text2(), null, it.track.duration, v -> playFrom(i), v -> main.trackMenu(it, v));
+            });
+        }
+
+        private void appendSongs(List<Widgets.Item> more) {
+            for (Widgets.Item x : more) if (x.track != null) songs.add(x);
+            window.grow(songs.size());
+        }
+
+        private void addMixed(LinearLayout list, List<Widgets.Item> more) {
+            boolean hasSong = false;
+            for (Widgets.Item x : more) hasSong |= x.track != null;
+            if (songs.isEmpty() && hasSong) list.addView(playRow(), Widgets.MW);
+            for (Widgets.Item it : more) {
+                if (it.track == null) {
+                    View row = entityRow(main, it);
+                    row.setOnClickListener(v -> main.openItem(it));
+                    list.addView(row, Widgets.MW);
+                    continue;
+                }
+                int index = songs.size();
+                songs.add(it);
+                list.addView(Widgets.trackRow(main, it, 0, v -> playFrom(index), v -> main.trackMenu(it, v)), Widgets.MW);
+            }
+        }
+
+        private void playFrom(int index) { main.playYtmList(songs, index, "ytm:browse:" + browseId, title); }
+
+        private View playRow() {
+            LinearLayout row = new LinearLayout(main);
+            row.setPadding(Ui.dp(16), Ui.dp(6), Ui.dp(16), Ui.dp(10));
+            row.addView(DetailPage.pillButton(main, Icons.PLAY_SMALL, main.getString(R.string.play), true, v -> playFrom(0)),
+                    new LinearLayout.LayoutParams(0, Ui.dp(46), 1f));
+            row.addView(new View(main), new LinearLayout.LayoutParams(Ui.dp(10), 1));
+            row.addView(DetailPage.pillButton(main, Icons.SHUFFLE, main.getString(R.string.shuffle), false, v -> {
+                Player.shuffle = true;
+                playFrom((int) (Math.random() * songs.size()));
+            }), new LinearLayout.LayoutParams(0, Ui.dp(46), 1f));
+            return row;
         }
     }
 
@@ -1719,7 +1847,7 @@ final class Pages {
             super(m, m.getString(R.string.upl_title), false);
             this.playlistId = playlistId;
             back = true;
-            headerIcons = new int[]{Icons.MORE};
+            headerIcons = DetailPanel.HEADER_ICONS;
         }
 
         @Override boolean largeTop() { return false; }
@@ -1734,84 +1862,41 @@ final class Pages {
             title = pl.name;
             m.syncHeader();
 
-            LinearLayout head = new LinearLayout(m);
-            head.setOrientation(LinearLayout.VERTICAL);
-            head.setGravity(Gravity.CENTER_HORIZONTAL);
-            int s = Math.min(Ui.dp(228), Ui.screenW - Ui.dp(120));
-            Img.ArtView art = new Img.ArtView(m, 14);
-            art.placeholderIcon = Icons.QUEUE;
-            String cov = pl.coverArt();
-            if (!cov.isEmpty()) art.setUrl(cov);
-            art.setElevation(Ui.dpf(10));
-            art.setOutlineProvider(new android.view.ViewOutlineProvider() {
-                @Override public void getOutline(View v, android.graphics.Outline o) {
-                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dpf(14));
+            detail = new DetailPanel(this, serviceCounts(pl), new DetailPanel.Host() {
+                @Override public void play(List<Widgets.Item> order, int index, boolean shuffle, boolean natural) {
+                    if (pl.tracks.isEmpty()) { Player.toast(R.string.empty); return; }
+                    int at = shuffle ? (int) (Math.random() * pl.tracks.size()) : indexOf(order.get(index));
+                    UnifiedPlaylist.play(pl, Math.max(0, at), shuffle);
                 }
+                private int indexOf(Widgets.Item it) { return songs.indexOf(it); }
+                @Override public void menu(Widgets.Item it, int index, View anchor) { trackRowMenu(pl, pl.tracks.get(index), index, anchor); }
+                @Override public boolean numbered() { return false; }
+                @Override public int addIcon() { return Icons.APPEARANCE; }
+                @Override public void add(View anchor) { m.editUnifiedPlaylistDialog(pl, () -> rebuild()); }
+                @Override public View badge(Widgets.Item it) { return sourceBadgeView(m, pl.tracks.get(songs.indexOf(it)).source, false); }
             });
-            LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(s, s);
-            al.topMargin = Ui.dp(8);
-            head.addView(art, al);
+            detail.build(pl.name, Widgets.nonEmpty(pl.desc, m.getString(R.string.upl_subtitle)), pl.coverArt(), pl.coverArt());
+            songs.clear();
+            for (UnifiedPlaylist.Entry e : pl.tracks) songs.add(e.toItem());
+            if (songs.isEmpty()) detail.clearList().addView(Widgets.caption(m, m.getString(R.string.upl_empty)));
+            else detail.setTracks(songs);
+        }
 
-            TextView tv = Ui.text(m, pl.name, 22, Ui.bold, Ui.text());
-            tv.setSingleLine(false);
-            tv.setMaxLines(2);
-            tv.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tl.setMargins(Ui.dp(24), Ui.dp(18), Ui.dp(24), 0);
-            head.addView(tv, tl);
+        private final List<Widgets.Item> songs = new ArrayList<>();
 
-            // Count summary per platform (e.g. "Spotify 3 · YouTube Music 4")
-            int spN = 0, ytN = 0, loN = 0;
+        /** How many songs come from each service, e.g. "Spotify 3 · YouTube Music 4". */
+        private String serviceCounts(UnifiedPlaylist.Playlist pl) {
+            int spotify = 0, ytm = 0, local = 0;
             for (UnifiedPlaylist.Entry e : pl.tracks) {
-                if (UnifiedPlaylist.SRC_YTM.equals(e.source)) ytN++;
-                else if (UnifiedPlaylist.SRC_LOCAL.equals(e.source)) loN++;
-                else spN++;
+                if (UnifiedPlaylist.SRC_YTM.equals(e.source)) ytm++;
+                else if (UnifiedPlaylist.SRC_LOCAL.equals(e.source)) local++;
+                else spotify++;
             }
-            StringBuilder subSb = new StringBuilder();
-            if (spN > 0) subSb.append("Spotify ").append(spN);
-            if (ytN > 0) { if (subSb.length() > 0) subSb.append(" · "); subSb.append("YouTube Music ").append(ytN); }
-            if (loN > 0) { if (subSb.length() > 0) subSb.append(" · "); subSb.append(m.getString(R.string.source_local)).append(" ").append(loN); }
-            String subTxt = subSb.length() > 0 ? subSb.toString() : Widgets.nonEmpty(pl.desc, m.getString(R.string.upl_subtitle));
-            TextView sv = Ui.text(m, subTxt, 14, Ui.medium, Ui.ACCENT);
-            sv.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            sl.setMargins(Ui.dp(24), Ui.dp(4), Ui.dp(24), 0);
-            head.addView(sv, sl);
-
-            LinearLayout btns = new LinearLayout(m);
-            btns.setPadding(Ui.dp(16), Ui.dp(18), Ui.dp(16), Ui.dp(10));
-            btns.addView(DetailPage.pillButton(m, Icons.PLAY_SMALL, m.getString(R.string.play), true, v -> {
-                if (pl.tracks.isEmpty()) Player.toast(R.string.empty);
-                else UnifiedPlaylist.play(pl, 0, false);
-            }), new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
-            btns.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(12), 1));
-            btns.addView(DetailPage.pillButton(m, Icons.SHUFFLE, m.getString(R.string.shuffle), false, v -> {
-                if (pl.tracks.isEmpty()) Player.toast(R.string.empty);
-                else UnifiedPlaylist.play(pl, (int) (Math.random() * pl.tracks.size()), true);
-            }), new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
-            head.addView(btns, Widgets.MW);
-            content.addView(head, Widgets.MW);
-
-            if (pl.tracks.isEmpty()) {
-                content.addView(Widgets.caption(m, m.getString(R.string.upl_empty)));
-                return;
-            }
-            for (int i = 0; i < pl.tracks.size(); i++) {
-                final int idx = i;
-                final UnifiedPlaylist.Entry en = pl.tracks.get(i);
-                Widgets.Item item = en.toItem();
-                LinearLayout row = (LinearLayout) Widgets.trackRow(m, item, 0,
-                        v -> UnifiedPlaylist.play(pl, idx, false),
-                        v -> trackRowMenu(pl, en, idx, v));
-                // Right-edge color-coded source badge icon (Spotify green / YTM red / Local accent) right beside the ⋯ button
-                View badge = sourceBadgeView(m, en.source, false);
-                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24));
-                blp.leftMargin = Ui.dp(4);
-                blp.rightMargin = Ui.dp(2);
-                row.addView(badge, Math.max(0, row.getChildCount() - 1), blp);
-                content.addView(row, Widgets.MW);
-            }
-            content.addView(Widgets.caption(m, m.getString(R.string.n_tracks, pl.tracks.size())));
+            List<String> parts = new ArrayList<>();
+            if (spotify > 0) parts.add("Spotify " + spotify);
+            if (ytm > 0) parts.add("YouTube Music " + ytm);
+            if (local > 0) parts.add(main.getString(R.string.source_local) + " " + local);
+            return android.text.TextUtils.join(" · ", parts);
         }
 
         private void trackRowMenu(UnifiedPlaylist.Playlist pl, UnifiedPlaylist.Entry en, int idx, View anchor) {
@@ -1869,14 +1954,14 @@ final class Pages {
         final Widgets.Item item;
         private final List<Widgets.Item> tracks = new ArrayList<>();
         private Img.ArtView coverArt;
-        private TextView titleView, subView, metaView;
+        private TextView titleView;
         private LinearLayout listSlot, shelvesSlot;
 
         YtmDetailPage(MainActivity m, Widgets.Item it) {
             super(m, Widgets.nonEmpty(it == null ? null : it.title, m.getString(R.string.source_ytm)), false);
             this.item = it;
             back = true;
-            headerIcons = new int[]{Icons.MORE};
+            headerIcons = isArtist() ? new int[]{Icons.MORE} : DetailPanel.HEADER_ICONS;
         }
 
         @Override boolean largeTop() { return false; }
@@ -1891,160 +1976,127 @@ final class Pages {
 
         @Override void build() {
             MainActivity m = main;
-            final boolean isArtist = isArtist();
-            final boolean isAlbum = "ytm_album".equals(item.type);
-
-            if (isArtist) {
+            if (isArtist()) {
                 applyInsets();
                 buildArtistHeader(m);
-            } else {
-                LinearLayout head = new LinearLayout(m);
-                head.setOrientation(LinearLayout.VERTICAL);
-                head.setGravity(Gravity.CENTER_HORIZONTAL);
-
-                int s = Math.min(Ui.dp(244), Ui.screenW - Ui.dp(120));
-                coverArt = new Img.ArtView(m, 14);
-                coverArt.setElevation(Ui.dpf(10));
-                coverArt.setOutlineProvider(new android.view.ViewOutlineProvider() {
-                    @Override public void getOutline(View v, android.graphics.Outline o) {
-                        o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dpf(14));
-                    }
-                });
-                if (item.image != null && !item.image.isEmpty()) coverArt.setUrl(item.image);
-                LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(s, s);
-                al.topMargin = Ui.dp(8);
-                head.addView(coverArt, al);
-
-                titleView = Ui.text(m, Widgets.nonEmpty(item.title, ""), 22, Ui.bold, Ui.text());
-                titleView.setSingleLine(false);
-                titleView.setMaxLines(2);
-                titleView.setGravity(Gravity.CENTER);
-                LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                tl.setMargins(Ui.dp(24), Ui.dp(18), Ui.dp(24), 0);
-                head.addView(titleView, tl);
-
-                subView = Ui.text(m, Widgets.nonEmpty(item.subtitle, ""), 16, Ui.medium, Ui.ACCENT);
-                subView.setSingleLine(false);
-                subView.setMaxLines(2);
-                subView.setGravity(Gravity.CENTER);
-                LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                sl.setMargins(Ui.dp(24), Ui.dp(4), Ui.dp(24), 0);
-                head.addView(subView, sl);
-
-                metaView = Ui.text(m, "", 13, Ui.regular, Ui.text2());
-                metaView.setGravity(Gravity.CENTER);
-                metaView.setVisibility(GONE);
-                LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                ml.setMargins(Ui.dp(24), Ui.dp(4), Ui.dp(24), 0);
-                head.addView(metaView, ml);
-
-                LinearLayout row = new LinearLayout(m);
-                row.setPadding(Ui.dp(16), Ui.dp(18), Ui.dp(16), Ui.dp(10));
-                row.addView(DetailPage.pillButton(m, Icons.PLAY_SMALL, m.getString(R.string.play), true, v -> playAll(0, false)),
-                        new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
-                row.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(12), 1));
-                row.addView(DetailPage.pillButton(m, Icons.SHUFFLE, m.getString(R.string.shuffle), false, v -> playAll(0, true)),
-                        new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
-                head.addView(row, Widgets.MW);
-                content.addView(head, Widgets.MW);
-
-                listSlot = slot();
-                shelvesSlot = slot();
+                listSlot.addView(Widgets.spinner(m, 140));
+            } else buildListHeader(m);
+            String browseId = item.id;
+            if ((browseId == null || browseId.isEmpty()) && item.uri != null && item.uri.startsWith("ytm:browse:")) {
+                browseId = item.uri.substring(11);
             }
-            listSlot.addView(Widgets.spinner(m, 140));
+            YouTubeMusic.fetchDetail(browseId, item.title, item.subtitle, item.image, item.type, this::showDetail, this::appendSongs);
+        }
 
-            String bid = item.id;
-            if ((bid == null || bid.isEmpty()) && item.uri != null && item.uri.startsWith("ytm:browse:")) {
-                bid = item.uri.substring(11);
-            }
-            YouTubeMusic.fetchDetail(bid, item.title, item.subtitle, item.image, item.type, d -> {
-                listSlot.removeAllViews();
-                shelvesSlot.removeAllViews();
-                tracks.clear();
-                if (d == null) {
-                    listSlot.addView(Widgets.caption(m, m.getString(R.string.load_failed)));
-                    return;
-                }
-                if (d.title != null && !d.title.isEmpty()) {
-                    item.title = d.title;
-                    title = d.title;
-                    if (titleView != null) titleView.setText(d.title);
-                    m.syncHeader();
-                }
-                if (subView != null && d.subtitle != null && !d.subtitle.isEmpty()) {
-                    subView.setText(d.subtitle);
-                    if (!isArtist && d.artistBrowseId != null && !d.artistBrowseId.isEmpty()) {
-                        final String arBid = d.artistBrowseId;
-                        final String arName = d.subtitle.split("·|•")[0].trim();
-                        subView.setOnClickListener(v -> m.openUri("ytm:browse:" + arBid, arName));
-                    }
-                }
-                if (d.channelId != null) {
-                    subChannel = d.channelId;
-                    if (!subBusy) subscribed = d.subscribed;
-                    syncSubscribeUi();
-                }
-                if (metaView != null && d.meta != null && !d.meta.isEmpty()) {
-                    metaView.setText(d.meta);
-                    metaView.setVisibility(VISIBLE);
-                }
-                if (d.image != null && !d.image.isEmpty()) {
-                    item.image = d.image;
-                    if (coverArt != null) coverArt.setUrl(d.image);
-                }
-                tracks.addAll(d.tracks);
-                if (!tracks.isEmpty()) {
-                    if (isArtist) {
-                        listSlot.addView(Widgets.section(m, m.getString(R.string.popular_songs)));
-                        int shown = Math.min(5, tracks.size());
-                        for (int i = 0; i < tracks.size(); i++) {
-                            final int idx = i;
-                            Widgets.Item tr = tracks.get(i);
-                            View r = Widgets.trackRow(m, tr, 0, v -> playAll(idx, false), v -> m.trackMenu(tr, v));
-                            if (i >= shown) r.setVisibility(GONE);
-                            listSlot.addView(r, Widgets.MW);
-                        }
-                        if (tracks.size() > shown) {
-                            TextView moreBtn = Ui.text(m, m.getString(R.string.show_all), 15, Ui.semibold, Ui.ACCENT);
-                            moreBtn.setPadding(Ui.dp(20), Ui.dp(10), Ui.dp(20), Ui.dp(10));
-                            moreBtn.setOnClickListener(v -> {
-                                for (int k = 0; k < listSlot.getChildCount(); k++) listSlot.getChildAt(k).setVisibility(VISIBLE);
-                                moreBtn.setVisibility(GONE);
-                            });
-                            listSlot.addView(moreBtn, Widgets.MW);
-                        }
-                    } else {
-                        for (int i = 0; i < tracks.size(); i++) {
-                            final int idx = i;
-                            Widgets.Item tr = tracks.get(i);
-                            listSlot.addView(Widgets.trackRow(m, tr, isAlbum ? (i + 1) : 0,
-                                    v -> playAll(idx, false), v -> m.trackMenu(tr, v)), Widgets.MW);
-                        }
-                        long totalMs = 0;
-                        for (Widgets.Item tr : tracks) if (tr.track != null) totalMs += tr.track.duration;
-                        String foot = m.getString(R.string.n_tracks, tracks.size());
-                        if (totalMs >= 60_000L) foot += " · " + m.getString(R.string.n_minutes, totalMs / 60_000L);
-                        listSlot.addView(Widgets.caption(m, foot));
-                    }
-                } else if (d.shelves.isEmpty()) {
-                    listSlot.addView(Widgets.caption(m, m.getString(R.string.empty)));
-                }
-                for (Map.Entry<String, List<Widgets.Item>> se : d.shelves.entrySet()) {
-                    List<Widgets.Item> sItems = se.getValue();
-                    if (sItems == null || sItems.isEmpty()) continue;
-                    shelvesSlot.addView(Widgets.section(m, se.getKey() + "  " + sItems.size()));
-                    LinearLayout railRow = Widgets.rail(shelvesSlot, 10);
-                    int sz = Widgets.squareDp();
-                    List<Widgets.Item> shelfPlayable = new ArrayList<>();
-                    for (Widgets.Item x : sItems) if (x.track != null) shelfPlayable.add(x);
-                    for (Widgets.Item x : sItems) {
-                        View.OnClickListener click = x.track != null
-                                ? (v -> m.playYtmList(shelfPlayable, Math.max(0, shelfPlayable.indexOf(x)), "ytm:browse:" + d.browseId, se.getKey()))
-                                : (v -> m.openItem(x));
-                        Widgets.addToRail(railRow, Widgets.squareCard(m, x, sz, click), Ui.dp(sz));
-                    }
-                }
+        private boolean isAlbum() { return "ytm_album".equals(item.type); }
+
+        private void buildListHeader(MainActivity m) {
+            detail = new DetailPanel(this, m.getString(isAlbum() ? R.string.kind_album : R.string.kind_playlist), new DetailPanel.Host() {
+                @Override public void play(List<Widgets.Item> order, int index, boolean shuffle, boolean natural) { playFrom(order, index, shuffle); }
+                @Override public void menu(Widgets.Item it, int index, View anchor) { m.trackMenu(it, anchor); }
+                @Override public boolean numbered() { return isAlbum(); }
+                @Override public void add(View anchor) { detail.addAllToShared(); }
             });
+            detail.build(item.title, item.subtitle, item.image, item.image);
+            detail.loading();
+            shelvesSlot = slot();
+        }
+
+        private void showDetail(YouTubeMusic.DetailData d) {
+            if (d == null) { showLoadFailed(); return; }
+            applyHeaderData(d);
+            tracks.clear();
+            tracks.addAll(d.tracks);
+            if (isArtist()) showArtistSongs(d);
+            else if (tracks.isEmpty() && !d.shelves.isEmpty()) detail.clearList();
+            else detail.setTracks(tracks);
+            showShelves(d);
+        }
+
+        private void showLoadFailed() {
+            LinearLayout box = detail != null ? detail.clearList() : listSlot;
+            box.removeAllViews();
+            box.addView(Widgets.caption(main, main.getString(R.string.load_failed)));
+        }
+
+        /** The next page of a long playlist. */
+        private void appendSongs(List<Widgets.Item> more) {
+            tracks.addAll(more);
+            if (detail != null) detail.append(more);
+        }
+
+        private void applyHeaderData(YouTubeMusic.DetailData d) {
+            if (d.title != null && !d.title.isEmpty()) {
+                item.title = d.title;
+                title = d.title;
+                if (detail != null) detail.setTitle(d.title);
+                else if (titleView != null) titleView.setText(d.title);
+                main.syncHeader();
+            }
+            if (detail != null) applyArtistLink(d);
+            if (d.channelId != null) {
+                subChannel = d.channelId;
+                if (!subBusy) subscribed = d.subscribed;
+                syncSubscribeUi();
+            }
+            if (d.image == null || d.image.isEmpty()) return;
+            String before = item.image;
+            item.image = d.image;
+            if (detail != null) detail.setArt(before, d.image);
+            else if (coverArt != null) coverArt.setUrl(d.image);
+        }
+
+        private void applyArtistLink(YouTubeMusic.DetailData d) {
+            detail.setSubtitle(d.subtitle);
+            if (d.subtitle == null || d.subtitle.isEmpty() || d.artistBrowseId == null || d.artistBrowseId.isEmpty()) return;
+            String artistName = d.subtitle.split("·|•")[0].trim();
+            detail.onSubtitleClick(v -> main.openUri("ytm:browse:" + d.artistBrowseId, artistName));
+        }
+
+        private void showArtistSongs(YouTubeMusic.DetailData d) {
+            listSlot.removeAllViews();
+            if (tracks.isEmpty()) {
+                if (d.shelves.isEmpty()) listSlot.addView(Widgets.caption(main, main.getString(R.string.empty)));
+                return;
+            }
+            listSlot.addView(Widgets.section(main, main.getString(R.string.popular_songs)));
+            int firstShown = Math.min(5, tracks.size());
+            addArtistRows(0, firstShown);
+            if (tracks.size() == firstShown) return;
+            TextView showAll = Ui.text(main, main.getString(R.string.show_all), 15, Ui.semibold, Ui.ACCENT);
+            showAll.setPadding(Ui.dp(20), Ui.dp(10), Ui.dp(20), Ui.dp(10));
+            showAll.setOnClickListener(v -> {
+                listSlot.removeView(showAll);
+                addArtistRows(firstShown, tracks.size());
+            });
+            listSlot.addView(showAll, Widgets.MW);
+        }
+
+        private void addArtistRows(int from, int to) {
+            for (int i = from; i < to; i++) {
+                final int index = i;
+                Widgets.Item song = tracks.get(i);
+                listSlot.addView(Widgets.trackRow(main, song, 0, v -> playAll(index, false), v -> main.trackMenu(song, v)), Widgets.MW);
+            }
+        }
+
+        private void showShelves(YouTubeMusic.DetailData d) {
+            shelvesSlot.removeAllViews();
+            for (Map.Entry<String, List<Widgets.Item>> shelf : d.shelves.entrySet()) {
+                List<Widgets.Item> shelfItems = shelf.getValue();
+                if (shelfItems == null || shelfItems.isEmpty()) continue;
+                shelvesSlot.addView(Widgets.section(main, shelf.getKey() + "  " + shelfItems.size()));
+                LinearLayout rail = Widgets.rail(shelvesSlot, 10);
+                int cardSize = Widgets.squareDp();
+                List<Widgets.Item> playable = new ArrayList<>();
+                for (Widgets.Item x : shelfItems) if (x.track != null) playable.add(x);
+                for (Widgets.Item x : shelfItems) {
+                    View.OnClickListener click = x.track != null
+                            ? (v -> main.playYtmList(playable, Math.max(0, playable.indexOf(x)), "ytm:browse:" + d.browseId, shelf.getKey()))
+                            : (v -> main.openItem(x));
+                    Widgets.addToRail(rail, Widgets.squareCard(main, x, cardSize, click), Ui.dp(cardSize));
+                }
+            }
         }
 
         /** Spotify-identical full-bleed Artist Hero (phone) or 2-column Artist split (unfolded foldable / tablet). */
@@ -2176,12 +2228,14 @@ final class Pages {
             });
         }
 
-        private void playAll(int idx, boolean shuffle) {
-            if (tracks.isEmpty()) { Player.toast(R.string.empty); return; }
+        private void playAll(int idx, boolean shuffle) { playFrom(tracks, idx, shuffle); }
+
+        private void playFrom(List<Widgets.Item> order, int idx, boolean shuffle) {
+            if (order.isEmpty()) { Player.toast(R.string.empty); return; }
             Player.shuffle = shuffle;
-            int at = shuffle ? (int) (Math.random() * tracks.size()) : idx;
+            int at = shuffle ? (int) (Math.random() * order.size()) : idx;
             String srcUri = (item.uri != null && item.uri.startsWith("ytm:browse:")) ? item.uri : ("ytm:browse:" + item.id);
-            main.playYtmList(tracks, at, srcUri, Widgets.nonEmpty(item.title, main.getString(R.string.source_ytm)));
+            main.playYtmList(order, at, srcUri, Widgets.nonEmpty(item.title, main.getString(R.string.source_ytm)));
         }
 
         void openMenu(android.graphics.RectF anchor) {
@@ -2337,7 +2391,7 @@ final class Pages {
             super(m, it.title, false);
             item = it;
             back = true;
-            headerIcons = new int[]{Icons.MORE};
+            headerIcons = "artist".equals(it.type) ? new int[]{Icons.MORE} : DetailPanel.HEADER_ICONS;
         }
 
         @Override boolean largeTop() { return false; }
@@ -2368,86 +2422,64 @@ final class Pages {
             MainActivity m = main;
             boolean artist = "artist".equals(item.type);
             if (artist) { applyInsets(); buildArtist(); return; }
-            LinearLayout head = new LinearLayout(m);
-            head.setOrientation(LinearLayout.VERTICAL);
-            head.setGravity(Gravity.CENTER_HORIZONTAL);
-            int s = Math.min(Ui.dp(250), Ui.screenW - Ui.dp(120));
-            Img.ArtView art = new Img.ArtView(m, 12);
-            art.circle = artist;
-            art.setElevation(Ui.dpf(10));
-            art.setOutlineProvider(new android.view.ViewOutlineProvider() {
-                @Override public void getOutline(View v, android.graphics.Outline o) {
-                    if (artist) o.setOval(0, 0, v.getWidth(), v.getHeight());
-                    else o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dpf(12));
+            detail = new DetailPanel(this, m.getString(isAlbumItem() ? R.string.kind_album : R.string.kind_playlist), new DetailPanel.Host() {
+                @Override public void play(List<Widgets.Item> order, int index, boolean shuffle, boolean natural) {
+                    if (natural) playAt(index, shuffle);
+                    else if (shuffle) m.shuffleList(order);
+                    else m.playList(order, index, null);
                 }
+                @Override public void menu(Widgets.Item it, int index, View anchor) {
+                    if ("playlist".equals(item.type)) playlistTrackMenu(it, index, anchor);
+                    else m.trackMenu(it, anchor);
+                }
+                @Override public boolean numbered() { return numbered; }
+                @Override public void add(View anchor) { detail.addAllToShared(); }
             });
-            art.setUrl(Spotify.image(item.raw, 640));
-            LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(s, s);
-            al.topMargin = Ui.dp(8);
-            head.addView(art, al);
-            TextView t = Ui.text(m, item.title, 22, Ui.bold, Ui.text());
-            t.setSingleLine(false);
-            t.setMaxLines(2);
-            t.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tl.setMargins(Ui.dp(24), Ui.dp(20), Ui.dp(24), 0);
-            head.addView(t, tl);
-            TextView sub = Ui.text(m, artist ? m.getString(R.string.artist) : Widgets.nonEmpty(item.subtitle, ""), 18, Ui.regular, Ui.ACCENT);
-            sub.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            sl.setMargins(Ui.dp(24), Ui.dp(4), Ui.dp(24), 0);
-            head.addView(sub, sl);
-            LinearLayout row = new LinearLayout(m);
-            row.setPadding(Ui.dp(16), Ui.dp(18), Ui.dp(16), Ui.dp(10));
-            row.addView(pillButton(m, Icons.PLAY_SMALL, m.getString(R.string.play), true, v -> playAt(0, false)), new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
-            row.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(12), 1));
-            row.addView(pillButton(m, Icons.SHUFFLE, m.getString(R.string.shuffle), false, v -> playAt(0, true)), new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
-            head.addView(row, Widgets.MW);
-            content.addView(head, Widgets.MW);
-            list = slot();
-            albumsSlot = slot();
-            list.addView(Widgets.spinner(m, 140));
-            if (isAlbumItem()) loadAlbum();
-            else if ("artist".equals(item.type)) loadArtistTracks();
-            else loadPlaylist();
+            numbered = isAlbumItem();
+            detail.build(item.title, albumSubtitle(), item.image, Spotify.image(item.raw, 640));
+            linkArtist();
+            detail.loading();
+            if (isAlbumItem()) loadAlbum(); else loadPlaylist();
+        }
+
+        /** Track numbers instead of covers (albums). */
+        private boolean numbered;
+
+        /** "Artist, 2021" for an album, the owner or description for a playlist. */
+        private String albumSubtitle() {
+            String subtitle = Widgets.nonEmpty(item.subtitle, "");
+            if (!isAlbumItem() || item.raw == null) return subtitle;
+            String released = item.raw.optString("release_date", "");
+            return released.length() < 4 ? subtitle : (subtitle.isEmpty() ? "" : subtitle + ", ") + released.substring(0, 4);
+        }
+
+        private void linkArtist() {
+            JSONArray artists = item.raw == null ? null : item.raw.optJSONArray("artists");
+            JSONObject first = artists == null ? null : artists.optJSONObject(0);
+            if (first == null || first.optString("uri").isEmpty()) return;
+            detail.onSubtitleClick(v -> main.openUri(first.optString("uri"), first.optString("name")));
         }
 
         private boolean isAlbumItem() {
             return "album".equals(item.type) || (item.uri != null && item.uri.startsWith("spotify:album:"));
         }
 
-        private TextView countCaption;
         private int loadGen;
 
         private void showTracks(List<Widgets.Item> l, boolean numbered) {
-            list.removeAllViews();
+            this.numbered = numbered;
             tracks.clear();
-            countCaption = null;
-            if (l.isEmpty()) { list.addView(Widgets.caption(main, main.getString(R.string.empty))); return; }
-            appendTracks(l, numbered);
+            tracks.addAll(l);
+            detail.setTracks(tracks);
         }
 
-        private void appendTracks(List<Widgets.Item> more, boolean numbered) {
+        private void appendTracks(List<Widgets.Item> more) {
             if (more == null || more.isEmpty()) return;
-            if (countCaption != null) { list.removeView(countCaption); countCaption = null; }
-            boolean isPl = "playlist".equals(item.type);
-            int base = tracks.size();
-            for (int i = 0; i < more.size(); i++) {
-                final int idx = base + i;
-                Widgets.Item it = more.get(i);
-                tracks.add(it);
-                View.OnClickListener moreClick = isPl
-                        ? (v -> playlistTrackMenu(it, idx, v))
-                        : (v -> main.trackMenu(it, v));
-                list.addView(Widgets.trackRow(main, it, numbered ? idx + 1 : 0, v -> playAt(idx, false), moreClick), Widgets.MW);
-            }
-            long total = 0;
-            for (Widgets.Item it : tracks) if (it.raw != null) total += it.raw.optLong("duration_ms");
-            countCaption = Widgets.caption(main, main.getString(R.string.n_tracks, tracks.size()) + " · " + main.getString(R.string.n_minutes, total / 60000));
-            list.addView(countCaption);
+            tracks.addAll(more);
+            detail.append(more);
         }
 
-        private void loadNextPages(String firstNext, boolean numbered, JSONObject albumSrc) {
+        private void loadNextPages(String firstNext, JSONObject albumSrc) {
             if (firstNext == null || firstNext.isEmpty() || "null".equals(firstNext)) return;
             final int gen = loadGen;
             Spotify.IO.execute(() -> {
@@ -2464,7 +2496,7 @@ final class Pages {
                         if (albumSrc != null) decorateAlbumTracks(more, albumSrc);
                         final List<Widgets.Item> batch = more;
                         Spotify.MAIN.post(() -> {
-                            if (gen == loadGen && isAttachedToWindow()) appendTracks(batch, numbered);
+                            if (gen == loadGen && isAttachedToWindow()) appendTracks(batch);
                         });
                         String n = o.optString("next", "");
                         if (n.equals(nextUrl) || tracks.size() + batch.size() >= 2000) break;
@@ -2532,7 +2564,7 @@ final class Pages {
             if (code == 403 && "playlist".equals(item.type) && !isOwnedPlaylist()) {
                 Spotify.block(item.id);
             }
-            list.removeAllViews();
+            LinearLayout box = detail.clearList();
             String codeLabel;
             if (code == 429 && !Spotify.lastRateReason.isEmpty()) codeLabel = Spotify.lastRateReason;
             else codeLabel = code > 0 ? ("HTTP " + code) : (msg != null && !msg.isEmpty() ? msg : "net");
@@ -2545,34 +2577,35 @@ final class Pages {
                 text = main.getString(R.string.playlist_tracks_unavailable, codeLabel);
             }
             // Never bypass 429 cooldown! Only retry right away if the rate-limit window has actually expired.
-            list.addView(Widgets.messageCard(main, Icons.REPEAT, text, main.getString(R.string.retry), v -> {
+            box.addView(Widgets.messageCard(main, Icons.REPEAT, text, main.getString(R.string.retry), v -> {
                 if (Spotify.isRateLimited()) {
                     int rem = (int) Math.max(1, (Spotify.cooldownUntil - System.currentTimeMillis() + 999L) / 1000L);
                     android.widget.Toast.makeText(main, main.getString(R.string.rate_limit_wait, rem), android.widget.Toast.LENGTH_SHORT).show();
                     return;
                 }
-                list.removeAllViews();
-                list.addView(Widgets.spinner(main, 140));
+                detail.loading();
                 if (isAlbumItem()) loadAlbum(); else loadPlaylist();
             }));
             TextView openBtn = Ui.text(main, main.getString(R.string.open_in_spotify), 14, Ui.semibold, Ui.ACCENT);
             openBtn.setGravity(Gravity.CENTER);
             openBtn.setPadding(Ui.dp(16), Ui.dp(10), Ui.dp(16), Ui.dp(14));
             openBtn.setOnClickListener(v -> Player.openInSpotify(item.uri));
-            list.addView(openBtn, Widgets.MW);
+            box.addView(openBtn, Widgets.MW);
         }
 
         private void loadPlaylist() {
-            final int gen = ++loadGen;
-            Spotify.get("/playlists/" + item.id, new Spotify.Cb() {
+            final int opened = ++loadGen;
+            Spotify.getSavedFirst("/playlists/" + item.id, new Spotify.Cb() {
+                private int gen = opened;
                 @Override public void ok(JSONObject o) {
                     if (gen != loadGen) return;
+                    gen = ++loadGen;   // the fresh answer may follow a saved one: that one's further pages stop
                     JSONObject t = o.optJSONObject("items");
                     if (t == null) t = o.optJSONObject("tracks");
                     JSONArray a = t == null ? null : t.optJSONArray("items");
                     if (a == null) { fallbackPlaylist(0, ""); return; }
                     showTracks(items(a), false);
-                    loadNextPages(t.optString("next", null), false, null);
+                    loadNextPages(t.optString("next", null), null);
                 }
                 @Override public void err(int c, String e) {
                     if (gen != loadGen) return;
@@ -2590,24 +2623,26 @@ final class Pages {
                 @Override public void ok(JSONObject o) {
                     if (gen != loadGen) return;
                     showTracks(items(o.optJSONArray("items")), false);
-                    loadNextPages(o.optString("next", null), false, null);
+                    loadNextPages(o.optString("next", null), null);
                 }
                 @Override public void err(int c, String e) { failed(c != 0 ? c : prevCode, e != null && !e.isEmpty() ? e : prevErr); }
             }, "/playlists/" + item.id + "/items?limit=50", "/playlists/" + item.id + "/tracks?limit=50");
         }
 
         private void loadAlbum() {
-            final int gen = ++loadGen;
-            Spotify.get("/albums/" + item.id, new Spotify.Cb() {
+            final int opened = ++loadGen;
+            Spotify.getSavedFirst("/albums/" + item.id, new Spotify.Cb() {
+                private int gen = opened;
                 @Override public void ok(JSONObject o) {
                     if (gen != loadGen) return;
+                    gen = ++loadGen;   // the fresh answer may follow a saved one: that one's further pages stop
                     JSONObject t = o.optJSONObject("tracks");
                     JSONArray a = t == null ? null : t.optJSONArray("items");
                     List<Widgets.Item> l = items(a);
                     if (l.isEmpty()) { loadAlbumTracksFallback(o, 0, ""); return; }
                     decorateAlbumTracks(l, o);
                     showTracks(l, true);
-                    loadNextPages(t.optString("next", null), true, o);
+                    loadNextPages(t.optString("next", null), o);
                 }
                 @Override public void err(int c, String e) {
                     if (gen != loadGen) return;
@@ -2642,7 +2677,7 @@ final class Pages {
                     JSONObject src = albumObj != null ? albumObj : item.raw;
                     decorateAlbumTracks(l, src);
                     showTracks(l, true);
-                    loadNextPages(o.optString("next", null), true, src);
+                    loadNextPages(o.optString("next", null), src);
                 }
                 @Override public void err(int c, String e) {
                     if (c == 429) { failed(429, e); return; }
@@ -4438,76 +4473,55 @@ final class Pages {
             super(m, item == null ? "TIDAL" : Widgets.nonEmpty(item.title, "TIDAL"), false);
             this.item = item;
             back = true;
-            headerIcons = new int[0];
+            headerIcons = new int[]{Icons.SEARCH, Icons.SORT};
+        }
+
+        private String type() { return item != null && item.type != null ? item.type : "tidal_album"; }
+
+        private String kind() {
+            if ("tidal_artist".equals(type())) return main.getString(R.string.artist);
+            return main.getString("tidal_album".equals(type()) ? R.string.kind_album : R.string.kind_playlist);
         }
 
         @Override void build() {
             MainActivity m = main;
-            LinearLayout heroSlot = slot();
-            heroSlot.addView(Widgets.spinner(m, 220));
-            String type = item != null && item.type != null ? item.type : "tidal_album";
-            String id = item != null && item.id != null ? item.id : "";
-            Tidal.fetchDetail(type, id, d -> {
-                heroSlot.removeAllViews();
-                String showTitle = Widgets.nonEmpty(d.title, title);
-                Img.ArtView art = new Img.ArtView(m, 20);
-                art.placeholderIcon = "tidal_artist".equals(type) ? Icons.ARTIST : Icons.ALBUM;
-                if (d.image != null && !d.image.isEmpty()) art.setUrl(d.image);
-                else if (item != null && item.image != null && !item.image.isEmpty()) art.setUrl(item.image);
-                LinearLayout top = new LinearLayout(m);
-                top.setOrientation(LinearLayout.VERTICAL);
-                top.setGravity(Gravity.CENTER_HORIZONTAL);
-                top.setPadding(Ui.dp(24), Ui.dp(10), Ui.dp(24), Ui.dp(16));
-                top.addView(art, new LinearLayout.LayoutParams(Ui.dp(210), Ui.dp(210)));
-                TextView tv = Ui.text(m, showTitle, 22, Ui.bold, Ui.text());
-                tv.setGravity(Gravity.CENTER);
-                tv.setSingleLine(false);
-                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                tlp.topMargin = Ui.dp(14);
-                top.addView(tv, tlp);
-                String sub = Widgets.nonEmpty(d.subtitle, d.meta);
-                if (!sub.isEmpty()) {
-                    TextView sv = Ui.text(m, sub, 14, Ui.medium, Ui.text2());
-                    sv.setGravity(Gravity.CENTER);
-                    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    slp.topMargin = Ui.dp(4);
-                    top.addView(sv, slp);
-                }
-                if (!d.tracks.isEmpty()) {
-                    LinearLayout btns = new LinearLayout(m);
-                    btns.setOrientation(LinearLayout.HORIZONTAL);
-                    LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    blp.topMargin = Ui.dp(14);
-                    View playBtn = DetailPage.pillButton(m, Icons.PLAY_SMALL, m.getString(R.string.play), true, v -> m.playList(d.tracks, 0, item != null ? item.uri : null));
-                    View shufBtn = DetailPage.pillButton(m, Icons.SHUFFLE, m.getString(R.string.shuffle), false, v -> {
-                        List<Widgets.Item> sh = new ArrayList<>(d.tracks);
-                        java.util.Collections.shuffle(sh, new java.util.Random());
-                        m.playList(sh, 0, item != null ? item.uri : null);
-                    });
-                    LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, Ui.dp(46), 1f);
-                    b1.rightMargin = Ui.dp(10);
-                    btns.addView(playBtn, b1);
-                    btns.addView(shufBtn, new LinearLayout.LayoutParams(0, Ui.dp(46), 1f));
-                    top.addView(btns, blp);
-                }
-                heroSlot.addView(top, Widgets.MW);
-                if (!d.tracks.isEmpty()) {
-                    for (int i = 0; i < d.tracks.size(); i++) {
-                        final int idx = i;
-                        Widgets.Item tr = d.tracks.get(i);
-                        heroSlot.addView(Widgets.trackRow(m, tr, "tidal_album".equals(type) ? (i + 1) : 0,
-                                v -> m.playList(d.tracks, idx, item != null ? item.uri : null),
-                                v -> m.trackMenu(tr, v)), Widgets.MW);
+            String contextUri = item != null ? item.uri : null;
+            detail = new DetailPanel(this, kind(), new DetailPanel.Host() {
+                @Override public void play(List<Widgets.Item> order, int index, boolean shuffle, boolean natural) {
+                    List<Widgets.Item> queue = order;
+                    if (shuffle) {
+                        queue = new ArrayList<>(order);
+                        java.util.Collections.shuffle(queue, new java.util.Random());
                     }
+                    m.playList(queue, shuffle ? 0 : index, contextUri);
                 }
-                for (Map.Entry<String, List<Widgets.Item>> en : d.shelves.entrySet()) {
-                    List<Widgets.Item> l = en.getValue();
-                    if (l == null || l.isEmpty()) continue;
-                    heroSlot.addView(Widgets.section(m, en.getKey()));
-                    LinearLayout row = Widgets.rail(heroSlot, 8);
-                    for (Widgets.Item x : l) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
-                }
+                @Override public void menu(Widgets.Item it, int index, View anchor) { m.trackMenu(it, anchor); }
+                @Override public boolean numbered() { return "tidal_album".equals(type()); }
+                @Override public void add(View anchor) { detail.addAllToShared(); }
             });
+            String art = item == null ? null : item.image;
+            detail.build(title, item == null ? "" : item.subtitle, art, art);
+            detail.loading();
+            LinearLayout shelvesSlot = slot();
+            Tidal.fetchDetail(type(), item != null && item.id != null ? item.id : "", d -> {
+                detail.setTitle(d.title);
+                detail.setSubtitle(Widgets.nonEmpty(d.subtitle, d.meta));
+                detail.setArt(art, d.image);
+                if (d.tracks.isEmpty() && !d.shelves.isEmpty()) detail.clearList();
+                else detail.setTracks(d.tracks);
+                showShelves(shelvesSlot, d.shelves);
+            });
+        }
+
+        private void showShelves(LinearLayout slot, Map<String, List<Widgets.Item>> shelves) {
+            for (Map.Entry<String, List<Widgets.Item>> shelf : shelves.entrySet()) {
+                List<Widgets.Item> shelfItems = shelf.getValue();
+                if (shelfItems == null || shelfItems.isEmpty()) continue;
+                slot.addView(Widgets.section(main, shelf.getKey()));
+                LinearLayout rail = Widgets.rail(slot, 8);
+                for (Widgets.Item x : shelfItems)
+                    Widgets.addToRail(rail, Widgets.squareCard(main, x, Widgets.squareDp(), v -> main.openItem(x)), Ui.dp(Widgets.squareDp()));
+            }
         }
     }
 }

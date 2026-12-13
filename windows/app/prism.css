@@ -850,6 +850,61 @@ body.np-is-open .win-controls .win-btn.win-close:hover {
   border-radius: 5px; background: #f59e0b; color: #111; font-size: 10px; font-weight: 800;
 }
 
+/* Album / playlist screen (detail.js) */
+.main-col { transition: background-color 0.42s ease; }
+.main-col.is-washed { --bg: var(--wash-light); --tone: var(--tone-light); }
+html[data-theme="dark"] .main-col.is-washed { --bg: var(--wash-dark); --tone: var(--tone-dark); }
+html[data-theme="dark"] .main-col.is-washed .top-chrome { background: linear-gradient(to bottom, var(--bg) 42%, transparent 100%); }
+.dt-page { position: relative; max-width: 1180px; margin: 0 auto; }
+.dt-hero { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 8px 0 18px; }
+.dt-art {
+  width: min(300px, 42vh, 76%); aspect-ratio: 1; border-radius: 14px; overflow: hidden;
+  background: var(--placeholder); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
+}
+.dt-art img { width: 100%; height: 100%; object-fit: cover; display: block; animation: dtArtIn 0.22s ease both; }
+@keyframes dtArtIn { from { opacity: 0; } }
+.dt-title { font-size: 25px; font-weight: 800; letter-spacing: -0.025em; line-height: 1.25; margin: 20px 0 4px; max-width: 760px; overflow-wrap: anywhere; }
+.dt-sub { font-size: 16px; font-weight: 600; color: var(--tone, var(--fg-2)); cursor: default; max-width: 640px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-sub.is-link { cursor: pointer; }
+.dt-sub.is-link:hover { text-decoration: underline; }
+.dt-meta { min-height: 18px; font-size: 12.5px; font-weight: 600; color: var(--tone, var(--fg-2)); margin-top: 6px; }
+.dt-buttons { display: flex; align-items: center; gap: 16px; width: min(420px, 100%); margin-top: 18px; }
+.dt-round, .dt-play { height: 48px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; transition: transform 0.2s var(--ease-spring), background 0.16s ease; }
+.dt-round { width: 48px; flex: none; background: rgba(255, 255, 255, 0.55); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.05); color: var(--fg); }
+.dt-round svg { width: 20px; height: 20px; }
+.dt-play { flex: 1; gap: 8px; background: #fff; color: #111114; font-size: 15.5px; font-weight: 700; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.10); }
+.dt-play svg { width: 17px; height: 17px; }
+.dt-round:hover { background: rgba(255, 255, 255, 0.82); }
+.dt-round:active, .dt-play:active { transform: scale(0.95); }
+html[data-theme="dark"] .dt-round { background: rgba(255, 255, 255, 0.12); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
+html[data-theme="dark"] .dt-round:hover { background: rgba(255, 255, 255, 0.20); }
+.dt-tools { position: absolute; top: 6px; right: 0; z-index: 4; display: flex; gap: 2px; padding: 4px 6px; border-radius: 999px; }
+.dt-tools button { width: 36px; height: 34px; border-radius: 999px; display: grid; place-items: center; color: var(--fg); }
+.dt-tools button:hover { background: var(--hover); }
+.dt-tools svg { width: 18px; height: 18px; }
+.dt-search {
+  display: block; width: min(420px, 100%); height: 40px; margin: 0 auto 14px; padding: 0 18px; border: 0; outline: none; border-radius: 999px;
+  font: inherit; font-size: 14px; color: var(--fg); background: rgba(255, 255, 255, 0.6); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+html[data-theme="dark"] .dt-search { background: rgba(255, 255, 255, 0.12); box-shadow: none; }
+.dt-search.is-hidden, .dt-sub.is-hidden { display: none; }
+.dt-list .t-row { position: relative; min-height: 60px; content-visibility: auto; contain-intrinsic-size: auto 60px; }
+.dt-list .t-row::after { content: ""; position: absolute; left: 68px; right: 0; bottom: 0; height: 1px; background: color-mix(in srgb, var(--tone, var(--fg-2)) 16%, transparent); }
+.dt-list .t-row.is-numbered::after { left: 44px; }
+.dt-list .t-row:has(.is-wide)::after { left: 104px; }
+.dt-list .t-sub, .dt-list .t-idx, .dt-list .t-dur, .dt-list .t-more-btn { color: var(--tone, var(--fg-2)); }
+.dt-list .t-more-btn svg { transform: rotate(90deg); }
+.dt-empty { padding: 28px 12px; text-align: center; color: var(--fg-2); font-size: 13.5px; }
+.dt-skel { display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 10px; }
+.dt-skel i, .dt-skel b { display: block; border-radius: 8px; background: linear-gradient(90deg, rgba(128, 128, 140, 0.16) 30%, rgba(128, 128, 140, 0.07) 50%, rgba(128, 128, 140, 0.16) 70%) 0 0 / 300% 100%; animation: dtSheen 1.5s linear infinite; }
+.dt-skel i { width: 46px; height: 46px; }
+.dt-skel b { width: 240px; height: 11px; margin: 5px 0; }
+.dt-skel b + b { width: 150px; height: 9px; }
+.dt-skel:nth-child(even) b { width: 190px; }
+@keyframes dtSheen { from { background-position: 100% 0; } to { background-position: 0 0; } }
+html[data-e="1"] .dt-play { background: var(--accent); color: #fff; }
+html[data-e="1"] .dt-round { background: var(--chip); box-shadow: none; }
+
 /* Exact Centered Detail Header (98_unified_playlist_detail.png!) */
 .detail-center-hero {
   display: flex;
@@ -1748,7 +1803,15 @@ html[data-style="a"] .np-pane-anim { animation-name: npPaneFade; }
   box-shadow: 0 22px 54px rgba(0, 0, 0, calc(0.36 * var(--shade, 0)));
 }
 .np-flight > * { position: absolute; inset: 0; }
-body.np-flying #np-art-wrap, body.np-flying #mini-player .mini-art-wrap { visibility: hidden; }
+.np-pill {
+  position: fixed; left: 0; top: 0; z-index: 59; overflow: hidden; pointer-events: none;
+  background: rgba(255, 255, 255, 0.72); backdrop-filter: blur(22px) saturate(1.5);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.5), 0 10px 34px rgba(0, 0, 0, 0.16);
+  will-change: transform, width, height;
+}
+html[data-theme="dark"] .np-pill { background: rgba(40, 40, 44, 0.72); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 10px 34px rgba(0, 0, 0, 0.34); }
+.np-pill > .mini-bar { max-width: none; margin: 0; }
+.np-pill .mini-art-wrap, body.np-flying #np-art-wrap, body.np-flying #mini-player { visibility: hidden; }
 #np-aura-canvas { transition: opacity 0.3s ease; }
 body.np-flying #np-aura-canvas { opacity: 0; transition: none; }
 .np-ov-recv-pill {

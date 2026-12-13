@@ -1077,7 +1077,31 @@ final class Dock extends FrameLayout implements Energy.Quiet {
 
     private void drawMini(Canvas c) {
         float show = miniShow * (1f - remoteCdShow);
-        if (show <= 0.01f || miniHidden) return;
+        if (show <= 0.01f || miniHidden || miniCarried) return;
+        drawMiniSurface(c, show);
+        int save = c.save();
+        c.clipRect(mini);
+        drawMiniArt(c, show);
+        drawMiniRow(c, show);
+        if (!Ui.eStyle && !wideBar() && miniPress.value > 0.01f && !Glass.shadersOk) {
+            fill.setColor(Ui.alpha(Ui.pressed(), miniPress.value));
+            c.drawRoundRect(mini, mini.height() / 2f, mini.height() / 2f, fill);
+        }
+        c.restoreToCount(save);
+    }
+
+    /** The bar's title and buttons without its glass and cover, {@code dy} px from their place: the rising player takes them along. */
+    void drawCarriedRow(Canvas c, float dy, float alpha) {
+        float show = miniShow * (1f - remoteCdShow) * alpha;
+        if (show <= 0.01f) return;
+        int save = c.save();
+        c.translate(0f, dy);
+        c.clipRect(mini);
+        drawMiniRow(c, show);
+        c.restoreToCount(save);
+    }
+
+    private void drawMiniSurface(Canvas c, float show) {
         boolean e = Ui.eStyle;
         if (e) {
             ai().drawCard(c, mini, rail || tablet ? 0f : miniK(), miniPress.value, show, playK);
@@ -1091,60 +1115,13 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             miniGlass.pressAmt = miniPress.value * 0.85f;
             miniGlass.draw(c, this, backdrop);
         }
-        int save = c.save();
-        c.clipRect(mini);
-        float pad = Ui.dpf(13);
-        float artS = mini.height() - Ui.dpf(20);
-        float ax = mini.left + pad + Ui.dpf(2), ay = mini.centerY() - artS / 2f;
-        if (wideBar()) {
-            int fg = Ui.alpha(Ui.text(), show), dim = Ui.alpha(Ui.text(), show * 0.55f);
-            int on = Ui.alpha(e ? 0xFFFFFFFF : Ui.ACCENT, show);
-            if (Ui.desktopUi && hoverTouch != T_NONE) {
-                float hcx = -1f;
-                if (hoverTouch == T_MINI_SHUF) hcx = tabletBtn(0);
-                else if (hoverTouch == T_MINI_PREV) hcx = tabletBtn(1);
-                else if (hoverTouch == T_MINI_PLAY) hcx = tabletBtn(2);
-                else if (hoverTouch == T_MINI_NEXT) hcx = tabletBtn(3);
-                else if (hoverTouch == T_MINI_REP) hcx = tabletBtn(4);
-                else if (hoverTouch == T_MINI_QUEUE) hcx = tabletRBtn(Ui.desktopUi && rCount() >= 5 ? 3 : 0);
-                else if (hoverTouch == T_MINI_LYR) hcx = tabletRBtn(Ui.desktopUi && rCount() >= 5 ? 4 : 1);
-                else if (hoverTouch == T_MINI_DEVICE) hcx = tabletRBtn(2);
-                else if (hoverTouch == T_MINI_VOLUME) hcx = tabletRBtn(1);
-                else if (hoverTouch == T_MINI_MORE) hcx = tabletRBtn(Ui.desktopUi && rCount() >= 5 ? 0 : 2);
-                if (hcx > 0f) {
-                    fill.setColor(Ui.alpha(Ui.dark ? 0xFFFFFFFF : 0xFF000000, show * 0.08f));
-                    c.drawCircle(hcx, mini.centerY(), Ui.dpf(17), fill);
-                }
-            }
-            if (e) {
-                if (Player.shuffle) ai().drawToggleChip(c, tabletBtn(0), mini.centerY(), Ui.dpf(34) * taps[B_SHUF].scale(), show);
-                if (!"off".equals(Player.repeat)) ai().drawToggleChip(c, tabletBtn(4), mini.centerY(), Ui.dpf(34) * taps[B_REP].scale(), show);
-                ai().drawPlayChip(c, tabletBtn(2), mini.centerY(), Ui.dpf(40) * taps[B_PLAY].scale(), playK, show);
-            }
-            transport(c, B_SHUF, tabletBtn(0), mini.centerY(), Ui.dpf(20), Player.shuffle ? on : dim, show);
-            transport(c, B_PREV, tabletBtn(1), mini.centerY(), Ui.dpf(22), fg, show);
-            transport(c, B_PLAY, tabletBtn(2), mini.centerY(), Ui.dpf(22), e ? Ui.alpha(0xFFFFFFFF, show) : fg, show);
-            transport(c, B_NEXT, tabletBtn(3), mini.centerY(), Ui.dpf(22), fg, show);
-            transport(c, B_REP, tabletBtn(4), mini.centerY(), Ui.dpf(20), "off".equals(Player.repeat) ? dim : on, show);
-            int rc = rCount();
-            if (Ui.desktopUi && rc >= 5) {
-                // PC-parity order from right: More (0), Volume (1), Device (2), Queue (3), Lyrics (4)
-                Icons.draw(c, Icons.LYRICS, tabletRBtn(4), mini.centerY(), Ui.dpf(21), fg);
-                Icons.draw(c, Icons.LIST, tabletRBtn(3), mini.centerY(), Ui.dpf(21), fg);
-                Icons.draw(c, Icons.OUTPUT, tabletRBtn(2), mini.centerY(), Ui.dpf(21), fg);
-                Icons.draw(c, Icons.VOLUME, tabletRBtn(1), mini.centerY(), Ui.dpf(21), fg);
-                Icons.draw(c, Icons.MORE, tabletRBtn(0), mini.centerY(), Ui.dpf(21), fg);
-            } else {
-                if (rc > 2) Icons.draw(c, Icons.MORE, tabletRBtn(2), mini.centerY(), Ui.dpf(22), fg);
-                if (rc > 1) Icons.draw(c, Icons.LYRICS, tabletRBtn(1), mini.centerY(), Ui.dpf(22), fg);
-                Icons.draw(c, Icons.LIST, tabletRBtn(0), mini.centerY(), Ui.dpf(22), fg);
-            }
-            ax = miniArtX();
-        }
-        float artW = miniArtW(artS);
-        if (miniArtHidden) {
-            // the player's own cover is on its way to or from this spot
-        } else if (artBmp != null) {
+    }
+
+    private void drawMiniArt(Canvas c, float show) {
+        boolean e = Ui.eStyle;
+        float artS = mini.height() - Ui.dpf(20), artW = miniArtW(artS);
+        float ax = miniArtX(), ay = mini.centerY() - artS / 2f;
+        if (artBmp != null) {
             float pop = 0.82f + 0.18f * artPop;
             float pw = artW * pop, ps = artS * pop, pax = ax + (artW - pw) / 2f, pay = ay + (artS - ps) / 2f;
             tmp.set(pax, pay, pax + pw, pay + ps);
@@ -1160,98 +1137,160 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             else c.drawRoundRect(tmp, Ui.dpf(7), Ui.dpf(7), fill);
             Icons.draw(c, Icons.NOTE, tmp.centerX(), tmp.centerY(), artS * 0.5f, Ui.alpha(Ui.text3(), show));
         }
-        if (!miniArtHidden) drawMiniSpinner(c, tmp, e, show);
-        float nextA = rail || tablet ? 1f : 1f - miniK();
-        float btnW = Ui.dpf(40);
+        drawMiniSpinner(c, tmp, e, show);
+    }
+
+    private void drawMiniRow(Canvas c, float show) {
+        float textLeft = miniArtX() + miniArtW(mini.height() - Ui.dpf(20)) + Ui.dpf(10);
         if (wideBar()) {
-            // PC-like wide bottom bar: title + artist + compact elapsed/total time readout + hairline progress indicator
-            float tx = ax + artW + Ui.dpf(10), rightLimit = tabletRBtn(rCount() - 1) - Ui.dpf(26);
-            float avail = rightLimit - tx;
-            if (Player.track != null && avail >= Ui.dpf(24)) {
-                int slide = c.save();
-                c.clipRect(tx - Ui.dpf(2), mini.top, rightLimit, mini.bottom);
-                c.translate(trackDir * Ui.dpf(26) * (1f - trackIn), 0);
-                title.setColor(Ui.alpha(Ui.text(), show * Ui.clamp(trackIn, 0f, 1f)));
-                String adLbl = Player.adStatusText(getContext());
-                boolean showAd = !adLbl.isEmpty();
-                sub.setColor(Ui.alpha(showAd ? 0xFFE69A00 : Ui.text2(), show));
-                String timeStr = Player.track.duration > 0 ? (Ui.time(Player.position()) + " / " + Ui.time(Player.track.duration)) : "";
-                float timeW = (!timeStr.isEmpty() && avail > Ui.dpf(180)) ? (sub.measureText(timeStr) + Ui.dpf(12)) : 0f;
-                float textAvail = Math.max(Ui.dpf(24), avail - timeW);
-                CharSequence t = TextUtils.ellipsize(Player.track.name, title, textAvail, TextUtils.TruncateAt.END);
-                float srcW = showAd ? 0f : Ui.dpf(15);
-                if (!showAd) {
-                    String pSrc = UnifiedPlaylist.sourceOf(Player.track);
-                    Icons.draw(c, UnifiedPlaylist.sourceIcon(pSrc), tx + Ui.dpf(5.5f), mini.centerY() + Ui.dpf(9.2f),
-                            Ui.dpf(11.5f), Ui.alpha(UnifiedPlaylist.sourceColor(pSrc), show));
-                }
-                CharSequence s = TextUtils.ellipsize(showAd ? adLbl : Player.track.artist, sub, Math.max(Ui.dpf(16), textAvail - srcW), TextUtils.TruncateAt.END);
-                c.drawText(t, 0, t.length(), tx, mini.centerY() - Ui.dpf(2.5f), title);
-                c.drawText(s, 0, s.length(), tx + srcW, mini.centerY() + Ui.dpf(13.5f), sub);
-                c.restoreToCount(slide);
-                if (timeW > 0f) {
-                    sub.setColor(Ui.alpha(Ui.text2(), show * 0.82f));
-                    c.drawText(timeStr, rightLimit - sub.measureText(timeStr), mini.centerY() + Ui.dpf(4.5f), sub);
-                }
-            }
-            if (e && Player.track != null && Player.track.duration > 0) {
-                AiBar.wavy(c, tx, mini.right - Ui.dpf(24), mini.bottom - Ui.dpf(5.5f),
-                        Player.position() / (float) Player.track.duration, playK, Ui.dpf(2.6f),
-                        GFx.colors(GFx.BLUE), Ui.alpha(Ui.text(), 0.16f), Energy.clock(), show);
-            } else if (Player.track != null && Player.track.duration > 0) {
-                // Desktop-style hairline playback progress bar nested cleanly along the bottom edge of the wide pill
-                float frac = Ui.clamp(Player.position() / (float) Player.track.duration, 0f, 1f);
-                float px0 = mini.left + mini.height() * 0.45f, px1 = mini.right - mini.height() * 0.45f;
-                float py = mini.bottom - Ui.dpf(3.2f);
-                fill.setColor(Ui.alpha(Ui.dark ? 0xFFFFFFFF : 0xFF000000, show * 0.12f));
-                tmp.set(px0, py, px1, py + Ui.dpf(2.2f));
-                c.drawRoundRect(tmp, Ui.dpf(1.1f), Ui.dpf(1.1f), fill);
-                if (frac > 0.002f) {
-                    fill.setColor(Ui.alpha(Ui.ACCENT, show * 0.85f));
-                    tmp.set(px0, py, px0 + (px1 - px0) * frac, py + Ui.dpf(2.2f));
-                    c.drawRoundRect(tmp, Ui.dpf(1.1f), Ui.dpf(1.1f), fill);
-                }
-            }
-            c.restoreToCount(save);
-            return;
+            drawWideHover(c, show);
+            drawWideButtons(c, show);
+            drawWideText(c, textLeft, show);
+            drawWideProgress(c, textLeft, show);
+        } else drawCompactRow(c, textLeft, show);
+    }
+
+    /** PC: a soft disc behind the button under the mouse. */
+    private void drawWideHover(Canvas c, float show) {
+        if (!Ui.desktopUi || hoverTouch == T_NONE) return;
+        float hcx = -1f;
+        if (hoverTouch == T_MINI_SHUF) hcx = tabletBtn(0);
+        else if (hoverTouch == T_MINI_PREV) hcx = tabletBtn(1);
+        else if (hoverTouch == T_MINI_PLAY) hcx = tabletBtn(2);
+        else if (hoverTouch == T_MINI_NEXT) hcx = tabletBtn(3);
+        else if (hoverTouch == T_MINI_REP) hcx = tabletBtn(4);
+        else if (hoverTouch == T_MINI_QUEUE) hcx = tabletRBtn(Ui.desktopUi && rCount() >= 5 ? 3 : 0);
+        else if (hoverTouch == T_MINI_LYR) hcx = tabletRBtn(Ui.desktopUi && rCount() >= 5 ? 4 : 1);
+        else if (hoverTouch == T_MINI_DEVICE) hcx = tabletRBtn(2);
+        else if (hoverTouch == T_MINI_VOLUME) hcx = tabletRBtn(1);
+        else if (hoverTouch == T_MINI_MORE) hcx = tabletRBtn(Ui.desktopUi && rCount() >= 5 ? 0 : 2);
+        if (hcx > 0f) {
+            fill.setColor(Ui.alpha(Ui.dark ? 0xFFFFFFFF : 0xFF000000, show * 0.08f));
+            c.drawCircle(hcx, mini.centerY(), Ui.dpf(17), fill);
         }
-        float playCx = mini.right - Ui.dpf(14) - btnW * (0.5f + nextA);
-        float nextCx = mini.right - Ui.dpf(14) - btnW * 0.5f;
-        if (e) ai().drawPlayChip(c, playCx, mini.centerY(), Ui.dpf(36) * taps[B_PLAY].scale(), playK, show);
-        transport(c, B_PLAY, playCx, mini.centerY(), Ui.dpf(e ? 20 : 22), Ui.alpha(e ? 0xFFFFFFFF : Ui.text(), show), show);
-        if (nextA > 0.01f) transport(c, B_NEXT, nextCx, mini.centerY(), Ui.dpf(25), Ui.alpha(Ui.text(), show * nextA), show * nextA);
-        float tx = ax + artW + Ui.dpf(10);
-        float avail = playCx - btnW / 2f - tx - Ui.dpf(4);
-        if (avail > Ui.dpf(20) && Player.track != null) {
+    }
+
+    private void drawWideButtons(Canvas c, float show) {
+        boolean e = Ui.eStyle;
+        int fg = Ui.alpha(Ui.text(), show), dim = Ui.alpha(Ui.text(), show * 0.55f);
+        int on = Ui.alpha(e ? 0xFFFFFFFF : Ui.ACCENT, show);
+        if (e) {
+            if (Player.shuffle) ai().drawToggleChip(c, tabletBtn(0), mini.centerY(), Ui.dpf(34) * taps[B_SHUF].scale(), show);
+            if (!"off".equals(Player.repeat)) ai().drawToggleChip(c, tabletBtn(4), mini.centerY(), Ui.dpf(34) * taps[B_REP].scale(), show);
+            ai().drawPlayChip(c, tabletBtn(2), mini.centerY(), Ui.dpf(40) * taps[B_PLAY].scale(), playK, show);
+        }
+        transport(c, B_SHUF, tabletBtn(0), mini.centerY(), Ui.dpf(20), Player.shuffle ? on : dim, show);
+        transport(c, B_PREV, tabletBtn(1), mini.centerY(), Ui.dpf(22), fg, show);
+        transport(c, B_PLAY, tabletBtn(2), mini.centerY(), Ui.dpf(22), e ? Ui.alpha(0xFFFFFFFF, show) : fg, show);
+        transport(c, B_NEXT, tabletBtn(3), mini.centerY(), Ui.dpf(22), fg, show);
+        transport(c, B_REP, tabletBtn(4), mini.centerY(), Ui.dpf(20), "off".equals(Player.repeat) ? dim : on, show);
+        int rc = rCount();
+        if (Ui.desktopUi && rc >= 5) {
+            // PC-parity order from right: More (0), Volume (1), Device (2), Queue (3), Lyrics (4)
+            Icons.draw(c, Icons.LYRICS, tabletRBtn(4), mini.centerY(), Ui.dpf(21), fg);
+            Icons.draw(c, Icons.LIST, tabletRBtn(3), mini.centerY(), Ui.dpf(21), fg);
+            Icons.draw(c, Icons.OUTPUT, tabletRBtn(2), mini.centerY(), Ui.dpf(21), fg);
+            Icons.draw(c, Icons.VOLUME, tabletRBtn(1), mini.centerY(), Ui.dpf(21), fg);
+            Icons.draw(c, Icons.MORE, tabletRBtn(0), mini.centerY(), Ui.dpf(21), fg);
+        } else {
+            if (rc > 2) Icons.draw(c, Icons.MORE, tabletRBtn(2), mini.centerY(), Ui.dpf(22), fg);
+            if (rc > 1) Icons.draw(c, Icons.LYRICS, tabletRBtn(1), mini.centerY(), Ui.dpf(22), fg);
+            Icons.draw(c, Icons.LIST, tabletRBtn(0), mini.centerY(), Ui.dpf(22), fg);
+        }
+    }
+
+    private void drawWideText(Canvas c, float tx, float show) {
+        // PC-like wide bottom bar: title + artist + compact elapsed/total time readout + hairline progress indicator
+        float rightLimit = tabletRBtn(rCount() - 1) - Ui.dpf(26);
+        float avail = rightLimit - tx;
+        if (Player.track != null && avail >= Ui.dpf(24)) {
             int slide = c.save();
-            c.clipRect(tx - Ui.dpf(2), mini.top, tx + avail, mini.bottom);
+            c.clipRect(tx - Ui.dpf(2), mini.top, rightLimit, mini.bottom);
             c.translate(trackDir * Ui.dpf(26) * (1f - trackIn), 0);
             title.setColor(Ui.alpha(Ui.text(), show * Ui.clamp(trackIn, 0f, 1f)));
             String adLbl = Player.adStatusText(getContext());
             boolean showAd = !adLbl.isEmpty();
             sub.setColor(Ui.alpha(showAd ? 0xFFE69A00 : Ui.text2(), show));
-            CharSequence t = TextUtils.ellipsize(Player.track.name, title, avail, TextUtils.TruncateAt.END);
+            String timeStr = Player.track.duration > 0 ? (Ui.time(Player.position()) + " / " + Ui.time(Player.track.duration)) : "";
+            float timeW = (!timeStr.isEmpty() && avail > Ui.dpf(180)) ? (sub.measureText(timeStr) + Ui.dpf(12)) : 0f;
+            float textAvail = Math.max(Ui.dpf(24), avail - timeW);
+            CharSequence t = TextUtils.ellipsize(Player.track.name, title, textAvail, TextUtils.TruncateAt.END);
             float srcW = showAd ? 0f : Ui.dpf(15);
             if (!showAd) {
                 String pSrc = UnifiedPlaylist.sourceOf(Player.track);
                 Icons.draw(c, UnifiedPlaylist.sourceIcon(pSrc), tx + Ui.dpf(5.5f), mini.centerY() + Ui.dpf(9.2f),
                         Ui.dpf(11.5f), Ui.alpha(UnifiedPlaylist.sourceColor(pSrc), show));
             }
-            CharSequence s = TextUtils.ellipsize(showAd ? adLbl : Player.track.artist, sub, Math.max(Ui.dpf(16), avail - srcW), TextUtils.TruncateAt.END);
+            CharSequence s = TextUtils.ellipsize(showAd ? adLbl : Player.track.artist, sub, Math.max(Ui.dpf(16), textAvail - srcW), TextUtils.TruncateAt.END);
             c.drawText(t, 0, t.length(), tx, mini.centerY() - Ui.dpf(2.5f), title);
             c.drawText(s, 0, s.length(), tx + srcW, mini.centerY() + Ui.dpf(13.5f), sub);
             c.restoreToCount(slide);
+            if (timeW > 0f) {
+                sub.setColor(Ui.alpha(Ui.text2(), show * 0.82f));
+                c.drawText(timeStr, rightLimit - sub.measureText(timeStr), mini.centerY() + Ui.dpf(4.5f), sub);
+            }
         }
+    }
+
+    private void drawWideProgress(Canvas c, float tx, float show) {
+        boolean e = Ui.eStyle;
+        if (e && Player.track != null && Player.track.duration > 0) {
+            AiBar.wavy(c, tx, mini.right - Ui.dpf(24), mini.bottom - Ui.dpf(5.5f),
+                    Player.position() / (float) Player.track.duration, playK, Ui.dpf(2.6f),
+                    GFx.colors(GFx.BLUE), Ui.alpha(Ui.text(), 0.16f), Energy.clock(), show);
+        } else if (Player.track != null && Player.track.duration > 0) {
+            // Desktop-style hairline playback progress bar nested cleanly along the bottom edge of the wide pill
+            float frac = Ui.clamp(Player.position() / (float) Player.track.duration, 0f, 1f);
+            float px0 = mini.left + mini.height() * 0.45f, px1 = mini.right - mini.height() * 0.45f;
+            float py = mini.bottom - Ui.dpf(3.2f);
+            fill.setColor(Ui.alpha(Ui.dark ? 0xFFFFFFFF : 0xFF000000, show * 0.12f));
+            tmp.set(px0, py, px1, py + Ui.dpf(2.2f));
+            c.drawRoundRect(tmp, Ui.dpf(1.1f), Ui.dpf(1.1f), fill);
+            if (frac > 0.002f) {
+                fill.setColor(Ui.alpha(Ui.ACCENT, show * 0.85f));
+                tmp.set(px0, py, px0 + (px1 - px0) * frac, py + Ui.dpf(2.2f));
+                c.drawRoundRect(tmp, Ui.dpf(1.1f), Ui.dpf(1.1f), fill);
+            }
+        }
+    }
+
+    private void drawCompactRow(Canvas c, float tx, float show) {
+        boolean e = Ui.eStyle;
+        float nextA = rail || tablet ? 1f : 1f - miniK();
+        float btnW = Ui.dpf(40);
+        float playCx = mini.right - Ui.dpf(14) - btnW * (0.5f + nextA);
+        float nextCx = mini.right - Ui.dpf(14) - btnW * 0.5f;
+        if (e) ai().drawPlayChip(c, playCx, mini.centerY(), Ui.dpf(36) * taps[B_PLAY].scale(), playK, show);
+        transport(c, B_PLAY, playCx, mini.centerY(), Ui.dpf(e ? 20 : 22), Ui.alpha(e ? 0xFFFFFFFF : Ui.text(), show), show);
+        if (nextA > 0.01f) transport(c, B_NEXT, nextCx, mini.centerY(), Ui.dpf(25), Ui.alpha(Ui.text(), show * nextA), show * nextA);
+        float avail = playCx - btnW / 2f - tx - Ui.dpf(4);
+        if (avail > Ui.dpf(20) && Player.track != null) drawCompactText(c, tx, avail, show);
         if (e && Player.track != null && Player.track.duration > 0 && avail > Ui.dpf(40)) {
             AiBar.wavy(c, tx, playCx - btnW / 2f - Ui.dpf(4), mini.bottom - Ui.dpf(5),
                     Player.position() / (float) Player.track.duration, playK, Ui.dpf(2.4f),
                     GFx.colors(GFx.BLUE), Ui.alpha(Ui.text(), 0.16f), Energy.clock(), show * (1f - miniK()));
         }
-        if (!e && miniPress.value > 0.01f && !Glass.shadersOk) {
-            fill.setColor(Ui.alpha(Ui.pressed(), miniPress.value));
-            c.drawRoundRect(mini, mini.height() / 2f, mini.height() / 2f, fill);
+    }
+
+    private void drawCompactText(Canvas c, float tx, float avail, float show) {
+        int slide = c.save();
+        c.clipRect(tx - Ui.dpf(2), mini.top, tx + avail, mini.bottom);
+        c.translate(trackDir * Ui.dpf(26) * (1f - trackIn), 0);
+        title.setColor(Ui.alpha(Ui.text(), show * Ui.clamp(trackIn, 0f, 1f)));
+        String adLbl = Player.adStatusText(getContext());
+        boolean showAd = !adLbl.isEmpty();
+        sub.setColor(Ui.alpha(showAd ? 0xFFE69A00 : Ui.text2(), show));
+        CharSequence t = TextUtils.ellipsize(Player.track.name, title, avail, TextUtils.TruncateAt.END);
+        float srcW = showAd ? 0f : Ui.dpf(15);
+        if (!showAd) {
+            String pSrc = UnifiedPlaylist.sourceOf(Player.track);
+            Icons.draw(c, UnifiedPlaylist.sourceIcon(pSrc), tx + Ui.dpf(5.5f), mini.centerY() + Ui.dpf(9.2f),
+                    Ui.dpf(11.5f), Ui.alpha(UnifiedPlaylist.sourceColor(pSrc), show));
         }
-        c.restoreToCount(save);
+        CharSequence s = TextUtils.ellipsize(showAd ? adLbl : Player.track.artist, sub, Math.max(Ui.dpf(16), avail - srcW), TextUtils.TruncateAt.END);
+        c.drawText(t, 0, t.length(), tx, mini.centerY() - Ui.dpf(2.5f), title);
+        c.drawText(s, 0, s.length(), tx + srcW, mini.centerY() + Ui.dpf(13.5f), sub);
+        c.restoreToCount(slide);
     }
 
     // ---- touch ----
@@ -1535,11 +1574,12 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         return new RectF(ax, ay, ax + miniArtW(s), ay + s);
     }
 
-    /** A style: the music bar stays put under the rising player and only its cover steps aside. */
-    private boolean miniArtHidden;
-    void setMiniArtHidden(boolean hidden) {
-        if (miniArtHidden == hidden) return;
-        miniArtHidden = hidden;
+    /** A style: the player has picked the bar up (it grows out of it and lands on it again); its place still takes touches. */
+    boolean miniCarried;
+    void setMiniCarried(boolean carried) {
+        if (miniCarried == carried) return;
+        miniCarried = carried;
+        if (!carried) invalidateGlassCaches();
         invalidate();
     }
 

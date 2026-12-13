@@ -547,8 +547,9 @@ public class PrismUiTest {
         a.push(new Pages.LocalListPage(a, merged)); idle(900);
         shot(a, "64_long_title_discs");
         Page lp = a.currentPage();
-        assertTrue("big title not cut to one line", lp.bigTitle.getLineCount() >= 1 && lp.bigTitle.getLayout() != null
-                && lp.bigTitle.getLayout().getEllipsisCount(lp.bigTitle.getLineCount() - 1) == 0);
+        android.widget.TextView longTitle = lp.detail.titleView;   // B1A9: the title sits under the cover
+        assertTrue("long title not cut", longTitle.getLineCount() >= 1 && longTitle.getLayout() != null
+                && longTitle.getLayout().getEllipsisCount(longTitle.getLineCount() - 1) == 0);
         a.pop(); idle(500);
 
         // [3] app style A / G: same chrome, glass vs One UI 9.5 frosted pills + cards
@@ -2154,9 +2155,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1A8", MainActivity.version());
-        assertEquals("9.5 B1A9", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1A9", MainActivity.version()));
+        assertEquals("9.5 B1A9", MainActivity.version());
+        assertEquals("9.5 B1B1", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B1", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2909,8 +2910,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1A8", MainActivity.version());
-        assertEquals("9.5 B1A8", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1A9", MainActivity.version());
+        assertEquals("9.5 B1A9", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3096,8 +3097,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1A8", MainActivity.version());
-        assertEquals("9.5 B1A9", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1A9", MainActivity.version());
+        assertEquals("9.5 B1B1", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4079,7 +4080,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1A8", MainActivity.version());
+        assertEquals("9.5 B1A9", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4154,7 +4155,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1A9", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B1", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -4193,5 +4194,102 @@ public class PrismUiTest {
 
         a.np.close(); idle(1500);
         assertEquals(View.GONE, a.np.getVisibility());
+    }
+
+    // ------------------------------------------------------------------ B1A9
+    private static java.util.List<Widgets.Item> manySongs(int n) {
+        java.util.List<Widgets.Item> l = new java.util.ArrayList<>();
+        for (int i = 0; i < n; i++)
+            l.add(YouTubeMusic.buildItem(String.format("vid%08d", i), "Song " + (i + 1), i % 2 == 0 ? "Roselia" : "Ave Mujica", "", "", 180_000L + i * 1000L));
+        return l;
+    }
+
+    private static void collectRows(View v, java.util.List<DetailPanel.SongRow> out) {
+        if (v instanceof DetailPanel.SongRow) out.add((DetailPanel.SongRow) v);
+        else if (v instanceof android.view.ViewGroup)
+            for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) collectRows(((android.view.ViewGroup) v).getChildAt(i), out);
+    }
+
+    /** A long playlist opens with only the rows near the screen, and scrolling, searching and appending keep working. */
+    @Test public void prismB1A9LongPlaylist() throws Exception {
+        java.util.List<Widgets.Item> songs = manySongs(300);
+        YouTubeMusic.testFixtures = k -> songs;
+        try {
+            ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
+            MainActivity a = c.get();
+            Widgets.Item pl = new Widgets.Item();
+            pl.type = "ytm_playlist"; pl.id = "VLPLtest"; pl.uri = "ytm:browse:VLPLtest"; pl.title = "새벽에 듣는 노래"; pl.subtitle = "Prism"; pl.image = "";
+            Pages.YtmDetailPage page = new Pages.YtmDetailPage(a, pl);
+            a.push(page); idle(900);
+            shot(a, "b1a9_playlist");
+            java.util.List<DetailPanel.SongRow> rows = new java.util.ArrayList<>();
+            collectRows(page, rows);
+            assertEquals("all songs counted", 300, page.window.count());
+            assertTrue("only rows near the screen exist: " + rows.size(), rows.size() > 5 && rows.size() < 60);
+            page.scroll.scrollTo(0, Ui.dp(62 * 200)); idle(200);
+            rows.clear();
+            collectRows(page, rows);
+            assertTrue("rows follow the scroll: " + rows.size(), rows.size() > 5 && rows.size() < 60);
+            shot(a, "b1a9_playlist_scrolled");
+            page.detail.append(manySongs(40)); idle(200);
+            assertEquals("next page appended", 340, page.window.count());
+            page.scroll.scrollTo(0, 0); idle(100);
+            a.onHeaderButton(Icons.SEARCH, new android.graphics.RectF(800, 100, 900, 200)); idle(300);
+            java.lang.reflect.Field box = DetailPanel.class.getDeclaredField("searchField");
+            box.setAccessible(true);
+            ((android.widget.EditText) box.get(page.detail)).setText("Song 12"); idle(300);
+            assertEquals("12, 120-129 (+12 again from the appended page)", 12, page.window.count());
+            shot(a, "b1a9_playlist_search");
+        } finally {
+            YouTubeMusic.testFixtures = null;
+        }
+    }
+
+    /** The album page takes the cover's colour; the mini bar's pill itself grows into the player and comes back. */
+    @Test public void prismB1A9AlbumTintAndPill() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        for (String night : new String[]{"notnight", "night"}) {
+            ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-" + night + "-xxhdpi");
+            MainActivity a = c.get();
+            LocalMusic.app = app;
+            java.io.File cover = LocalMusic.coverFile("lalbum:9");
+            cover.getParentFile().mkdirs();
+            Bitmap picture = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas pc = new android.graphics.Canvas(picture);
+            android.graphics.Paint pp = new android.graphics.Paint();
+            pp.setShader(new android.graphics.LinearGradient(0, 0, 400, 400, 0xFF2E6BFF, 0xFF9CC7FF, android.graphics.Shader.TileMode.CLAMP));
+            pc.drawRect(0, 0, 400, 400, pp);
+            try (FileOutputStream o = new FileOutputStream(cover)) { picture.compress(Bitmap.CompressFormat.JPEG, 92, o); }
+            for (int i = 0; i < 150 && !LocalMusic.loaded; i++) { Thread.sleep(20); idle(20); }
+            LocalMusic.songs.clear();
+            for (int i = 1; i <= 6; i++) {
+                Player.Track t = new Player.Track();
+                t.id = "local:t" + i; t.uri = "content://media/external/audio/media/90" + i; t.name = "Track " + i; t.artist = "Roselia";
+                t.album = "THE HISTORIC"; t.albumId = 9; t.albumUri = "lalbum:9"; t.artistUri = "lartist:Roselia"; t.trackNo = i; t.duration = 200_000 + i * 3000;
+                LocalMusic.setArt(t);
+                LocalMusic.songs.add(t);
+            }
+            LocalMusic.loaded = true;
+            Pages.LocalListPage page = new Pages.LocalListPage(a, LocalMusic.group("lalbum:9", LocalMusic.tracksFor("lalbum:9"), true));
+            Player.track = LocalMusic.songs.get(1); Player.playing = true; Player.progress = 61000; Player.notifyAll0();
+            a.push(page);
+            for (int i = 0; i < 40; i++) { Thread.sleep(20); idle(60); }
+            shot(a, "b1a9_album_" + night);
+            assertTrue("page takes the cover's colour", android.graphics.Color.blue(page.stage) > android.graphics.Color.red(page.stage) + 4);
+            a.np.pull(Dock.PULL_START, 0f);
+            float height = a.np.getHeight() > 0 ? a.np.getHeight() : Ui.screenH;
+            int step = 1;
+            for (float f : new float[]{0.06f, 0.2f, 0.45f, 0.75f}) {
+                a.np.pull(Dock.PULL_MOVE, f * height); idle(20);
+                shot(a, "b1a9_pill_" + night + "_open" + step++);
+            }
+            assertTrue("the bar travels with the player", a.dock.miniCarried);
+            a.np.pull(Dock.PULL_END, 0f); idle(1500);
+            assertEquals(1f, a.np.openP, 0.001f);
+            a.np.close(); idle(1500);
+            assertTrue("the bar is back in its place", !a.dock.miniCarried);
+            LocalMusic.clearCover("lalbum:9");
+            c.pause().stop().destroy();
+        }
     }
 }

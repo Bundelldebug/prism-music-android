@@ -403,6 +403,7 @@
     pixelBuds: mir('<circle cx="6.9" cy="12.6" r="3.55" ' + S + ' stroke-width="1.55"/><path d="M5.6 9.2C6.4 7.1 9.1 7.2 9.7 9.8" ' + S + ' stroke-width="1.55"/><path d="M3.5 11.4C1.7 12 1.8 14.8 3.8 14.9" ' + S + ' stroke-width="1.55"/><circle cx="6.9" cy="12.6" r="1.6" ' + S + ' stroke-width="1"/>'),
     marshallOver: '<path d="M5.2 9.8C5.2 4.6 8.1 3.1 12 3.1C15.9 3.1 18.8 4.6 18.8 9.8" ' + S + ' stroke-width="1.7"/>'
       + mir('<line x1="4.6" y1="9.8" x2="4.2" y2="12.6" ' + S + ' stroke-width="1.25"/><line x1="6.2" y1="9.8" x2="6.6" y2="12.6" ' + S + ' stroke-width="1.25"/><rect x="2.7" y="12.6" width="5.4" height="7.4" rx="1.4" ' + S + ' stroke-width="1.55"/><circle cx="5.4" cy="16.3" r="0.9" fill="currentColor"/>'),
+    sortLines: '<line x1="4" y1="6.8" x2="20" y2="6.8" ' + S + ' stroke-width="2.1"/><line x1="4" y1="12" x2="15.4" y2="12" ' + S + ' stroke-width="2.1"/><line x1="4" y1="17.2" x2="10.6" y2="17.2" ' + S + ' stroke-width="2.1"/>',
     plus: '<line x1="12" y1="5" x2="12" y2="19" ' + S + ' stroke-width="2.1"/><line x1="5" y1="12" x2="19" y2="12" ' + S + ' stroke-width="2.1"/>',
     trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13" ' + S + ' stroke-width="1.8"/>',
     folder: '<path d="M3.5 6.5A2 2 0 0 1 5.5 4.5h4.2l2 2h6.8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" ' + S + ' stroke-width="1.8"/>',
