@@ -1987,7 +1987,11 @@ final class Tidal {
         startCurrent(Math.max(0L, seekMs));
     }
 
+    /** The sleep timer ended with the previous song: the current one is shown but opens only when asked to play. */
+    private static boolean heldBySleep;
+
     static void startCurrent(long seekMs) {
+        heldBySleep = false;
         if (index < 0 || index >= queue.size()) return;
         Player.Track t = queue.get(index);
         if (t == null) return;
@@ -2005,13 +2009,18 @@ final class Tidal {
         if (changed) {
             Boolean cachedLike = Player.LIKED_CACHE.get(t.id);
             Player.liked = cachedLike != null && cachedLike;
-            for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
+            heldBySleep = TrackActions.announceTrack();
         }
         Player.notifyAll0();
         if (app != null) {
             LocalMusic.PlaybackService.claimControl(app);
-            Recap.recordPlay(app, t);
+            if (!heldBySleep) Recap.recordPlay(app, t);
         }
+        if (heldBySleep) { TidalWeb.pause(); return; }
+        openInWeb(t, seekMs);
+    }
+
+    private static void openInWeb(Player.Track t, long seekMs) {
         Activity act = Player.activity;
         Context ctx = act != null ? act : app;
         android.view.ViewGroup host = (act instanceof MainActivity) ? ((MainActivity) act).root : null;
@@ -2054,6 +2063,7 @@ final class Tidal {
 
     static void toggle() {
         if (!isTidal(Player.track)) return;
+        if (heldBySleep) { startCurrent(Player.progress); return; }
         if (Player.playing) {
             Player.progress = Player.position();
             Player.playing = false;
@@ -2105,6 +2115,7 @@ final class Tidal {
     }
 
     static void onTrackEnded() {
+        if (TrackActions.sleepAtSongEnd()) { Player.playing = false; Player.progress = 0; sync(); return; }
         if (UnifiedPlaylist.onBackendTrackEnded()) return;
         if ("track".equals(Player.repeat)) { startCurrent(0L); return; }
         if (index + 1 < queue.size()) { index++; startCurrent(0L); }

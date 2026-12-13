@@ -3045,6 +3045,7 @@ final class YouTubeMusic {
     private static void start(long seekTo) {
         if (queue.isEmpty() || index < 0 || index >= queue.size()) return;
         final int gen = ++playGen;
+        heldBySleep = false;
         final Player.Track t = queue.get(index);
         final String videoId = sanitizeVideoId(videoIdOf(t.uri));
         wantPlaying = true;
@@ -3056,7 +3057,7 @@ final class YouTubeMusic {
         loadRetryDone = false;
 
         boolean changed = Player.track == null || !t.id.equals(Player.track.id);
-        showStarting(t, seekTo, changed);
+        if (showStarting(t, seekTo, changed)) { holdSong(); return; }
         if (app != null) LocalMusic.PlaybackService.claimControl(app);
 
         if (videoId.isEmpty()) {
@@ -3078,7 +3079,18 @@ final class YouTubeMusic {
         startWeb(gen, videoId);
     }
 
-    private static void showStarting(Player.Track t, long seekTo, boolean changed) {
+    /** The sleep timer ended with the previous song: the current one is shown but opens only when asked to play. */
+    private static boolean heldBySleep;
+
+    private static void holdSong() {
+        stopForOther();
+        heldBySleep = true;
+        Player.playing = false;
+        sync();
+    }
+
+    /** True when the song must stay silent because the sleep timer ended with the one before it. */
+    private static boolean showStarting(Player.Track t, long seekTo, boolean changed) {
         Player.clearAdState();
         Player.track = t;
         Player.playing = true;
@@ -3088,9 +3100,10 @@ final class YouTubeMusic {
         Player.liked = Boolean.TRUE.equals(Player.LIKED_CACHE.get(t.id));
         if (changed) {
             Recap.recordPlay(app, t);
-            for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
+            if (TrackActions.announceTrack()) return true;
         }
         Player.notifyAll0();
+        return false;
     }
 
     /** How long the look-up of a direct stream may keep the listener waiting before the web player starts instead. */
@@ -3233,6 +3246,7 @@ final class YouTubeMusic {
     }
 
     private static void onComplete() {
+        if (TrackActions.sleepAtSongEnd()) { wantPlaying = false; Player.playing = false; Player.progress = 0; sync(); return; }
         if (UnifiedPlaylist.onBackendTrackEnded()) return;
         if ("track".equals(Player.repeat)) { start(0); return; }
         if (index + 1 < queue.size()) { index++; start(0); }
@@ -3266,6 +3280,7 @@ final class YouTubeMusic {
     }
 
     static void toggle() {
+        if (heldBySleep) { start(Player.progress); return; }
         if (YtmDirect.active()) {
             wantPlaying = !Player.playing;
             if (wantPlaying) YtmDirect.resume(); else YtmDirect.pause();

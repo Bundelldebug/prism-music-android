@@ -7,7 +7,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -43,6 +42,8 @@ final class UnifiedPlaylist {
         String artistUri = "";
         String albumUri = "";
         long durationMs;
+        /** On-device song that came in with a playlist file: its id may name another song on this phone. */
+        boolean imported;
 
         static Entry fromTrack(Player.Track track) {
             if (track == null) return null;
@@ -78,15 +79,26 @@ final class UnifiedPlaylist {
             return e;
         }
 
+        /** The song on this phone for an imported on-device entry; null when there is none (or none is needed). */
+        private Player.Track ownSong() {
+            return imported ? LocalMusic.findSong(uri, title, artist, durationMs) : null;
+        }
+
+        /** True when the entry's id can only point at some other song of this phone. */
+        boolean missing() { return imported && !LocalMusic.songs.isEmpty() && ownSong() == null; }
+
         Player.Track toTrack() {
+            Player.Track own = ownSong();
+            if (own != null) return own;
+            String cover = missing() ? "" : art;   // a cover address of another phone shows some other album here
             Player.Track track = new Player.Track();
             track.id = id.isEmpty() ? uri : id;
             track.uri = uri;
             track.name = title;
             track.artist = artist;
             track.album = album;
-            track.art = art;
-            track.artSmall = art;
+            track.art = cover;
+            track.artSmall = cover;
             track.artistUri = artistUri.isEmpty() ? null : artistUri;
             track.albumUri = albumUri.isEmpty() ? null : albumUri;
             track.duration = durationMs > 0 ? durationMs : 210_000L;
@@ -109,7 +121,7 @@ final class UnifiedPlaylist {
         }
 
         JSONObject toJson() throws Exception {
-            return new JSONObject()
+            JSONObject json = new JSONObject()
                     .put("source", source)
                     .put("id", id)
                     .put("uri", uri)
@@ -120,6 +132,8 @@ final class UnifiedPlaylist {
                     .put("artistUri", artistUri)
                     .put("albumUri", albumUri)
                     .put("durationMs", durationMs);
+            if (imported) json.put("imported", true);
+            return json;
         }
 
         static Entry fromJson(JSONObject json) {
@@ -135,6 +149,7 @@ final class UnifiedPlaylist {
             e.artistUri = json.optString("artistUri", "");
             e.albumUri = json.optString("albumUri", "");
             e.durationMs = json.optLong("durationMs", 0L);
+            e.imported = json.optBoolean("imported", false);
             if (e.uri.isEmpty()) return null;
             return e;
         }
@@ -347,6 +362,7 @@ final class UnifiedPlaylist {
             Playlist inc = Playlist.fromJson(array.optJSONObject(i));
             if (inc == null) continue;
             if (inc.tracks.size() > 2000) inc.tracks.subList(2000, inc.tracks.size()).clear();
+            for (Entry e : inc.tracks) e.imported = e.uri.startsWith("content://");
             Playlist existing = null;
             for (Playlist cur : cache) {
                 if (inc.id.equals(cur.id)) { existing = cur; break; }
@@ -363,10 +379,10 @@ final class UnifiedPlaylist {
             } else {
                 if (existing.desc.isEmpty() && !inc.desc.isEmpty()) existing.desc = inc.desc;
                 java.util.HashSet<String> seen = new java.util.HashSet<>();
-                for (Entry curE : existing.tracks) seen.add(curE.uri);
+                for (Entry curE : existing.tracks) seen.add(mergeKey(curE));
                 for (Entry incE : inc.tracks) {
                     if (existing.tracks.size() >= 2000) break;
-                    if (seen.add(incE.uri)) existing.tracks.add(incE);
+                    if (seen.add(mergeKey(incE))) existing.tracks.add(incE);
                 }
                 touched++;
             }
@@ -374,20 +390,30 @@ final class UnifiedPlaylist {
         return touched;
     }
 
+    /** On-device ids repeat between phones, so a song counts as the same only with the same title. */
+    private static String mergeKey(Entry e) {
+        return e.uri.startsWith("content://") ? e.uri + "|" + e.title : e.uri;
+    }
+
     private static void loadLocked(Context c) {
         cache = new ArrayList<>();
         File f = storeFile(c);
-        if (!f.isFile()) return;
-        try (FileInputStream fis = new FileInputStream(f)) {
-            byte[] buf = new byte[(int) Math.min(f.length(), 2 * 1024 * 1024)];
-            int n = fis.read(buf);
-            if (n <= 0) return;
-            JSONArray a = new JSONArray(new String(buf, 0, n, StandardCharsets.UTF_8));
+        if (!f.isFile() || f.length() == 0) return;
+        try {
+            JSONArray a = new JSONArray(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
             for (int i = 0; i < a.length(); i++) {
                 Playlist p = Playlist.fromJson(a.optJSONObject(i));
                 if (p != null) cache.add(p);
             }
-        } catch (Throwable ignored) {}
+        } catch (Exception unreadable) {
+            keepUnreadable(f);
+        }
+    }
+
+    /** Puts a file that can't be read aside, so that the next save does not replace what is still in it. */
+    static void keepUnreadable(File f) {
+        File aside = new File(f.getPath() + ".damaged-" + System.currentTimeMillis());
+        if (!f.renameTo(aside)) android.util.Log.w("Prism", "can't set aside " + f.getName());
     }
 
     private static void saveLocked(Context c) {
@@ -416,6 +442,8 @@ final class UnifiedPlaylist {
     private static String activePlaylistName = "";
     private static final List<Player.Track> queue = new ArrayList<>();
     private static final List<Player.Track> original = new ArrayList<>();
+    /** Songs of {@link #queue} this phone does not have (they came with an imported playlist). */
+    private static final java.util.Set<Player.Track> missing = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     private static int index;
     private static int playGen;
     private static long spotifyStartStampMs;
@@ -441,7 +469,13 @@ final class UnifiedPlaylist {
     static void play(Playlist playlist, int startIdx, boolean shuffle) {
         if (playlist == null || playlist.tracks.isEmpty()) return;
         List<Player.Track> list = new ArrayList<>(playlist.tracks.size());
-        for (Entry e : playlist.tracks) list.add(e.toTrack());
+        missing.clear();
+        LocalMusic.failedInARow = 0;
+        for (Entry e : playlist.tracks) {
+            Player.Track t = e.toTrack();
+            if (e.missing()) missing.add(t);
+            list.add(t);
+        }
         active = true;
         activePlaylistId = playlist.id;
         activePlaylistName = playlist.name;
@@ -480,14 +514,38 @@ final class UnifiedPlaylist {
 
     static void jumpTo(int absIndex) {
         if (!isActive() || absIndex < 0 || absIndex >= queue.size()) return;
+        LocalMusic.failedInARow = 0;
         index = absIndex;
         playCurrent();
     }
 
     static void next() {
         if (!isActive()) return;
-        index = (index + 1) % queue.size();
+        int to = playableFrom((index + 1) % queue.size(), 1, true);
+        if (to < 0) return;
+        LocalMusic.failedInARow = 0;
+        index = to;
         playCurrent();
+    }
+
+    /** Why a song of the mixed list can't be played now (a string id), or 0 when it can. */
+    private static int blocked(Player.Track t) {
+        if (missing.contains(t)) return R.string.playback_failed;
+        return SRC_SPOTIFY.equals(sourceOf(t)) && !Spotify.loggedIn() ? R.string.login_needed : 0;
+    }
+
+    /** The first song from {@code from} on (or back) that can be played now, or -1; says why songs were passed over. */
+    private static int playableFrom(int from, int step, boolean wrap) {
+        int n = queue.size(), reason = 0, found = -1;
+        for (int seen = 0, at = from; seen < n && found < 0; seen++, at += step) {
+            if (!wrap && (at < 0 || at >= n)) break;
+            int i = Math.floorMod(at, n);
+            int why = blocked(queue.get(i));
+            if (why == 0) found = i;
+            else if (reason == 0) reason = why;
+        }
+        if (reason != 0) Player.toast(reason);
+        return found;
     }
 
     static void prev() {
@@ -496,31 +554,35 @@ final class UnifiedPlaylist {
             Player.seek(0);
             return;
         }
-        index = (index - 1 + queue.size()) % queue.size();
+        int to = playableFrom((index - 1 + queue.size()) % queue.size(), -1, true);
+        if (to < 0) return;
+        LocalMusic.failedInARow = 0;
+        index = to;
         playCurrent();
     }
 
     /** Called by LocalMusic / YouTubeMusic / SpotifyWeb when the current track finishes naturally. */
     static boolean onBackendTrackEnded() {
         if (!isActive()) return false;
-        if ("track".equals(Player.repeat)) {
-            playCurrent();
-            return true;
-        }
-        if (index + 1 < queue.size()) {
-            index++;
-            playCurrent();
-            return true;
-        }
-        if ("context".equals(Player.repeat) && !queue.isEmpty()) {
-            index = 0;
-            playCurrent();
-            return true;
-        }
+        LocalMusic.failedInARow = 0;
+        if ("track".equals(Player.repeat)) playCurrent();
+        else advance();
+        return true;
+    }
+
+    /** Goes on with the next song that can be played, or stops at the end of the list. */
+    static void advance() {
+        int to = playableFrom(index + 1, 1, false);
+        if (to < 0 && "context".equals(Player.repeat)) to = playableFrom(0, 1, false);
+        if (to < 0) { stopHere(); return; }
+        index = to;
+        playCurrent();
+    }
+
+    private static void stopHere() {
         Player.playing = false;
         Player.progress = 0;
         Player.notifyAll0();
-        return true;
     }
 
     /** Detects end-of-single-track in SpotifyWeb SDK when playing a Spotify entry inside a mixed playlist. */
@@ -538,7 +600,9 @@ final class UnifiedPlaylist {
             spotifySawPlaying = false;
             final int g = playGen;
             Spotify.MAIN.post(() -> {
-                if (g == playGen && isActive()) onBackendTrackEnded();
+                if (g != playGen || !isActive()) return;
+                if (TrackActions.sleepAtSongEnd()) stopHere();
+                else onBackendTrackEnded();
             });
         }
     }
@@ -547,6 +611,7 @@ final class UnifiedPlaylist {
         if (!isActive() || index < 0 || index >= queue.size()) return;
         playGen++;
         Player.Track track = queue.get(index);
+        if (missing.contains(track)) { Player.toast(R.string.playback_failed); return; }
         String src = sourceOf(track);
         String srcUri = "upl:" + activePlaylistId;
         String srcTitle = activePlaylistName;

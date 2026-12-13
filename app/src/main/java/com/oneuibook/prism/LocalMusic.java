@@ -303,6 +303,27 @@ final class LocalMusic {
         return l;
     }
 
+    /**
+     * The song on this phone that an entry from another phone's playlist means: ids differ between phones, so the
+     * id counts only together with the title or the exact length. Main thread; null when it isn't here.
+     */
+    static Player.Track findSong(String uri, String title, String artist, long durationMs) {
+        for (Player.Track t : songs) {
+            if (!uri.equals(t.uri)) continue;
+            boolean sameLength = durationMs > 0 && Math.abs(t.duration - durationMs) < 500L;
+            if (sameText(title, t.name) || sameLength) return t;
+        }
+        for (Player.Track t : songs) {
+            boolean lengthFits = durationMs <= 0 || t.duration <= 0 || Math.abs(t.duration - durationMs) <= 3000L;
+            if (lengthFits && sameText(title, t.name) && sameText(artist, t.artist)) return t;
+        }
+        return null;
+    }
+
+    private static boolean sameText(String a, String b) {
+        return a != null && b != null && a.trim().equalsIgnoreCase(b.trim());
+    }
+
     static Widgets.Item item(Player.Track t) {
         Widgets.Item i = new Widgets.Item();
         i.type = "ltrack";
@@ -344,6 +365,7 @@ final class LocalMusic {
     static void play(List<Player.Track> list, int idx, String sourceUri, String sourceTitle, long seekMs) {
         if (list.isEmpty()) return;
         UnifiedPlaylist.clearActive();
+        if (!UnifiedPlaylist.isActive()) failedInARow = 0;
         Player.clearOverrideRemote();
         // switching from Spotify / YouTube Music / TIDAL: pause them so two engines never play together
         if (!Player.local() && !Player.ytm() && !Player.tidal() && Player.playing && Spotify.loggedIn()) Spotify.send("PUT", "/me/player/pause", null, null);
@@ -380,9 +402,15 @@ final class LocalMusic {
     }
 
     private static int startGen;
+    /** Songs in a row that could not be played; the queue gives up at {@link #MAX_FAILED_IN_A_ROW}. */
+    static int failedInARow;
+    private static final int MAX_FAILED_IN_A_ROW = 10;
+    /** A call or a spoken direction paused the music: it goes on when the sound comes back. */
+    private static boolean resumeOnFocus;
 
     private static void start(long seekTo) {
         final int gen = ++startGen;
+        resumeOnFocus = false;
         Player.Track t = queue.get(index);
         release();
         boolean shared = LocalShare.isSharedTrack(t);
@@ -399,7 +427,13 @@ final class LocalMusic {
         }
         if (changed) {
             Recap.recordPlay(app, t);
-            for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
+            if (TrackActions.announceTrack()) {
+                // the sleep timer ended with the previous song: show this one, play it when asked to
+                Player.playing = false;
+                Player.notifyAll0();
+                PlaybackService.update(app);
+                return;
+            }
         }
         Player.notifyAll0();
         PlaybackService.update(app);
@@ -414,9 +448,7 @@ final class LocalMusic {
             try {
                 ds = new LocalShare.RemoteMediaDataSource(track);
             } catch (Exception e) {
-                Player.playing = false;
-                Player.notifyAll0();
-                Player.toast(R.string.playback_failed);
+                onPlaybackFailed();
                 return true;
             }
             Spotify.IO.execute(() -> {
@@ -426,9 +458,7 @@ final class LocalMusic {
                     try { ds.close(); } catch (Throwable ignored) {}
                     Spotify.MAIN.post(() -> {
                         if (gen != startGen) return;
-                        Player.playing = false;
-                        Player.notifyAll0();
-                        Player.toast(R.string.playback_failed);
+                        onPlaybackFailed();
                     });
                     return;
                 }
@@ -483,9 +513,7 @@ final class LocalMusic {
             }
         } catch (Exception e) {
             if (remoteDs != null) try { remoteDs.close(); } catch (Throwable ignored) {}
-            Player.playing = false;
-            Player.notifyAll0();
-            Player.toast(R.string.playback_failed);
+            onPlaybackFailed();
             return true;
         }
         mp.setOnPreparedListener(p -> {
@@ -494,13 +522,39 @@ final class LocalMusic {
             sync();
         });
         mp.setOnCompletionListener(p -> onComplete());
-        mp.setOnErrorListener((p, w, x) -> {
-            Player.playing = false;
-            Player.notifyAll0();
-            Player.toast(R.string.playback_failed);
+        mp.setOnErrorListener((p, what, x) -> {
+            // a control pressed while the song was still opening, or Android's player restarting: not the song's fault
+            if (what == NOT_READY || what == MediaPlayer.MEDIA_ERROR_SERVER_DIED) showPlaybackFailed();
+            else onPlaybackFailed();
             return true;
         });
         return false;
+    }
+
+    /** MediaPlayer's INVALID_OPERATION. */
+    private static final int NOT_READY = -38;
+
+    private static void showPlaybackFailed() {
+        Player.playing = false;
+        Player.notifyAll0();
+        Player.toast(R.string.playback_failed);
+    }
+
+    /** The current song can't be played: says so and goes on with the next one, unless nothing seems to play at all. */
+    private static void onPlaybackFailed() {
+        boolean wanted = Player.playing && !"track".equals(Player.repeat);
+        showPlaybackFailed();
+        if (!wanted) return;
+        if (++failedInARow >= MAX_FAILED_IN_A_ROW) { failedInARow = 0; return; }
+        final int gen = startGen;
+        Spotify.MAIN.post(() -> { if (gen == startGen) skipFailed(); });
+    }
+
+    private static void skipFailed() {
+        if (UnifiedPlaylist.isActive()) { UnifiedPlaylist.advance(); return; }
+        if (index + 1 < queue.size()) { index++; start(0); }
+        else if ("context".equals(Player.repeat) && queue.size() > 1) { index = 0; start(0); }
+        else failedInARow = 0;
     }
 
     static void applyChannelBalance() {
@@ -511,6 +565,8 @@ final class LocalMusic {
     }
 
     private static void onComplete() {
+        failedInARow = 0;
+        if (TrackActions.sleepAtSongEnd()) { Player.playing = false; Player.progress = 0; sync(); return; }
         if (UnifiedPlaylist.onBackendTrackEnded()) return;
         if ("track".equals(Player.repeat)) { start(0); return; }
         if (index + 1 < queue.size()) { index++; start(0); }
@@ -531,20 +587,37 @@ final class LocalMusic {
         if (focus == null) {
             focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                    .setOnAudioFocusChangeListener(ch -> {
-                        if (ch == AudioManager.AUDIOFOCUS_LOSS || ch == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                            try { if (mp != null && mp.isPlaying()) mp.pause(); } catch (IllegalStateException ignored) {}
-                            sync();
-                        }
-                    }).build();
+                    .setOnAudioFocusChangeListener(LocalMusic::onFocusChange).build();
         }
         return am.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+    }
+
+    private static void onFocusChange(int change) {
+        if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+            boolean interrupted = false;
+            try { if (mp != null && mp.isPlaying()) { mp.pause(); interrupted = true; } } catch (IllegalStateException ignored) {}
+            resumeOnFocus = change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT && (interrupted || resumeOnFocus);
+            sync();
+        } else if (change == AudioManager.AUDIOFOCUS_GAIN && resumeOnFocus) {
+            resumeOnFocus = false;
+            if (mp == null || !isLocal(Player.track)) return;
+            try { mp.start(); } catch (IllegalStateException ignored) {}
+            sync();
+        }
+    }
+
+    /** Earphones unplugged or Bluetooth gone: what plays inside Prism must not go on out loud. */
+    static void onOutputGone() {
+        resumeOnFocus = false;
+        if (!Player.playing || Player.overrideRemote != null) return;
+        if (isLocal(Player.track) || YouTubeMusic.isYtm(Player.track) || Tidal.isTidal(Player.track) || PlaybackService.inApp()) Player.toggle();
     }
 
     /** Copies MediaPlayer state into the shared Player fields and refreshes UI + notification. */
     /** Hand-off to Spotify: stop the device player completely and give up audio focus. */
     static void stopForOther() {
         startGen++;
+        resumeOnFocus = false;
         if (mp == null) return;
         release();
         if (am != null && focus != null) am.abandonAudioFocusRequest(focus);
@@ -568,6 +641,7 @@ final class LocalMusic {
 
     static void toggle() {
         if (mp == null) { if (!queue.isEmpty()) start(Player.progress); return; }
+        resumeOnFocus = false;
         try {
             if (mp.isPlaying()) mp.pause();
             else if (requestFocus()) mp.start();
@@ -577,6 +651,7 @@ final class LocalMusic {
 
     static void next() {
         if (queue.isEmpty()) return;
+        failedInARow = 0;
         index = (index + 1) % queue.size();
         start(0);
     }
@@ -584,6 +659,7 @@ final class LocalMusic {
     static void prev() {
         if (queue.isEmpty()) return;
         if (Player.position() > 3000) { seek(0); return; }
+        failedInARow = 0;
         index = (index - 1 + queue.size()) % queue.size();
         start(0);
     }
@@ -603,6 +679,7 @@ final class LocalMusic {
         if (!was) {
             // keep it paused: start() plays once prepared
             mp.setOnPreparedListener(p -> { p.seekTo((int) at); Player.playing = false; sync(); });
+            mp.setOnErrorListener((p, what, x) -> { showPlaybackFailed(); return true; });
         }
     }
 
@@ -616,6 +693,7 @@ final class LocalMusic {
 
     static void jumpTo(int absIndex) {
         if (absIndex < 0 || absIndex >= queue.size()) return;
+        failedInARow = 0;
         index = absIndex;
         start(0);
     }
@@ -633,6 +711,15 @@ final class LocalMusic {
         static boolean inApp() { return SpotifyWeb.ready() && (SpotifyWeb.deviceId.equals(Player.deviceId) || Player.deviceId == null); }
 
         private android.os.PowerManager.WakeLock wake;
+        private final android.content.BroadcastReceiver outputGone = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) { onOutputGone(); }
+        };
+
+        private void watchOutput() {
+            android.content.IntentFilter f = new android.content.IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(outputGone, f, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(outputGone, f);
+        }
 
         static void update(Context c) {
             if (c == null || Player.track == null || !(isLocal(Player.track) || YouTubeMusic.isYtm(Player.track) || Tidal.isTidal(Player.track) || inApp())) return;
@@ -692,6 +779,7 @@ final class LocalMusic {
                     post();
                 }            });
             session.setActive(true);
+            watchOutput();
         }
 
         @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -854,6 +942,7 @@ final class LocalMusic {
         @Override public void onDestroy() {
             holdWake(false);
             running = null;
+            try { unregisterReceiver(outputGone); } catch (IllegalArgumentException ignored) {}
             if (session != null) session.release();
             super.onDestroy();
         }

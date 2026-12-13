@@ -222,6 +222,31 @@ final class Lyrics {
         MainActivity.prefs(c).edit().putLong("lyr_off_" + trackId, Math.max(-5000L, Math.min(5000L, ms))).apply();
     }
 
+    private static android.net.ConnectivityManager network(Context c) {
+        return c == null ? null : c.getSystemService(android.net.ConnectivityManager.class);
+    }
+
+    private static boolean offline(Context c) {
+        android.net.ConnectivityManager net = network(c);
+        return net != null && net.getActiveNetwork() == null;
+    }
+
+    private static boolean awaitingNetwork;
+
+    /** Main thread. Open lyrics are looked up again (once) as soon as the phone is back online. */
+    private static void lookAgainWhenOnline(Context c) {
+        android.net.ConnectivityManager net = network(c);
+        if (net == null || awaitingNetwork) return;
+        awaitingNetwork = true;
+        net.registerDefaultNetworkCallback(new android.net.ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(android.net.Network n) {
+                net.unregisterNetworkCallback(this);
+                awaitingNetwork = false;
+                settingsChanged();
+            }
+        });
+    }
+
     private static boolean missingNow(String id) {
         Long at = MISSING.get(id);
         if (at == null) return false;
@@ -268,6 +293,7 @@ final class Lyrics {
             }
             final Result res = result;
             final boolean err = failed;
+            final boolean notAsked = res == null && offline(ctx);   // nobody was asked: that is no answer to remember
             Spotify.MAIN.post(() -> {
                 List<Consumer<Result>> cbs = PENDING.remove(track.id);
                 if (gen != generation) {
@@ -282,8 +308,9 @@ final class Lyrics {
                 }
                 synchronized (CACHE) {
                     if (res != null) CACHE.put(track.id, res);
-                    else if (!err) MISSING.put(track.id, System.currentTimeMillis());
+                    else if (!err && !notAsked) MISSING.put(track.id, System.currentTimeMillis());
                 }
+                if (notAsked) lookAgainWhenOnline(ctx);
                 if (cbs != null) for (Consumer<Result> k : cbs) k.accept(res);
             });
         });
@@ -558,7 +585,7 @@ final class Lyrics {
                     fs.get(i).cancel(true);
                 }
             }
-            synchronized (PROBED) { PROBED.put(track.id, found); }
+            if (!found.isEmpty() || !offline(ctx)) synchronized (PROBED) { PROBED.put(track.id, found); }
             java.util.List<Consumer<java.util.Map<String, Result>>> w;
             synchronized (PROBING) { w = PROBING.remove(track.id); }
             if (w != null) Spotify.MAIN.post(() -> { for (Consumer<java.util.Map<String, Result>> x : w) x.accept(found); });
@@ -2090,7 +2117,10 @@ final class Lyrics {
             try {
                 JSONObject o = new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
                 String raw = o.optString("raw", "");
-                if (!raw.trim().isEmpty()) return raw;
+                if (!raw.trim().isEmpty()) {
+                    synchronized (EDITED_WORDS) { EDITED_WORDS.putAll(wordsFromJson(o.optJSONArray("words"))); }
+                    return raw;
+                }
             } catch (Throwable ignored) {}
         }
         return "";
@@ -2105,7 +2135,9 @@ final class Lyrics {
                 String raw = o.optString("raw", "");
                 String src = o.optString("src", "로컬 가사");
                 Result r = parseCustomText(raw, src);
-                if (r != null && !r.lines.isEmpty()) return finalizeEndTimes(r, track == null ? 0L : track.duration);
+                if (r == null || r.lines.isEmpty()) continue;
+                restoreWords(r, wordsFromJson(o.optJSONArray("words")));
+                return finalizeEndTimes(r, track == null ? 0L : track.duration);
             } catch (Throwable ignored) {}
         }
         return null;
@@ -2117,6 +2149,8 @@ final class Lyrics {
         String cleanRaw = rawText == null ? "" : rawText.replace("\r\n", "\n").trim();
         Result parsed = parseCustomText(cleanRaw, sourceLabel);
         if (parsed == null || parsed.lines.isEmpty()) return false;
+        JSONArray words;
+        synchronized (EDITED_WORDS) { words = restoreWords(parsed, EDITED_WORDS); }
         List<String> keys = localTrackKeys(track);
         if (keys.isEmpty()) return false;
         String src = (sourceLabel == null || sourceLabel.trim().isEmpty()) ? "로컬 가사" : sourceLabel.trim();
@@ -2129,6 +2163,7 @@ final class Lyrics {
                     .put("title", track.name == null ? "" : track.name)
                     .put("artist", track.artist == null ? "" : track.artist)
                     .put("updatedAt", System.currentTimeMillis());
+            if (words.length() > 0) json.put("words", words);
             java.nio.file.Files.write(f.toPath(), json.toString().getBytes(StandardCharsets.UTF_8));
             synchronized (CACHE) {
                 MISSING.remove(track.id);
@@ -2157,6 +2192,43 @@ final class Lyrics {
         }
         settingsChanged();
         return removed;
+    }
+
+    /**
+     * The editor shows plain timed lines. Word timing of the lyrics it was filled with is remembered here and given
+     * back, on saving, to every line whose time and text were left alone. Key: {@link #wordKey}.
+     */
+    private static final Map<String, List<Word>> EDITED_WORDS = new java.util.LinkedHashMap<String, List<Word>>() {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, List<Word>> e) { return size() > 3000; }
+    };
+
+    private static String wordKey(long timeMs, String text) { return timeMs / 10L + "|" + text.trim(); }
+
+    /** Puts the known words back on the lines that still match and returns those lines' words for the saved file. */
+    private static JSONArray restoreWords(Result result, Map<String, List<Word>> known) {
+        JSONArray restored = new JSONArray();
+        for (int i = 0; i < result.lines.size(); i++) {
+            Line l = result.lines.get(i);
+            List<Word> words = l.words != null || l.time < 0 ? null : known.get(wordKey(l.time, l.text));
+            if (words == null) continue;
+            result.lines.set(i, new Line(l.time, l.endTime, l.text, l.trans, words));
+            JSONArray row = new JSONArray().put(wordKey(l.time, l.text));
+            for (Word w : words) row.put(w.start).put(w.duration).put(w.text);
+            restored.put(row);
+        }
+        return restored;
+    }
+
+    private static Map<String, List<Word>> wordsFromJson(JSONArray rows) {
+        Map<String, List<Word>> out = new HashMap<>();
+        for (int i = 0; rows != null && i < rows.length(); i++) {
+            JSONArray row = rows.optJSONArray(i);
+            if (row == null) continue;
+            List<Word> words = new ArrayList<>();
+            for (int k = 1; k + 2 < row.length(); k += 3) words.add(new Word(row.optLong(k), row.optLong(k + 1), row.optString(k + 2)));
+            if (!words.isEmpty()) out.put(row.optString(0), words);
+        }
+        return out;
     }
 
     /** Parses user-authored LRC or plain lyrics (supports optional "original || translation" per line). */
@@ -2240,6 +2312,7 @@ final class Lyrics {
                 long sec = (ms % 60000L) / 1000L;
                 long cs = (ms % 1000L) / 10L;
                 sb.append(String.format(Locale.US, "[%02d:%02d.%02d]", min, sec, cs));
+                if (l.words != null && !l.words.isEmpty()) synchronized (EDITED_WORDS) { EDITED_WORDS.put(wordKey(ms, l.text), l.words); }
             }
             sb.append(l.text.trim());
             if (l.trans != null && !l.trans.trim().isEmpty()) {

@@ -53,6 +53,16 @@ final class Recap {
         return new File(ctx.getFilesDir(), "prism_recap_v1.json");
     }
 
+    /** This month's songs, the only ones a play can change; the full file is written once a month. */
+    private static File monthFile(Context c) {
+        File history = storeFile(c);
+        return history == null ? null : new File(history.getParentFile(), "prism_recap_month_v1.json");
+    }
+
+    /** The month that {@link #monthFile} holds while {@link #storeFile} has everything before it; null = write both. */
+    private static String splitMonth;
+    private static final int MAX_ENTRIES = 20_000;
+
     private static String currentYm() {
         return new SimpleDateFormat("yyyy-MM", Locale.US).format(new Date());
     }
@@ -132,10 +142,24 @@ final class Recap {
 
     private static List<Entry> loadLocked(Context c) {
         if (cache != null) return cache;
-        cache = new ArrayList<>();
+        if (storeFile(c) == null) return new ArrayList<>();
+        Map<String, Entry> byMonthAndSong = new LinkedHashMap<>();
+        for (Entry e : read(storeFile(c))) byMonthAndSong.put(e.ym + "|" + e.id, e);
+        List<Entry> recent = read(monthFile(c));
+        boolean current = !recent.isEmpty();
+        for (Entry e : recent) {
+            byMonthAndSong.put(e.ym + "|" + e.id, e);
+            if (!currentYm().equals(e.ym)) current = false;
+        }
+        splitMonth = current ? currentYm() : null;
+        cache = new ArrayList<>(byMonthAndSong.values());
+        return cache;
+    }
+
+    private static List<Entry> read(File f) {
+        List<Entry> out = new ArrayList<>();
+        if (!f.isFile() || f.length() == 0) return out;
         try {
-            File f = storeFile(c);
-            if (f == null || !f.exists()) return cache;
             JSONArray array = new JSONArray(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
             for (int i = 0; i < array.length(); i++) {
                 JSONObject json = array.optJSONObject(i);
@@ -152,18 +176,28 @@ final class Recap {
                 entry.listenedMs = json.optLong("ms", entry.durationMs);
                 entry.lastPlayedAt = json.optLong("ts", 0L);
                 entry.ym = json.optString("ym", currentYm());
-                cache.add(entry);
+                out.add(entry);
             }
-        } catch (Exception ignored) {}
-        return cache;
+        } catch (Exception unreadable) {
+            UnifiedPlaylist.keepUnreadable(f);
+        }
+        return out;
     }
 
     private static void saveLocked(Context c) {
+        if (storeFile(c) == null || cache == null) return;
+        String month = currentYm();
+        // the full file first: it must hold last month's songs before the month file is started anew
+        if (!month.equals(splitMonth) && !write(storeFile(c), null)) return;
+        splitMonth = write(monthFile(c), month) ? month : null;
+    }
+
+    /** Writes the songs of one month (null: all of them). The old file stays until the new one is complete. */
+    private static boolean write(File f, String month) {
         try {
-            File f = storeFile(c);
-            if (f == null || cache == null) return;
             JSONArray array = new JSONArray();
             for (Entry entry : cache) {
+                if (month != null && !month.equals(entry.ym)) continue;
                 array.put(new JSONObject()
                         .put("id", entry.id)
                         .put("uri", entry.uri)
@@ -177,8 +211,18 @@ final class Recap {
                         .put("ts", entry.lastPlayedAt)
                         .put("ym", entry.ym));
             }
-            java.nio.file.Files.write(f.toPath(), array.toString().getBytes(StandardCharsets.UTF_8));
-        } catch (Exception ignored) {}
+            return replaceFile(f, array.toString());
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static boolean replaceFile(File f, String text) throws java.io.IOException {
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        File tmp = new File(f.getPath() + ".tmp");
+        java.nio.file.Files.write(tmp.toPath(), bytes);
+        if (!tmp.renameTo(f)) java.nio.file.Files.write(f.toPath(), bytes);
+        return true;
     }
 
     /** Records a track play into the on-device Recap store (used for Local & YouTube Music). */
@@ -212,15 +256,19 @@ final class Recap {
                 hit.listenedMs += dur;
                 hit.lastPlayedAt = now;
                 if (hit.art == null || hit.art.isEmpty()) hit.art = t.artSmall != null ? t.artSmall : t.art;
-                // Keep store compact (up to 600 monthly-track buckets)
-                if (list.size() > 600) {
-                    list.sort((x, y) -> Long.compare(y.lastPlayedAt, x.lastPlayedAt));
-                    while (list.size() > 500) list.remove(list.size() - 1);
-                }
+                dropOldestLocked(list);
                 saveLocked(ctx);
                 logEventLocked(ctx, t, now, dur);
             }
         });
+    }
+
+    /** Far more than a year of heavy listening fits; beyond that the songs not heard for longest go. */
+    private static void dropOldestLocked(List<Entry> list) {
+        if (list.size() <= MAX_ENTRIES) return;
+        list.sort((x, y) -> Long.compare(y.lastPlayedAt, x.lastPlayedAt));
+        list.subList(MAX_ENTRIES - MAX_ENTRIES / 10, list.size()).clear();
+        splitMonth = null;
     }
 
     /** Computes Spotify on-device Recap summary. */
@@ -361,6 +409,7 @@ final class Recap {
             entry.lastPlayedAt = System.currentTimeMillis();
             entry.ym = (ym == null || ym.length() < 7) ? currentYm() : ym;
             cache.add(entry);
+            splitMonth = null;
             saveLocked(c);
         }
     }
@@ -369,6 +418,7 @@ final class Recap {
     static void seedForTest(Context c, List<Player.Track> demo) {
         synchronized (LOCK) {
             cache = new ArrayList<>();
+            splitMonth = null;
             String ym = currentYm();
             long now = System.currentTimeMillis();
             for (int i = 0; i < demo.size(); i++) {
@@ -428,9 +478,9 @@ final class Recap {
     private static List<Event> eventsLocked(Context c) {
         if (events != null) return events;
         events = new ArrayList<>();
+        File f = eventsFile(c);
+        if (f == null || !f.isFile() || f.length() == 0) return events;
         try {
-            File f = eventsFile(c);
-            if (f == null || !f.exists()) return events;
             JSONArray array = new JSONArray(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
             for (int i = 0; i < array.length(); i++) {
                 JSONArray o = array.optJSONArray(i);
@@ -444,7 +494,9 @@ final class Recap {
                 e.ms = o.optLong(5);
                 events.add(e);
             }
-        } catch (Exception ignored) {}
+        } catch (Exception unreadable) {
+            UnifiedPlaylist.keepUnreadable(f);
+        }
         return events;
     }
 
@@ -457,9 +509,7 @@ final class Recap {
                 a.put(new JSONArray().put(e.ts).put(e.id).put(e.artist == null ? "" : e.artist)
                         .put(e.album == null ? "" : e.album).put(e.src).put(e.ms));
             }
-            File tmp = new File(f.getPath() + ".tmp");
-            java.nio.file.Files.write(tmp.toPath(), a.toString().getBytes(StandardCharsets.UTF_8));
-            if (!tmp.renameTo(f)) java.nio.file.Files.write(f.toPath(), a.toString().getBytes(StandardCharsets.UTF_8));
+            replaceFile(f, a.toString());
         } catch (Exception ignored) {}
     }
 

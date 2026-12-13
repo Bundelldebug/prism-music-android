@@ -1825,14 +1825,16 @@ final class Player {
         notifyAll0();
         final String id = track.id;
         Tidal.toggleSaveTrack(id, now, ok -> {
-            if (!ok) {
-                liked = !now;
-                LIKED_CACHE.put(id, !now);
-                notifyAll0();
-                toast(R.string.action_failed);
-            }
+            if (!ok) undoLike(now, id);
         });
         return;
+    }
+
+    /** The service refused: puts the heart back, on screen only while that song is still the current one. Main thread. */
+    private static void undoLike(boolean now, String id) {
+        LIKED_CACHE.put(id, !now);
+        if (track != null && java.util.Objects.equals(track.id, id)) { liked = !now; notifyAll0(); }
+        toast(R.string.action_failed);
     }
 
     private static void sendSpotifyLike(boolean now, String id) {
@@ -1843,21 +1845,21 @@ final class Player {
                 Spotify.invalidateCachePrefix("/me/tracks", "/me/library");
             } catch (Spotify.ApiError ae) {
                 if (ae.code == 429) {
-                    Spotify.MAIN.post(() -> { liked = !now; LIKED_CACHE.put(id, !now); notifyAll0(); toast(R.string.action_failed); });
+                    Spotify.MAIN.post(() -> undoLike(now, id));
                     return;
                 }
                 try {
                     Spotify.call(m, "/me/tracks?ids=" + id, null);
                     Spotify.invalidateCachePrefix("/me/tracks", "/me/library");
                 } catch (Exception e2) {
-                    Spotify.MAIN.post(() -> { liked = !now; LIKED_CACHE.put(id, !now); notifyAll0(); toast(R.string.action_failed); });
+                    Spotify.MAIN.post(() -> undoLike(now, id));
                 }
             } catch (Exception e) {
                 try {
                     Spotify.call(m, "/me/tracks?ids=" + id, null);
                     Spotify.invalidateCachePrefix("/me/tracks", "/me/library");
                 } catch (Exception e2) {
-                    Spotify.MAIN.post(() -> { liked = !now; LIKED_CACHE.put(id, !now); notifyAll0(); toast(R.string.action_failed); });
+                    Spotify.MAIN.post(() -> undoLike(now, id));
                 }
             }
         });

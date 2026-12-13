@@ -132,10 +132,34 @@ final class TrackActions {
         sleepSongId = Player.track == null ? null : Player.track.id;
         sleepTrackListener = () -> {
             Player.Track t = Player.track;
-            if (sleepEndOfSong && t != null && !java.util.Objects.equals(t.id, sleepSongId)) fireSleep();
+            if (!sleepEndOfSong || t == null || java.util.Objects.equals(t.id, sleepSongId)) return;
+            if (announcing) { cancelSleep(); holdNextSong = true; }
+            else fireSleep();
         };
         Player.trackListeners.add(sleepTrackListener);
         Player.toast(R.string.sleep_set);
+    }
+
+    private static boolean announcing, holdNextSong;
+
+    /**
+     * Tells every track listener about the song one of Prism's own engines is about to open. True when the sleep
+     * timer ended with the previous song: the engine must then leave this one silent (there is no player to pause yet).
+     */
+    static boolean announceTrack() {
+        announcing = true;
+        holdNextSong = false;
+        try {
+            for (Runnable r : new java.util.ArrayList<>(Player.trackListeners)) r.run();
+        } finally { announcing = false; }
+        return holdNextSong;
+    }
+
+    /** A song played to its end: true (once) when the sleep timer was waiting for that. */
+    static boolean sleepAtSongEnd() {
+        if (!sleepEndOfSong) return false;
+        cancelSleep();
+        return true;
     }
 
     static void cancelSleep() {
