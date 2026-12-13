@@ -123,12 +123,12 @@ namespace PrismPC
             try
             {
                 if (!File.Exists(VaultFile)) return;
-                byte[] enc = File.ReadAllBytes(VaultFile);
-                byte[] dec = ProtectedData.Unprotect(enc, Entropy, DataProtectionScope.CurrentUser);
+                byte[] encrypted = File.ReadAllBytes(VaultFile);
+                byte[] dec = ProtectedData.Unprotect(encrypted, Entropy, DataProtectionScope.CurrentUser);
                 Dictionary<string, object> raw = Json.Parse(Encoding.UTF8.GetString(dec));
-                foreach (KeyValuePair<string, object> kv in raw)
+                foreach (KeyValuePair<string, object> entry in raw)
                 {
-                    if (kv.Value != null) secrets[kv.Key] = Convert.ToString(kv.Value, CultureInfo.InvariantCulture);
+                    if (entry.Value != null) secrets[entry.Key] = Convert.ToString(entry.Value, CultureInfo.InvariantCulture);
                 }
             }
             catch
@@ -143,11 +143,11 @@ namespace PrismPC
             {
                 Directory.CreateDirectory(Program.DataDir);
                 byte[] plain = Encoding.UTF8.GetBytes(Json.Stringify(secrets));
-                byte[] enc = ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);
-                string tmp = VaultFile + ".tmp";
-                File.WriteAllBytes(tmp, enc);
+                byte[] encrypted = ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);
+                string tempFile = VaultFile + ".tmp";
+                File.WriteAllBytes(tempFile, encrypted);
                 if (File.Exists(VaultFile)) File.Delete(VaultFile);
-                File.Move(tmp, VaultFile);
+                File.Move(tempFile, VaultFile);
             }
             catch { }
         }
@@ -185,9 +185,9 @@ namespace PrismPC
             try
             {
                 string safe = SanitizeName(name);
-                string p = Path.Combine(Program.DataDir, safe + ".json");
-                if (!File.Exists(p)) return fallback;
-                return File.ReadAllText(p, Encoding.UTF8);
+                string path = Path.Combine(Program.DataDir, safe + ".json");
+                if (!File.Exists(path)) return fallback;
+                return File.ReadAllText(path, Encoding.UTF8);
             }
             catch { return fallback; }
         }
@@ -198,11 +198,11 @@ namespace PrismPC
             {
                 Directory.CreateDirectory(Program.DataDir);
                 string safe = SanitizeName(name);
-                string p = Path.Combine(Program.DataDir, safe + ".json");
-                string tmp = p + ".tmp";
-                File.WriteAllText(tmp, content ?? "{}", new UTF8Encoding(false));
-                if (File.Exists(p)) File.Delete(p);
-                File.Move(tmp, p);
+                string path = Path.Combine(Program.DataDir, safe + ".json");
+                string tempFile = path + ".tmp";
+                File.WriteAllText(tempFile, content ?? "{}", new UTF8Encoding(false));
+                if (File.Exists(path)) File.Delete(path);
+                File.Move(tempFile, path);
                 return true;
             }
             catch { return false; }

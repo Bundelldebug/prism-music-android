@@ -243,119 +243,126 @@ namespace PrismPC
         public static string ResolveFriendlyName(string rawName, string manufacturer = "")
         {
             if (string.IsNullOrWhiteSpace(rawName)) return "";
-            string s = Regex.Replace(rawName, @"[\r\n\t]+", " ").Trim();
-            s = Regex.Replace(s, @"\s+-\s+(PVAL|EVT|DVT|PVT|MP).*$", "", RegexOptions.IgnoreCase).Trim();
-            if (string.IsNullOrEmpty(s)) return "";
-            bool ko = IsKoreanLocale();
-            string upper = s.ToUpperInvariant();
+            string name = Regex.Replace(rawName, @"[\r\n\t]+", " ").Trim();
+            name = Regex.Replace(name, @"\s+-\s+(PVAL|EVT|DVT|PVT|MP).*$", "", RegexOptions.IgnoreCase).Trim();
+            if (string.IsNullOrEmpty(name)) return "";
+            bool korean = IsKoreanLocale();
+            string upper = name.ToUpperInvariant();
             string stripped = Regex.Replace(upper, @"^(SAMSUNG|XIAOMI|REDMI|POCO|LENOVO|MOTOROLA|MOTO|HONOR|OPPO|ONEPLUS|VIVO|IQOO|LG|HP|ASUS|MSI|ACER)\s+", "");
 
-            foreach (PrefixRule r in Rules)
+            foreach (PrefixRule rule in Rules)
             {
-                if (stripped.StartsWith(r.Prefix, StringComparison.Ordinal) || upper.Contains(r.Prefix))
-                    return ko ? r.Ko : r.En;
+                if (stripped.StartsWith(rule.Prefix, StringComparison.Ordinal) || upper.Contains(rule.Prefix))
+                    return korean ? rule.Ko : rule.En;
             }
 
-            Match lm = RxLgGram.Match(upper);
-            if (lm.Success)
+            string laptop = MatchLaptopCode(upper, korean);
+            if (laptop != null) return laptop;
+            return korean && upper.Contains("GALAXY BOOK") ? KoreanGalaxyBook(name) : name;
+        }
+
+        /// <summary>The product line behind a laptop's model code, or null.</summary>
+        static string MatchLaptopCode(string upper, bool korean)
+        {
+            Match gram = RxLgGram.Match(upper);
+            if (gram.Success) return LgLaptopName(gram.Groups[1].Value, gram.Groups[2].Value, korean);
+            Match rog = RxAsusRog.Match(upper);
+            if (rog.Success)
             {
-                string sz = lm.Groups[1].Value, ser = lm.Groups[2].Value;
-                if (ser.StartsWith("U")) return (ko ? "LG 울트라PC " : "LG UltraPC ") + sz;
-                if (ser.StartsWith("T")) return (ko ? "LG 그램 360 " : "LG gram 360 ") + sz;
-                return (ko ? "LG 그램 " : "LG gram ") + sz;
-            }
-            Match rm = RxAsusRog.Match(upper);
-            if (rm.Success)
-            {
-                string c = rm.Groups[1].Value;
-                if (c.StartsWith("GA") || c.StartsWith("GU")) return "ASUS ROG Zephyrus";
-                if (c.StartsWith("GV") || c.StartsWith("GZ")) return "ASUS ROG Flow";
+                string code = rog.Groups[1].Value;
+                if (code.StartsWith("GA") || code.StartsWith("GU")) return "ASUS ROG Zephyrus";
+                if (code.StartsWith("GV") || code.StartsWith("GZ")) return "ASUS ROG Flow";
                 return "ASUS ROG Strix";
             }
-            Match zm = RxAsusZen.Match(upper);
-            if (zm.Success)
+            Match asus = RxAsusZen.Match(upper);
+            if (asus.Success)
             {
-                string c = zm.Groups[1].Value;
-                if (c.StartsWith("UX") || c.StartsWith("UM")) return "ASUS Zenbook";
-                if (c.StartsWith("FA") || c.StartsWith("FX")) return "ASUS TUF Gaming";
+                string code = asus.Groups[1].Value;
+                if (code.StartsWith("UX") || code.StartsWith("UM")) return "ASUS Zenbook";
+                if (code.StartsWith("FA") || code.StartsWith("FX")) return "ASUS TUF Gaming";
                 return "ASUS Vivobook";
             }
-            Match am = RxAcer.Match(upper);
-            if (am.Success)
-            {
-                string c = am.Groups[1].Value;
-                if (c.StartsWith("SF")) return "Acer Swift";
-                if (c.StartsWith("PH")) return "Acer Predator Helios";
-                return "Acer Nitro";
-            }
+            Match acer = RxAcer.Match(upper);
+            if (!acer.Success) return null;
+            string acerCode = acer.Groups[1].Value;
+            if (acerCode.StartsWith("SF")) return "Acer Swift";
+            if (acerCode.StartsWith("PH")) return "Acer Predator Helios";
+            return "Acer Nitro";
+        }
 
-            if (upper.Contains("GALAXY BOOK"))
-            {
-                if (!ko) return s;
-                string k = Regex.Replace(s, @"^Samsung\s+", "", RegexOptions.IgnoreCase);
-                k = Regex.Replace(k, @"\bGalaxy Book", "갤럭시 북", RegexOptions.IgnoreCase);
-                k = Regex.Replace(k, @"\bUltra\b", "울트라", RegexOptions.IgnoreCase);
-                k = Regex.Replace(k, @"\bPro\b", "프로", RegexOptions.IgnoreCase);
-                return k.Trim();
-            }
-            return s;
+        static string LgLaptopName(string size, string series, bool korean)
+        {
+            if (series.StartsWith("U")) return (korean ? "LG 울트라PC " : "LG UltraPC ") + size;
+            if (series.StartsWith("T")) return (korean ? "LG 그램 360 " : "LG gram 360 ") + size;
+            return (korean ? "LG 그램 " : "LG gram ") + size;
+        }
+
+        static string KoreanGalaxyBook(string name)
+        {
+            string korean = Regex.Replace(name, @"^Samsung\s+", "", RegexOptions.IgnoreCase);
+            korean = Regex.Replace(korean, @"\bGalaxy Book", "갤럭시 북", RegexOptions.IgnoreCase);
+            korean = Regex.Replace(korean, @"\bUltra\b", "울트라", RegexOptions.IgnoreCase);
+            korean = Regex.Replace(korean, @"\bPro\b", "프로", RegexOptions.IgnoreCase);
+            return korean.Trim();
         }
 
         public static string GetLocalOfficialName()
         {
             if (!string.IsNullOrEmpty(cachedLocal)) return cachedLocal;
-            try
-            {
-                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS"))
-                {
-                    if (key != null)
-                    {
-                        string mfr = Convert.ToString(key.GetValue("SystemManufacturer") ?? "").Trim();
-                        string prod = Convert.ToString(key.GetValue("SystemProductName") ?? "").Trim();
-                        string fam = Convert.ToString(key.GetValue("SystemFamily") ?? "").Trim();
-                        string ver = Convert.ToString(key.GetValue("SystemVersion") ?? "").Trim();
-                        string board = Convert.ToString(key.GetValue("BaseBoardProduct") ?? "").Trim();
-
-                        string mLow = mfr.ToLowerInvariant();
-                        // Lenovo puts marketing name (e.g. "ThinkPad X1 Carbon Gen 12" / "Yoga Pro 9") in SystemVersion / SystemFamily
-                        string raw = prod;
-                        if (mLow.Contains("lenovo") && !string.IsNullOrEmpty(ver) && !ver.Equals("Lenovo Product", StringComparison.OrdinalIgnoreCase))
-                            raw = ver;
-                        else if (IsPlaceholder(prod) && !IsPlaceholder(fam))
-                            raw = fam;
-                        else if (IsPlaceholder(prod) && !IsPlaceholder(board))
-                            raw = board;
-
-                        if (!IsPlaceholder(raw))
-                        {
-                            string resolved = ResolveFriendlyName(raw, mfr);
-                            if (!string.IsNullOrEmpty(resolved))
-                            {
-                                // Ensure laptop brand prefix if friendly name lacks it
-                                string rl = resolved.ToLowerInvariant();
-                                if (mLow.Contains("lg electronics") && !rl.Contains("lg")) resolved = "LG " + resolved;
-                                else if ((mLow.Contains("hp") || mLow.Contains("hewlett")) && !rl.StartsWith("hp")) resolved = "HP " + resolved;
-                                else if (mLow.Contains("lenovo") && !rl.Contains("lenovo")) resolved = "Lenovo " + resolved;
-                                else if (mLow.Contains("asus") && !rl.Contains("asus")) resolved = "ASUS " + resolved;
-                                else if ((mLow.Contains("micro-star") || mLow.Contains("msi")) && !rl.Contains("msi")) resolved = "MSI " + resolved;
-                                else if (mLow.Contains("acer") && !rl.Contains("acer")) resolved = "Acer " + resolved;
-                                cachedLocal = resolved;
-                                return cachedLocal;
-                            }
-                        }
-                    }
-                }
-            }
-            catch { }
-            cachedLocal = Environment.MachineName;
+            string official = null;
+            try { official = ReadBiosName(); } catch { }
+            cachedLocal = !string.IsNullOrEmpty(official) ? official : Environment.MachineName;
             return cachedLocal;
         }
 
-        static bool IsPlaceholder(string s)
+        static string ReadBiosName()
         {
-            if (string.IsNullOrWhiteSpace(s)) return true;
-            string l = s.Trim().ToLowerInvariant();
-            return l.Contains("to be filled") || l.Contains("default string") || l == "system product name" || l == "none";
+            using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS"))
+            {
+                if (key == null) return null;
+                string manufacturer = ReadText(key, "SystemManufacturer");
+                string maker = manufacturer.ToLowerInvariant();
+                string model = PickModel(maker, ReadText(key, "SystemProductName"), ReadText(key, "SystemFamily"),
+                    ReadText(key, "SystemVersion"), ReadText(key, "BaseBoardProduct"));
+                if (IsPlaceholder(model)) return null;
+                string name = ResolveFriendlyName(model, manufacturer);
+                return string.IsNullOrEmpty(name) ? null : AddBrand(maker, name);
+            }
+        }
+
+        static string ReadText(RegistryKey key, string valueName)
+        {
+            return Convert.ToString(key.GetValue(valueName) ?? "").Trim();
+        }
+
+        static string PickModel(string maker, string product, string family, string version, string board)
+        {
+            // Lenovo puts marketing name (e.g. "ThinkPad X1 Carbon Gen 12" / "Yoga Pro 9") in SystemVersion / SystemFamily
+            if (maker.Contains("lenovo") && !string.IsNullOrEmpty(version) && !version.Equals("Lenovo Product", StringComparison.OrdinalIgnoreCase))
+                return version;
+            if (!IsPlaceholder(product)) return product;
+            if (!IsPlaceholder(family)) return family;
+            return !IsPlaceholder(board) ? board : product;
+        }
+
+        /// <summary>Puts the laptop brand in front when the friendly name lacks it.</summary>
+        static string AddBrand(string maker, string name)
+        {
+            string lowerName = name.ToLowerInvariant();
+            if (maker.Contains("lg electronics") && !lowerName.Contains("lg")) return "LG " + name;
+            if ((maker.Contains("hp") || maker.Contains("hewlett")) && !lowerName.StartsWith("hp")) return "HP " + name;
+            if (maker.Contains("lenovo") && !lowerName.Contains("lenovo")) return "Lenovo " + name;
+            if (maker.Contains("asus") && !lowerName.Contains("asus")) return "ASUS " + name;
+            if ((maker.Contains("micro-star") || maker.Contains("msi")) && !lowerName.Contains("msi")) return "MSI " + name;
+            if (maker.Contains("acer") && !lowerName.Contains("acer")) return "Acer " + name;
+            return name;
+        }
+
+        static bool IsPlaceholder(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return true;
+            string lower = text.Trim().ToLowerInvariant();
+            return lower.Contains("to be filled") || lower.Contains("default string") || lower == "system product name" || lower == "none";
         }
     }
 }

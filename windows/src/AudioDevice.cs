@@ -148,18 +148,7 @@ namespace PrismPC
                 if (dev.OpenPropertyStore(0, out props) != 0 || props == null)
                     return FallbackDevice();
 
-                string rawName = ReadStringProp(props, ref PKEY_Device_FriendlyName);
-                if (string.IsNullOrEmpty(rawName)) rawName = ReadStringProp(props, ref PKEY_Device_DeviceDesc);
-                uint formFactor = ReadUIntProp(props, ref PKEY_AudioEndpoint_FormFactor, 1);
-
-                string kind = MapFormFactor(formFactor, rawName);
-                string cleanName = CleanFriendlyName(rawName, kind);
-                return new Dictionary<string, object>
-                {
-                    { "name", string.IsNullOrEmpty(cleanName) ? "이 PC" : cleanName },
-                    { "rawName", rawName ?? "" },
-                    { "kind", kind }
-                };
+                return DescribeDevice(props);
             }
             catch
             {
@@ -171,6 +160,22 @@ namespace PrismPC
                 try { if (dev != null) Marshal.ReleaseComObject(dev); } catch { }
                 try { if (enumerator != null) Marshal.ReleaseComObject(enumerator); } catch { }
             }
+        }
+
+        static Dictionary<string, object> DescribeDevice(IPropertyStore props)
+        {
+            string rawName = ReadStringProp(props, ref PKEY_Device_FriendlyName);
+            if (string.IsNullOrEmpty(rawName)) rawName = ReadStringProp(props, ref PKEY_Device_DeviceDesc);
+            uint formFactor = ReadUIntProp(props, ref PKEY_AudioEndpoint_FormFactor, 1);
+
+            string kind = MapFormFactor(formFactor, rawName);
+            string cleanName = CleanFriendlyName(rawName, kind);
+            return new Dictionary<string, object>
+            {
+                { "name", string.IsNullOrEmpty(cleanName) ? "이 PC" : cleanName },
+                { "rawName", rawName ?? "" },
+                { "kind", kind }
+            };
         }
 
         static Dictionary<string, object> FallbackDevice()
@@ -185,49 +190,49 @@ namespace PrismPC
 
         static string ReadStringProp(IPropertyStore props, ref PROPERTYKEY key)
         {
-            PROPVARIANT pv = new PROPVARIANT();
+            PROPVARIANT value = new PROPVARIANT();
             try
             {
-                if (props.GetValue(ref key, out pv) == 0 && pv.vt == 31 && pv.ptrVal != IntPtr.Zero)
-                    return (Marshal.PtrToStringUni(pv.ptrVal) ?? "").Trim();
+                if (props.GetValue(ref key, out value) == 0 && value.vt == 31 && value.ptrVal != IntPtr.Zero)
+                    return (Marshal.PtrToStringUni(value.ptrVal) ?? "").Trim();
             }
             catch { }
-            finally { try { PropVariantClear(ref pv); } catch { } }
+            finally { try { PropVariantClear(ref value); } catch { } }
             return "";
         }
 
         static uint ReadUIntProp(IPropertyStore props, ref PROPERTYKEY key, uint fallback)
         {
-            PROPVARIANT pv = new PROPVARIANT();
+            PROPVARIANT value = new PROPVARIANT();
             try
             {
-                if (props.GetValue(ref key, out pv) == 0 && (pv.vt == 19 || pv.vt == 23 || pv.vt == 2 || pv.vt == 3))
-                    return pv.uintVal;
+                if (props.GetValue(ref key, out value) == 0 && (value.vt == 19 || value.vt == 23 || value.vt == 2 || value.vt == 3))
+                    return value.uintVal;
             }
             catch { }
-            finally { try { PropVariantClear(ref pv); } catch { } }
+            finally { try { PropVariantClear(ref value); } catch { } }
             return fallback;
         }
 
         // EndpointFormFactor: 0=RemoteNetwork, 1=Speakers, 2=LineLevel, 3=Headphones,
         // 4=Microphone, 5=Headset, 6=Handset, 7=UnknownDigitalPassthrough, 8=SPDIF, 9=DigitalAudioDisplayDevice(HDMI)
-        static string MapFormFactor(uint ff, string raw)
+        static string MapFormFactor(uint formFactor, string raw)
         {
-            string low = (raw ?? "").ToLowerInvariant();
-            if (low.Contains("dac") || low.Contains("fiio") || low.Contains("moondrop") || low.Contains("dragonfly")
-                || low.Contains("topping") || low.Contains("zen dac") || low.Contains("ifi ") || low.Contains("k11") || low.Contains("k7"))
+            string lowerName = (raw ?? "").ToLowerInvariant();
+            if (lowerName.Contains("dac") || lowerName.Contains("fiio") || lowerName.Contains("moondrop") || lowerName.Contains("dragonfly")
+                || lowerName.Contains("topping") || lowerName.Contains("zen dac") || lowerName.Contains("ifi ") || lowerName.Contains("k11") || lowerName.Contains("k7"))
                 return "dac";
-            if (low.Contains("pebble") || low.Contains("edifier"))
+            if (lowerName.Contains("pebble") || lowerName.Contains("edifier"))
                 return "speaker";
-            if (ff == 3) return "headphones";
-            if (ff == 5) return "headset";
-            if (ff == 9 || low.Contains("display audio") || low.Contains("displayport") || low.Contains("hdmi")) return "hdmi";
-            if (ff == 8 || ff == 7) return "dac";
-            if (ff == 1 || ff == 2)
+            if (formFactor == 3) return "headphones";
+            if (formFactor == 5) return "headset";
+            if (formFactor == 9 || lowerName.Contains("display audio") || lowerName.Contains("displayport") || lowerName.Contains("hdmi")) return "hdmi";
+            if (formFactor == 8 || formFactor == 7) return "dac";
+            if (formFactor == 1 || formFactor == 2)
             {
-                if (low.Contains("headphone") || low.Contains("헤드폰") || low.Contains("earphone") || low.Contains("이어폰") || low.Contains("buds") || low.Contains("airpods"))
+                if (lowerName.Contains("headphone") || lowerName.Contains("헤드폰") || lowerName.Contains("earphone") || lowerName.Contains("이어폰") || lowerName.Contains("buds") || lowerName.Contains("airpods"))
                     return "headphones";
-                if (low.Contains("headset") || low.Contains("헤드셋"))
+                if (lowerName.Contains("headset") || lowerName.Contains("헤드셋"))
                     return "headset";
                 return "speaker";
             }
@@ -237,23 +242,23 @@ namespace PrismPC
         static string CleanFriendlyName(string raw, string kind)
         {
             if (string.IsNullOrEmpty(raw)) return "이 PC";
-            string s = raw.Trim();
+            string name = raw.Trim();
             // e.g. "헤드폰 (AirPods Pro Stereo)" or "Headphones (Sony WH-1000XM5)" -> "AirPods Pro"
-            Match m = Regex.Match(s, @"^(?<prefix>스피커|헤드폰|헤드셋|이어폰|Speakers|Headphones|Headset|Digital Audio|디지털 오디오)\s*\((?<inner>.+)\)$", RegexOptions.IgnoreCase);
-            if (m.Success)
+            Match match = Regex.Match(name, @"^(?<prefix>스피커|헤드폰|헤드셋|이어폰|Speakers|Headphones|Headset|Digital Audio|디지털 오디오)\s*\((?<inner>.+)\)$", RegexOptions.IgnoreCase);
+            if (match.Success)
             {
-                string prefix = m.Groups["prefix"].Value.Trim();
-                string inner = m.Groups["inner"].Value.Trim();
+                string prefix = match.Groups["prefix"].Value.Trim();
+                string inner = match.Groups["inner"].Value.Trim();
                 inner = Regex.Replace(inner, @"\s+(Stereo|Hands-Free AG Audio|Hands-Free|AG Audio)$", "", RegexOptions.IgnoreCase).Trim();
                 inner = Regex.Replace(inner, @"\((R|TM|C)\)", "", RegexOptions.IgnoreCase).Trim();
-                string il = inner.ToLowerInvariant();
-                bool isGenericDriver = il.Contains("realtek") || il.Contains("high definition audio") || il.Contains("nvidia") || il.Contains("intel") || il.Contains("amd") || il.Contains("steam");
+                string lowerInner = inner.ToLowerInvariant();
+                bool isGenericDriver = lowerInner.Contains("realtek") || lowerInner.Contains("high definition audio") || lowerInner.Contains("nvidia") || lowerInner.Contains("intel") || lowerInner.Contains("amd") || lowerInner.Contains("steam");
                 if (!isGenericDriver && inner.Length >= 2)
                     return inner;
                 return prefix + " (" + inner + ")";
             }
-            s = Regex.Replace(s, @"\((R|TM|C)\)", "", RegexOptions.IgnoreCase).Trim();
-            return s;
+            name = Regex.Replace(name, @"\((R|TM|C)\)", "", RegexOptions.IgnoreCase).Trim();
+            return name;
         }
     }
 }
