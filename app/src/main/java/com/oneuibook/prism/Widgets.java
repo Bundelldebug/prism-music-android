@@ -29,7 +29,7 @@ final class Widgets {
 
     /** Generic list entity (playlist / album / artist / track / custom). */
     static final class Item {
-        String type, id, uri, title, subtitle, caption, image, contextUri;
+        String type, id, uri, title, subtitle, caption, image;
         int count = -1;
         int icon;
         int color;
@@ -38,13 +38,13 @@ final class Widgets {
         /** Set for on-device songs (no Spotify JSON). */
         Player.Track track;
 
-        static Item of(JSONObject o) {
-            if (o == null) return null;
+        static Item of(JSONObject json) {
+            if (json == null) return null;
             Item i = new Item();
-            i.raw = o;
-            i.type = o.optString("type");
-            i.id = o.optString("id");
-            i.uri = o.optString("uri");
+            i.raw = json;
+            i.type = json.optString("type");
+            i.id = json.optString("id");
+            i.uri = json.optString("uri");
             if ((i.id == null || i.id.isEmpty()) && i.uri != null && i.uri.startsWith("spotify:")) {
                 String[] parts = i.uri.split(":");
                 if (parts.length >= 3) {
@@ -55,29 +55,33 @@ final class Widgets {
             if ((i.uri == null || i.uri.isEmpty()) && i.id != null && !i.id.isEmpty() && i.type != null && !i.type.isEmpty()) {
                 i.uri = "spotify:" + i.type + ":" + i.id;
             }
-            i.title = o.optString("name");
-            i.image = Spotify.image(o, 300);
+            i.title = json.optString("name");
+            i.image = Spotify.image(json, 300);
+            describe(i, json);
+            return i;
+        }
+
+        private static void describe(Widgets.Item i, JSONObject json) {
             switch (i.type) {
                 case "playlist": {
-                    JSONObject ow = o.optJSONObject("owner");
-                    String desc = android.text.Html.fromHtml(o.optString("description", ""), 0).toString();
+                    JSONObject ow = json.optJSONObject("owner");
+                    String desc = android.text.Html.fromHtml(json.optString("description", ""), 0).toString();
                     i.subtitle = desc.length() > 0 ? desc : (ow == null ? "" : ow.optString("display_name"));
-                    i.count = Spotify.total(o);
+                    i.count = Spotify.total(json);
                     break;
                 }
                 case "album":
-                    i.subtitle = Spotify.artists(o);
-                    i.count = o.optInt("total_tracks", -1);
+                    i.subtitle = Spotify.artists(json);
+                    i.count = json.optInt("total_tracks", -1);
                     break;
                 case "artist":
                     i.subtitle = "";
                     break;
                 case "track":
                 case "episode":
-                    i.subtitle = Spotify.artists(o);
+                    i.subtitle = Spotify.artists(json);
                     break;
             }
-            return i;
         }
     }
 
@@ -144,20 +148,34 @@ final class Widgets {
     }
 
     /** Tall poster card with cinematic multi-stop bottom gradient, translucent date pill, and crisp rim (home "greeting" row). */
-    static View posterCard(Context c, Item it, View.OnClickListener click) {
+    static View posterCard(Context c, Item item, View.OnClickListener click) {
         int w = posterW(), h = (int) (w * (Ui.cover() ? 1.08f : 1.30f));
         float rad = Ui.gStyle ? 24f : 20f;
-        FrameLayout f = new FrameLayout(c);
-        f.setElevation(Ui.dpf(Ui.dark ? 2f : 4f));
-        f.setOutlineProvider(new android.view.ViewOutlineProvider() {
+        FrameLayout frame = new FrameLayout(c);
+        frame.setElevation(Ui.dpf(Ui.dark ? 2f : 4f));
+        frame.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override public void getOutline(View v, android.graphics.Outline o) {
                 o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dpf(rad));
             }
         });
-        f.setClipToOutline(true);
+        frame.setClipToOutline(true);
         Img.ArtView art = new Img.ArtView(c, rad);
-        art.setUrl(it.raw != null ? Spotify.image(it.raw, 640) : it.image);
-        f.addView(art, new FrameLayout.LayoutParams(w, h));
+        art.setUrl(item.raw != null ? Spotify.image(item.raw, 640) : item.image);
+        frame.addView(art, new FrameLayout.LayoutParams(w, h));
+        View shade = addShade(c, rad);
+        frame.addView(shade, new FrameLayout.LayoutParams(w, h));
+        LinearLayout txt = new LinearLayout(c);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        txt.setPadding(Ui.dp(15), 0, Ui.dp(14), Ui.dp(15));
+        addCaption(item, c, txt);
+        addPosterTitle(c, item, txt, frame, w);
+        frame.setLayoutParams(new LinearLayout.LayoutParams(w, h));
+        frame.setOnClickListener(click);
+        Ui.press(frame, Ui.gStyle ? 0.98f : 0.96f);
+        return frame;
+    }
+
+    private static View addShade(Context c, float rad) {
         View shade = new View(c) {
             final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -184,24 +202,27 @@ final class Widgets {
                 cv.drawRoundRect(r, Math.max(0f, radPx - half), Math.max(0f, radPx - half), rim);
             }
         };
-        f.addView(shade, new FrameLayout.LayoutParams(w, h));
-        LinearLayout txt = new LinearLayout(c);
-        txt.setOrientation(LinearLayout.VERTICAL);
-        txt.setPadding(Ui.dp(15), 0, Ui.dp(14), Ui.dp(15));
-        if (it.caption != null && !it.caption.isEmpty()) {
+        return shade;
+    }
+
+    private static void addCaption(Widgets.Item item, Context c, LinearLayout txt) {
+        if (item.caption != null && !item.caption.isEmpty()) {
             LinearLayout capRow = new LinearLayout(c);
             capRow.setGravity(Gravity.CENTER_VERTICAL);
             capRow.setPadding(Ui.dp(8), Ui.dp(3.5f), Ui.dp(9), Ui.dp(3.5f));
             capRow.setBackground(Ui.round(0x40000000, 100));
-            Icons.IconView ic = new Icons.IconView(c, it.icon != 0 ? it.icon : Icons.CLOCK, 11, 0xE6FFFFFF);
+            Icons.IconView ic = new Icons.IconView(c, item.icon != 0 ? item.icon : Icons.CLOCK, 11, 0xE6FFFFFF);
             capRow.addView(ic, new LinearLayout.LayoutParams(Ui.dp(13), Ui.dp(13)));
-            TextView cap = Ui.text(c, it.caption, 11.5f, Ui.semibold, 0xEBFFFFFF);
+            TextView cap = Ui.text(c, item.caption, 11.5f, Ui.semibold, 0xEBFFFFFF);
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             clp.leftMargin = Ui.dp(4);
             capRow.addView(cap, clp);
             txt.addView(capRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-        TextView t = Ui.text(c, it.title, 17f, Ui.bold, 0xFFFFFFFF);
+    }
+
+    private static void addPosterTitle(Context c, Widgets.Item item, LinearLayout txt, FrameLayout frame, int w) {
+        TextView t = Ui.text(c, item.title, 17f, Ui.bold, 0xFFFFFFFF);
         t.setLetterSpacing(-0.018f);
         t.setSingleLine(false);
         t.setMaxLines(2);
@@ -209,26 +230,22 @@ final class Widgets {
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.topMargin = Ui.dp(6);
         txt.addView(t, tlp);
-        f.addView(txt, new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
-        f.setLayoutParams(new LinearLayout.LayoutParams(w, h));
-        f.setOnClickListener(click);
-        Ui.press(f, Ui.gStyle ? 0.98f : 0.96f);
-        return f;
+        frame.addView(txt, new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
     }
 
     /** Square artwork with subtle framed border & refined title / subtitle / count (playlist & album rails). */
-    static View squareCard(Context c, Item it, int sizeDp, View.OnClickListener click) {
+    static View squareCard(Context c, Item item, int sizeDp, View.OnClickListener click) {
         int s = Ui.dp(sizeDp);
-        int w = "ytm_track".equals(it.type) ? Img.thumbW(it.image, s) : s;   // a video's card is as tall as the others, but 16:9
+        int w = "ytm_track".equals(item.type) ? Img.thumbW(item.image, s) : s;   // a video's card is as tall as the others, but 16:9
         float rad = Ui.gStyle ? 20f : 13f;
         LinearLayout v = new LinearLayout(c);
         v.setOrientation(LinearLayout.VERTICAL);
         v.setMinimumWidth(w);
         FrameLayout frame = new FrameLayout(c);
         Img.ArtView art = new Img.ArtView(c, rad);
-        art.circle = "artist".equals(it.type) || "lartist".equals(it.type) || "ytm_artist".equals(it.type);
+        art.circle = "artist".equals(item.type) || "lartist".equals(item.type) || "ytm_artist".equals(item.type);
         if (art.circle) art.placeholderIcon = Icons.ARTIST;
-        art.setUrl(it.image);
+        art.setUrl(item.image);
         frame.addView(art, new FrameLayout.LayoutParams(w, s));
         if (!art.circle) {
             View border = new View(c);
@@ -237,24 +254,31 @@ final class Widgets {
             border.setBackground(bd);
             frame.addView(border, new FrameLayout.LayoutParams(w, s));
         }
+        addCardTexts(v, frame, w, s, c, item, art);
+        v.setOnClickListener(click);
+        Ui.press(v, Ui.gStyle ? 0.98f : 0.96f);
+        return v;
+    }
+
+    private static void addCardTexts(LinearLayout v, FrameLayout frame, int w, int s, Context c, Widgets.Item item, Img.ArtView art) {
         v.addView(frame, new LinearLayout.LayoutParams(w, s));
-        TextView t = Ui.text(c, it.title, 13.5f, Ui.semibold, Ui.text());
-        t.setLetterSpacing(-0.012f);
+        TextView label = Ui.text(c, item.title, 13.5f, Ui.semibold, Ui.text());
+        label.setLetterSpacing(-0.012f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Ui.dp(8);
-        if (art.circle) t.setGravity(Gravity.CENTER);
-        v.addView(t, lp);
-        if (it.subtitle != null && it.subtitle.length() > 0) {
-            TextView st = Ui.text(c, it.subtitle, 11.5f, Ui.regular, Ui.text2());
+        if (art.circle) label.setGravity(Gravity.CENTER);
+        v.addView(label, lp);
+        if (item.subtitle != null && item.subtitle.length() > 0) {
+            TextView st = Ui.text(c, item.subtitle, 11.5f, Ui.regular, Ui.text2());
             LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT);
             sl.topMargin = Ui.dp(2);
             v.addView(st, sl);
         }
-        if (it.count >= 0) {
+        if (item.count >= 0) {
             LinearLayout row = new LinearLayout(c);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.addView(new Icons.IconView(c, Icons.HEADPHONES, 10, Ui.text2()), new LinearLayout.LayoutParams(Ui.dp(12), Ui.dp(12)));
-            TextView n = Ui.text(c, c.getString(R.string.n_tracks, it.count), 11, Ui.regular, Ui.text2());
+            TextView n = Ui.text(c, c.getString(R.string.n_tracks, item.count), 11, Ui.regular, Ui.text2());
             LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             nl.leftMargin = Ui.dp(3);
             row.addView(n, nl);
@@ -262,9 +286,6 @@ final class Widgets {
             rl.topMargin = Ui.dp(2);
             v.addView(row, rl);
         }
-        v.setOnClickListener(click);
-        Ui.press(v, Ui.gStyle ? 0.98f : 0.96f);
-        return v;
     }
 
     static void addToRail(LinearLayout row, View card, int widthPx) {
@@ -329,21 +350,21 @@ final class Widgets {
     }
 
     /** True when {@code it} represents the currently loaded/playing {@link Player#track}. */
-    static boolean isCurrentTrack(Item it) {
-        Player.Track cur = Player.track;
-        if (cur == null || it == null) return false;
-        if (it.track != null) {
-            if (it.track == cur) return true;
-            if (it.track.id != null && !it.track.id.isEmpty() && it.track.id.equals(cur.id)) return true;
+    static boolean isCurrentTrack(Item item) {
+        Player.Track current = Player.track;
+        if (current == null || item == null) return false;
+        if (item.track != null) {
+            if (item.track == current) return true;
+            if (item.track.id != null && !item.track.id.isEmpty() && item.track.id.equals(current.id)) return true;
         }
-        String cid = cur.id == null ? "" : cur.id;
-        String curi = cur.uri == null ? "" : cur.uri;
-        if (!curi.isEmpty() && curi.equals(it.uri)) return true;
+        String cid = current.id == null ? "" : current.id;
+        String curi = current.uri == null ? "" : current.uri;
+        if (!curi.isEmpty() && curi.equals(item.uri)) return true;
         String nc = normTrackKey(cid);
         if (!nc.isEmpty()) {
-            String ni = normTrackKey(it.id);
+            String ni = normTrackKey(item.id);
             if (!ni.isEmpty() && (nc.equals(ni) || nc.equals("ytm:" + ni) || ni.equals("ytm:" + nc))) return true;
-            String nu = normTrackKey(it.uri);
+            String nu = normTrackKey(item.uri);
             if (!nu.isEmpty() && (nc.equals(nu) || nc.equals("ytm:" + nu) || nu.equals("ytm:" + nc))) return true;
         }
         return false;
@@ -433,10 +454,10 @@ final class Widgets {
         }
     }
 
-    static void bindPlayingIndicator(final View row, final Item it, final TextView titleTv,
+    static void bindPlayingIndicator(final View row, final Item item, final TextView titleTv,
                                              final TextView indexTv, final View waveContainer, final RowWaveView wave) {
         final Runnable sync = () -> {
-            boolean active = isCurrentTrack(it);
+            boolean active = isCurrentTrack(item);
             row.setActivated(active);
             row.setTag(active ? "playing_row:1" : "playing_row:0");
             titleTv.setTextColor(active ? Ui.ACCENT : Ui.text());
@@ -468,168 +489,170 @@ final class Widgets {
     }
 
     /** Track row: artwork, title, artist and a trailing "more" glyph. */
-    static View trackRow(Context c, Item it, int index, View.OnClickListener click, View.OnClickListener more) {
-        LinearLayout r = new LinearLayout(c);
-        r.setGravity(Gravity.CENTER_VERTICAL);
+    static View trackRow(Context c, Item item, int index, View.OnClickListener click, View.OnClickListener more) {
+        LinearLayout row = new LinearLayout(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         int hPad = Ui.dp(Ui.gStyle ? 20 : 16);
         int vPad = Ui.dp(Ui.gStyle ? 10 : 7);
-        r.setPadding(hPad, vPad, Ui.dp(Ui.gStyle ? 10 : 6), vPad);
-        final TextView indexTv;
-        final View waveBox;
-        final RowWaveView wave;
-        if (index > 0) {
-            FrameLayout slot = new FrameLayout(c);
-            TextView n = Ui.text(c, String.valueOf(index), 14, Ui.semibold, Ui.text2());
-            n.setSingleLine(false);
-            n.setMaxLines(1);
-            n.setEllipsize(null);
-            n.setGravity(Gravity.CENTER);
-            slot.addView(n, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            RowWaveView rw = new RowWaveView(c, false);
-            rw.setVisibility(View.GONE);
-            slot.addView(rw, new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(16), Gravity.CENTER));
-            r.addView(slot, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(46)));
-            indexTv = n;
-            waveBox = rw;
-            wave = rw;
-        } else {
-            int artRad = Ui.gStyle ? 13 : 8;
-            FrameLayout slot = new FrameLayout(c);
-            Img.ArtView art = new Img.ArtView(c, artRad);
-            art.setUrl(it.image);
-            slot.addView(art, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            FrameLayout ov = new FrameLayout(c);
-            ov.setBackground(Ui.round(0x78000000, artRad));
-            ov.setVisibility(View.GONE);
-            RowWaveView rw = new RowWaveView(c, true);
-            ov.addView(rw, new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(16), Gravity.CENTER));
-            slot.addView(ov, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            r.addView(slot, new LinearLayout.LayoutParams(Img.thumbW(it.image, Ui.dp(46)), Ui.dp(46)));   // a video keeps its 16:9 picture
-            indexTv = null;
-            waveBox = ov;
-            wave = rw;
-        }
-        LinearLayout col = new LinearLayout(c);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(Ui.dp(Ui.gStyle ? 15 : 13), 0, Ui.dp(6), 0);
-        TextView t = Ui.text(c, it.title, 15, Ui.medium, Ui.text());
-        t.setLetterSpacing(-0.01f);
-        col.addView(t, MW);
-        TextView s = Ui.text(c, it.subtitle, 12.5f, Ui.regular, Ui.text2());
-        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sl.topMargin = Ui.dp(Ui.gStyle ? 3.5f : 2.5f);
-        col.addView(s, sl);
-        r.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        if (more != null) {
-            Icons.IconView m = new Icons.IconView(c, Icons.MORE, 18, Ui.text2());
-            r.addView(m, new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(40)));
-            m.setOnClickListener(more);
-        } else {
-            r.setPadding(hPad, vPad, hPad, vPad);
-        }
-        bindPlayingIndicator(r, it, t, indexTv, waveBox, wave);
-        r.setOnClickListener(click);
-        if (Ui.gStyle) Ui.press(r, 0.99f);
-        return r;
+        row.setPadding(hPad, vPad, Ui.dp(Ui.gStyle ? 10 : 6), vPad);
+        PlayMark mark = index > 0 ? addIndexMark(c, row, index) : addArtMark(c, row, item, Ui.gStyle ? 13 : 8, 46, 0);
+        TextView t = addRowTexts(c, item, row, more, hPad, vPad);
+        bindPlayingIndicator(row, item, t, mark.index, mark.box, mark.wave);
+        row.setOnClickListener(click);
+        if (Ui.gStyle) Ui.press(row, 0.99f);
+        return row;
     }
 
-    /** Ranked track row (used in Recap): rank badge + album artwork thumbnail + title/artist + menu. */
-    static View rankedTrackRow(Context c, Item it, int rank, View.OnClickListener click, View.OnClickListener more) {
-        LinearLayout r = new LinearLayout(c);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        int hPad = Ui.dp(Ui.gStyle ? 16 : 14);
-        int vPad = Ui.dp(Ui.gStyle ? 9 : 7);
-        r.setPadding(hPad, vPad, Ui.dp(Ui.gStyle ? 10 : 6), vPad);
+    /** What a row shows in place of its number / over its cover while its track plays. */
+    private static final class PlayMark {
+        final TextView index;
+        final View box;
+        final RowWaveView wave;
+        PlayMark(TextView index, View box, RowWaveView wave) { this.index = index; this.box = box; this.wave = wave; }
+    }
 
-        TextView n = Ui.text(c, String.valueOf(rank), 14, Ui.bold, rank <= 3 ? Ui.ACCENT : Ui.text2());
+    private static PlayMark addIndexMark(Context c, LinearLayout row, int index) {
+        FrameLayout slot = new FrameLayout(c);
+        TextView n = Ui.text(c, String.valueOf(index), 14, Ui.semibold, Ui.text2());
         n.setSingleLine(false);
         n.setMaxLines(1);
         n.setEllipsize(null);
         n.setGravity(Gravity.CENTER);
-        r.addView(n, new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(44)));
+        slot.addView(n, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        RowWaveView wave = new RowWaveView(c, false);
+        wave.setVisibility(View.GONE);
+        slot.addView(wave, new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(16), Gravity.CENTER));
+        row.addView(slot, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(46)));
+        return new PlayMark(n, wave, wave);
+    }
 
-        int artRad = Ui.gStyle ? 12 : 8;
-        FrameLayout artSlot = new FrameLayout(c);
+    private static PlayMark addArtMark(Context c, LinearLayout row, Item item, int artRad, int sizeDp, int leftDp) {
+        FrameLayout slot = new FrameLayout(c);
         Img.ArtView art = new Img.ArtView(c, artRad);
-        art.setUrl(it.image);
-        artSlot.addView(art, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        art.setUrl(item.image);
+        slot.addView(art, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         FrameLayout ov = new FrameLayout(c);
         ov.setBackground(Ui.round(0x78000000, artRad));
         ov.setVisibility(View.GONE);
-        RowWaveView rw = new RowWaveView(c, true);
-        ov.addView(rw, new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(16), Gravity.CENTER));
-        artSlot.addView(ov, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Img.thumbW(it.image, Ui.dp(44)), Ui.dp(44));
-        alp.leftMargin = Ui.dp(6);
-        r.addView(artSlot, alp);
+        RowWaveView wave = new RowWaveView(c, true);
+        ov.addView(wave, new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(16), Gravity.CENTER));
+        slot.addView(ov, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Img.thumbW(item.image, Ui.dp(sizeDp)), Ui.dp(sizeDp));   // a video keeps its 16:9 picture
+        lp.leftMargin = Ui.dp(leftDp);
+        row.addView(slot, lp);
+        return new PlayMark(null, ov, wave);
+    }
 
+    private static TextView addRowTexts(Context c, Widgets.Item item, LinearLayout row, View.OnClickListener more, int hPad, int vPad) {
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(Ui.dp(12), 0, Ui.dp(6), 0);
-        TextView t = Ui.text(c, it.title, 15, Ui.medium, Ui.text());
-        t.setLetterSpacing(-0.01f);
-        col.addView(t, MW);
-        TextView s = Ui.text(c, it.subtitle, 12.5f, Ui.regular, Ui.text2());
+        col.setPadding(Ui.dp(Ui.gStyle ? 15 : 13), 0, Ui.dp(6), 0);
+        TextView label = Ui.text(c, item.title, 15, Ui.medium, Ui.text());
+        label.setLetterSpacing(-0.01f);
+        col.addView(label, MW);
+        TextView s = Ui.text(c, item.subtitle, 12.5f, Ui.regular, Ui.text2());
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sl.topMargin = Ui.dp(Ui.gStyle ? 3.5f : 2.5f);
         col.addView(s, sl);
-        r.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (more != null) {
             Icons.IconView m = new Icons.IconView(c, Icons.MORE, 18, Ui.text2());
-            r.addView(m, new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(40)));
+            row.addView(m, new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(40)));
             m.setOnClickListener(more);
         } else {
-            r.setPadding(hPad, vPad, hPad, vPad);
+            row.setPadding(hPad, vPad, hPad, vPad);
         }
-        bindPlayingIndicator(r, it, t, null, ov, rw);
-        r.setOnClickListener(click);
-        if (Ui.gStyle) Ui.press(r, 0.99f);
-        return r;
+        return label;
     }
 
-    /** Ranked artist row (used in Recap): rank badge + circular avatar + artist name/sub + chevron. */
-    static View rankedArtistRow(Context c, Item it, int rank, View.OnClickListener click) {
-        LinearLayout r = new LinearLayout(c);
-        r.setGravity(Gravity.CENTER_VERTICAL);
+    /** Ranked track row (used in Recap): rank badge + album artwork thumbnail + title/artist + menu. */
+    static View rankedTrackRow(Context c, Item item, int rank, View.OnClickListener click, View.OnClickListener more) {
+        LinearLayout row = new LinearLayout(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         int hPad = Ui.dp(Ui.gStyle ? 16 : 14);
         int vPad = Ui.dp(Ui.gStyle ? 9 : 7);
-        r.setPadding(hPad, vPad, Ui.dp(14), vPad);
+        row.setPadding(hPad, vPad, Ui.dp(Ui.gStyle ? 10 : 6), vPad);
 
         TextView n = Ui.text(c, String.valueOf(rank), 14, Ui.bold, rank <= 3 ? Ui.ACCENT : Ui.text2());
         n.setSingleLine(false);
         n.setMaxLines(1);
         n.setEllipsize(null);
         n.setGravity(Gravity.CENTER);
-        r.addView(n, new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(44)));
+        row.addView(n, new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(44)));
 
-        Img.ArtView art = new Img.ArtView(c, 22);
-        art.circle = true;
-        art.placeholderIcon = Icons.ARTIST;
-        art.setUrl(it.image);
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44));
-        alp.leftMargin = Ui.dp(6);
-        r.addView(art, alp);
+        PlayMark mark = addArtMark(c, row, item, Ui.gStyle ? 12 : 8, 44, 6);
 
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(Ui.dp(12), 0, Ui.dp(6), 0);
-        TextView t = Ui.text(c, it.title, 15, Ui.medium, Ui.text());
+        TextView label = Ui.text(c, item.title, 15, Ui.medium, Ui.text());
+        label.setLetterSpacing(-0.01f);
+        col.addView(label, MW);
+        TextView s = Ui.text(c, item.subtitle, 12.5f, Ui.regular, Ui.text2());
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sl.topMargin = Ui.dp(Ui.gStyle ? 3.5f : 2.5f);
+        col.addView(s, sl);
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (more != null) {
+            Icons.IconView m = new Icons.IconView(c, Icons.MORE, 18, Ui.text2());
+            row.addView(m, new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(40)));
+            m.setOnClickListener(more);
+        } else {
+            row.setPadding(hPad, vPad, hPad, vPad);
+        }
+        bindPlayingIndicator(row, item, label, null, mark.box, mark.wave);
+        row.setOnClickListener(click);
+        if (Ui.gStyle) Ui.press(row, 0.99f);
+        return row;
+    }
+
+    /** Ranked artist row (used in Recap): rank badge + circular avatar + artist name/sub + chevron. */
+    static View rankedArtistRow(Context c, Item item, int rank, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int hPad = Ui.dp(Ui.gStyle ? 16 : 14);
+        int vPad = Ui.dp(Ui.gStyle ? 9 : 7);
+        row.setPadding(hPad, vPad, Ui.dp(14), vPad);
+
+        TextView n = Ui.text(c, String.valueOf(rank), 14, Ui.bold, rank <= 3 ? Ui.ACCENT : Ui.text2());
+        n.setSingleLine(false);
+        n.setMaxLines(1);
+        n.setEllipsize(null);
+        n.setGravity(Gravity.CENTER);
+        row.addView(n, new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(44)));
+
+        Img.ArtView art = new Img.ArtView(c, 22);
+        addArtistTexts(art, item, row, c);
+
+        Icons.IconView chev = new Icons.IconView(c, Icons.CHEVRON, 16, Ui.text3());
+        row.addView(chev, new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24)));
+
+        row.setBackground(ripple());
+        row.setOnClickListener(click);
+        if (Ui.gStyle) Ui.press(row, 0.99f);
+        return row;
+    }
+
+    private static void addArtistTexts(Img.ArtView art, Widgets.Item item, LinearLayout row, Context c) {
+        art.circle = true;
+        art.placeholderIcon = Icons.ARTIST;
+        art.setUrl(item.image);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44));
+        alp.leftMargin = Ui.dp(6);
+        row.addView(art, alp);
+
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(Ui.dp(12), 0, Ui.dp(6), 0);
+        TextView t = Ui.text(c, item.title, 15, Ui.medium, Ui.text());
         t.setLetterSpacing(-0.01f);
         col.addView(t, MW);
-        String sub = (it.subtitle != null && !it.subtitle.isEmpty()) ? it.subtitle : c.getString(R.string.artist);
+        String sub = (item.subtitle != null && !item.subtitle.isEmpty()) ? item.subtitle : c.getString(R.string.artist);
         TextView s = Ui.text(c, sub, 12.5f, Ui.regular, Ui.text2());
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sl.topMargin = Ui.dp(Ui.gStyle ? 3.5f : 2.5f);
         col.addView(s, sl);
-        r.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        Icons.IconView chev = new Icons.IconView(c, Icons.CHEVRON, 16, Ui.text3());
-        r.addView(chev, new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24)));
-
-        r.setBackground(ripple());
-        r.setOnClickListener(click);
-        if (Ui.gStyle) Ui.press(r, 0.99f);
-        return r;
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
     }
 
     /** Card-framed columns of three track rows ("made for you" list; denser PC-like columns on wide tablets). */
@@ -686,17 +709,17 @@ final class Widgets {
             row.setPadding(Ui.dp(16), 0, Ui.dp(8), 0);
             addView(row);
             for (int i = 0; i < labels.length; i++) {
-                TextView t = Ui.text(c, labels[i], 14, Ui.medium, Ui.text());
-                t.setGravity(Gravity.CENTER);
-                t.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
-                t.setMinWidth(Ui.dp(62));
+                TextView label = Ui.text(c, labels[i], 14, Ui.medium, Ui.text());
+                label.setGravity(Gravity.CENTER);
+                label.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
+                label.setMinWidth(Ui.dp(62));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(37));
                 lp.rightMargin = Ui.dp(8);
                 final int idx = i;
-                t.setOnClickListener(v -> { set(idx, true); pick.pick(idx); });
-                Ui.press(t, 0.94f);
-                row.addView(t, lp);
-                views.add(t);
+                label.setOnClickListener(v -> { set(idx, true); pick.pick(idx); });
+                Ui.press(label, 0.94f);
+                row.addView(label, lp);
+                views.add(label);
             }
             set(0, false);
         }
@@ -705,26 +728,26 @@ final class Widgets {
             int prev = selected;
             selected = i;
             for (int k = 0; k < views.size(); k++) {
-                TextView t = views.get(k);
+                TextView label = views.get(k);
                 boolean on = k == i;
                 if (Ui.eStyle) {
                     Expressive.Fill bg = ((Expressive.Fill) Expressive.chip(on)).hue(k);
-                    t.setBackground(bg);
-                    t.setTextColor(on ? GFx.ink(k) : Ui.text());
+                    label.setBackground(bg);
+                    label.setTextColor(on ? GFx.ink(k) : Ui.text());
                     if (animate && on && k != prev) Ui.animate(0f, 1f, 260, Ui.STANDARD, a -> bg.setSelection((float) a.getAnimatedValue()));
                 } else if (animate && (k == i || k == prev)) {
                     final int from = k == prev ? Ui.ACCENT : Ui.chip(), to = on ? Ui.ACCENT : Ui.chip();
                     final int tf = k == prev ? 0xFFFFFFFF : Ui.text(), tt = on ? 0xFFFFFFFF : Ui.text();
                     Ui.animate(0f, 1f, 220, Ui.STANDARD, a -> {
                         float f = (float) a.getAnimatedValue();
-                        t.setBackground(chipBg(Ui.mix(from, to, f)));
-                        t.setTextColor(Ui.mix(tf, tt, f));
+                        label.setBackground(chipBg(Ui.mix(from, to, f)));
+                        label.setTextColor(Ui.mix(tf, tt, f));
                     });
                 } else {
-                    t.setBackground(chipBg(on ? Ui.ACCENT : Ui.chip()));
-                    t.setTextColor(on ? 0xFFFFFFFF : Ui.text());
+                    label.setBackground(chipBg(on ? Ui.ACCENT : Ui.chip()));
+                    label.setTextColor(on ? 0xFFFFFFFF : Ui.text());
                 }
-                t.setTypeface(on ? Ui.semibold : Ui.medium);
+                label.setTypeface(on ? Ui.semibold : Ui.medium);
             }
         }
     }
@@ -773,6 +796,15 @@ final class Widgets {
             r.setGravity(Gravity.CENTER_VERTICAL);
             r.setPadding(Ui.dp(Ui.gStyle ? 20 : 16), Ui.dp(Ui.gStyle ? 6 : 0), Ui.dp(Ui.gStyle ? 18 : 14), Ui.dp(Ui.gStyle ? 6 : 0));
             r.setMinimumHeight(Ui.dp(Ui.gStyle ? 60 : 53));
+            addRowIcon(icon, c, iconColor, r);
+            TextView t = Ui.text(c, title, Ui.gStyle ? 16.5f : 17f, Ui.gStyle ? Ui.medium : Ui.regular, Ui.text());
+            r.addView(t, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            addRowEnd(value, c, r, chevron, click);
+            card.addView(r, MW);
+            return r;
+        }
+
+        private void addRowIcon(int icon, Context c, int iconColor, LinearLayout row) {
             if (icon != 0) {
                 if (Ui.gStyle) {
                     FrameLayout badge = new FrameLayout(c);
@@ -782,37 +814,36 @@ final class Widgets {
                     badge.addView(iv, new FrameLayout.LayoutParams(Ui.dp(20), Ui.dp(20), Gravity.CENTER));
                     LayoutParams il = new LayoutParams(Ui.dp(Ui.eStyle ? 36 : 34), Ui.dp(Ui.eStyle ? 36 : 34));
                     il.rightMargin = Ui.dp(12);
-                    r.addView(badge, il);
+                    row.addView(badge, il);
                 } else {
                     Icons.IconView iv = new Icons.IconView(c, icon, 21, iconColor);
                     LayoutParams il = new LayoutParams(Ui.dp(22), Ui.dp(22));
                     il.rightMargin = Ui.dp(14);
-                    r.addView(iv, il);
+                    row.addView(iv, il);
                 }
             }
-            TextView t = Ui.text(c, title, Ui.gStyle ? 16.5f : 17f, Ui.gStyle ? Ui.medium : Ui.regular, Ui.text());
-            r.addView(t, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+
+        private void addRowEnd(String value, Context c, LinearLayout row, boolean chevron, View.OnClickListener click) {
             if (value != null) {
                 TextView v = Ui.text(c, value, 15, Ui.regular, Ui.text2());
                 v.setMaxWidth(Ui.dp(180));
                 LayoutParams vl = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 vl.leftMargin = Ui.dp(8);
-                r.addView(v, vl);
-                r.setTag(v);
+                row.addView(v, vl);
+                row.setTag(v);
             }
             if (chevron) {
                 Icons.IconView ch = new Icons.IconView(c, Icons.CHEVRON, 15, Ui.text3());
                 LayoutParams cl = new LayoutParams(Ui.dp(18), Ui.dp(18));
                 cl.leftMargin = Ui.dp(6);
-                r.addView(ch, cl);
+                row.addView(ch, cl);
             }
             if (click != null) {
-                if (!Ui.eStyle) r.setBackground(ripple());
-                r.setOnClickListener(click);
-                if (Ui.gStyle) Ui.press(r, 0.99f);
+                if (!Ui.eStyle) row.setBackground(ripple());
+                row.setOnClickListener(click);
+                if (Ui.gStyle) Ui.press(row, 0.99f);
             }
-            card.addView(r, MW);
-            return r;
         }
 
         /** Row with a trailing checkmark (radio-style option). */
@@ -909,13 +940,6 @@ final class Widgets {
 
         @Override protected void onMeasure(int w, int h) { setMeasuredDimension(Ui.dp(64), Ui.dp(36)); }
 
-        void setChecked(boolean checked, boolean animate) {
-            on = checked;
-            if (animate) move.to(on ? 1f : 0f);
-            else { pos = on ? 1f : 0f; move.snap(pos); }
-            invalidate();
-        }
-
         /** Test seam for capturing mid-press Liquid Glass refractive capsule frames in Robolectric. */
         void setPreviewState(float fraction, float pressProgress) {
             pos = Ui.clamp(fraction, 0f, 1f);
@@ -985,6 +1009,13 @@ final class Widgets {
             float kh = baseH * sy;
             knob.set(cx - kw * 0.5f, cy - kh * 0.5f, cx + kw * 0.5f, cy + kh * 0.5f);
 
+            if (drawGlassKnob(c, kh, pr, cx, cy)) return;
+            drawTrack(c);
+            // Software / G-style fallback matching Kyant0 capsule geometry + translucent refractive preview when pressed
+            drawPlainKnob(pr, c, kh);
+        }
+
+        private boolean drawGlassKnob(Canvas c, float kh, float pr, float cx, float cy) {
             if (c.isHardwareAccelerated() && Glass.shadersOk && Ui.glass && !Ui.gStyle) {
                 android.graphics.RecordingCanvas rc = track.begin(getWidth(), getHeight());
                 try { drawTrack(rc); } finally { track.end(); }
@@ -1007,10 +1038,12 @@ final class Widgets {
                 glass.shadowAlpha = 0.12f + 0.06f * pr;
                 glass.extra = track.node;
                 glass.draw(c, this, null);
-                return;
+                return true;
             }
-            drawTrack(c);
-            // Software / G-style fallback matching Kyant0 capsule geometry + translucent refractive preview when pressed
+            return false;
+        }
+
+        private void drawPlainKnob(float pr, Canvas c, float kh) {
             int fillCol = Ui.gStyle ? 0xFFFFFFFF : Ui.mix(0xFFFFFFFF, 0x55FFFFFF, pr);
             p.setColor(fillCol);
             p.setShadowLayer(Ui.dpf(3.5f), 0, Ui.dpf(1.2f), 0x24000000);
@@ -1094,6 +1127,18 @@ final class Widgets {
                 Expressive.drawSlider(c, pad(), getWidth() - pad(), cy, value, l, Ui.dpf(16), Ui.dpf(36), Ui.primaryContainer(), Ui.dark ? GFx.tail(GFx.BLUE) : GFx.base(GFx.BLUE));
                 return;
             }
+            if (drawUnifiedSlider(l, cy, c, cx)) return;
+            float w = Ui.lerp(Ui.dpf(30), Ui.dpf(46), l), h = Ui.lerp(Ui.dpf(20), Ui.dpf(32), l);
+            knob.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f);
+            if (drawGlassSlider(c, l)) return;
+            drawTrack(c);
+            p.setColor(0xFFFFFFFF);
+            p.setShadowLayer(Ui.dpf(3), 0, Ui.dpf(1), 0x33000000);
+            c.drawRoundRect(knob, h / 2, h / 2, p);
+            p.clearShadowLayer();
+        }
+
+        private boolean drawUnifiedSlider(float l, float cy, Canvas c, float cx) {
             if (Ui.gStyle) {
                 // One UI 9.x SESL expand seekbar: track expands 5dp -> 13dp while dragging, thumb 9dp -> 12dp with 2dp accent stroke
                 float half = Ui.dpf(Ui.lerp(2.5f, 6.5f, l));
@@ -1113,10 +1158,12 @@ final class Widgets {
                 p.setColor(Ui.ACCENT);
                 c.drawCircle(cx, cy, rad - Ui.dpf(1f), p);
                 p.setStyle(Paint.Style.FILL);
-                return;
+                return true;
             }
-            float w = Ui.lerp(Ui.dpf(30), Ui.dpf(46), l), h = Ui.lerp(Ui.dpf(20), Ui.dpf(32), l);
-            knob.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f);
+            return false;
+        }
+
+        private boolean drawGlassSlider(Canvas c, float l) {
             if (c.isHardwareAccelerated() && Glass.shadersOk && Ui.glass) {
                 android.graphics.RecordingCanvas rc = track.begin(getWidth(), getHeight());
                 try { drawTrack(rc); } finally { track.end(); }
@@ -1124,13 +1171,9 @@ final class Widgets {
                 liftKnob(glass, knob, l, 0.16f);
                 glass.extra = track.node;
                 glass.draw(c, this, null);
-                return;
+                return true;
             }
-            drawTrack(c);
-            p.setColor(0xFFFFFFFF);
-            p.setShadowLayer(Ui.dpf(3), 0, Ui.dpf(1), 0x33000000);
-            c.drawRoundRect(knob, h / 2, h / 2, p);
-            p.clearShadowLayer();
+            return false;
         }
     }
     /** Accent arc spinner. */
@@ -1182,13 +1225,13 @@ final class Widgets {
         Icons.IconView iv = new Icons.IconView(c, icon, 26, Ui.eStyle ? 0xFFFFFFFF : Ui.ACCENT);
         iconBadge.addView(iv, new FrameLayout.LayoutParams(Ui.dp(28), Ui.dp(28), Gravity.CENTER));
         box.addView(iconBadge, new LinearLayout.LayoutParams(Ui.dp(52), Ui.dp(52)));
-        TextView t = Ui.text(c, message, 14.5f, Ui.medium, Ui.text());
-        t.setSingleLine(false);
-        t.setGravity(Gravity.CENTER);
-        t.setLineSpacing(Ui.dpf(2), 1f);
+        TextView label = Ui.text(c, message, 14.5f, Ui.medium, Ui.text());
+        label.setSingleLine(false);
+        label.setGravity(Gravity.CENTER);
+        label.setLineSpacing(Ui.dpf(2), 1f);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tl.topMargin = Ui.dp(14);
-        box.addView(t, tl);
+        box.addView(label, tl);
         if (button != null) {
             TextView b = Ui.text(c, button, 15, Ui.semibold, 0xFFFFFFFF);
             b.setGravity(Gravity.CENTER);

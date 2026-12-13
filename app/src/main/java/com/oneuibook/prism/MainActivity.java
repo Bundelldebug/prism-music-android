@@ -79,22 +79,90 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         Spotify.init(p);
         Tidal.init(this, p);
         AudioInfo.init(this);
+        askBluetoothPermission(p);
+        BleOverride.registerPassiveWake(this);
+        prepareWindow();
+        // the header's height depends on the screen shape (upright pill beside the foldable rail): keep it right
+        // whenever the window changes size, not only when the status bar inset changes
+        watchHeaderHeight();
+        buildLayers();
+        // glass surfaces re-sample the backdrop only when its content/version/scroll actually changed
+        syncGlassBeforeDraw();
+
+        LocalMusic.app = getApplicationContext();
+        YouTubeMusic.app = getApplicationContext();
+        YtmVpn.init(this);
+        openTabs(state);
+        syncHeader();
+        setLightStatus(true);
+
+        startSources();
+        // keep the media session / foreground service in step with every playback change
+        LocalMusic.app = getApplicationContext();
+        YouTubeMusic.app = getApplicationContext();
+        LocalMusic.artChanged = this::onAlbumArtChanged;
+        // once per process: the notification must follow playback even after this window is gone
+        hookServiceOnce();
+        handleIntent(getIntent());
+        // new release on GitHub? (at most once a day, can be turned off in Settings → About)
+        if (state == null) root.postDelayed(() -> Updater.autoCheck(this), 3000);
+        // tablet & GoogleBook OS desktop: keep sidebar synced with mode
+        syncDesktopChrome();
+        restoreSidebar();
+        restorePlayer(state);
+    }
+
+    private void buildLayers() {
+        dock = new Dock(this, backdrop, new String[]{getString(R.string.tab_home), getString(R.string.tab_explore),
+                getString(R.string.tab_library), getString(R.string.tab_settings)});
+        addLayers();
+
+        setContentView(root);
+        AiStyle.maybeIntro(this, root);
+        OverrideKeepAliveService.clearLegacyNotifications(this);
+
+        applyWindowInsets();
+    }
+
+    /** Warms up the signed-in services and the on-device library without holding up the first frame. */
+    private void startSources() {
+        if (Spotify.loggedIn() && (Spotify.userName == null || Spotify.userId().isEmpty())) Spotify.loadProfile(null);
+        // pre-warm OAuth token off-thread right away, and defer WebView creation past the first home frame
+        // so Chromium init never stalls the initial cover/track reveal
+        if (Spotify.loggedIn()) Spotify.prewarm();
+        // on-device library is read once in the background even while Spotify is the source, so switching is instant
+        if (!LocalMusic.loaded && LocalMusic.hasPermission(this)) LocalMusic.load(this, () -> { if (isLocalSource()) reloadAll(); });
+        root.postDelayed(this::startSpotifyPlayer, 220);
+        // If YouTube Music / TIDAL WebView is already playing across rotation / fold re-creation, re-attach it cleanly
+        YouTubeMusic.attachWeb(this, root);
+        TidalWeb.attach(this, root);
+    }
+
+    private void prepareWindow() {
+        Img.init(this);
+        Player.activity = this;
+        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+        setUpWindow();
+
+        addPageHost();
+    }
+
+    private void askBluetoothPermission(SharedPreferences prefs) {
         if (android.os.Build.VERSION.SDK_INT >= 31
                 && (checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED
                 || checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) != android.content.pm.PackageManager.PERMISSION_GRANTED
                 || checkSelfPermission(android.Manifest.permission.BLUETOOTH_ADVERTISE) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-                && !p.getBoolean("asked_bt_perm_v2", false)) {
-            p.edit().putBoolean("asked_bt_perm_v2", true).putBoolean("asked_bt_perm", true).apply();
+                && !prefs.getBoolean("asked_bt_perm_v2", false)) {
+            prefs.edit().putBoolean("asked_bt_perm_v2", true).putBoolean("asked_bt_perm", true).apply();
             requestPermissions(new String[]{
                     android.Manifest.permission.BLUETOOTH_CONNECT,
                     android.Manifest.permission.BLUETOOTH_SCAN,
                     android.Manifest.permission.BLUETOOTH_ADVERTISE
             }, 42);
         }
-        BleOverride.registerPassiveWake(this);
-        Img.init(this);
-        Player.activity = this;
-        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+    }
+
+    private void setUpWindow() {
 
         Window w = getWindow();
         w.setDecorFitsSystemWindows(false);
@@ -102,7 +170,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         w.setNavigationBarColor(Color.TRANSPARENT);
         w.setNavigationBarContrastEnforced(false);
         w.getDecorView().setBackgroundColor(Ui.bg());
+    }
 
+    private void addPageHost() {
         root = new FrameLayout(this);
         backdrop = new Glass.Backdrop(this);
         backdrop.setBackgroundColor(Ui.bg());
@@ -116,8 +186,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         desktopToolbar = new DesktopToolbar(this);
         desktopToolbar.setVisibility(View.GONE);
         root.addView(desktopToolbar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, DesktopToolbar.preferredHeight()));
-        // the header's height depends on the screen shape (upright pill beside the foldable rail): keep it right
-        // whenever the window changes size, not only when the status bar inset changes
+    }
+
+    private void watchHeaderHeight() {
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             fitHeader();
             // fold / unfold handled in place: onConfigurationChanged can run before the window is re-laid out, so the
@@ -127,9 +198,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 v.post(() -> applyWindowSize(lw, lh));
             }
         });
+    }
 
-        dock = new Dock(this, backdrop, new String[]{getString(R.string.tab_home), getString(R.string.tab_explore),
-                getString(R.string.tab_library), getString(R.string.tab_settings)});
+    private void addLayers() {
         dock.setListener(this);
         root.addView(dock, match());
 
@@ -141,11 +212,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
         overrideFx = new OverrideOverlay(this);
         root.addView(overrideFx, match());
+    }
 
-        setContentView(root);
-        AiStyle.maybeIntro(this, root);
-        OverrideKeepAliveService.clearLegacyNotifications(this);
-
+    private void applyWindowInsets() {
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int cap = insets.getInsets(WindowInsets.Type.captionBar()).top;
             int st = Math.max(insets.getInsets(WindowInsets.Type.statusBars()).top, cap);
@@ -158,7 +227,6 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             Ui.captionInset = cap;
             Ui.statusInset = st;
             Ui.navInset = nav;
-            Ui.imeInset = ime;
             Ui.leftInset = sysL;
             Ui.rightInset = sysR;
             dock.setImeOffset(ime);
@@ -177,8 +245,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             }
             return WindowInsets.CONSUMED;
         });
+    }
 
-        // glass surfaces re-sample the backdrop only when its content/version/scroll actually changed
+    private void syncGlassBeforeDraw() {
         root.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             private Page lastPage;
             private int lastScrollY = Integer.MIN_VALUE;
@@ -204,10 +273,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 return true;
             }
         });
+    }
 
-        LocalMusic.app = getApplicationContext();
-        YouTubeMusic.app = getApplicationContext();
-        YtmVpn.init(this);
+    private void openTabs(Bundle state) {
         tabs[0] = new NavStack(new Pages.HomePage(this));
         tabs[1] = new NavStack(new Pages.ExplorePage(this));
         tabs[2] = new NavStack(new Pages.LibraryPage(this));
@@ -218,34 +286,17 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         tabs[tab].setVisibility(View.VISIBLE);
         tabs[tab].top().show();
         dock.select(tab, false);
-        syncHeader();
-        setLightStatus(true);
+    }
 
-        if (Spotify.loggedIn() && (Spotify.userName == null || Spotify.userId().isEmpty())) Spotify.loadProfile(null);
-        // pre-warm OAuth token off-thread right away, and defer WebView creation past the first home frame
-        // so Chromium init never stalls the initial cover/track reveal
-        if (Spotify.loggedIn()) Spotify.prewarm();
-        // on-device library is read once in the background even while Spotify is the source, so switching is instant
-        if (!LocalMusic.loaded && LocalMusic.hasPermission(this)) LocalMusic.load(this, () -> { if (isLocalSource()) reloadAll(); });
-        root.postDelayed(this::startSpotifyPlayer, 220);
-        // If YouTube Music / TIDAL WebView is already playing across rotation / fold re-creation, re-attach it cleanly
-        YouTubeMusic.attachWeb(this, root);
-        TidalWeb.attach(this, root);
-        // keep the media session / foreground service in step with every playback change
-        LocalMusic.app = getApplicationContext();
-        YouTubeMusic.app = getApplicationContext();
-        LocalMusic.artChanged = this::onAlbumArtChanged;
-        // once per process: the notification must follow playback even after this window is gone
+    private void hookServiceOnce() {
         if (!serviceHooked) {
             serviceHooked = true;
             Context app = getApplicationContext();
             Player.listeners.add(() -> LocalMusic.PlaybackService.update(app));
         }
-        handleIntent(getIntent());
-        // new release on GitHub? (at most once a day, can be turned off in Settings → About)
-        if (state == null) root.postDelayed(() -> Updater.autoCheck(this), 3000);
-        // tablet & GoogleBook OS desktop: keep sidebar synced with mode
-        syncDesktopChrome();
+    }
+
+    private void restoreSidebar() {
         if (Ui.desktopUi && !desktopSidebarUserCollapsed) {
             root.post(() -> { if (Ui.desktopUi && !desktopSidebarUserCollapsed) openSidebar(false); });
         } else if (sidebarWanted) {
@@ -257,6 +308,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                         android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
             } catch (Throwable ignored) {}
         }
+    }
+
+    private void restorePlayer(Bundle state) {
         if (state != null) {
             final Bundle st0 = state;
             root.post(() -> {
@@ -403,6 +457,23 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         boolean grew = Ui.screenW > g[0] * 1.08f;
         boolean shrank = Ui.screenW < g[0] * 0.92f;
         boolean reshaped = Math.abs(Ui.screenH - g[1]) > g[1] * 0.08f;
+        if (restoreWithoutTransition(grew, shrank, reshaped, frame)) return true;
+        fadeOutLastFrame(frame, grew);
+        float from = grew ? 0.92f : 1.06f;
+        pageHost.setAlpha(0f);
+        pageHost.setScaleX(from); pageHost.setScaleY(from);
+        pageHost.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(520).setInterpolator(Ui.EMPHASIZED).start();
+        float[] hg = state.getFloatArray("hdr_geo");
+        if (hg != null) header.morphFrom(hg);
+        else {
+            header.setAlpha(0f);
+            header.animate().alpha(1f).setStartDelay(140).setDuration(380).setInterpolator(Ui.DECEL).start();
+        }
+        dock.morphFrom(g);
+        return false;
+    }
+
+    private boolean restoreWithoutTransition(boolean grew, boolean shrank, boolean reshaped, android.graphics.Bitmap frame) {
         if (!grew && !shrank && !reshaped) {
             if (frame != null) {
                 android.widget.ImageView old = new android.widget.ImageView(this);
@@ -416,6 +487,10 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             }
             return true;
         }
+        return false;
+    }
+
+    private void fadeOutLastFrame(android.graphics.Bitmap frame, boolean grew) {
         if (frame != null) {
             android.widget.ImageView old = new android.widget.ImageView(this);
             old.setImageBitmap(frame);
@@ -424,18 +499,6 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             old.animate().alpha(0f).scaleX(grew ? 1.06f : 0.96f).scaleY(grew ? 1.06f : 0.96f).setDuration(280).setInterpolator(Ui.DECEL)
                     .withEndAction(() -> { root.removeView(old); frame.recycle(); }).start();
         }
-        float from = grew ? 0.92f : 1.06f;
-        pageHost.setAlpha(0f);
-        pageHost.setScaleX(from); pageHost.setScaleY(from);
-        pageHost.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(520).setInterpolator(Ui.EMPHASIZED).start();
-        float[] hg = state.getFloatArray("hdr_geo");
-        if (hg != null) header.morphFrom(hg);
-        else {
-            header.setAlpha(0f);
-            header.animate().alpha(1f).setStartDelay(140).setDuration(380).setInterpolator(Ui.DECEL).start();
-        }
-        dock.morphFrom(g);
-        return false;
     }
 
     private boolean autoAodRxRegistered;
@@ -634,14 +697,43 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     private void handleIntent(Intent i) {
         if (i == null) return;
         String ovTok = i.getStringExtra("override_launch_token");
+        if (openOverrideToken(ovTok, i)) return;
+        if (openSharedAudio(i)) return;
+        if (playFromSearch(i)) return;
+        if (i.getBooleanExtra("open_queue", false)) {
+            if (Player.track != null && np != null) root.post(() -> np.openPanel(2));
+            return;
+        }
+        int qi = i.getIntExtra("open_queue_index", -1);
+        if (openQueueIndex(qi)) return;
+        if (i.getBooleanExtra("open_player", false)) {
+            if (Player.track != null && np != null) root.post(() -> np.open());
+            return;
+        }
+        Uri d = i.getData();
+        if (d == null || !"prismmusic".equals(d.getScheme())) return;
+        if (finishTidalSignIn(d)) return;
+        Spotify.handleRedirect(d, () -> {
+            Toast.makeText(this, getString(R.string.connected_as, Widgets.nonEmpty(Spotify.userName, "Spotify")), Toast.LENGTH_SHORT).show();
+            reloadAll();
+            startSpotifyPlayer();
+            Player.refresh();
+        }, err -> Toast.makeText(this, getString(R.string.login_failed, err), Toast.LENGTH_LONG).show());
+    }
+
+    private boolean openOverrideToken(String ovTok, Intent i) {
         if (ovTok != null && !ovTok.isEmpty()) {
             i.removeExtra("override_launch_token");
             final JSONObject msg = OverrideService.consumePendingOverrideForToken(ovTok);
             if (msg != null && root != null) {
                 root.post(() -> Player.handleIncomingOverride(MainActivity.this, MainActivity.this, msg, true));
             }
-            return;
+            return true;
         }
+        return false;
+    }
+
+    private boolean openSharedAudio(Intent i) {
         if (Intent.ACTION_VIEW.equals(i.getAction()) && i.getData() != null
                 && !"prismmusic".equalsIgnoreCase(i.getData().getScheme())) {
             final android.net.Uri audioUri = i.getData();
@@ -656,59 +748,55 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             if (nm == null || nm.isEmpty()) nm = "Audio";
             int dot = nm.lastIndexOf('.');
             if (dot > 0) nm = nm.substring(0, dot);
-            Player.Track tr = new Player.Track();
-            tr.id = "local:" + audioUri.toString();
-            tr.uri = audioUri.toString();
-            tr.name = nm;
-            tr.artist = getString(R.string.source_local);
-            tr.album = "";
+            Player.Track track = new Player.Track();
+            track.id = "local:" + audioUri.toString();
+            track.uri = audioUri.toString();
+            track.name = nm;
+            track.artist = getString(R.string.source_local);
+            track.album = "";
             List<Player.Track> one = new ArrayList<>();
-            one.add(tr);
-            LocalMusic.play(one, 0, "local:external", tr.name);
+            one.add(track);
+            LocalMusic.play(one, 0, "local:external", track.name);
             if (np != null && root != null) root.post(np::open);
-            return;
+            return true;
         }
+        return false;
+    }
+
+    private boolean playFromSearch(Intent i) {
         if ("android.media.action.MEDIA_PLAY_FROM_SEARCH".equals(i.getAction())) {
             String q = i.getStringExtra(android.app.SearchManager.QUERY);
             if (q != null && !q.trim().isEmpty() && dock != null && root != null) {
                 final String query = q.trim();
                 root.post(() -> { onSearch(); if (dock.field != null) dock.field.setText(query); });
             }
-            return;
+            return true;
         }
-        if (i.getBooleanExtra("open_queue", false)) {
-            if (Player.track != null && np != null) root.post(() -> np.openPanel(2));
-            return;
-        }
-        int qi = i.getIntExtra("open_queue_index", -1);
+        return false;
+    }
+
+    private boolean openQueueIndex(int qi) {
         if (qi >= 0) {
             List<Player.Track> q = PrismWidget.upcomingQueue();
             if (qi < q.size()) {
                 Player.playFromActiveQueue(q, qi);
             }
             if (Player.track != null && np != null) root.post(() -> np.openPanel(2));
-            return;
+            return true;
         }
-        if (i.getBooleanExtra("open_player", false)) {
-            if (Player.track != null && np != null) root.post(() -> np.open());
-            return;
-        }
-        Uri d = i.getData();
-        if (d == null || !"prismmusic".equals(d.getScheme())) return;
+        return false;
+    }
+
+    private boolean finishTidalSignIn(Uri d) {
         if ("tidal-callback".equalsIgnoreCase(d.getHost())) {
             Tidal.handleRedirect(d, () -> {
                 Toast.makeText(this, getString(R.string.connected_as, Tidal.accountLabel(this)), Toast.LENGTH_SHORT).show();
                 syncOverride();
                 reloadAll();
             }, err -> Toast.makeText(this, getString(R.string.login_failed, err), Toast.LENGTH_LONG).show());
-            return;
+            return true;
         }
-        Spotify.handleRedirect(d, () -> {
-            Toast.makeText(this, getString(R.string.connected_as, Widgets.nonEmpty(Spotify.userName, "Spotify")), Toast.LENGTH_SHORT).show();
-            reloadAll();
-            startSpotifyPlayer();
-            Player.refresh();
-        }, err -> Toast.makeText(this, getString(R.string.login_failed, err), Toast.LENGTH_LONG).show());
+        return false;
     }
 
     // ------------------------------------------------------------------ navigation
@@ -788,12 +876,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
         boolean pop() {
             if (stack.size() <= 1) return false;
-            Page p = stack.remove(stack.size() - 1);
+            Page page = stack.remove(stack.size() - 1);
             Page prev = top();
             int W = getWidth();
             if (Ui.eStyle) {
-                p.animate().translationX(W * 0.22f).alpha(0f).scaleX(0.92f).scaleY(0.92f).setStartDelay(0).setDuration(220)
-                        .setInterpolator(Ui.M3_EFFECTS).withEndAction(() -> removeView(p)).start();
+                page.animate().translationX(W * 0.22f).alpha(0f).scaleX(0.92f).scaleY(0.92f).setStartDelay(0).setDuration(220)
+                        .setInterpolator(Ui.M3_EFFECTS).withEndAction(() -> removeView(page)).start();
                 prev.animate().translationX(0).alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(60).setDuration(480)
                         .setInterpolator(Ui.M3_SPATIAL).start();
                 syncHeader();
@@ -801,7 +889,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             }
             android.animation.TimeInterpolator interp = Ui.gStyle ? Ui.ONEUI_SINE_80 : Ui.EMPHASIZED;
             int dur = Ui.gStyle ? 350 : 380;
-            p.animate().translationX(W).setStartDelay(0).setDuration(dur).setInterpolator(interp).withEndAction(() -> removeView(p)).start();
+            page.animate().translationX(W).setStartDelay(0).setDuration(dur).setInterpolator(interp).withEndAction(() -> removeView(page)).start();
             prev.animate().translationX(0).alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(dur).setInterpolator(interp).start();
             syncHeader();
             return true;
@@ -830,47 +918,55 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         @Override public boolean onTouchEvent(MotionEvent e) {
             if (!edgeDrag) return false;
             if (vt != null) vt.addMovement(e);
-            Page p = top(), prev = stack.get(stack.size() - 2);
+            Page page = top(), prev = stack.get(stack.size() - 2);
             int W = getWidth();
             float dx = Math.max(0, e.getX() - edgeDownX);
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_MOVE:
-                    if (Ui.eStyle) {
-                        // predictive back: the page shrinks under the finger and the one behind surfaces
-                        float k = Ui.clamp(dx / W, 0f, 1f);
-                        p.setTranslationX(dx * 0.35f);
-                        p.setScaleX(1f - 0.12f * k);
-                        p.setScaleY(1f - 0.12f * k);
-                        p.setAlpha(1f - 0.7f * k);
-                        prev.setTranslationX(-W * 0.10f * (1f - k));
-                        prev.setScaleX(0.94f + 0.06f * k);
-                        prev.setScaleY(0.94f + 0.06f * k);
-                        prev.setAlpha(k);
-                        return true;
-                    }
-                    p.setTranslationX(dx);
-                    prev.setTranslationX(-W * 0.28f * (1f - dx / W));
-                    prev.setScaleX(1f);
-                    prev.setScaleY(1f);
-                    prev.setAlpha(0.9f);
+                    dragEdge(page, prev, W, dx);
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL: {
-                    float v = 0;
-                    if (vt != null) { vt.computeCurrentVelocity(1000); v = vt.getXVelocity(); vt.recycle(); vt = null; }
-                    edgeDrag = false;
-                    if (dx > W / 3f || v > 1000) pop();
-                    else if (Ui.eStyle) {
-                        p.animate().translationX(0).alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(420).setInterpolator(Ui.M3_SPATIAL).start();
-                        prev.animate().translationX(-W * 0.10f).alpha(0f).scaleX(0.94f).scaleY(0.94f).setStartDelay(0).setDuration(200).setInterpolator(Ui.M3_EFFECTS).start();
-                    } else {
-                        p.animate().translationX(0).setStartDelay(0).setDuration(300).setInterpolator(Ui.EMPHASIZED).start();
-                        prev.animate().translationX(-W * 0.28f).setStartDelay(0).setDuration(300).setInterpolator(Ui.EMPHASIZED).start();
-                    }
+                    releaseEdge(page, prev, W, dx);
                     return true;
                 }
             }
             return true;
+        }
+
+        private void dragEdge(Page p, Page prev, int W, float dx) {
+            if (Ui.eStyle) {
+                // predictive back: the page shrinks under the finger and the one behind surfaces
+                float k = Ui.clamp(dx / W, 0f, 1f);
+                p.setTranslationX(dx * 0.35f);
+                p.setScaleX(1f - 0.12f * k);
+                p.setScaleY(1f - 0.12f * k);
+                p.setAlpha(1f - 0.7f * k);
+                prev.setTranslationX(-W * 0.10f * (1f - k));
+                prev.setScaleX(0.94f + 0.06f * k);
+                prev.setScaleY(0.94f + 0.06f * k);
+                prev.setAlpha(k);
+                return;
+            }
+            p.setTranslationX(dx);
+            prev.setTranslationX(-W * 0.28f * (1f - dx / W));
+            prev.setScaleX(1f);
+            prev.setScaleY(1f);
+            prev.setAlpha(0.9f);
+        }
+
+        private void releaseEdge(Page page, Page prev, int W, float dx) {
+            float v = 0;
+            if (vt != null) { vt.computeCurrentVelocity(1000); v = vt.getXVelocity(); vt.recycle(); vt = null; }
+            edgeDrag = false;
+            if (dx > W / 3f || v > 1000) pop();
+            else if (Ui.eStyle) {
+                page.animate().translationX(0).alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(420).setInterpolator(Ui.M3_SPATIAL).start();
+                prev.animate().translationX(-W * 0.10f).alpha(0f).scaleX(0.94f).scaleY(0.94f).setStartDelay(0).setDuration(200).setInterpolator(Ui.M3_EFFECTS).start();
+            } else {
+                page.animate().translationX(0).setStartDelay(0).setDuration(300).setInterpolator(Ui.EMPHASIZED).start();
+                prev.animate().translationX(-W * 0.28f).setStartDelay(0).setDuration(300).setInterpolator(Ui.EMPHASIZED).start();
+            }
         }
     }
 
@@ -906,9 +1002,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     void syncHeader() {
-        Page p = currentPage();
-        int[] src = p.headerIcons;
-        if ((src == null || src.length == 0) && p.back && Dock.railFor(Ui.screenW, Ui.screenH)) {
+        Page page = currentPage();
+        int[] src = page.headerIcons;
+        if ((src == null || src.length == 0) && page.back && Dock.railFor(Ui.screenW, Ui.screenH)) {
             src = new int[]{Icons.QUEUE, Icons.PROFILE};
         }
         int[] resolved = src;
@@ -924,12 +1020,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 }
             }
         }
-        header.configure(p.title, resolved, p.back);
+        header.configure(page.title, resolved, page.back);
         if (desktopToolbar != null) {
-            desktopToolbar.configure(p.title, searching || tabs[tab].stack.size() > 1, sourceIcon());
+            desktopToolbar.configure(page.title, searching || tabs[tab].stack.size() > 1, sourceIcon());
             desktopToolbar.setSidebarOpen(sideP > 0.5f);
         }
-        updateScrollChrome(p);
+        updateScrollChrome(page);
     }
 
     void syncDesktopChrome() {
@@ -1060,19 +1156,19 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     private void showMiniVolumeMenu(RectF anchor) {
-        android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
-        if (am == null) return;
-        int cur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
-        int max = Math.max(1, am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC));
+        android.media.AudioManager audio = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (audio == null) return;
+        int cur = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+        int max = Math.max(1, audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC));
         int pct = Math.round(cur * 100f / max);
         List<GlassMenu.Entry> e = new ArrayList<>();
         e.add(new GlassMenu.Entry(getString(R.string.desktop_vol_fmt, pct), Icons.VOLUME, false, null));
         e.add(new GlassMenu.Entry(getString(R.string.desktop_vol_up), Icons.VOLUME, false, () ->
-                am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_RAISE, 0)));
+                audio.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_RAISE, 0)));
         e.add(new GlassMenu.Entry(getString(R.string.desktop_vol_down), Icons.VOLUME_LOW, false, () ->
-                am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_LOWER, 0)));
+                audio.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_LOWER, 0)));
         e.add(new GlassMenu.Entry(getString(R.string.desktop_vol_mute), Icons.VOLUME_LOW, cur == 0, () ->
-                am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_TOGGLE_MUTE, 0)));
+                audio.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_TOGGLE_MUTE, 0)));
         GlassMenu.show(this, anchor, e);
     }
 
@@ -1188,19 +1284,19 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     void openLibrarySection(String kind) {
         if (tab != 2) onTab(2, false);
         tabs[2].popToRoot();
-        Page p;
+        Page page;
         switch (kind) {
-            case "all": { Widgets.Item all = new Widgets.Item(); all.title = getString(R.string.all_songs); p = new Pages.LocalListPage(this, all); break; }
-            case "lalbums": p = new Pages.LocalGroupsPage(this, true); break;
-            case "lartists": p = new Pages.LocalGroupsPage(this, false); break;
+            case "all": { Widgets.Item all = new Widgets.Item(); all.title = getString(R.string.all_songs); page = new Pages.LocalListPage(this, all); break; }
+            case "lalbums": page = new Pages.LocalGroupsPage(this, true); break;
+            case "lartists": page = new Pages.LocalGroupsPage(this, false); break;
             default: {
                 if (!Spotify.loggedIn()) { Player.toast(R.string.login_needed); return; }
                 int title = "liked".equals(kind) ? R.string.lib_liked : "playlists".equals(kind) ? R.string.lib_playlists
                         : "albums".equals(kind) ? R.string.lib_albums : "artists".equals(kind) ? R.string.lib_artists : R.string.lib_recent;
-                p = new Pages.ListPage(this, getString(title), kind);
+                page = new Pages.ListPage(this, getString(title), kind);
             }
         }
-        push(p);
+        push(page);
     }
 
     @Override public void onSearch() {
@@ -1250,43 +1346,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 e.add(new GlassMenu.Entry(getString(R.string.choose_device), Icons.DEVICE, false, () -> np.deviceMenuAt(anchor)));
             GlassMenu.show(this, anchor, e);
         } else if (icon == Icons.PROFILE) {
-            List<GlassMenu.Entry> e = new ArrayList<>();
-            if (isTidalSource()) {
-                if (Tidal.loggedIn()) {
-                    e.add(new GlassMenu.Entry(Tidal.accountLabel(this), Icons.TIDAL, false, () -> push(new Settings.TidalAccountPage(this))));
-                    e.add(new GlassMenu.Entry(getString(R.string.logout), Icons.LOGOUT, false, () -> {
-                        Tidal.logout();
-                        reloadAll();
-                    }));
-                } else {
-                    e.add(new GlassMenu.Entry(getString(R.string.connect_tidal), Icons.TIDAL, false, () -> {
-                        if (Tidal.configured()) Tidal.login(this); else push(new Settings.TidalAccountPage(this));
-                    }));
-                }
-            } else if (isYtmSource()) {
-                if (YouTubeMusic.signedIn(this)) {
-                    e.add(new GlassMenu.Entry(YouTubeMusic.accountLabel(this), Icons.YTM, false, () -> push(new Settings.YouTubeMusicAccountPage(this))));
-                    e.add(new GlassMenu.Entry(getString(R.string.logout), Icons.LOGOUT, false, () -> {
-                        YouTubeMusic.signOut(this);
-                        reloadAll();
-                    }));
-                } else {
-                    e.add(new GlassMenu.Entry(getString(R.string.ytm_sign_in), Icons.YTM, false, () -> YouTubeMusic.showSignInDialog(this, this::reloadAll)));
-                }
-            } else if (Spotify.loggedIn()) {
-                e.add(new GlassMenu.Entry(Widgets.nonEmpty(Spotify.userName, getString(R.string.connected)), Icons.PROFILE, false, () -> push(new Settings.AccountPage(this))));
-                e.add(new GlassMenu.Entry(getString(R.string.logout), Icons.LOGOUT, false, () -> {
-                    Spotify.logout();
-                    Player.track = null;
-                    Player.notifyAll0();
-                    reloadAll();
-                }));
-            } else {
-                e.add(new GlassMenu.Entry(getString(R.string.connect_spotify), Icons.LINK, false, () -> {
-                    if (Spotify.configured()) Spotify.login(this); else push(new Settings.AccountPage(this));
-                }));
-            }
-            GlassMenu.show(this, anchor, e);
+            showSourceMenu(anchor);
         } else if (icon == Icons.SORT || icon == Icons.SEARCH) {
             DetailPanel detail = currentPage().detail;
             if (detail == null) return;
@@ -1298,6 +1358,50 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             else if (p instanceof Pages.YtmDetailPage) ((Pages.YtmDetailPage) p).openMenu(anchor);
             else if (p instanceof Pages.LocalListPage) ((Pages.LocalListPage) p).openMenu(anchor);
             else if (p instanceof Pages.UnifiedPlaylistDetailPage) ((Pages.UnifiedPlaylistDetailPage) p).openMenu(anchor);
+        }
+    }
+
+    private void showSourceMenu(RectF anchor) {
+        List<GlassMenu.Entry> e = new ArrayList<>();
+        addSourceEntries(e);
+        GlassMenu.show(this, anchor, e);
+    }
+
+    private void addSourceEntries(List<GlassMenu.Entry> entries) {
+        if (isTidalSource()) {
+            if (Tidal.loggedIn()) {
+                entries.add(new GlassMenu.Entry(Tidal.accountLabel(this), Icons.TIDAL, false, () -> push(new Settings.TidalAccountPage(this))));
+                entries.add(new GlassMenu.Entry(getString(R.string.logout), Icons.LOGOUT, false, () -> {
+                    Tidal.logout();
+                    reloadAll();
+                }));
+            } else {
+                entries.add(new GlassMenu.Entry(getString(R.string.connect_tidal), Icons.TIDAL, false, () -> {
+                    if (Tidal.configured()) Tidal.login(this); else push(new Settings.TidalAccountPage(this));
+                }));
+            }
+        } else if (isYtmSource()) {
+            if (YouTubeMusic.signedIn(this)) {
+                entries.add(new GlassMenu.Entry(YouTubeMusic.accountLabel(this), Icons.YTM, false, () -> push(new Settings.YouTubeMusicAccountPage(this))));
+                entries.add(new GlassMenu.Entry(getString(R.string.logout), Icons.LOGOUT, false, () -> {
+                    YouTubeMusic.signOut(this);
+                    reloadAll();
+                }));
+            } else {
+                entries.add(new GlassMenu.Entry(getString(R.string.ytm_sign_in), Icons.YTM, false, () -> YouTubeMusic.showSignInDialog(this, this::reloadAll)));
+            }
+        } else if (Spotify.loggedIn()) {
+            entries.add(new GlassMenu.Entry(Widgets.nonEmpty(Spotify.userName, getString(R.string.connected)), Icons.PROFILE, false, () -> push(new Settings.AccountPage(this))));
+            entries.add(new GlassMenu.Entry(getString(R.string.logout), Icons.LOGOUT, false, () -> {
+                Spotify.logout();
+                Player.track = null;
+                Player.notifyAll0();
+                reloadAll();
+            }));
+        } else {
+            entries.add(new GlassMenu.Entry(getString(R.string.connect_spotify), Icons.LINK, false, () -> {
+                if (Spotify.configured()) Spotify.login(this); else push(new Settings.AccountPage(this));
+            }));
         }
     }
 
@@ -1440,12 +1544,31 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
         if (result != RESULT_OK || data == null || data.getData() == null) return;
+        if (receivePlaylistCover(code, data)) return;
+        if (exportSharedPlaylists(code, data)) return;
+        if (importSharedPlaylists(code, data)) return;
+        if (receiveLyricsFile(code, data)) return;
+        if (code != 77 || coverAlbum == null) return;
+        String album = coverAlbum;
+        Uri img = data.getData();
+        Spotify.IO.execute(() -> {
+            // decode + save off the main thread; the swap on screen happens through LocalMusic.artChanged
+            boolean ok = LocalMusic.setCover(album, img);
+            if (!ok) Spotify.MAIN.post(() -> Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show());
+        });
+    }
+
+    private boolean receivePlaylistCover(int code, Intent data) {
         if (code == 78 && playlistCoverCb != null) {
             java.util.function.Consumer<Uri> cb = playlistCoverCb;
             playlistCoverCb = null;
             cb.accept(data.getData());
-            return;
+            return true;
         }
+        return false;
+    }
+
+    private boolean exportSharedPlaylists(int code, Intent data) {
         if (code == 79) {
             final Uri outUri = data.getData();
             Spotify.IO.execute(() -> {
@@ -1459,8 +1582,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 final boolean fok = ok;
                 Spotify.MAIN.post(() -> Toast.makeText(this, fok ? R.string.upl_export_ok : R.string.action_failed, Toast.LENGTH_SHORT).show());
             });
-            return;
+            return true;
         }
+        return false;
+    }
+
+    private boolean importSharedPlaylists(int code, Intent data) {
         if (code == 80) {
             final Uri inUri = data.getData();
             final Runnable doneCb = unifiedImportCb;
@@ -1492,53 +1619,55 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                     }
                 });
             });
-            return;
+            return true;
         }
+        return false;
+    }
+
+    private boolean receiveLyricsFile(int code, Intent data) {
         if (code == 81 && lyricsPickCb != null) {
             final Uri inUri = data.getData();
             final java.util.function.Consumer<String> cb = lyricsPickCb;
             lyricsPickCb = null;
             Spotify.IO.execute(() -> {
                 String text = null;
-                try (java.io.InputStream is = getContentResolver().openInputStream(inUri)) {
-                    if (is != null) {
-                        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-                        byte[] buf = new byte[16384];
-                        int n, tot = 0;
-                        while ((n = is.read(buf)) > 0) {
-                            tot += n;
-                            if (tot > 2 * 1024 * 1024) break;
-                            bos.write(buf, 0, n);
-                        }
-                        if (tot <= 2 * 1024 * 1024) {
-                            byte[] rawBytes = bos.toByteArray();
-                            try {
-                                java.nio.charset.CharsetDecoder dec = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
-                                        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-                                        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
-                                text = dec.decode(java.nio.ByteBuffer.wrap(rawBytes)).toString();
-                            } catch (Throwable badUtf8) {
-                                text = new String(rawBytes, java.nio.charset.Charset.forName("EUC-KR"));
-                            }
-                        }
-                    }
-                } catch (Throwable ignored) {}
+                text = readLyricsFile(inUri, text);
                 final String out = text;
                 Spotify.MAIN.post(() -> {
                     if (out != null && !out.trim().isEmpty()) cb.accept(out);
                     else Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show();
                 });
             });
-            return;
+            return true;
         }
-        if (code != 77 || coverAlbum == null) return;
-        String album = coverAlbum;
-        Uri img = data.getData();
-        Spotify.IO.execute(() -> {
-            // decode + save off the main thread; the swap on screen happens through LocalMusic.artChanged
-            boolean ok = LocalMusic.setCover(album, img);
-            if (!ok) Spotify.MAIN.post(() -> Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show());
-        });
+        return false;
+    }
+
+    private String readLyricsFile(Uri inUri, String text) {
+        try (java.io.InputStream is = getContentResolver().openInputStream(inUri)) {
+            if (is != null) {
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int n, tot = 0;
+                while ((n = is.read(buf)) > 0) {
+                    tot += n;
+                    if (tot > 2 * 1024 * 1024) break;
+                    bos.write(buf, 0, n);
+                }
+                if (tot <= 2 * 1024 * 1024) {
+                    byte[] rawBytes = bos.toByteArray();
+                    try {
+                        java.nio.charset.CharsetDecoder dec = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
+                        text = dec.decode(java.nio.ByteBuffer.wrap(rawBytes)).toString();
+                    } catch (Throwable badUtf8) {
+                        text = new String(rawBytes, java.nio.charset.Charset.forName("EUC-KR"));
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return text;
     }
 
     /**
@@ -1593,64 +1722,74 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             return handled;
         }
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
-            boolean ctrl = event.isCtrlPressed() || event.isMetaPressed();
-            boolean alt = event.isAltPressed();
-            boolean editing = getCurrentFocus() instanceof android.widget.EditText;
-
-            if (code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) { Player.toggle(); return true; }
-            if (code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY) { if (!Player.playing) Player.toggle(); return true; }
-            if (code == android.view.KeyEvent.KEYCODE_MEDIA_PAUSE) { if (Player.playing) Player.toggle(); return true; }
-            if (code == android.view.KeyEvent.KEYCODE_MEDIA_NEXT) { Player.next(); return true; }
-            if (code == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS) { Player.prev(); return true; }
-
-            if (ctrl && code == android.view.KeyEvent.KEYCODE_B && tabletUi()) {
-                onSidebar();
-                return true;
-            }
-            if (ctrl && code == android.view.KeyEvent.KEYCODE_F) {
-                onSearch();
-                return true;
-            }
-            if (code == android.view.KeyEvent.KEYCODE_F5 || (ctrl && code == android.view.KeyEvent.KEYCODE_R)) {
-                refreshCurrentPage();
-                return true;
-            }
-            if (alt && code == android.view.KeyEvent.KEYCODE_DPAD_LEFT) {
-                onBackPressed();
-                return true;
-            }
-            if (code == android.view.KeyEvent.KEYCODE_ESCAPE) {
-                onBackPressed();
-                return true;
-            }
-            if (!editing) {
-                if (code == android.view.KeyEvent.KEYCODE_SPACE) { Player.toggle(); return true; }
-                if (code == android.view.KeyEvent.KEYCODE_P) {
-                    if (np.isOpen()) np.close(); else np.open();
-                    return true;
-                }
-                if (code == android.view.KeyEvent.KEYCODE_L && Player.track != null) {
-                    np.openPanel(1);
-                    return true;
-                }
-                if (code == android.view.KeyEvent.KEYCODE_Q && Player.track != null) {
-                    np.openPanel(2);
-                    return true;
-                }
-                if (code == android.view.KeyEvent.KEYCODE_S) { Player.toggleShuffle(); return true; }
-                if (code == android.view.KeyEvent.KEYCODE_R) { Player.cycleRepeat(); return true; }
-                if (code == android.view.KeyEvent.KEYCODE_M) {
-                    android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
-                    if (am != null) am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
-                            android.media.AudioManager.ADJUST_TOGGLE_MUTE, 0);
-                    return true;
-                }
-                if (code == android.view.KeyEvent.KEYCODE_SLASH) { onSearch(); return true; }
-                if ((ctrl || np.isOpen()) && code == android.view.KeyEvent.KEYCODE_DPAD_LEFT) { Player.prev(); return true; }
-                if ((ctrl || np.isOpen()) && code == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) { Player.next(); return true; }
-            }
+            if (handleShortcut(event, code)) return true;
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    private boolean handleShortcut(android.view.KeyEvent event, int code) {
+        boolean ctrl = event.isCtrlPressed() || event.isMetaPressed();
+        boolean alt = event.isAltPressed();
+        boolean editing = getCurrentFocus() instanceof android.widget.EditText;
+
+        if (code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) { Player.toggle(); return true; }
+        if (code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY) { if (!Player.playing) Player.toggle(); return true; }
+        if (code == android.view.KeyEvent.KEYCODE_MEDIA_PAUSE) { if (Player.playing) Player.toggle(); return true; }
+        if (code == android.view.KeyEvent.KEYCODE_MEDIA_NEXT) { Player.next(); return true; }
+        if (code == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS) { Player.prev(); return true; }
+
+        if (ctrl && code == android.view.KeyEvent.KEYCODE_B && tabletUi()) {
+            onSidebar();
+            return true;
+        }
+        if (ctrl && code == android.view.KeyEvent.KEYCODE_F) {
+            onSearch();
+            return true;
+        }
+        if (code == android.view.KeyEvent.KEYCODE_F5 || (ctrl && code == android.view.KeyEvent.KEYCODE_R)) {
+            refreshCurrentPage();
+            return true;
+        }
+        if (alt && code == android.view.KeyEvent.KEYCODE_DPAD_LEFT) {
+            onBackPressed();
+            return true;
+        }
+        if (code == android.view.KeyEvent.KEYCODE_ESCAPE) {
+            onBackPressed();
+            return true;
+        }
+        if (handlePlaybackKey(editing, code, ctrl)) return true;
+        return false;
+    }
+
+    private boolean handlePlaybackKey(boolean editing, int code, boolean ctrl) {
+        if (!editing) {
+            if (code == android.view.KeyEvent.KEYCODE_SPACE) { Player.toggle(); return true; }
+            if (code == android.view.KeyEvent.KEYCODE_P) {
+                if (np.isOpen()) np.close(); else np.open();
+                return true;
+            }
+            if (code == android.view.KeyEvent.KEYCODE_L && Player.track != null) {
+                np.openPanel(1);
+                return true;
+            }
+            if (code == android.view.KeyEvent.KEYCODE_Q && Player.track != null) {
+                np.openPanel(2);
+                return true;
+            }
+            if (code == android.view.KeyEvent.KEYCODE_S) { Player.toggleShuffle(); return true; }
+            if (code == android.view.KeyEvent.KEYCODE_R) { Player.cycleRepeat(); return true; }
+            if (code == android.view.KeyEvent.KEYCODE_M) {
+                android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am != null) am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
+                        android.media.AudioManager.ADJUST_TOGGLE_MUTE, 0);
+                return true;
+            }
+            if (code == android.view.KeyEvent.KEYCODE_SLASH) { onSearch(); return true; }
+            if ((ctrl || np.isOpen()) && code == android.view.KeyEvent.KEYCODE_DPAD_LEFT) { Player.prev(); return true; }
+            if ((ctrl || np.isOpen()) && code == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) { Player.next(); return true; }
+        }
+        return false;
     }
 
     @Override public boolean dispatchGenericMotionEvent(MotionEvent ev) {
@@ -1795,27 +1934,27 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     // ------------------------------------------------------------------ actions
-    void openItem(Widgets.Item it) {
-        if (it == null) return;
-        if (it.action != null) { it.action.run(); return; }
-        if ("lalbum".equals(it.type) || "lartist".equals(it.type)) { push(new Pages.LocalListPage(this, it)); return; }
-        if ("ytm_album".equals(it.type) || "ytm_playlist".equals(it.type) || "ytm_artist".equals(it.type)
-                || (it.uri != null && it.uri.startsWith("ytm:browse:"))) {
-            push(new Pages.YtmDetailPage(this, it));
+    void openItem(Widgets.Item item) {
+        if (item == null) return;
+        if (item.action != null) { item.action.run(); return; }
+        if ("lalbum".equals(item.type) || "lartist".equals(item.type)) { push(new Pages.LocalListPage(this, item)); return; }
+        if ("ytm_album".equals(item.type) || "ytm_playlist".equals(item.type) || "ytm_artist".equals(item.type)
+                || (item.uri != null && item.uri.startsWith("ytm:browse:"))) {
+            push(new Pages.YtmDetailPage(this, item));
             return;
         }
-        if ("tidal_album".equals(it.type) || "tidal_playlist".equals(it.type) || "tidal_artist".equals(it.type)
-                || (it.uri != null && (it.uri.startsWith("tidal:album:") || it.uri.startsWith("tidal:artist:") || it.uri.startsWith("tidal:playlist:")))) {
-            push(new Pages.TidalDetailPage(this, it));
+        if ("tidal_album".equals(item.type) || "tidal_playlist".equals(item.type) || "tidal_artist".equals(item.type)
+                || (item.uri != null && (item.uri.startsWith("tidal:album:") || item.uri.startsWith("tidal:artist:") || item.uri.startsWith("tidal:playlist:")))) {
+            push(new Pages.TidalDetailPage(this, item));
             return;
         }
-        if ("track".equals(it.type) || "ltrack".equals(it.type) || "ytm_track".equals(it.type) || "tidal_track".equals(it.type)) {
+        if ("track".equals(item.type) || "ltrack".equals(item.type) || "ytm_track".equals(item.type) || "tidal_track".equals(item.type)) {
             List<Widgets.Item> one = new ArrayList<>();
-            one.add(it);
+            one.add(item);
             playList(one, 0, null);
             return;
         }
-        push(new Pages.DetailPage(this, it));
+        push(new Pages.DetailPage(this, item));
     }
 
     /** Navigates directly to the currently playing playlist / album / source list (from Expanded Player Queue). */
@@ -1831,46 +1970,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             UnifiedPlaylist.Playlist upl = UnifiedPlaylist.get(this, src.substring(4));
             if (upl != null) { push(new Pages.UnifiedPlaylistDetailPage(this, upl.id)); return; }
         }
-        if (Player.local()) {
-            if (src != null && (src.startsWith("lalbum") || src.startsWith("lartist:"))) {
-                openUri(src, Player.playingSourceTitle != null ? Player.playingSourceTitle : t.album);
-            } else if (t.albumUri != null && !t.albumUri.isEmpty()) {
-                openUri(t.albumUri, t.album);
-            } else {
-                Widgets.Item all = new Widgets.Item();
-                all.title = getString(R.string.all_songs);
-                push(new Pages.LocalListPage(this, all));
-            }
-            return;
-        }
-        if (Player.ytm()) {
-            if (src != null && src.startsWith("ytm:browse:")) {
-                openUri(src, Widgets.nonEmpty(Player.playingSourceTitle, t.album));
-                return;
-            }
-            if (t.albumUri != null && t.albumUri.startsWith("ytm:browse:")) {
-                openUri(t.albumUri, Widgets.nonEmpty(t.album, t.name));
-                return;
-            }
-            if (!isYtmSource()) setSource("ytm");
-            if (tab != 0) { dock.select(0, true); switchTab(0); }
-            tabs[0].popToRoot();
-            return;
-        }
-        if (Player.tidal()) {
-            if (src != null && (src.startsWith("tidal:album:") || src.startsWith("tidal:playlist:") || src.startsWith("tidal:artist:"))) {
-                openUri(src, Widgets.nonEmpty(Player.playingSourceTitle, t.album));
-                return;
-            }
-            if (t.albumUri != null && t.albumUri.startsWith("tidal:album:")) {
-                openUri(t.albumUri, Widgets.nonEmpty(t.album, t.name));
-                return;
-            }
-            if (!isTidalSource()) setSource("tidal");
-            if (tab != 0) { dock.select(0, true); switchTab(0); }
-            tabs[0].popToRoot();
-            return;
-        }
+        if (openLocalContext(src, t)) return;
+        if (openYtmContext(src, t)) return;
+        if (openTidalContext(src, t)) return;
         if ("liked".equals(src)) {
             openLibrarySection("liked");
             return;
@@ -1886,6 +1988,58 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         openLibrarySection("playlists");
     }
 
+    private boolean openLocalContext(String src, Player.Track track) {
+        if (Player.local()) {
+            if (src != null && (src.startsWith("lalbum") || src.startsWith("lartist:"))) {
+                openUri(src, Player.playingSourceTitle != null ? Player.playingSourceTitle : track.album);
+            } else if (track.albumUri != null && !track.albumUri.isEmpty()) {
+                openUri(track.albumUri, track.album);
+            } else {
+                Widgets.Item all = new Widgets.Item();
+                all.title = getString(R.string.all_songs);
+                push(new Pages.LocalListPage(this, all));
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private boolean openYtmContext(String src, Player.Track track) {
+        if (Player.ytm()) {
+            if (src != null && src.startsWith("ytm:browse:")) {
+                openUri(src, Widgets.nonEmpty(Player.playingSourceTitle, track.album));
+                return true;
+            }
+            if (track.albumUri != null && track.albumUri.startsWith("ytm:browse:")) {
+                openUri(track.albumUri, Widgets.nonEmpty(track.album, track.name));
+                return true;
+            }
+            if (!isYtmSource()) setSource("ytm");
+            if (tab != 0) { dock.select(0, true); switchTab(0); }
+            tabs[0].popToRoot();
+            return true;
+        }
+        return false;
+    }
+
+    private boolean openTidalContext(String src, Player.Track track) {
+        if (Player.tidal()) {
+            if (src != null && (src.startsWith("tidal:album:") || src.startsWith("tidal:playlist:") || src.startsWith("tidal:artist:"))) {
+                openUri(src, Widgets.nonEmpty(Player.playingSourceTitle, track.album));
+                return true;
+            }
+            if (track.albumUri != null && track.albumUri.startsWith("tidal:album:")) {
+                openUri(track.albumUri, Widgets.nonEmpty(track.album, track.name));
+                return true;
+            }
+            if (!isTidalSource()) setSource("tidal");
+            if (tab != 0) { dock.select(0, true); switchTab(0); }
+            tabs[0].popToRoot();
+            return true;
+        }
+        return false;
+    }
+
     /** Opens spotify:album:… / spotify:artist:… / spotify:playlist:… / ytm:browse:… / lalbum:… */
     void openUri(String uri, String name) {
         if (uri == null) return;
@@ -1894,6 +2048,20 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             if (!l.isEmpty()) openItem(LocalMusic.group(uri, l, uri.startsWith("lalbum")));
             return;
         }
+        if (openYtmUri(uri, name)) return;
+        if (openTidalUri(uri, name)) return;
+        String[] p = uri.split(":");
+        if (p.length < 3) return;
+        String type = p[1], id = p[2];
+        Spotify.get("/" + type + "s/" + id, new Spotify.Cb() {
+            @Override public void ok(JSONObject o) { openItem(Widgets.Item.of(o)); }
+            @Override public void err(int c, String m) {
+                try { openItem(Widgets.Item.of(new JSONObject().put("type", type).put("id", id).put("uri", uri).put("name", name))); } catch (Exception ignored) {}
+            }
+        });
+    }
+
+    private boolean openYtmUri(String uri, String name) {
         if (uri.startsWith("ytm:browse:")) {
             String bid = uri.substring(11);
             Widgets.Item it = new Widgets.Item();
@@ -1904,8 +2072,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             it.type = (bid.startsWith("MPREb_") || bid.startsWith("OLAK")) ? "ytm_album"
                     : (isAr ? "ytm_artist" : "ytm_playlist");
             push(new Pages.YtmDetailPage(this, it));
-            return;
+            return true;
         }
+        return false;
+    }
+
+    private boolean openTidalUri(String uri, String name) {
         if (uri.startsWith("tidal:")) {
             String[] tp = uri.split(":");
             if (tp.length >= 3) {
@@ -1916,17 +2088,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 it.title = Widgets.nonEmpty(name, "TIDAL");
                 push(new Pages.TidalDetailPage(this, it));
             }
-            return;
+            return true;
         }
-        String[] p = uri.split(":");
-        if (p.length < 3) return;
-        String type = p[1], id = p[2];
-        Spotify.get("/" + type + "s/" + id, new Spotify.Cb() {
-            @Override public void ok(JSONObject o) { openItem(Widgets.Item.of(o)); }
-            @Override public void err(int c, String m) {
-                try { openItem(Widgets.Item.of(new JSONObject().put("type", type).put("id", id).put("uri", uri).put("name", name))); } catch (Exception ignored) {}
-            }
-        });
+        return false;
     }
 
     /** Resolves a YouTube Music artist channel by name and opens YtmDetailPage when a track lacks artistUri. */
@@ -1962,10 +2126,30 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         Player.beginLoading();
         idx = Math.max(0, Math.min(idx, items.size() - 1));
         Widgets.Item tapped = items.get(idx);
+        if (playTrackItems(tapped, items, idx, ctx)) return;
+        if (tapped != null && ("ytm_album".equals(tapped.type) || "ytm_playlist".equals(tapped.type) || "ytm_artist".equals(tapped.type))) {
+            openItem(tapped);
+            return;
+        }
+        Widgets.Item cur = items.get(idx);
+        Player.playingSourceUri = ctx;
+        Player.playingSourceTitle = cur != null ? cur.title : null;
+        int from = Math.max(0, idx - 15), to = Math.min(items.size(), idx + 50);
+        List<String> uris = new ArrayList<>();
+        List<Player.Track> trackSnap = new ArrayList<>();
+        int targetPos = -1;
+        targetPos = collectQueue(from, to, items, idx, targetPos, uris, trackSnap);
+        targetPos = findTapped(targetPos, cur, uris, trackSnap);
+        if (uris.isEmpty()) { Player.toast(R.string.playback_failed); return; }
+        Player.setActiveQueue(trackSnap);
+        Player.playUris(uris, Math.max(0, targetPos), Player.Track.from(cur.raw));
+    }
+
+    private boolean playTrackItems(Widgets.Item tapped, List<Widgets.Item> items, int idx, String ctx) {
         if (tapped != null && tapped.track != null) {
             if (YouTubeMusic.isYtm(tapped.track)) {
                 playYtmList(items, idx, null, ctx);
-                return;
+                return true;
             }
             if (Tidal.isTidal(tapped.track)) {
                 List<Player.Track> tl = new ArrayList<>();
@@ -1978,46 +2162,47 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                     }
                 }
                 if (!tl.isEmpty()) Tidal.play(tl, target, ctx, tl.get(target).album);
-                return;
+                return true;
             }
-            List<Player.Track> l = new ArrayList<>();
-            int target = 0;
-            for (int i = 0; i < items.size(); i++) {
-                Widgets.Item it = items.get(i);
-                if (it != null && it.track != null) {
-                    if (i == idx) target = l.size();
-                    l.add(it.track);
-                }
-            }
-            String srcTitle = (!l.isEmpty() && target < l.size()) ? l.get(target).album : null;
-            LocalMusic.play(l, target, ctx, srcTitle);
-            return;
+            playLocalItems(items, idx, ctx);
+            return true;
         }
-        if (tapped != null && ("ytm_album".equals(tapped.type) || "ytm_playlist".equals(tapped.type) || "ytm_artist".equals(tapped.type))) {
-            openItem(tapped);
-            return;
-        }
-        Widgets.Item cur = items.get(idx);
-        Player.playingSourceUri = ctx;
-        Player.playingSourceTitle = cur != null ? cur.title : null;
-        int from = Math.max(0, idx - 15), to = Math.min(items.size(), idx + 50);
-        List<String> uris = new ArrayList<>();
-        List<Player.Track> trackSnap = new ArrayList<>();
-        int targetPos = -1;
-        for (int i = from; i < to; i++) {
+        return false;
+    }
+
+    private void playLocalItems(List<Widgets.Item> items, int idx, String ctx) {
+        List<Player.Track> l = new ArrayList<>();
+        int target = 0;
+        for (int i = 0; i < items.size(); i++) {
             Widgets.Item it = items.get(i);
-            String u = it == null ? null : it.uri;
+            if (it != null && it.track != null) {
+                if (i == idx) target = l.size();
+                l.add(it.track);
+            }
+        }
+        String srcTitle = (!l.isEmpty() && target < l.size()) ? l.get(target).album : null;
+        LocalMusic.play(l, target, ctx, srcTitle);
+    }
+
+    private int collectQueue(int from, int to, List<Widgets.Item> items, int idx, int targetPos, List<String> uris, List<Player.Track> trackSnap) {
+        for (int i = from; i < to; i++) {
+            Widgets.Item item = items.get(i);
+            String u = item == null ? null : item.uri;
             // Only send valid Spotify playable URIs: a single local/null URI makes PUT /me/player/play fail with 400!
             if (u == null || !(u.startsWith("spotify:track:") || u.startsWith("spotify:episode:"))) continue;
             if (i == idx) targetPos = uris.size();
             uris.add(u);
-            Player.Track tr = it.raw != null ? Player.Track.from(it.raw) : null;
+            Player.Track tr = item.raw != null ? Player.Track.from(item.raw) : null;
             if (tr == null) {
                 tr = new Player.Track();
-                tr.id = it.id; tr.uri = it.uri; tr.name = it.title; tr.artist = it.subtitle; tr.art = it.image; tr.artSmall = it.image;
+                tr.id = item.id; tr.uri = item.uri; tr.name = item.title; tr.artist = item.subtitle; tr.art = item.image; tr.artSmall = item.image;
             }
             trackSnap.add(tr);
         }
+        return targetPos;
+    }
+
+    private int findTapped(int targetPos, Widgets.Item cur, List<String> uris, List<Player.Track> trackSnap) {
         if (targetPos < 0) {
             String cu = cur == null ? null : cur.uri;
             if (cu != null && (cu.startsWith("spotify:track:") || cu.startsWith("spotify:episode:"))) {
@@ -2029,9 +2214,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 targetPos = 0;
             }
         }
-        if (uris.isEmpty()) { Player.toast(R.string.playback_failed); return; }
-        Player.setActiveQueue(trackSnap);
-        Player.playUris(uris, Math.max(0, targetPos), Player.Track.from(cur.raw));
+        return targetPos;
     }
 
     void shuffleList(List<Widgets.Item> items) {
@@ -2042,96 +2225,115 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         playList(l, 0, null);
     }
 
-    void trackMenu(Widgets.Item it, View anchor) {
-        if (it == null || anchor == null) return;
+    void trackMenu(Widgets.Item item, View anchor) {
+        if (item == null || anchor == null) return;
         float[] o = Glass.abs(anchor);
         RectF a = new RectF(o[0], o[1], o[0] + anchor.getWidth(), o[1] + anchor.getHeight());
-        List<GlassMenu.Entry> e = new ArrayList<>();
-        boolean isYtm = "ytm_track".equals(it.type) || YouTubeMusic.isYtm(it.track);
-        boolean isTidal = "tidal_track".equals(it.type) || Tidal.isTidal(it.track);
-        boolean isLoc = "ltrack".equals(it.type) || LocalMusic.isLocal(it.track);
-        e.add(new GlassMenu.Entry(getString(R.string.play), Icons.PLAY_SMALL, false, () -> {
+        List<GlassMenu.Entry> entries = new ArrayList<>();
+        boolean isYtm = "ytm_track".equals(item.type) || YouTubeMusic.isYtm(item.track);
+        boolean isTidal = "tidal_track".equals(item.type) || Tidal.isTidal(item.track);
+        boolean isLoc = "ltrack".equals(item.type) || LocalMusic.isLocal(item.track);
+        entries.add(new GlassMenu.Entry(getString(R.string.play), Icons.PLAY_SMALL, false, () -> {
             List<Widgets.Item> one = new ArrayList<>();
-            one.add(it);
+            one.add(item);
             playList(one, 0, null);
         }));
+        if (addYtmTrackEntries(isYtm, item, entries, a)) return;
+        if (addTidalTrackEntries(isTidal, item, entries, a)) return;
+        if (addLocalTrackEntries(isLoc, item, entries, a)) return;
+        entries.add(new GlassMenu.Entry(getString(R.string.add_to_queue), Icons.LIST, false, () ->
+                Spotify.send("POST", "/me/player/queue?uri=" + Spotify.enc(item.uri), null, new Spotify.Cb() {
+                    @Override public void ok(JSONObject o2) { Player.toast(R.string.added_to_queue); }
+                    @Override public void err(int c, String m) { Player.toast(R.string.action_failed); }
+                })));
+        addSpotifyTrackEntries(item, entries);
+        entries.add(new GlassMenu.Entry(getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(item.uri)));
+        GlassMenu.show(this, a, entries);
+    }
+
+    private boolean addYtmTrackEntries(boolean isYtm, Widgets.Item item, List<GlassMenu.Entry> entries, RectF a) {
         if (isYtm) {
-            Player.Track tr = it.track;
+            Player.Track tr = item.track;
             if (tr != null) {
-                e.add(new GlassMenu.Entry(getString(R.string.add_to_queue), Icons.LIST, false, () -> {
+                entries.add(new GlassMenu.Entry(getString(R.string.add_to_queue), Icons.LIST, false, () -> {
                     YouTubeMusic.enqueueNext(tr);
                     Player.toast(R.string.added_to_queue);
                 }));
-                e.add(new GlassMenu.Entry(getString(R.string.upl_add_track), Icons.QUEUE, false, () -> addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromTrack(tr))));
+                entries.add(new GlassMenu.Entry(getString(R.string.upl_add_track), Icons.QUEUE, false, () -> addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromTrack(tr))));
                 if (tr.albumUri != null && tr.albumUri.startsWith("ytm:browse:")) {
-                    e.add(new GlassMenu.Entry(getString(R.string.go_album), Icons.ALBUM, false, () -> openUri(tr.albumUri, tr.album)));
+                    entries.add(new GlassMenu.Entry(getString(R.string.go_album), Icons.ALBUM, false, () -> openUri(tr.albumUri, tr.album)));
                 }
                 if (tr.artistUri != null && tr.artistUri.startsWith("ytm:browse:")) {
-                    e.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openUri(tr.artistUri, tr.artist)));
+                    entries.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openUri(tr.artistUri, tr.artist)));
                 } else if (tr.artist != null && !tr.artist.isEmpty() && !"YouTube Music".equals(tr.artist)) {
-                    e.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openYtmArtistByName(tr.artist)));
+                    entries.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openYtmArtistByName(tr.artist)));
                 }
                 String vid = YouTubeMusic.videoIdOf(tr.uri);
                 if (!vid.isEmpty()) {
-                    e.add(new GlassMenu.Entry(getString(R.string.open_in_ytm), Icons.LINK, false, () -> {
+                    entries.add(new GlassMenu.Entry(getString(R.string.open_in_ytm), Icons.LINK, false, () -> {
                         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/watch?v=" + vid))); } catch (Exception ignored) {}
                     }));
                 }
             }
-            GlassMenu.show(this, a, e);
-            return;
+            GlassMenu.show(this, a, entries);
+            return true;
         }
+        return false;
+    }
+
+    private boolean addTidalTrackEntries(boolean isTidal, Widgets.Item item, List<GlassMenu.Entry> entries, RectF a) {
         if (isTidal) {
-            Player.Track tr = it.track;
+            Player.Track tr = item.track;
             if (tr != null) {
-                e.add(new GlassMenu.Entry(getString(R.string.upl_add_track), Icons.QUEUE, false, () -> addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromTrack(tr))));
+                entries.add(new GlassMenu.Entry(getString(R.string.upl_add_track), Icons.QUEUE, false, () -> addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromTrack(tr))));
                 if (tr.albumUri != null && tr.albumUri.startsWith("tidal:album:")) {
-                    e.add(new GlassMenu.Entry(getString(R.string.go_album), Icons.ALBUM, false, () -> openUri(tr.albumUri, tr.album)));
+                    entries.add(new GlassMenu.Entry(getString(R.string.go_album), Icons.ALBUM, false, () -> openUri(tr.albumUri, tr.album)));
                 }
                 if (tr.artistUri != null && tr.artistUri.startsWith("tidal:artist:")) {
-                    e.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openUri(tr.artistUri, tr.artist)));
+                    entries.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openUri(tr.artistUri, tr.artist)));
                 }
                 String tid = Tidal.trackIdOf(tr.uri);
                 if (!tid.isEmpty()) {
-                    e.add(new GlassMenu.Entry(getString(R.string.open_in_tidal), Icons.LINK, false, () -> {
+                    entries.add(new GlassMenu.Entry(getString(R.string.open_in_tidal), Icons.LINK, false, () -> {
                         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://tidal.com/browse/track/" + tid))); } catch (Exception ignored) {}
                     }));
                 }
             }
-            GlassMenu.show(this, a, e);
-            return;
+            GlassMenu.show(this, a, entries);
+            return true;
         }
+        return false;
+    }
+
+    private boolean addLocalTrackEntries(boolean isLoc, Widgets.Item item, List<GlassMenu.Entry> entries, RectF a) {
         if (isLoc) {
-            Player.Track tr = it.track;
+            Player.Track tr = item.track;
             if (tr != null) {
-                e.add(new GlassMenu.Entry(getString(R.string.upl_add_track), Icons.QUEUE, false, () -> addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromTrack(tr))));
+                entries.add(new GlassMenu.Entry(getString(R.string.upl_add_track), Icons.QUEUE, false, () -> addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromTrack(tr))));
             }
             if (tr != null && tr.albumUri != null && !tr.albumUri.isEmpty()) {
-                e.add(new GlassMenu.Entry(getString(R.string.go_album), Icons.ALBUM, false, () -> openUri(tr.albumUri, tr.album)));
+                entries.add(new GlassMenu.Entry(getString(R.string.go_album), Icons.ALBUM, false, () -> openUri(tr.albumUri, tr.album)));
             }
             if (tr != null && tr.artistUri != null && !tr.artistUri.isEmpty()) {
-                e.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openUri(tr.artistUri, tr.artist)));
+                entries.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openUri(tr.artistUri, tr.artist)));
             }
-            GlassMenu.show(this, a, e);
-            return;
+            GlassMenu.show(this, a, entries);
+            return true;
         }
-        e.add(new GlassMenu.Entry(getString(R.string.add_to_queue), Icons.LIST, false, () ->
-                Spotify.send("POST", "/me/player/queue?uri=" + Spotify.enc(it.uri), null, new Spotify.Cb() {
-                    @Override public void ok(JSONObject o2) { Player.toast(R.string.added_to_queue); }
-                    @Override public void err(int c, String m) { Player.toast(R.string.action_failed); }
-                })));
-        if (it.uri != null && it.uri.startsWith("spotify:track:")) {
-            e.add(new GlassMenu.Entry(getString(R.string.pl_add_track), Icons.QUEUE, false, () -> addToPlaylistDialog(it.uri)));
-            e.add(new GlassMenu.Entry(getString(R.string.upl_add_track), Icons.LIST, false, () -> addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromItem(it))));
+        return false;
+    }
+
+    private void addSpotifyTrackEntries(Widgets.Item item, List<GlassMenu.Entry> entries) {
+        if (item.uri != null && item.uri.startsWith("spotify:track:")) {
+            entries.add(new GlassMenu.Entry(getString(R.string.pl_add_track), Icons.QUEUE, false, () -> addToPlaylistDialog(item.uri)));
+            entries.add(new GlassMenu.Entry(getString(R.string.upl_add_track), Icons.LIST, false, () -> addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromItem(item))));
         }
-        JSONObject al = it.raw == null ? null : it.raw.optJSONObject("album");
+        JSONObject al = item.raw == null ? null : item.raw.optJSONObject("album");
         if (al != null && al.optString("uri", null) != null)
-            e.add(new GlassMenu.Entry(getString(R.string.go_album), Icons.ALBUM, false, () -> openUri(al.optString("uri"), al.optString("name"))));
-        org.json.JSONArray ar = it.raw == null ? null : it.raw.optJSONArray("artists");
+            entries.add(new GlassMenu.Entry(getString(R.string.go_album), Icons.ALBUM, false, () -> openUri(al.optString("uri"), al.optString("name"))));
+        org.json.JSONArray ar = item.raw == null ? null : item.raw.optJSONArray("artists");
         if (ar != null && ar.length() > 0)
-            e.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openUri(ar.optJSONObject(0).optString("uri"), ar.optJSONObject(0).optString("name"))));
-        e.add(new GlassMenu.Entry(getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(it.uri)));
-        GlassMenu.show(this, a, e);
+            entries.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openUri(ar.optJSONObject(0).optString("uri"), ar.optJSONObject(0).optString("name"))));
     }
 
     /** Builds the clickable cover-image picker row shared by createPlaylistDialog & editPlaylistDialog. */
@@ -2157,17 +2359,10 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         android.widget.LinearLayout col = new android.widget.LinearLayout(this);
         col.setOrientation(android.widget.LinearLayout.VERTICAL);
         col.setPadding(Ui.dp(14), 0, 0, 0);
-        android.widget.TextView btn = Ui.text(this, getString(existingUrl != null && !existingUrl.isEmpty()
-                ? R.string.pl_cover_change : R.string.pl_cover_pick), 14, Ui.semibold, Ui.ACCENT);
-        btn.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(14), Ui.dp(8));
-        btn.setBackground(Ui.round(Ui.alpha(Ui.ACCENT, 0.12f), 100));
+        android.widget.TextView btn = coverButton(existingUrl != null && !existingUrl.isEmpty());
         col.addView(btn, new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        android.widget.TextView sub = Ui.text(this, getString(R.string.pl_cover_hint), 12, Ui.regular, Ui.text2());
-        sub.setSingleLine(false);
-        android.widget.LinearLayout.LayoutParams sl = new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sl.topMargin = Ui.dp(5);
-        col.addView(sub, sl);
+        android.widget.TextView sub = addCoverHint(col);
         row.addView(col, new android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         View.OnClickListener pickClick = v -> pickPlaylistCover(uri -> {
@@ -2180,6 +2375,22 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         thumbBox.setOnClickListener(pickClick);
         btn.setOnClickListener(pickClick);
         return row;
+    }
+
+    private android.widget.TextView addCoverHint(android.widget.LinearLayout col) {
+        android.widget.TextView sub = Ui.text(this, getString(R.string.pl_cover_hint), 12, Ui.regular, Ui.text2());
+        sub.setSingleLine(false);
+        android.widget.LinearLayout.LayoutParams sl = new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sl.topMargin = Ui.dp(5);
+        col.addView(sub, sl);
+        return sub;
+    }
+
+    private android.widget.TextView coverButton(boolean hasCover) {
+        android.widget.TextView btn = Ui.text(this, getString(hasCover ? R.string.pl_cover_change : R.string.pl_cover_pick), 14, Ui.semibold, Ui.ACCENT);
+        btn.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(14), Ui.dp(8));
+        btn.setBackground(Ui.round(Ui.alpha(Ui.ACCENT, 0.12f), 100));
+        return btn;
     }
 
     /** Creates a new Spotify playlist (with optional custom cover image upload), then calls {@code onCreated}. */
@@ -2201,6 +2412,11 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         pub.setText(R.string.pl_public);
         pub.setChecked(false);
         form.addView(pub, Widgets.MW);
+        showCreateDialog(form, nameIn, descIn, pub, pickedCover, onCreated);
+    }
+
+    private void showCreateDialog(android.widget.LinearLayout form, android.widget.EditText nameIn, android.widget.EditText descIn,
+            android.widget.CheckBox pub, Uri[] pickedCover, Runnable onCreated) {
         new android.app.AlertDialog.Builder(this)
                 .setTitle(R.string.pl_create)
                 .setView(form)
@@ -2209,30 +2425,34 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                     String name = nameIn.getText().toString().trim();
                     if (name.isEmpty()) return;
                     String desc = descIn.getText().toString().trim();
-                    Spotify.createPlaylist(name, desc, pub.isChecked(), new Spotify.Cb() {
-                        @Override public void ok(JSONObject o) {
-                            String newId = o == null ? "" : o.optString("id", "");
-                            if (pickedCover[0] != null && !newId.isEmpty()) {
-                                Spotify.uploadPlaylistImage(MainActivity.this, newId, pickedCover[0], new Spotify.Cb() {
-                                    @Override public void ok(JSONObject r) {
-                                        Player.toast(R.string.pl_created);
-                                        if (onCreated != null) onCreated.run();
-                                    }
-                                    @Override public void err(int c, String m) {
-                                        Player.toast(c == 401 || c == 403 ? R.string.pl_cover_relogin : R.string.pl_cover_failed);
-                                        if (onCreated != null) onCreated.run();
-                                    }
-                                });
-                            } else {
-                                Player.toast(R.string.pl_created);
-                                if (onCreated != null) onCreated.run();
-                            }
+                    sendCreatePlaylist(name, desc, pub, pickedCover, onCreated);
+                }).show();
+    }
+
+    private void sendCreatePlaylist(String name, String desc, android.widget.CheckBox pub, Uri[] pickedCover, Runnable onCreated) {
+        Spotify.createPlaylist(name, desc, pub.isChecked(), new Spotify.Cb() {
+            @Override public void ok(JSONObject json) {
+                String newId = json == null ? "" : json.optString("id", "");
+                if (pickedCover[0] != null && !newId.isEmpty()) {
+                    Spotify.uploadPlaylistImage(MainActivity.this, newId, pickedCover[0], new Spotify.Cb() {
+                        @Override public void ok(JSONObject r) {
+                            Player.toast(R.string.pl_created);
+                            if (onCreated != null) onCreated.run();
                         }
                         @Override public void err(int c, String m) {
-                            Player.toast(c == 403 ? R.string.pl_relogin_scope : R.string.action_failed);
+                            Player.toast(c == 401 || c == 403 ? R.string.pl_cover_relogin : R.string.pl_cover_failed);
+                            if (onCreated != null) onCreated.run();
                         }
                     });
-                }).show();
+                } else {
+                    Player.toast(R.string.pl_created);
+                    if (onCreated != null) onCreated.run();
+                }
+            }
+            @Override public void err(int c, String m) {
+                Player.toast(c == 403 ? R.string.pl_relogin_scope : R.string.action_failed);
+            }
+        });
     }
 
     /** Edits an existing Spotify playlist's name, description, and optional custom cover image. */
@@ -2252,6 +2472,11 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         descIn.setHint(R.string.pl_desc_hint);
         if (curDesc != null) descIn.setText(curDesc);
         form.addView(descIn, Widgets.MW);
+        showEditDialog(form, nameIn, descIn, playlistId, pickedCover, onUpdated);
+    }
+
+    private void showEditDialog(android.widget.LinearLayout form, android.widget.EditText nameIn, android.widget.EditText descIn,
+            String playlistId, Uri[] pickedCover, java.util.function.BiConsumer<String, String> onUpdated) {
         new android.app.AlertDialog.Builder(this)
                 .setTitle(R.string.pl_edit)
                 .setView(form)
@@ -2260,29 +2485,34 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                     String name = nameIn.getText().toString().trim();
                     if (name.isEmpty()) return;
                     String desc = descIn.getText().toString().trim();
-                    Spotify.editPlaylist(playlistId, name, desc, new Spotify.Cb() {
-                        @Override public void ok(JSONObject o) {
-                            if (pickedCover[0] != null) {
-                                Spotify.uploadPlaylistImage(MainActivity.this, playlistId, pickedCover[0], new Spotify.Cb() {
-                                    @Override public void ok(JSONObject r) {
-                                        Player.toast(R.string.pl_updated);
-                                        if (onUpdated != null) onUpdated.accept(name, desc);
-                                    }
-                                    @Override public void err(int c, String m) {
-                                        Player.toast(c == 401 || c == 403 ? R.string.pl_cover_relogin : R.string.pl_cover_failed);
-                                        if (onUpdated != null) onUpdated.accept(name, desc);
-                                    }
-                                });
-                            } else {
-                                Player.toast(R.string.pl_updated);
-                                if (onUpdated != null) onUpdated.accept(name, desc);
-                            }
+                    sendEditPlaylist(playlistId, name, desc, pickedCover, onUpdated);
+                }).show();
+    }
+
+    private void sendEditPlaylist(String playlistId, String name, String desc, Uri[] pickedCover,
+            java.util.function.BiConsumer<String, String> onUpdated) {
+        Spotify.editPlaylist(playlistId, name, desc, new Spotify.Cb() {
+            @Override public void ok(JSONObject json) {
+                if (pickedCover[0] != null) {
+                    Spotify.uploadPlaylistImage(MainActivity.this, playlistId, pickedCover[0], new Spotify.Cb() {
+                        @Override public void ok(JSONObject r) {
+                            Player.toast(R.string.pl_updated);
+                            if (onUpdated != null) onUpdated.accept(name, desc);
                         }
                         @Override public void err(int c, String m) {
-                            Player.toast(c == 403 ? R.string.pl_relogin_scope : R.string.action_failed);
+                            Player.toast(c == 401 || c == 403 ? R.string.pl_cover_relogin : R.string.pl_cover_failed);
+                            if (onUpdated != null) onUpdated.accept(name, desc);
                         }
                     });
-                }).show();
+                } else {
+                    Player.toast(R.string.pl_updated);
+                    if (onUpdated != null) onUpdated.accept(name, desc);
+                }
+            }
+            @Override public void err(int c, String m) {
+                Player.toast(c == 403 ? R.string.pl_relogin_scope : R.string.action_failed);
+            }
+        });
     }
 
     /** Shows the user's Spotify playlists to add {@code trackUri} (with a shortcut to create a new playlist). */
@@ -2293,46 +2523,50 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             try { res = Spotify.callCached("/me/playlists?limit=50"); } catch (Exception ignored) {}
             final JSONObject o = res;
             Spotify.MAIN.post(() -> {
-                if (o == null) { Player.toast(R.string.load_failed); return; }
-                org.json.JSONArray arr = o.optJSONArray("items");
-                List<String> names = new ArrayList<>();
-                List<String> ids = new ArrayList<>();
-                names.add("+ " + getString(R.string.pl_create));
-                ids.add(null);
-                String myUid = Spotify.userId();
-                if (arr != null) {
-                    for (int i = 0; i < arr.length(); i++) {
-                        JSONObject pl = arr.optJSONObject(i);
-                        if (pl == null) continue;
-                        JSONObject owner = pl.optJSONObject("owner");
-                        String oid = owner == null ? "" : owner.optString("id", "");
-                        boolean collab = pl.optBoolean("collaborative", false);
-                        if (!myUid.isEmpty() && !oid.isEmpty() && !oid.equals(myUid) && !collab) continue;
-                        names.add(pl.optString("name"));
-                        ids.add(pl.optString("id"));
-                    }
-                }
-                new android.app.AlertDialog.Builder(MainActivity.this)
-                        .setTitle(R.string.pl_add_track)
-                        .setItems(names.toArray(new String[0]), (d, which) -> {
-                            String pid = ids.get(which);
-                            if (pid == null) {
-                                createPlaylistDialog(() -> addToPlaylistDialog(trackUri));
-                                return;
-                            }
-                            List<String> uris = new ArrayList<>();
-                            uris.add(trackUri);
-                            Spotify.addTracksToPlaylist(pid, uris, new Spotify.Cb() {
-                                @Override public void ok(JSONObject r) { Player.toast(R.string.pl_added); }
-                                @Override public void err(int c, String m) {
-                                    Player.toast(c == 401 || c == 403 ? R.string.pl_relogin_scope : R.string.action_failed);
-                                }
-                            });
-                        })
-                        .setNegativeButton(R.string.cancel, null)
-                        .show();
+                showPlaylistPicker(o, trackUri);
             });
         });
+    }
+
+    private void showPlaylistPicker(JSONObject o, String trackUri) {
+        if (o == null) { Player.toast(R.string.load_failed); return; }
+        org.json.JSONArray array = o.optJSONArray("items");
+        List<String> names = new ArrayList<>();
+        List<String> ids = new ArrayList<>();
+        names.add("+ " + getString(R.string.pl_create));
+        ids.add(null);
+        String myUid = Spotify.userId();
+        if (array != null) {
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject pl = array.optJSONObject(i);
+                if (pl == null) continue;
+                JSONObject owner = pl.optJSONObject("owner");
+                String oid = owner == null ? "" : owner.optString("id", "");
+                boolean collab = pl.optBoolean("collaborative", false);
+                if (!myUid.isEmpty() && !oid.isEmpty() && !oid.equals(myUid) && !collab) continue;
+                names.add(pl.optString("name"));
+                ids.add(pl.optString("id"));
+            }
+        }
+        new android.app.AlertDialog.Builder(MainActivity.this)
+                .setTitle(R.string.pl_add_track)
+                .setItems(names.toArray(new String[0]), (d, which) -> {
+                    String peerId = ids.get(which);
+                    if (peerId == null) {
+                        createPlaylistDialog(() -> addToPlaylistDialog(trackUri));
+                        return;
+                    }
+                    List<String> uris = new ArrayList<>();
+                    uris.add(trackUri);
+                    Spotify.addTracksToPlaylist(peerId, uris, new Spotify.Cb() {
+                        @Override public void ok(JSONObject r) { Player.toast(R.string.pl_added); }
+                        @Override public void err(int c, String m) {
+                            Player.toast(c == 401 || c == 403 ? R.string.pl_relogin_scope : R.string.action_failed);
+                        }
+                    });
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 
     /** Creates a cross-platform Unified Playlist (Spotify + YouTube Music + Local). */
@@ -2362,19 +2596,19 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 }).show();
     }
 
-    void editUnifiedPlaylistDialog(UnifiedPlaylist.Playlist pl, Runnable onUpdated) {
-        if (pl == null) return;
+    void editUnifiedPlaylistDialog(UnifiedPlaylist.Playlist playlist, Runnable onUpdated) {
+        if (playlist == null) return;
         android.widget.LinearLayout form = new android.widget.LinearLayout(this);
         form.setOrientation(android.widget.LinearLayout.VERTICAL);
         form.setPadding(Ui.dp(22), Ui.dp(12), Ui.dp(22), Ui.dp(4));
         android.widget.EditText nameIn = new android.widget.EditText(this);
         nameIn.setHint(R.string.pl_name_hint);
         nameIn.setSingleLine(true);
-        nameIn.setText(pl.name);
+        nameIn.setText(playlist.name);
         form.addView(nameIn, Widgets.MW);
         android.widget.EditText descIn = new android.widget.EditText(this);
         descIn.setHint(R.string.pl_desc_hint);
-        descIn.setText(pl.desc);
+        descIn.setText(playlist.desc);
         form.addView(descIn, Widgets.MW);
         new android.app.AlertDialog.Builder(this)
                 .setTitle(R.string.pl_edit)
@@ -2383,7 +2617,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 .setPositiveButton(R.string.save, (d, w) -> {
                     String name = nameIn.getText().toString().trim();
                     if (name.isEmpty()) return;
-                    if (UnifiedPlaylist.rename(this, pl.id, name, descIn.getText().toString().trim())) {
+                    if (UnifiedPlaylist.rename(this, playlist.id, name, descIn.getText().toString().trim())) {
                         Player.toast(R.string.pl_updated);
                         if (onUpdated != null) onUpdated.run();
                     }

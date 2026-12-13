@@ -146,28 +146,28 @@ final class Img {
     private static void download(String url, File file) throws Exception {
         String address = url;
         for (int hop = 0; hop <= 3 && address != null && address.startsWith("https://"); hop++) {
-            HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
+            HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
             try {
-                c.setInstanceFollowRedirects(false);
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(20000);
-                int code = c.getResponseCode();
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(20000);
+                int code = connection.getResponseCode();
                 if (code != 301 && code != 302 && code != 303 && code != 307 && code != 308) {
-                    if (code == 200 && c.getContentLengthLong() <= MAX_BYTES) saveBody(c, file);
+                    if (code == 200 && connection.getContentLengthLong() <= MAX_BYTES) saveBody(connection, file);
                     return;
                 }
-                String location = c.getHeaderField("Location");
+                String location = connection.getHeaderField("Location");
                 address = location == null || location.isEmpty() ? null : new URL(new URL(address), location).toString();
             } finally {
-                c.disconnect();
+                connection.disconnect();
             }
         }
     }
 
-    private static void saveBody(HttpURLConnection c, File file) throws Exception {
+    private static void saveBody(HttpURLConnection connection, File file) throws Exception {
         File part = new File(dir, file.getName() + "." + Thread.currentThread().getId() + ".part");
         long total = 0L;
-        try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {
+        try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {
             byte[] buf = new byte[16384];
             int n;
             while (total <= MAX_BYTES && (n = in.read(buf)) > 0) {

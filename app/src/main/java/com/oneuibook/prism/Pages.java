@@ -43,11 +43,11 @@ final class Pages {
         }
     };
 
-    static List<Widgets.Item> items(JSONArray a) {
+    static List<Widgets.Item> items(JSONArray array) {
         List<Widgets.Item> l = new ArrayList<>();
-        if (a == null) return l;
-        for (int i = 0; i < a.length(); i++) {
-            JSONObject o = a.optJSONObject(i);
+        if (array == null) return l;
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject o = array.optJSONObject(i);
             if (o == null) continue;
             JSONObject t;
             if (o.has("track") || o.has("item")) t = Spotify.itemTrack(o);
@@ -57,12 +57,6 @@ final class Pages {
             if (it != null && it.id != null && it.id.length() > 0) l.add(it);
         }
         return l;
-    }
-
-    static List<String> uris(List<Widgets.Item> l) {
-        List<String> u = new ArrayList<>();
-        for (Widgets.Item i : l) u.add(i.uri);
-        return u;
     }
 
     // ------------------------------------------------------------------ on-device music
@@ -85,8 +79,8 @@ final class Pages {
     }
 
     /** Returns true (and fills {@code into}) when local mode can't show music yet. */
-    static boolean localBlocked(Page p, LinearLayout into) {
-        MainActivity m = p.main;
+    static boolean localBlocked(Page page, LinearLayout into) {
+        MainActivity m = page.main;
         if (!LocalMusic.hasPermission(m)) {
             into.addView(Widgets.messageCard(m, Icons.NOTE, m.getString(R.string.local_permission), m.getString(R.string.allow),
                     v -> LocalMusic.requestPermission(m)));
@@ -97,10 +91,10 @@ final class Pages {
         return false;
     }
 
-    static void localHome(Page p) {
-        MainActivity m = p.main;
-        LinearLayout c = p.content;
-        if (localBlocked(p, c)) return;
+    static void localHome(Page page) {
+        MainActivity m = page.main;
+        LinearLayout c = page.content;
+        if (localBlocked(page, c)) return;
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         c.addView(greetingHeader(m, m.getString(h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening))));
         if (Settings.pref(m, "home_recap", true)) c.addView(recapBanner(m, 2), Widgets.MW);
@@ -354,61 +348,83 @@ final class Pages {
         int side = Ui.dp(Ui.gStyle ? 20 : 18);
         wrap.setPadding(side, Ui.dp(Ui.gStyle ? 6 : 4), side, Ui.dp(Ui.gStyle ? 22 : 18));
 
-        final float radDp = Ui.gStyle ? 24f : 20f;
-        LinearLayout card = new LinearLayout(m) {
-            private final android.graphics.RectF r = new android.graphics.RectF();
-            private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-            private final android.graphics.Paint st = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-            {
-                setWillNotDraw(false);
-                st.setStyle(android.graphics.Paint.Style.STROKE);
-            }
-            @Override protected void onDraw(android.graphics.Canvas c) {
-                float w = getWidth(), h = getHeight();
-                if (w <= 0 || h <= 0 || Ui.eStyle) return;   // Android style: a tonal card, no glass sheen or rim
-                r.set(0, 0, w, h);
-                float rad = Ui.dpf(radDp);
-                // Base translucent glass surface (safe inside backdrop — zero RenderNode recursion!)
-                int baseCol = Ui.dark
-                        ? (Ui.gStyle ? 0xFF1A1B22 : Ui.glassBlend(0xFF1C1C22, 0xE622232B, 0xCC262834))
-                        : (Ui.gStyle ? 0xFFFFFFFF : Ui.glassBlend(0xFFFFFFFF, 0xF0F7F9FF, 0xE0F4F7FF));
-                p.setShader(null);
-                p.setColor(baseCol);
-                c.drawRoundRect(r, rad, rad, p);
-
-                // Subtle luminous accent glass sheen across upper-left corner
-                p.setShader(new android.graphics.LinearGradient(0, 0, w * 0.72f, h,
-                        new int[]{Ui.alpha(Ui.ACCENT, Ui.dark ? 0.22f : 0.13f),
-                                Ui.alpha(Ui.ACCENT, Ui.dark ? 0.05f : 0.02f), 0x00000000},
-                        new float[]{0f, 0.55f, 1f}, android.graphics.Shader.TileMode.CLAMP));
-                c.drawRoundRect(r, rad, rad, p);
-
-                // Top specular glass highlight band
-                p.setShader(new android.graphics.LinearGradient(0, 0, 0, h * 0.42f,
-                        new int[]{Ui.dark ? 0x1EFFFFFF : 0x80FFFFFF, 0x00FFFFFF},
-                        null, android.graphics.Shader.TileMode.CLAMP));
-                c.drawRoundRect(r, rad, rad, p);
-                p.setShader(null);
-
-                // 45-degree specular Liquid Glass rim stroke
-                st.setStrokeWidth(Math.max(1f, Ui.dpf(0.95f)));
-                st.setShader(new android.graphics.LinearGradient(0, 0, w, h,
-                        new int[]{Ui.dark ? 0x48FFFFFF : 0xCCFFFFFF,
-                                Ui.dark ? 0x18FFFFFF : 0x1A000000,
-                                Ui.dark ? 0x36FFFFFF : 0x88FFFFFF},
-                        new float[]{0f, 0.5f, 1f}, android.graphics.Shader.TileMode.CLAMP));
-                r.inset(st.getStrokeWidth() * 0.5f, st.getStrokeWidth() * 0.5f);
-                c.drawRoundRect(r, Math.max(0f, rad - st.getStrokeWidth() * 0.5f),
-                        Math.max(0f, rad - st.getStrokeWidth() * 0.5f), st);
-                st.setShader(null);
-            }
-        };
+        LinearLayout card = new BannerCard(m);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(Ui.dp(15), Ui.dp(13), Ui.dp(15), Ui.dp(13));
         card.setElevation(Ui.dpf(Ui.dark ? 0f : 1.5f));
         if (Ui.eStyle) card.setBackground(new AiStyle.TonalDrawable(28));
 
+        addBannerBadge(m, card);
+        addBannerText(m, sourceMode, card);
+        card.setOnClickListener(v -> m.push(new RecapPage(m, sourceMode)));
+        Ui.press(card, 0.97f);
+
+        wrap.addView(card, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return wrap;
+    }
+
+    /** The banner's glass card: translucent surface, highlight on top, light rim. */
+    private static final class BannerCard extends LinearLayout {
+        private final float radDp = Ui.gStyle ? 24f : 20f;
+        private final android.graphics.RectF r = new android.graphics.RectF();
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint st = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        BannerCard(Context c) {
+            super(c);
+            setWillNotDraw(false);
+            st.setStyle(android.graphics.Paint.Style.STROKE);
+        }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0 || Ui.eStyle) return;   // Android style: a tonal card, no glass sheen or rim
+            r.set(0, 0, w, h);
+            float rad = Ui.dpf(radDp);
+            drawSurface(c, rad, w, h);
+
+            // Top specular glass highlight band
+            p.setShader(new android.graphics.LinearGradient(0, 0, 0, h * 0.42f,
+                    new int[]{Ui.dark ? 0x1EFFFFFF : 0x80FFFFFF, 0x00FFFFFF},
+                    null, android.graphics.Shader.TileMode.CLAMP));
+            c.drawRoundRect(r, rad, rad, p);
+            p.setShader(null);
+
+            // 45-degree specular Liquid Glass rim stroke
+            drawRim(w, h, c, rad);
+        }
+
+        private void drawSurface(Canvas c, float rad, float w, float h) {
+            // Base translucent glass surface (safe inside backdrop — zero RenderNode recursion!)
+            int baseCol = Ui.dark
+                    ? (Ui.gStyle ? 0xFF1A1B22 : Ui.glassBlend(0xFF1C1C22, 0xE622232B, 0xCC262834))
+                    : (Ui.gStyle ? 0xFFFFFFFF : Ui.glassBlend(0xFFFFFFFF, 0xF0F7F9FF, 0xE0F4F7FF));
+            p.setShader(null);
+            p.setColor(baseCol);
+            c.drawRoundRect(r, rad, rad, p);
+
+            // Subtle luminous accent glass sheen across upper-left corner
+            p.setShader(new android.graphics.LinearGradient(0, 0, w * 0.72f, h,
+                    new int[]{Ui.alpha(Ui.ACCENT, Ui.dark ? 0.22f : 0.13f),
+                            Ui.alpha(Ui.ACCENT, Ui.dark ? 0.05f : 0.02f), 0x00000000},
+                    new float[]{0f, 0.55f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+            c.drawRoundRect(r, rad, rad, p);
+        }
+
+        private void drawRim(float w, float h, Canvas c, float rad) {
+            st.setStrokeWidth(Math.max(1f, Ui.dpf(0.95f)));
+            st.setShader(new android.graphics.LinearGradient(0, 0, w, h,
+                    new int[]{Ui.dark ? 0x48FFFFFF : 0xCCFFFFFF,
+                            Ui.dark ? 0x18FFFFFF : 0x1A000000,
+                            Ui.dark ? 0x36FFFFFF : 0x88FFFFFF},
+                    new float[]{0f, 0.5f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+            r.inset(st.getStrokeWidth() * 0.5f, st.getStrokeWidth() * 0.5f);
+            c.drawRoundRect(r, Math.max(0f, rad - st.getStrokeWidth() * 0.5f),
+                    Math.max(0f, rad - st.getStrokeWidth() * 0.5f), st);
+            st.setShader(null);
+        }
+    }
+
+    private static void addBannerBadge(MainActivity m, LinearLayout card) {
         FrameLayout badge = new FrameLayout(m);
         android.graphics.drawable.GradientDrawable bBg = Ui.round(Ui.alpha(Ui.ACCENT, Ui.dark ? 0.24f : 0.14f), 13);
         bBg.setStroke(Math.max(1, Ui.dp(0.75f)), Ui.alpha(Ui.ACCENT, Ui.dark ? 0.42f : 0.24f));
@@ -416,6 +432,9 @@ final class Pages {
         badge.addView(new Icons.IconView(m, Icons.RECAP, 21, Ui.eStyle ? 0xFFFFFFFF : Ui.ACCENT),
                 new FrameLayout.LayoutParams(Ui.dp(24), Ui.dp(24), Gravity.CENTER));
         card.addView(badge, new LinearLayout.LayoutParams(Ui.dp(42), Ui.dp(42)));
+    }
+
+    private static void addBannerText(MainActivity m, int sourceMode, LinearLayout card) {
 
         LinearLayout col = new LinearLayout(m);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -429,22 +448,32 @@ final class Pages {
         card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         card.addView(new Icons.IconView(m, Icons.CHEVRON, 15, Ui.text3()), new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
-        card.setOnClickListener(v -> m.push(new RecapPage(m, sourceMode)));
-        Ui.press(card, 0.97f);
-
-        wrap.addView(card, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return wrap;
     }
 
     /** YouTube Music Home screen (rich Spotify-parity layout: poster hero, track columns, albums/playlists/artists, shared playlists & charts). */
-    static void ytmHome(Page p) {
-        MainActivity m = p.main;
-        LinearLayout c = p.content;
+    static void ytmHome(Page page) {
+        MainActivity m = page.main;
+        LinearLayout c = page.content;
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         c.addView(greetingHeader(m, m.getString(h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening))));
         if (Settings.pref(m, "home_recap", true)) c.addView(recapBanner(m, 1), Widgets.MW);
         // Show user's cross-platform Shared Playlists right on Home if created
         List<UnifiedPlaylist.Playlist> upls = UnifiedPlaylist.list(m);
+        addSharedPlaylists(upls, c, m);
+        View sp = Widgets.spinner(m, 160);
+        c.addView(sp);
+        LinearLayout ipBannerSlot = new LinearLayout(m);
+        ipBannerSlot.setOrientation(LinearLayout.VERTICAL);
+        c.addView(ipBannerSlot, Widgets.MW);
+        // Proactively check whether the user is on a Korean IP without Premium/VPN so we can guide them accurately
+        warnAboutKoreaIp(m, page, ipBannerSlot);
+        YtmHomeFeed feed = new YtmHomeFeed(page, sp, ipBannerSlot);
+        c.addView(feed, Widgets.MW);
+        YouTubeMusic.savedHome(feed::showSaved);
+        YouTubeMusic.fetchHomeSteps(feed::add, feed::finish);
+    }
+
+    private static void addSharedPlaylists(List<UnifiedPlaylist.Playlist> upls, LinearLayout c, MainActivity m) {
         if (!upls.isEmpty()) {
             c.addView(Widgets.section(m, m.getString(R.string.upl_title)));
             LinearLayout uRow = Widgets.rail(c, 8);
@@ -460,25 +489,18 @@ final class Pages {
                 Widgets.addToRail(uRow, Widgets.squareCard(m, xi, sz, v -> m.push(new UnifiedPlaylistDetailPage(m, pl.id))), Ui.dp(sz));
             }
         }
-        View sp = Widgets.spinner(m, 160);
-        c.addView(sp);
-        LinearLayout ipBannerSlot = new LinearLayout(m);
-        ipBannerSlot.setOrientation(LinearLayout.VERTICAL);
-        c.addView(ipBannerSlot, Widgets.MW);
-        // Proactively check whether the user is on a Korean IP without Premium/VPN so we can guide them accurately
+    }
+
+    private static void warnAboutKoreaIp(MainActivity m, Page page, LinearLayout ipBannerSlot) {
         if (!YouTubeMusic.signedIn(m) && !YtmVpn.isBuiltInConnected() && !YtmVpn.isExternalVpnActive(m)) {
             YtmVpn.checkEgressRegion(m, false, ri -> {
-                if (!p.isAttachedToWindow()) return;
+                if (!page.isAttachedToWindow()) return;
                 if (ri != null && ri.isKorea() && !ri.builtInVpn && !ri.externalVpn) {
                     ipBannerSlot.removeAllViews();
-                    ipBannerSlot.addView(koreaIpNoticeCard(m, ri.country, ri.ip, p::rebuild), Widgets.MW);
+                    ipBannerSlot.addView(koreaIpNoticeCard(m, ri.country, ri.ip, page::rebuild), Widgets.MW);
                 }
             });
         }
-        YtmHomeFeed feed = new YtmHomeFeed(p, sp, ipBannerSlot);
-        c.addView(feed, Widgets.MW);
-        YouTubeMusic.savedHome(feed::showSaved);
-        YouTubeMusic.fetchHomeSteps(feed::add, feed::finish);
     }
 
     /** The sections of YouTube Music's home: the saved page at once, then the fresh one as its parts arrive. */
@@ -603,25 +625,25 @@ final class Pages {
     }
 
     /** The home feed came back empty: say why (expired sign-in, blocked region, network) and offer the way out. */
-    static void ytmHomeFailed(Page p, LinearLayout slot) {
-        MainActivity m = p.main;
+    static void ytmHomeFailed(Page page, LinearLayout slot) {
+        MainActivity m = page.main;
         slot.removeAllViews();
         boolean expired = YouTubeMusic.lastHomeLoginExpired;
         if (expired) {
             slot.addView(Widgets.messageCard(m, Icons.PROFILE, m.getString(R.string.ytm_login_expired),
-                    m.getString(R.string.ytm_sign_in), v -> YouTubeMusic.showSignInDialog(m, p::rebuild)));
+                    m.getString(R.string.ytm_sign_in), v -> YouTubeMusic.showSignInDialog(m, page::rebuild)));
         }
         if (YtmVpn.isKoreaIpRestriction(m, YouTubeMusic.lastHomeGeoReason)) {
             YtmVpn.RegionInfo ri = YtmVpn.cachedRegionInfo();
-            slot.addView(koreaIpNoticeCard(m, ri != null ? ri.country : "", ri != null ? ri.ip : "", p::rebuild), Widgets.MW);
+            slot.addView(koreaIpNoticeCard(m, ri != null ? ri.country : "", ri != null ? ri.ip : "", page::rebuild), Widgets.MW);
         } else if (!expired) {
             slot.addView(Widgets.messageCard(m, Icons.INFO, m.getString(R.string.load_failed),
-                    m.getString(R.string.retry), v -> p.rebuild()));
+                    m.getString(R.string.retry), v -> page.rebuild()));
         }
     }
 
     /** Actionable One UI card shown when South Korea IP restriction blocks free YouTube Music access. */
-    static View koreaIpNoticeCard(MainActivity m, String country, String ip, Runnable onReload) {
+    static View koreaIpNoticeCard(MainActivity m, String country, String address, Runnable onReload) {
         LinearLayout wrap = new LinearLayout(m);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setPadding(Ui.dp(16), Ui.dp(6), Ui.dp(16), Ui.dp(14));
@@ -634,17 +656,10 @@ final class Pages {
         card.setBackground(bg);
 
         LinearLayout hdr = new LinearLayout(m);
-        hdr.setOrientation(LinearLayout.HORIZONTAL);
-        hdr.setGravity(Gravity.CENTER_VERTICAL);
-        hdr.addView(new Icons.IconView(m, Icons.GLOBE, 19, 0xFFFF2D55), new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22)));
-        TextView title = Ui.text(m, m.getString(R.string.ytm_kr_block_title), 14.5f, Ui.bold, Ui.text());
-        title.setSingleLine(false);
-        title.setPadding(Ui.dp(8), 0, 0, 0);
-        hdr.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        card.addView(hdr, Widgets.MW);
+        addNoticeHeader(hdr, m, card);
 
         String loc = (country != null && !country.isEmpty())
-                ? m.getString(R.string.ytm_kr_block_loc, country, (ip == null || ip.isEmpty()) ? "-" : ip)
+                ? m.getString(R.string.ytm_kr_block_loc, country, (address == null || address.isEmpty()) ? "-" : address)
                 : m.getString(R.string.ytm_kr_block_loc_unknown);
         TextView body = Ui.text(m, m.getString(R.string.ytm_kr_block_body) + "\n" + loc, 12.5f, Ui.regular, Ui.text2());
         body.setSingleLine(false);
@@ -653,6 +668,24 @@ final class Pages {
         blp.topMargin = Ui.dp(8);
         card.addView(body, blp);
 
+        addRegionButtons(m, onReload, card);
+
+        wrap.addView(card, Widgets.MW);
+        return wrap;
+    }
+
+    private static void addNoticeHeader(LinearLayout hdr, MainActivity m, LinearLayout card) {
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.addView(new Icons.IconView(m, Icons.GLOBE, 19, 0xFFFF2D55), new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22)));
+        TextView title = Ui.text(m, m.getString(R.string.ytm_kr_block_title), 14.5f, Ui.bold, Ui.text());
+        title.setSingleLine(false);
+        title.setPadding(Ui.dp(8), 0, 0, 0);
+        hdr.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(hdr, Widgets.MW);
+    }
+
+    private static void addRegionButtons(MainActivity m, Runnable onReload, LinearLayout card) {
         LinearLayout btnRow = new LinearLayout(m);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -676,6 +709,11 @@ final class Pages {
         uLp.rightMargin = Ui.dp(8);
         btnRow.addView(usBtn, uLp);
 
+        addJpButton(m, onReload, btnRow);
+        card.addView(btnRow, brLp);
+    }
+
+    private static void addJpButton(MainActivity m, Runnable onReload, LinearLayout btnRow) {
         TextView jpBtn = Ui.text(m, m.getString(R.string.ytm_vpn_connect_jp), 13f, Ui.semibold, Ui.text());
         jpBtn.setGravity(Gravity.CENTER);
         jpBtn.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), Ui.dp(10));
@@ -691,18 +729,25 @@ final class Pages {
         });
         Ui.press(jpBtn, 0.95f);
         btnRow.addView(jpBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        card.addView(btnRow, brLp);
-
-        wrap.addView(card, Widgets.MW);
-        return wrap;
     }
 
-    static void tidalHome(Page p) {
-        MainActivity m = p.main;
-        LinearLayout content = p.content;
+    static void tidalHome(Page page) {
+        MainActivity m = page.main;
+        LinearLayout content = page.content;
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         int greet = h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening);
         content.addView(greetingHeader(m, m.getString(greet)));
+        if (addTidalSignInHint(content, m)) return;
+        LinearLayout slot = new LinearLayout(m);
+        slot.setOrientation(LinearLayout.VERTICAL);
+        content.addView(slot, Widgets.MW);
+        slot.addView(Widgets.spinner(m, 220));
+        Tidal.fetchHome(sections -> {
+            showTidalSections(slot, sections, m, page);
+        });
+    }
+
+    private static boolean addTidalSignInHint(LinearLayout content, MainActivity m) {
         if (!Tidal.loggedIn()) {
             content.addView(Widgets.messageCard(m, Icons.TIDAL,
                     m.getString(R.string.tidal_client_id_help),
@@ -711,64 +756,70 @@ final class Pages {
                         if (Tidal.configured()) Tidal.login(m);
                         else m.push(new Settings.TidalAccountPage(m));
                     }));
+            return true;
+        }
+        return false;
+    }
+
+    private static void showTidalSections(LinearLayout slot, Map<String, List<Widgets.Item>> sections, MainActivity m, Page page) {
+        slot.removeAllViews();
+        if (sections == null || sections.isEmpty()) {
+            slot.addView(Widgets.messageCard(m, Icons.TIDAL, m.getString(R.string.load_failed),
+                    m.getString(R.string.retry), v -> page.rebuild()));
             return;
         }
-        LinearLayout slot = new LinearLayout(m);
-        slot.setOrientation(LinearLayout.VERTICAL);
-        content.addView(slot, Widgets.MW);
-        slot.addView(Widgets.spinner(m, 220));
-        Tidal.fetchHome(sections -> {
-            slot.removeAllViews();
-            if (sections == null || sections.isEmpty()) {
-                slot.addView(Widgets.messageCard(m, Icons.TIDAL, m.getString(R.string.load_failed),
-                        m.getString(R.string.retry), v -> p.rebuild()));
-                return;
-            }
-            List<Widgets.Item> tracks = sections.get("tracks");
-            if (tracks != null && !tracks.isEmpty()) {
-                slot.addView(Widgets.section(m, m.getString(R.string.home_for_you)));
-                Widgets.trackColumns(slot, tracks, i -> m.playList(tracks, i, "TIDAL"));
-            }
-            List<Widgets.Item> recAlbums = sections.get("albums_love");
-            if (recAlbums != null && !recAlbums.isEmpty()) {
-                slot.addView(Widgets.section(m, m.getString(R.string.tidal_albums_love)));
-                LinearLayout row = Widgets.rail(slot, 8);
-                for (Widgets.Item x : recAlbums) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
-            }
-            List<Widgets.Item> recPls = sections.get("playlists_love");
-            if (recPls != null && !recPls.isEmpty()) {
-                slot.addView(Widgets.section(m, m.getString(R.string.tidal_playlists_love)));
-                LinearLayout row = Widgets.rail(slot, 8);
-                for (Widgets.Item x : recPls) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
-            }
-            List<Widgets.Item> albums = sections.get("albums");
-            if (albums != null && !albums.isEmpty()) {
-                slot.addView(Widgets.section(m, m.getString(R.string.lib_albums)));
-                LinearLayout row = Widgets.rail(slot, 8);
-                for (Widgets.Item x : albums) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
-            }
-            List<Widgets.Item> pls = sections.get("playlists");
-            if (pls != null && !pls.isEmpty()) {
-                slot.addView(Widgets.section(m, m.getString(R.string.home_playlists)));
-                LinearLayout row = Widgets.rail(slot, 8);
-                for (Widgets.Item x : pls) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
-            }
-            List<Widgets.Item> artists = sections.get("artists");
-            if (artists != null && !artists.isEmpty()) {
-                slot.addView(Widgets.section(m, m.getString(R.string.home_artists)));
-                LinearLayout row = Widgets.rail(slot, 8);
-                for (Widgets.Item x : artists) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
-            }
-            for (Map.Entry<String, List<Widgets.Item>> en : sections.entrySet()) {
-                String k = en.getKey();
-                if ("tracks".equals(k) || "albums_love".equals(k) || "playlists_love".equals(k)
-                        || "albums".equals(k) || "playlists".equals(k) || "artists".equals(k)) continue;
-                List<Widgets.Item> l = en.getValue();
-                if (l == null || l.isEmpty()) continue;
-                slot.addView(Widgets.section(m, k));
-                Widgets.trackColumns(slot, l, i -> m.playList(l, i, k));
-            }
-        });
+        showTidalPicks(sections, slot, m);
+        showTidalCollection(sections, slot, m);
+        for (Map.Entry<String, List<Widgets.Item>> en : sections.entrySet()) {
+            String k = en.getKey();
+            if ("tracks".equals(k) || "albums_love".equals(k) || "playlists_love".equals(k)
+                    || "albums".equals(k) || "playlists".equals(k) || "artists".equals(k)) continue;
+            List<Widgets.Item> l = en.getValue();
+            if (l == null || l.isEmpty()) continue;
+            slot.addView(Widgets.section(m, k));
+            Widgets.trackColumns(slot, l, i -> m.playList(l, i, k));
+        }
+    }
+
+    private static void showTidalPicks(Map<String, List<Widgets.Item>> sections, LinearLayout slot, MainActivity m) {
+        List<Widgets.Item> tracks = sections.get("tracks");
+        if (tracks != null && !tracks.isEmpty()) {
+            slot.addView(Widgets.section(m, m.getString(R.string.home_for_you)));
+            Widgets.trackColumns(slot, tracks, i -> m.playList(tracks, i, "TIDAL"));
+        }
+        List<Widgets.Item> recAlbums = sections.get("albums_love");
+        if (recAlbums != null && !recAlbums.isEmpty()) {
+            slot.addView(Widgets.section(m, m.getString(R.string.tidal_albums_love)));
+            LinearLayout row = Widgets.rail(slot, 8);
+            for (Widgets.Item x : recAlbums) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+        }
+        List<Widgets.Item> recPls = sections.get("playlists_love");
+        if (recPls != null && !recPls.isEmpty()) {
+            slot.addView(Widgets.section(m, m.getString(R.string.tidal_playlists_love)));
+            LinearLayout row = Widgets.rail(slot, 8);
+            for (Widgets.Item x : recPls) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+        }
+    }
+
+    private static void showTidalCollection(Map<String, List<Widgets.Item>> sections, LinearLayout slot, MainActivity m) {
+        List<Widgets.Item> albums = sections.get("albums");
+        if (albums != null && !albums.isEmpty()) {
+            slot.addView(Widgets.section(m, m.getString(R.string.lib_albums)));
+            LinearLayout row = Widgets.rail(slot, 8);
+            for (Widgets.Item x : albums) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+        }
+        List<Widgets.Item> pls = sections.get("playlists");
+        if (pls != null && !pls.isEmpty()) {
+            slot.addView(Widgets.section(m, m.getString(R.string.home_playlists)));
+            LinearLayout row = Widgets.rail(slot, 8);
+            for (Widgets.Item x : pls) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+        }
+        List<Widgets.Item> artists = sections.get("artists");
+        if (artists != null && !artists.isEmpty()) {
+            slot.addView(Widgets.section(m, m.getString(R.string.home_artists)));
+            LinearLayout row = Widgets.rail(slot, 8);
+            for (Widgets.Item x : artists) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+        }
     }
 
     static final class HomePage extends Page {
@@ -803,15 +854,30 @@ final class Pages {
             if (Settings.pref(m, "home_recap", true)) s1.addView(recapBanner(m, false), Widgets.MW);
             View sp = Widgets.spinner(m, 192);
             s1.addView(sp);
+            loadRecent(s1, sp, m);
+
+            loadRail(s2, R.string.home_playlists, "/me/playlists?limit=50", "items", 92);
+
+            s3.addView(Widgets.section(m, m.getString(R.string.home_for_you)));
+            // Share exact query string with RecapPage so Home & Recap reuse 1 cached response (zero duplicate calls!)
+            loadTopTracks(s3, m);
+
+            if (Settings.pref(m, "home_artists", true))
+                loadRail(s4, R.string.home_artists, "/me/top/artists?limit=15&time_range=medium_term", "items", 92);
+
+            addCharts(s5, m);
+        }
+
+        private void loadRecent(LinearLayout s1, View sp, MainActivity m) {
             Spotify.get("/me/player/recently-played?limit=50", new Spotify.Cb() {
-                @Override public void ok(JSONObject o) {
+                @Override public void ok(JSONObject json) {
                     s1.removeView(sp);
-                    JSONArray a = o.optJSONArray("items");
+                    JSONArray array = json.optJSONArray("items");
                     Map<String, Widgets.Item> albums = new LinkedHashMap<>();
                     SimpleDateFormat in = ISO_UTC_FMT.get();
                     SimpleDateFormat out = SHORT_DATE_FMT.get();
-                    if (a != null) for (int i = 0; i < a.length() && albums.size() < 12; i++) {
-                        JSONObject it = a.optJSONObject(i);
+                    if (array != null) for (int i = 0; i < array.length() && albums.size() < 12; i++) {
+                        JSONObject it = array.optJSONObject(i);
                         JSONObject tr = it == null ? null : it.optJSONObject("track");
                         JSONObject al = tr == null ? null : tr.optJSONObject("album");
                         if (al == null || albums.containsKey(al.optString("id"))) continue;
@@ -831,11 +897,9 @@ final class Pages {
                 }
                 @Override public void err(int code, String msg) { s1.setVisibility(GONE); }
             });
+        }
 
-            loadRail(s2, R.string.home_playlists, "/me/playlists?limit=50", "items", 92);
-
-            s3.addView(Widgets.section(m, m.getString(R.string.home_for_you)));
-            // Share exact query string with RecapPage so Home & Recap reuse 1 cached response (zero duplicate calls!)
+        private void loadTopTracks(LinearLayout s3, MainActivity m) {
             Spotify.get("/me/top/tracks?limit=20&time_range=short_term", new Spotify.Cb() {
                 @Override public void ok(JSONObject o) {
                     List<Widgets.Item> l = items(o.optJSONArray("items"));
@@ -844,10 +908,9 @@ final class Pages {
                 }
                 @Override public void err(int c, String e) { s3.setVisibility(GONE); }
             });
+        }
 
-            if (Settings.pref(m, "home_artists", true))
-                loadRail(s4, R.string.home_artists, "/me/top/artists?limit=15&time_range=medium_term", "items", 92);
-
+        private void addCharts(LinearLayout s5, MainActivity m) {
             s5.addView(Widgets.section(m, m.getString(R.string.home_charts)));
             LinearLayout charts = Widgets.rail(s5, 8);
             String[][] ranges = {{"short_term", m.getString(R.string.chart_short)}, {"medium_term", m.getString(R.string.chart_medium)}, {"long_term", m.getString(R.string.chart_long)}};
@@ -951,13 +1014,39 @@ final class Pages {
         }
 
         private void loadYtmGenre(int idx) {
-            final int my = ++req;
+            final int requestId = ++req;
             MainActivity m = main;
             body.removeAllViews();
             body.addView(Widgets.spinner(m, 200));
+            if (loadYtmFeed(idx, requestId, m)) return;
+            YouTubeMusic.searchAll(QUERIES[idx % QUERIES.length] + " music", bundle -> {
+                if (requestId != req) return;
+                body.removeAllViews();
+                if (bundle == null || bundle.isEmpty()) {
+                    body.addView(Widgets.caption(m, m.getString(R.string.load_failed)));
+                    return;
+                }
+                List<Widgets.Item> collections = new ArrayList<>(bundle.albums);
+                collections.addAll(bundle.playlists);
+                Widgets.Item heroItem = !collections.isEmpty() ? collections.get(0)
+                        : (!bundle.tracks.isEmpty() ? bundle.tracks.get(0) : null);
+                if (heroItem != null) body.addView(hero(heroItem));
+                if (!bundle.tracks.isEmpty()) {
+                    body.addView(Widgets.section(m, m.getString(R.string.exp_fresh_tracks)));
+                    addTrackCard(body, bundle.tracks, Math.min(10, bundle.tracks.size()));
+                }
+                if (collections.size() > 1) {
+                    body.addView(Widgets.section(m, m.getString(R.string.exp_discover_albums)));
+                    addGrid(body, collections, 1);
+                }
+                animateBodyIn();
+            });
+        }
+
+        private boolean loadYtmFeed(int idx, int requestId, MainActivity m) {
             if (idx == 0) {
                 YouTubeMusic.fetchExploreCharts(list -> {
-                    if (my != req) return;
+                    if (requestId != req) return;
                     body.removeAllViews();
                     if (list == null || list.isEmpty()) {
                         body.addView(Widgets.caption(m, m.getString(R.string.load_failed)));
@@ -981,30 +1070,9 @@ final class Pages {
                     }
                     animateBodyIn();
                 });
-                return;
+                return true;
             }
-            YouTubeMusic.searchAll(QUERIES[idx % QUERIES.length] + " music", bundle -> {
-                if (my != req) return;
-                body.removeAllViews();
-                if (bundle == null || bundle.isEmpty()) {
-                    body.addView(Widgets.caption(m, m.getString(R.string.load_failed)));
-                    return;
-                }
-                List<Widgets.Item> collections = new ArrayList<>(bundle.albums);
-                collections.addAll(bundle.playlists);
-                Widgets.Item heroItem = !collections.isEmpty() ? collections.get(0)
-                        : (!bundle.tracks.isEmpty() ? bundle.tracks.get(0) : null);
-                if (heroItem != null) body.addView(hero(heroItem));
-                if (!bundle.tracks.isEmpty()) {
-                    body.addView(Widgets.section(m, m.getString(R.string.exp_fresh_tracks)));
-                    addTrackCard(body, bundle.tracks, Math.min(10, bundle.tracks.size()));
-                }
-                if (collections.size() > 1) {
-                    body.addView(Widgets.section(m, m.getString(R.string.exp_discover_albums)));
-                    addGrid(body, collections, 1);
-                }
-                animateBodyIn();
-            });
+            return false;
         }
 
         private void buildTidal() {
@@ -1030,13 +1098,13 @@ final class Pages {
         }
 
         private void loadTidalGenre(int idx) {
-            final int my = ++req;
+            final int requestId = ++req;
             MainActivity m = main;
             body.removeAllViews();
             body.addView(Widgets.spinner(m, 240));
-            String q = QUERIES[idx % QUERIES.length];
-            Tidal.search(q, bundle -> {
-                if (my != req) return;
+            String query = QUERIES[idx % QUERIES.length];
+            Tidal.search(query, bundle -> {
+                if (requestId != req) return;
                 body.removeAllViews();
                 if (bundle == null || bundle.isEmpty()) {
                     body.addView(Widgets.caption(m, m.getString(R.string.load_failed)));
@@ -1060,18 +1128,18 @@ final class Pages {
         }
 
         private void load(int idx) {
-            final int my = ++req;
+            final int requestId = ++req;
             final int salt = seedSalt;
             MainActivity m = main;
             body.animate().alpha(0f).setDuration(120).withEndAction(() -> {
-                if (my != req) return;
+                if (requestId != req) return;
                 body.removeAllViews();
                 body.addView(Widgets.spinner(m, 260));
                 body.setAlpha(1f);
                 if (idx == 0) {
-                    loadForYou(my, salt);
+                    loadForYou(requestId, salt);
                 } else {
-                    loadGenre(idx, my, salt);
+                    loadGenre(idx, requestId, salt);
                 }
             }).start();
         }
@@ -1079,206 +1147,248 @@ final class Pages {
         private void loadForYou(int my, int salt) {
             MainActivity m = main;
             Spotify.IO.execute(() -> {
-                java.util.Random rng = new java.util.Random(System.nanoTime() ^ ((long) (salt + 1) * 0x9E3779B97F4A7C15L));
-                java.util.Set<String> recentTrackIds = new java.util.HashSet<>();
-                java.util.LinkedHashMap<String, JSONObject> seedArtists = new java.util.LinkedHashMap<>();
-                java.util.LinkedHashMap<String, JSONObject> fallbackAlbums = new java.util.LinkedHashMap<>();
-                java.util.List<String> seedGenres = new java.util.ArrayList<>();
-
-                // 1) Fetch recently-played & top-artists IN PARALLEL (exact same URLs as Home -> instant 0-call cache hits!)
-                java.util.concurrent.Future<JSONObject> fRec = Spotify.IO.submit(() -> {
-                    try { return Spotify.callCached("/me/player/recently-played?limit=50"); } catch (Exception e) { return null; }
-                });
-                java.util.concurrent.Future<JSONObject> fTop = Spotify.IO.submit(() -> {
-                    try { return Spotify.callCached("/me/top/artists?limit=15&time_range=medium_term"); } catch (Exception e) { return null; }
-                });
-                try {
-                    JSONObject recObj = fRec.get(6, java.util.concurrent.TimeUnit.SECONDS);
-                    JSONArray rec = recObj == null ? null : recObj.optJSONArray("items");
-                    if (rec != null) {
-                        for (int i = 0; i < rec.length(); i++) {
-                            JSONObject tr = rec.optJSONObject(i);
-                            if (tr != null && tr.optJSONObject("track") != null) tr = tr.optJSONObject("track");
-                            if (tr == null) continue;
-                            String tid = tr.optString("id");
-                            if (!tid.isEmpty()) recentTrackIds.add(tid);
-                            JSONObject al = tr.optJSONObject("album");
-                            if (al != null && !al.optString("id").isEmpty()) fallbackAlbums.putIfAbsent(al.optString("id"), al);
-                            JSONArray ars = tr.optJSONArray("artists");
-                            if (ars != null && ars.length() > 0) {
-                                JSONObject ar = ars.optJSONObject(0);
-                                if (ar != null && !ar.optString("id").isEmpty()) seedArtists.putIfAbsent(ar.optString("id"), ar);
-                            }
-                        }
-                    }
-                } catch (Exception ignored) {}
-                try {
-                    JSONObject topObj = fTop.get(6, java.util.concurrent.TimeUnit.SECONDS);
-                    JSONArray ta = topObj == null ? null : topObj.optJSONArray("items");
-                    if (ta != null) {
-                        for (int i = 0; i < ta.length(); i++) {
-                            JSONObject ar = ta.optJSONObject(i);
-                            if (ar == null) continue;
-                            String id = ar.optString("id");
-                            if (!id.isEmpty()) seedArtists.put(id, ar);
-                            JSONArray gs = ar.optJSONArray("genres");
-                            if (gs != null) {
-                                for (int j = 0; j < gs.length(); j++) {
-                                    String g = gs.optString(j, "").trim();
-                                    if (!g.isEmpty()) seedGenres.add(g);
-                                }
-                            }
-                        }
-                    }
-                } catch (Exception ignored) {}
-
-                java.util.List<JSONObject> artistList = new java.util.ArrayList<>(seedArtists.values());
-                java.util.Collections.shuffle(artistList, rng);
-                java.util.Collections.shuffle(seedGenres, rng);
-
-                String becauseArtistName = null;
-                String favId = null;
-                if (!artistList.isEmpty()) {
-                    JSONObject fav = artistList.get(0);
-                    becauseArtistName = fav.optString("name", "");
-                    favId = fav.optString("id", "");
-                }
-
-                // 2) Build 1 focused discovery query & run in parallel with the favorite artist's albums (2 calls total, 0 when cached)
-                java.util.List<String> queries = new java.util.ArrayList<>();
-                java.util.Set<String> usedGenres = new java.util.HashSet<>();
-                for (String g : seedGenres) {
-                    if (usedGenres.add(g.toLowerCase(java.util.Locale.ROOT))) {
-                        queries.add("genre:\"" + g + "\"");
-                        break;
-                    }
-                }
-                if (queries.isEmpty() && !artistList.isEmpty()) {
-                    String nm = artistList.get(0).optString("name", "").trim();
-                    if (!nm.isEmpty()) queries.add(nm);
-                }
-                if (queries.isEmpty()) {
-                    queries.add(GENRE_QUERY[1 + rng.nextInt(GENRE_QUERY.length - 1)]);
-                }
-
-                final String fid = favId;
-                java.util.concurrent.Future<JSONObject> fFavAlbums = (fid != null && !fid.isEmpty())
-                        ? Spotify.IO.submit(() -> {
-                            try { return Spotify.callCached("/artists/" + fid + "/albums?include_groups=album,single&limit=10"); }
-                            catch (Exception e) { return null; }
-                        }) : null;
-
-                final int off = (salt % 2) * 10;
-                java.util.List<java.util.concurrent.Future<JSONObject>> fSearches = new java.util.ArrayList<>();
-                for (String q : queries) {
-                    final String fq = q;
-                    fSearches.add(Spotify.IO.submit(() -> {
-                        try {
-                            JSONObject r = Spotify.callCached("/search?type=track&limit=10&offset=" + off + "&q=" + Spotify.enc(fq));
-                            JSONObject trs = r == null ? null : r.optJSONObject("tracks");
-                            JSONArray a = trs == null ? null : trs.optJSONArray("items");
-                            if ((a == null || a.length() == 0) && off > 0) {
-                                r = Spotify.callCached("/search?type=track&limit=10&offset=0&q=" + Spotify.enc(fq));
-                            }
-                            return r;
-                        } catch (Exception e) { return null; }
-                    }));
-                }
-
-                java.util.LinkedHashMap<String, JSONObject> becauseAlbums = new java.util.LinkedHashMap<>();
-                java.util.LinkedHashMap<String, JSONObject> freshTracksMap = new java.util.LinkedHashMap<>();
-                java.util.LinkedHashMap<String, JSONObject> discoverAlbums = new java.util.LinkedHashMap<>();
-
-                if (fFavAlbums != null) {
-                    try {
-                        JSONObject favRes = fFavAlbums.get(8, java.util.concurrent.TimeUnit.SECONDS);
-                        JSONArray al = favRes == null ? null : favRes.optJSONArray("items");
-                        java.util.Set<String> seenNames = new java.util.HashSet<>();
-                        if (al != null) {
-                            for (int i = 0; i < al.length(); i++) {
-                                JSONObject a = al.optJSONObject(i);
-                                if (a != null && seenNames.add(a.optString("name").toLowerCase(java.util.Locale.ROOT))) {
-                                    becauseAlbums.put(a.optString("id"), a);
-                                }
-                            }
-                        }
-                    } catch (Exception ignored) {}
-                }
-
-                for (java.util.concurrent.Future<JSONObject> fs : fSearches) {
-                    try {
-                        JSONObject r = fs.get(8, java.util.concurrent.TimeUnit.SECONDS);
-                        JSONObject t = r == null ? null : r.optJSONObject("tracks");
-                        JSONArray a = t == null ? null : t.optJSONArray("items");
-                        if (a == null) continue;
-                        for (int i = 0; i < a.length(); i++) {
-                            JSONObject tr = a.optJSONObject(i);
-                            if (tr == null) continue;
-                            String tid = tr.optString("id");
-                            if (!tid.isEmpty() && !recentTrackIds.contains(tid)) freshTracksMap.putIfAbsent(tid, tr);
-                            JSONObject al = tr.optJSONObject("album");
-                            if (al != null) {
-                                String aid = al.optString("id");
-                                if (!aid.isEmpty() && !becauseAlbums.containsKey(aid)) discoverAlbums.putIfAbsent(aid, al);
-                            }
-                        }
-                    } catch (Exception ignored) {}
-                }
-
-                if (discoverAlbums.isEmpty() && !fallbackAlbums.isEmpty()) discoverAlbums.putAll(fallbackAlbums);
-
-                java.util.List<JSONObject> fTracks = new java.util.ArrayList<>(freshTracksMap.values());
-                java.util.Collections.shuffle(fTracks, rng);
-                java.util.List<JSONObject> dAlbums = new java.util.ArrayList<>(discoverAlbums.values());
-                java.util.Collections.shuffle(dAlbums, rng);
-                java.util.List<JSONObject> bAlbums = new java.util.ArrayList<>(becauseAlbums.values());
-
-                JSONArray trackArr = new JSONArray();
-                for (int i = 0; i < Math.min(8, fTracks.size()); i++) trackArr.put(fTracks.get(i));
-                JSONArray discArr = new JSONArray();
-                for (int i = 0; i < Math.min(18, dAlbums.size()); i++) discArr.put(dAlbums.get(i));
-                JSONArray becArr = new JSONArray();
-                for (JSONObject o : bAlbums) becArr.put(o);
-
-                final String finalBecause = becauseArtistName;
-                Spotify.MAIN.post(() -> {
-                    if (my != req) return;
-                    body.removeAllViews();
-                    List<Widgets.Item> tracks = items(trackArr);
-                    List<Widgets.Item> disc = items(discArr);
-                    List<Widgets.Item> bec = items(becArr);
-                    if (disc.isEmpty() && tracks.isEmpty() && bec.isEmpty()) {
-                        body.addView(Widgets.caption(m, m.getString(R.string.load_failed)));
-                        return;
-                    }
-                    Widgets.Item heroItem = !disc.isEmpty() ? disc.get(0) : (!bec.isEmpty() ? bec.get(0) : null);
-                    if (heroItem != null) body.addView(hero(heroItem));
-
-                    if (!tracks.isEmpty()) {
-                        body.addView(Widgets.section(m, m.getString(R.string.exp_fresh_tracks)));
-                        addTrackCard(body, tracks, Math.min(6, tracks.size()));
-                    }
-                    if (!bec.isEmpty() && finalBecause != null && !finalBecause.isEmpty()) {
-                        body.addView(Widgets.section(m, m.getString(R.string.exp_because, finalBecause)));
-                        LinearLayout row = Widgets.rail(body, 10);
-                        int sz = Widgets.squareDp();
-                        for (Widgets.Item x : bec) {
-                            Widgets.addToRail(row, Widgets.squareCard(m, x, sz, v -> m.openItem(x)), Ui.dp(sz));
-                        }
-                    }
-                    if (disc.size() > 1) {
-                        body.addView(Widgets.section(m, m.getString(R.string.exp_discover_albums)));
-                        addGrid(body, disc, 1);
-                    }
-                    animateBodyIn();
-                });
+                findForYou(salt, my, m);
             });
         }
 
-        private void loadGenre(int idx, int my, int salt) {
+        private void findForYou(int salt, int requestId, MainActivity m) {
+            java.util.Random rng = new java.util.Random(System.nanoTime() ^ ((long) (salt + 1) * 0x9E3779B97F4A7C15L));
+            java.util.Set<String> recentTrackIds = new java.util.HashSet<>();
+            java.util.LinkedHashMap<String, JSONObject> seedArtists = new java.util.LinkedHashMap<>();
+            java.util.LinkedHashMap<String, JSONObject> fallbackAlbums = new java.util.LinkedHashMap<>();
+            java.util.List<String> seedGenres = new java.util.ArrayList<>();
+
+            // 1) Fetch recently-played & top-artists IN PARALLEL (exact same URLs as Home -> instant 0-call cache hits!)
+            java.util.concurrent.Future<JSONObject> fRec = fetchQuietly("/me/player/recently-played?limit=50");
+            java.util.concurrent.Future<JSONObject> fTop = fetchQuietly("/me/top/artists?limit=15&time_range=medium_term");
+            readRecent(fRec, recentTrackIds, fallbackAlbums, seedArtists);
+            readTopArtists(fTop, seedArtists, seedGenres);
+
+            java.util.List<JSONObject> artistList = new java.util.ArrayList<>(seedArtists.values());
+            java.util.Collections.shuffle(artistList, rng);
+            java.util.Collections.shuffle(seedGenres, rng);
+
+            String becauseArtistName = null;
+            String favId = null;
+            if (!artistList.isEmpty()) {
+                JSONObject fav = artistList.get(0);
+                becauseArtistName = fav.optString("name", "");
+                favId = fav.optString("id", "");
+            }
+
+            // 2) Build 1 focused discovery query & run in parallel with the favorite artist's albums (2 calls total, 0 when cached)
+            java.util.List<String> queries = new java.util.ArrayList<>();
+            java.util.Set<String> usedGenres = new java.util.HashSet<>();
+            chooseQueries(seedGenres, usedGenres, queries, artistList, rng);
+
+            java.util.concurrent.Future<JSONObject> fFavAlbums = (favId != null && !favId.isEmpty())
+                    ? fetchQuietly("/artists/" + favId + "/albums?include_groups=album,single&limit=10") : null;
+
+            final int off = (salt % 2) * 10;
+            java.util.List<java.util.concurrent.Future<JSONObject>> fSearches = new java.util.ArrayList<>();
+            startSearches(queries, fSearches, off);
+
+            showFound(fFavAlbums, fSearches, recentTrackIds, fallbackAlbums, rng, requestId, m, becauseArtistName);
+        }
+
+        /** Waits for the running requests, mixes what they found and hands it to the page. */
+        private void showFound(java.util.concurrent.Future<JSONObject> fFavAlbums, java.util.List<java.util.concurrent.Future<JSONObject>> fSearches,
+                java.util.Set<String> recentTrackIds, java.util.LinkedHashMap<String, JSONObject> fallbackAlbums, java.util.Random rng,
+                int requestId, MainActivity m, String becauseArtistName) {
+            java.util.LinkedHashMap<String, JSONObject> becauseAlbums = new java.util.LinkedHashMap<>();
+            java.util.LinkedHashMap<String, JSONObject> freshTracksMap = new java.util.LinkedHashMap<>();
+            java.util.LinkedHashMap<String, JSONObject> discoverAlbums = new java.util.LinkedHashMap<>();
+
+            readFavouriteAlbums(fFavAlbums, becauseAlbums);
+
+            readSearches(fSearches, recentTrackIds, freshTracksMap, becauseAlbums, discoverAlbums);
+
+            if (discoverAlbums.isEmpty() && !fallbackAlbums.isEmpty()) discoverAlbums.putAll(fallbackAlbums);
+
+            JSONArray trackArr = shuffledArray(freshTracksMap.values(), 8, rng);
+            JSONArray discArr = shuffledArray(discoverAlbums.values(), 18, rng);
+            JSONArray becArr = new JSONArray();
+            for (JSONObject o : becauseAlbums.values()) becArr.put(o);
+
+            Spotify.MAIN.post(() -> {
+                showForYou(requestId, trackArr, discArr, becArr, m, becauseArtistName);
+            });
+        }
+
+        /** Runs a cached GET on the Spotify pool; the future holds null when it fails. */
+        private static java.util.concurrent.Future<JSONObject> fetchQuietly(String path) {
+            return Spotify.IO.submit(() -> {
+                try { return Spotify.callCached(path); } catch (Exception e) { return null; }
+            });
+        }
+
+        private static JSONArray shuffledArray(java.util.Collection<JSONObject> values, int max, java.util.Random rng) {
+            java.util.List<JSONObject> shuffled = new java.util.ArrayList<>(values);
+            java.util.Collections.shuffle(shuffled, rng);
+            JSONArray out = new JSONArray();
+            for (int i = 0; i < Math.min(max, shuffled.size()); i++) out.put(shuffled.get(i));
+            return out;
+        }
+
+        private void readRecent(java.util.concurrent.Future<JSONObject> fRec, java.util.Set<String> recentTrackIds,
+                LinkedHashMap<String, JSONObject> fallbackAlbums, LinkedHashMap<String, JSONObject> seedArtists) {
+            try {
+                JSONObject recObj = fRec.get(6, java.util.concurrent.TimeUnit.SECONDS);
+                JSONArray rec = recObj == null ? null : recObj.optJSONArray("items");
+                if (rec != null) {
+                    for (int i = 0; i < rec.length(); i++) {
+                        JSONObject tr = rec.optJSONObject(i);
+                        if (tr != null && tr.optJSONObject("track") != null) tr = tr.optJSONObject("track");
+                        if (tr == null) continue;
+                        String tid = tr.optString("id");
+                        if (!tid.isEmpty()) recentTrackIds.add(tid);
+                        JSONObject al = tr.optJSONObject("album");
+                        if (al != null && !al.optString("id").isEmpty()) fallbackAlbums.putIfAbsent(al.optString("id"), al);
+                        JSONArray ars = tr.optJSONArray("artists");
+                        if (ars != null && ars.length() > 0) {
+                            JSONObject ar = ars.optJSONObject(0);
+                            if (ar != null && !ar.optString("id").isEmpty()) seedArtists.putIfAbsent(ar.optString("id"), ar);
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        private void readTopArtists(java.util.concurrent.Future<JSONObject> fTop, LinkedHashMap<String, JSONObject> seedArtists,
+                List<String> seedGenres) {
+            try {
+                JSONObject topObj = fTop.get(6, java.util.concurrent.TimeUnit.SECONDS);
+                JSONArray ta = topObj == null ? null : topObj.optJSONArray("items");
+                if (ta != null) {
+                    for (int i = 0; i < ta.length(); i++) {
+                        JSONObject ar = ta.optJSONObject(i);
+                        if (ar == null) continue;
+                        String id = ar.optString("id");
+                        if (!id.isEmpty()) seedArtists.put(id, ar);
+                        JSONArray gs = ar.optJSONArray("genres");
+                        if (gs != null) {
+                            for (int j = 0; j < gs.length(); j++) {
+                                String g = gs.optString(j, "").trim();
+                                if (!g.isEmpty()) seedGenres.add(g);
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        private void chooseQueries(List<String> seedGenres, java.util.Set<String> usedGenres, List<String> queries,
+                List<JSONObject> artistList, java.util.Random rng) {
+            for (String g : seedGenres) {
+                if (usedGenres.add(g.toLowerCase(java.util.Locale.ROOT))) {
+                    queries.add("genre:\"" + g + "\"");
+                    break;
+                }
+            }
+            if (queries.isEmpty() && !artistList.isEmpty()) {
+                String nm = artistList.get(0).optString("name", "").trim();
+                if (!nm.isEmpty()) queries.add(nm);
+            }
+            if (queries.isEmpty()) {
+                queries.add(GENRE_QUERY[1 + rng.nextInt(GENRE_QUERY.length - 1)]);
+            }
+        }
+
+        private void startSearches(List<String> queries, List<java.util.concurrent.Future<JSONObject>> fSearches, int off) {
+            for (String query : queries) {
+                final String fq = query;
+                fSearches.add(Spotify.IO.submit(() -> {
+                    try {
+                        JSONObject r = Spotify.callCached("/search?type=track&limit=10&offset=" + off + "&q=" + Spotify.enc(fq));
+                        JSONObject trs = r == null ? null : r.optJSONObject("tracks");
+                        JSONArray a = trs == null ? null : trs.optJSONArray("items");
+                        if ((a == null || a.length() == 0) && off > 0) {
+                            r = Spotify.callCached("/search?type=track&limit=10&offset=0&q=" + Spotify.enc(fq));
+                        }
+                        return r;
+                    } catch (Exception e) { return null; }
+                }));
+            }
+        }
+
+        private void readFavouriteAlbums(java.util.concurrent.Future<JSONObject> fFavAlbums, LinkedHashMap<String, JSONObject> becauseAlbums) {
+            if (fFavAlbums != null) {
+                try {
+                    JSONObject favRes = fFavAlbums.get(8, java.util.concurrent.TimeUnit.SECONDS);
+                    JSONArray al = favRes == null ? null : favRes.optJSONArray("items");
+                    java.util.Set<String> seenNames = new java.util.HashSet<>();
+                    if (al != null) {
+                        for (int i = 0; i < al.length(); i++) {
+                            JSONObject a = al.optJSONObject(i);
+                            if (a != null && seenNames.add(a.optString("name").toLowerCase(java.util.Locale.ROOT))) {
+                                becauseAlbums.put(a.optString("id"), a);
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+
+        private void readSearches(List<java.util.concurrent.Future<JSONObject>> fSearches, java.util.Set<String> recentTrackIds,
+                LinkedHashMap<String, JSONObject> freshTracksMap, LinkedHashMap<String, JSONObject> becauseAlbums,
+                LinkedHashMap<String, JSONObject> discoverAlbums) {
+            for (java.util.concurrent.Future<JSONObject> fs : fSearches) {
+                try {
+                    JSONObject r = fs.get(8, java.util.concurrent.TimeUnit.SECONDS);
+                    JSONObject t = r == null ? null : r.optJSONObject("tracks");
+                    JSONArray array = t == null ? null : t.optJSONArray("items");
+                    if (array == null) continue;
+                    for (int i = 0; i < array.length(); i++) {
+                        JSONObject tr = array.optJSONObject(i);
+                        if (tr == null) continue;
+                        String tid = tr.optString("id");
+                        if (!tid.isEmpty() && !recentTrackIds.contains(tid)) freshTracksMap.putIfAbsent(tid, tr);
+                        JSONObject al = tr.optJSONObject("album");
+                        if (al != null) {
+                            String aid = al.optString("id");
+                            if (!aid.isEmpty() && !becauseAlbums.containsKey(aid)) discoverAlbums.putIfAbsent(aid, al);
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+
+        private void showForYou(int requestId, JSONArray trackArr, JSONArray discArr, JSONArray becArr, MainActivity m, String finalBecause) {
+            if (requestId != req) return;
+            body.removeAllViews();
+            List<Widgets.Item> tracks = items(trackArr);
+            List<Widgets.Item> disc = items(discArr);
+            List<Widgets.Item> bec = items(becArr);
+            if (disc.isEmpty() && tracks.isEmpty() && bec.isEmpty()) {
+                body.addView(Widgets.caption(m, m.getString(R.string.load_failed)));
+                return;
+            }
+            Widgets.Item heroItem = !disc.isEmpty() ? disc.get(0) : (!bec.isEmpty() ? bec.get(0) : null);
+            if (heroItem != null) body.addView(hero(heroItem));
+
+            if (!tracks.isEmpty()) {
+                body.addView(Widgets.section(m, m.getString(R.string.exp_fresh_tracks)));
+                addTrackCard(body, tracks, Math.min(6, tracks.size()));
+            }
+            if (!bec.isEmpty() && finalBecause != null && !finalBecause.isEmpty()) {
+                body.addView(Widgets.section(m, m.getString(R.string.exp_because, finalBecause)));
+                LinearLayout row = Widgets.rail(body, 10);
+                int sz = Widgets.squareDp();
+                for (Widgets.Item x : bec) {
+                    Widgets.addToRail(row, Widgets.squareCard(m, x, sz, v -> m.openItem(x)), Ui.dp(sz));
+                }
+            }
+            if (disc.size() > 1) {
+                body.addView(Widgets.section(m, m.getString(R.string.exp_discover_albums)));
+                addGrid(body, disc, 1);
+            }
+            animateBodyIn();
+        }
+
+        private void loadGenre(int idx, int requestId, int salt) {
             MainActivity m = main;
             fetchAlbumsAndTracks(GENRE_QUERY[idx % GENRE_QUERY.length], salt, (albums, tracks, err) -> {
-                if (my != req) return;
+                if (requestId != req) return;
                 body.removeAllViews();
                 if (err != null && albums.isEmpty() && tracks.isEmpty()) {
                     body.addView(Widgets.caption(m, m.getString(R.string.load_failed)));
@@ -1334,61 +1444,74 @@ final class Pages {
         /** Dynamic genre exploration: 2 cached pages fetched IN PARALLEL for fast 1-RTT display. */
         private void fetchAlbumsAndTracks(String q, int salt, GenreResult cb) {
             Spotify.IO.execute(() -> {
-                java.util.Random rng = new java.util.Random(System.nanoTime() ^ ((long) (salt + 3) * 0x517CC1B727220A95L));
-                java.util.LinkedHashMap<String, JSONObject> albums = new java.util.LinkedHashMap<>();
-                java.util.LinkedHashMap<String, JSONObject> trackMap = new java.util.LinkedHashMap<>();
-                java.util.Map<String, Integer> pop = new java.util.HashMap<>();
-                final Exception[] first = {null};
-                final int startOff = (salt % 2) * 10;
-                java.util.List<java.util.concurrent.Future<JSONObject>> fPages = new java.util.ArrayList<>();
-                for (int page = 0; page < 2; page++) {
-                    final int p = page;
-                    final int off = startOff + p * 10;
-                    fPages.add(Spotify.IO.submit(() -> {
-                        try {
-                            JSONObject r = Spotify.callCached("/search?type=track&limit=10&offset=" + off + "&q=" + Spotify.enc(q));
-                            JSONObject t = r == null ? null : r.optJSONObject("tracks");
-                            JSONArray a = t == null ? null : t.optJSONArray("items");
-                            if ((a == null || a.length() == 0) && off > 0 && p == 0) {
-                                r = Spotify.callCached("/search?type=track&limit=10&offset=0&q=" + Spotify.enc(q));
-                            }
-                            return r;
-                        } catch (Exception e) {
-                            if (p == 0) first[0] = e;
-                            return null;
-                        }
-                    }));
-                }
-                for (java.util.concurrent.Future<JSONObject> fp : fPages) {
+                findAlbumsAndTracks(salt, q, cb);
+            });
+        }
+
+        private void findAlbumsAndTracks(int salt, String query, Pages.ExplorePage.GenreResult cb) {
+            java.util.Random rng = new java.util.Random(System.nanoTime() ^ ((long) (salt + 3) * 0x517CC1B727220A95L));
+            java.util.LinkedHashMap<String, JSONObject> albums = new java.util.LinkedHashMap<>();
+            java.util.LinkedHashMap<String, JSONObject> trackMap = new java.util.LinkedHashMap<>();
+            java.util.Map<String, Integer> pop = new java.util.HashMap<>();
+            final Exception[] first = {null};
+            final int startOff = (salt % 2) * 10;
+            java.util.List<java.util.concurrent.Future<JSONObject>> fPages = new java.util.ArrayList<>();
+            startPages(startOff, fPages, query, first);
+            readPages(fPages, trackMap, albums, rng, pop);
+            java.util.List<JSONObject> alList = new java.util.ArrayList<>(albums.values());
+            alList.sort((x, y) -> Integer.compare(pop.getOrDefault(y.optString("id"), 0), pop.getOrDefault(x.optString("id"), 0)));
+            java.util.List<JSONObject> trList = new java.util.ArrayList<>(trackMap.values());
+            java.util.Collections.shuffle(trList, rng);
+            JSONArray alOut = new JSONArray();
+            for (JSONObject o : alList) alOut.put(o);
+            JSONArray trOut = new JSONArray();
+            for (JSONObject o : trList) trOut.put(o);
+            final Exception fe = first[0];
+            Spotify.MAIN.post(() -> cb.onDone(items(alOut), items(trOut), fe));
+        }
+
+        private void startPages(int startOff, List<java.util.concurrent.Future<JSONObject>> fPages, String query, Exception[] first) {
+            for (int page = 0; page < 2; page++) {
+                final int p = page;
+                final int off = startOff + p * 10;
+                fPages.add(Spotify.IO.submit(() -> {
                     try {
-                        JSONObject r = fp.get(8, java.util.concurrent.TimeUnit.SECONDS);
+                        JSONObject r = Spotify.callCached("/search?type=track&limit=10&offset=" + off + "&q=" + Spotify.enc(query));
                         JSONObject t = r == null ? null : r.optJSONObject("tracks");
                         JSONArray a = t == null ? null : t.optJSONArray("items");
-                        if (a == null) continue;
-                        for (int i = 0; i < a.length(); i++) {
-                            JSONObject tr = a.optJSONObject(i);
-                            if (tr == null) continue;
-                            trackMap.putIfAbsent(tr.optString("id"), tr);
-                            JSONObject al = tr.optJSONObject("album");
-                            if (al == null) continue;
-                            String id = al.optString("id");
-                            if (!albums.containsKey(id)) albums.put(id, al);
-                            int jitter = rng.nextInt(18);
-                            pop.put(id, Math.max(pop.containsKey(id) ? pop.get(id) : 0, tr.optInt("popularity") + jitter));
+                        if ((a == null || a.length() == 0) && off > 0 && p == 0) {
+                            r = Spotify.callCached("/search?type=track&limit=10&offset=0&q=" + Spotify.enc(query));
                         }
-                    } catch (Exception ignored) {}
-                }
-                java.util.List<JSONObject> alList = new java.util.ArrayList<>(albums.values());
-                alList.sort((x, y) -> Integer.compare(pop.getOrDefault(y.optString("id"), 0), pop.getOrDefault(x.optString("id"), 0)));
-                java.util.List<JSONObject> trList = new java.util.ArrayList<>(trackMap.values());
-                java.util.Collections.shuffle(trList, rng);
-                JSONArray alOut = new JSONArray();
-                for (JSONObject o : alList) alOut.put(o);
-                JSONArray trOut = new JSONArray();
-                for (JSONObject o : trList) trOut.put(o);
-                final Exception fe = first[0];
-                Spotify.MAIN.post(() -> cb.onDone(items(alOut), items(trOut), fe));
-            });
+                        return r;
+                    } catch (Exception e) {
+                        if (p == 0) first[0] = e;
+                        return null;
+                    }
+                }));
+            }
+        }
+
+        private void readPages(List<java.util.concurrent.Future<JSONObject>> fPages, LinkedHashMap<String, JSONObject> trackMap,
+                LinkedHashMap<String, JSONObject> albums, java.util.Random rng, Map<String, Integer> pop) {
+            for (java.util.concurrent.Future<JSONObject> fp : fPages) {
+                try {
+                    JSONObject r = fp.get(8, java.util.concurrent.TimeUnit.SECONDS);
+                    JSONObject t = r == null ? null : r.optJSONObject("tracks");
+                    JSONArray array = t == null ? null : t.optJSONArray("items");
+                    if (array == null) continue;
+                    for (int i = 0; i < array.length(); i++) {
+                        JSONObject tr = array.optJSONObject(i);
+                        if (tr == null) continue;
+                        trackMap.putIfAbsent(tr.optString("id"), tr);
+                        JSONObject al = tr.optJSONObject("album");
+                        if (al == null) continue;
+                        String id = al.optString("id");
+                        if (!albums.containsKey(id)) albums.put(id, al);
+                        int jitter = rng.nextInt(18);
+                        pop.put(id, Math.max(pop.containsKey(id) ? pop.get(id) : 0, tr.optInt("popularity") + jitter));
+                    }
+                } catch (Exception ignored) {}
+            }
         }
 
         /** Local explore: refreshable spotlight hero + rediscover tracks + album grid. */
@@ -1411,11 +1534,11 @@ final class Pages {
         private void renderLocalBody() {
             MainActivity m = main;
             body.removeAllViews();
-            List<Widgets.Item> l = new ArrayList<>(localGroups(true));
-            if (l.isEmpty()) { body.addView(Widgets.caption(m, m.getString(R.string.empty))); return; }
+            List<Widgets.Item> items = new ArrayList<>(localGroups(true));
+            if (items.isEmpty()) { body.addView(Widgets.caption(m, m.getString(R.string.empty))); return; }
             java.util.Random rng = new java.util.Random(System.nanoTime() ^ ((long) (seedSalt + 1) * 0x9E3779B97F4A7C15L));
-            if (seedSalt > 0) java.util.Collections.shuffle(l, rng);
-            body.addView(hero(l.get(0)));
+            if (seedSalt > 0) java.util.Collections.shuffle(items, rng);
+            body.addView(hero(items.get(0)));
             if (!LocalMusic.songs.isEmpty()) {
                 List<Player.Track> pool = new ArrayList<>(LocalMusic.songs);
                 java.util.Collections.shuffle(pool, rng);
@@ -1424,21 +1547,21 @@ final class Pages {
                 body.addView(Widgets.section(m, m.getString(R.string.exp_fresh_tracks)));
                 addTrackCard(body, picks, picks.size());
             }
-            if (l.size() > 1) {
+            if (items.size() > 1) {
                 body.addView(Widgets.section(m, m.getString(R.string.exp_discover_albums)));
-                addGrid(body, l, 1);
+                addGrid(body, items, 1);
             }
         }
 
         /** Cards after the hero: 2 columns on a phone, more on unfolded / tablet / desktop screens (never stretched huge). */
-        private void addGrid(LinearLayout parent, List<Widgets.Item> l, int startIdx) {
+        private void addGrid(LinearLayout parent, List<Widgets.Item> items, int startIdx) {
             int avail = Widgets.contentW(main) - Ui.dp(32);
             int maxCols = Ui.desktopUi ? 6 : 5;
             int minCardDp = Ui.desktopUi ? 195 : 210;
             int cols = Math.max(2, Math.min(maxCols, avail / Ui.dp(minCardDp)));
             int gap = Ui.dp(12), colW = (avail - gap * (cols - 1)) / cols;
             LinearLayout grid = null;
-            for (int i = startIdx; i < l.size(); i++) {
+            for (int i = startIdx; i < items.size(); i++) {
                 int k = (i - startIdx) % cols;
                 if (k == 0) {
                     grid = new LinearLayout(main);
@@ -1448,73 +1571,73 @@ final class Pages {
                 }
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT);
                 if (k < cols - 1) lp.rightMargin = gap;
-                grid.addView(gridCard(l.get(i), colW), lp);
+                grid.addView(gridCard(items.get(i), colW), lp);
             }
         }
 
-        private View hero(Widgets.Item it) {
+        private View hero(Widgets.Item item) {
             MainActivity m = main;
             // phone: tall 1:0.89 card; unfolded / tablet: a wide banner that leaves room for the grid below
             int w = Widgets.contentW(m) - Ui.dp(32);
             boolean wideScreen = w / Ui.density >= 560;
             int h = wideScreen ? (int) Math.min(w * 0.42f, Ui.screenH * 0.42f) : (int) Math.min(w * 0.89f, Ui.screenH * 0.62f);
-            FrameLayout f = new FrameLayout(m);
+            FrameLayout frame = new FrameLayout(m);
             Img.ArtView art = new Img.ArtView(m, 20);
-            art.setUrl(it.raw != null ? Spotify.image(it.raw, 640) : it.image);
-            f.addView(art, new FrameLayout.LayoutParams(w, h));
-            f.addView(new Shade(m, 20, 0.38f), new FrameLayout.LayoutParams(w, h));
+            art.setUrl(item.raw != null ? Spotify.image(item.raw, 640) : item.image);
+            frame.addView(art, new FrameLayout.LayoutParams(w, h));
+            frame.addView(new Shade(m, 20, 0.38f), new FrameLayout.LayoutParams(w, h));
             LinearLayout col = new LinearLayout(m);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setPadding(Ui.dp(20), 0, Ui.dp(20), Ui.dp(18));
-            TextView d = Ui.text(m, Widgets.nonEmpty(it.subtitle, ""), 12, Ui.regular, 0xCCFFFFFF);
+            TextView d = Ui.text(m, Widgets.nonEmpty(item.subtitle, ""), 12, Ui.regular, 0xCCFFFFFF);
             col.addView(d, Widgets.MW);
-            TextView t = Ui.text(m, it.title, 24, Ui.bold, 0xFFFFFFFF);
-            t.setSingleLine(false);
-            t.setMaxLines(2);
+            TextView label = Ui.text(m, item.title, 24, Ui.bold, 0xFFFFFFFF);
+            label.setSingleLine(false);
+            label.setMaxLines(2);
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             tl.topMargin = Ui.dp(6);
-            col.addView(t, tl);
-            if (it.count >= 0) {
-                TextView n = Ui.text(m, m.getString(R.string.n_tracks, it.count), 14, Ui.medium, 0xE6FFFFFF);
+            col.addView(label, tl);
+            if (item.count >= 0) {
+                TextView n = Ui.text(m, m.getString(R.string.n_tracks, item.count), 14, Ui.medium, 0xE6FFFFFF);
                 LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 ll.topMargin = Ui.dp(6);
                 col.addView(n, ll);
             }
-            f.addView(col, new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+            frame.addView(col, new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h);
             lp.leftMargin = Ui.dp(16);
-            f.setLayoutParams(lp);
-            f.setOnClickListener(v -> m.openItem(it));
-            Ui.press(f, 0.97f);
-            return f;
+            frame.setLayoutParams(lp);
+            frame.setOnClickListener(v -> m.openItem(item));
+            Ui.press(frame, 0.97f);
+            return frame;
         }
 
-        private View gridCard(Widgets.Item it, int w) {
+        private View gridCard(Widgets.Item item, int w) {
             MainActivity m = main;
             LinearLayout v = new LinearLayout(m);
             v.setOrientation(LinearLayout.VERTICAL);
-            FrameLayout f = new FrameLayout(m);
+            FrameLayout frame = new FrameLayout(m);
             int h = (int) (w * 0.92f);
             Img.ArtView art = new Img.ArtView(m, 16);
-            art.setUrl(it.image);
-            f.addView(art, new FrameLayout.LayoutParams(w, h));
-            if (it.count >= 0) {
-                TextView chip = Ui.text(m, m.getString(R.string.n_tracks, it.count), 11.5f, Ui.semibold, 0xFFFFFFFF);
+            art.setUrl(item.image);
+            frame.addView(art, new FrameLayout.LayoutParams(w, h));
+            if (item.count >= 0) {
+                TextView chip = Ui.text(m, m.getString(R.string.n_tracks, item.count), 11.5f, Ui.semibold, 0xFFFFFFFF);
                 chip.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
                 chip.setGravity(Gravity.CENTER);
                 chip.setBackground(Ui.round(0x66000000, 100));
                 FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(22), Gravity.END);
                 cl.setMargins(0, Ui.dp(8), Ui.dp(8), 0);
-                f.addView(chip, cl);
+                frame.addView(chip, cl);
             }
-            v.addView(f, new LinearLayout.LayoutParams(w, h));
-            TextView t = Ui.text(m, it.title, 13, Ui.medium, Ui.text());
+            v.addView(frame, new LinearLayout.LayoutParams(w, h));
+            TextView t = Ui.text(m, item.title, 13, Ui.medium, Ui.text());
             t.setSingleLine(false);
             t.setMaxLines(2);
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT);
             tl.topMargin = Ui.dp(7);
             v.addView(t, tl);
-            v.setOnClickListener(x -> m.openItem(it));
+            v.setOnClickListener(x -> m.openItem(item));
             Ui.press(v, 0.96f);
             return v;
         }
@@ -1557,87 +1680,94 @@ final class Pages {
                 return;
             }
             if (m.isYtmSource()) {
-                Widgets.Group yg = new Widgets.Group(m, m.getString(R.string.source_ytm));
-                yg.row(Icons.RECAP, Ui.ACCENT, m.getString(R.string.recap_ytm), null, true, v -> m.push(new RecapPage(m, 1)));
-                yg.row(Icons.LIST, Ui.ACCENT, m.getString(R.string.upl_title), uplBadge, true, v -> m.push(new UnifiedPlaylistsPage(m)));
-                yg.row(Icons.HEART, Ui.ACCENT, m.getString(R.string.lib_liked), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_liked), "VLLM")));
-                yg.row(Icons.QUEUE, Ui.ACCENT, m.getString(R.string.lib_playlists), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_playlists), "FEmusic_liked_playlists")));
-                yg.row(Icons.ALBUM, Ui.ACCENT, m.getString(R.string.lib_albums), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_albums), "FEmusic_liked_albums")));
-                yg.row(Icons.ARTIST, Ui.ACCENT, m.getString(R.string.lib_artists), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_artists), "FEmusic_library_corpus_track_artists")));
-                yg.row(Icons.CLOCK, Ui.ACCENT, m.getString(R.string.lib_recent), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_recent), "FEmusic_history")));
-                String accVal = YouTubeMusic.signedIn(m) ? YouTubeMusic.accountLabel(m) : m.getString(R.string.not_connected);
-                yg.row(Icons.PROFILE, Ui.ACCENT, m.getString(R.string.ytm_account), accVal, true, v -> m.push(new Settings.YouTubeMusicAccountPage(m)));
-                content.addView(yg, Widgets.MW);
-
-                boolean authed = YouTubeMusic.signedIn(m);
-                content.addView(Widgets.section(m, m.getString(authed ? R.string.lib_recently_saved : R.string.ytm_quick_picks)));
-                LinearLayout slot = slot();
-                slot.addView(Widgets.spinner(m, 140));
-                java.util.function.Consumer<List<Widgets.Item>> renderList = list -> {
-                    slot.removeAllViews();
-                    List<Widgets.Item> tracks = new ArrayList<>();
-                    if (list != null) for (Widgets.Item x : list) if (x.track != null) tracks.add(x);
-                    if (tracks.isEmpty()) {
-                        // Fallback to YTM Home quick picks so the library is never empty
-                        YouTubeMusic.fetchHome(secs -> {
-                            List<Widgets.Item> fb = new ArrayList<>();
-                            if (secs != null) for (List<Widgets.Item> v : secs.values()) for (Widgets.Item x : v) if (x.track != null) fb.add(x);
-                            if (fb.isEmpty()) { slot.addView(Widgets.caption(m, m.getString(R.string.empty))); return; }
-                            renderYtmTrackCard(m, slot, fb, m.getString(R.string.ytm_quick_picks));
-                        });
-                        return;
-                    }
-                    renderYtmTrackCard(m, slot, tracks, m.getString(R.string.source_ytm));
-                };
-                if (authed) YouTubeMusic.fetchBrowseList("FEmusic_history", renderList);
-                else YouTubeMusic.fetchExploreCharts(renderList);
+                buildYtmLibrary(m, uplBadge);
                 return;
             }
             if (m.isTidalSource()) {
-                Widgets.Group tg = new Widgets.Group(m, m.getString(R.string.source_tidal));
-                tg.row(Icons.LIST, Ui.ACCENT, m.getString(R.string.upl_title), uplBadge, true, v -> m.push(new UnifiedPlaylistsPage(m)));
-                tg.row(Icons.HEART, Ui.ACCENT, m.getString(R.string.lib_liked), null, true, v -> m.push(new TidalListPage(m, m.getString(R.string.lib_liked), "tracks")));
-                tg.row(Icons.QUEUE, Ui.ACCENT, m.getString(R.string.lib_playlists), null, true, v -> m.push(new TidalListPage(m, m.getString(R.string.lib_playlists), "playlists")));
-                tg.row(Icons.ALBUM, Ui.ACCENT, m.getString(R.string.lib_albums), null, true, v -> m.push(new TidalListPage(m, m.getString(R.string.lib_albums), "albums")));
-                tg.row(Icons.ARTIST, Ui.ACCENT, m.getString(R.string.lib_artists), null, true, v -> m.push(new TidalListPage(m, m.getString(R.string.lib_artists), "artists")));
-                String accVal = Tidal.loggedIn() ? Tidal.accountLabel(m) : m.getString(R.string.not_connected);
-                tg.row(Icons.TIDAL, Tidal.brandColor(), m.getString(R.string.tidal_account), accVal, true, v -> m.push(new Settings.TidalAccountPage(m)));
-                content.addView(tg, Widgets.MW);
-                if (!Tidal.loggedIn()) {
-                    content.addView(Widgets.messageCard(m, Icons.TIDAL, m.getString(R.string.tidal_client_id_help),
-                            m.getString(R.string.connect_tidal),
-                            v -> { if (Tidal.configured()) Tidal.login(m); else m.push(new Settings.TidalAccountPage(m)); }));
-                    return;
-                }
-                content.addView(Widgets.section(m, m.getString(R.string.lib_recently_saved)));
-                LinearLayout list = slot();
-                list.addView(Widgets.spinner(m, 120));
-                Tidal.fetchCollection("tracks", items -> {
-                    list.removeAllViews();
-                    if (items == null || items.isEmpty()) { list.addView(Widgets.caption(m, m.getString(R.string.empty))); return; }
-                    LinearLayout card = new LinearLayout(m);
-                    card.setOrientation(LinearLayout.VERTICAL);
-                    card.setBackground(Ui.round(Ui.card(), Ui.gStyle ? 26 : 13));
-                    card.setClipToOutline(true);
-                    for (int i = 0; i < Math.min(20, items.size()); i++) {
-                        final int idx = i;
-                        card.addView(Widgets.trackRow(m, items.get(i), 0, v -> m.playList(items, idx, "TIDAL"), v -> m.trackMenu(items.get(idx), v)), Widgets.MW);
-                    }
-                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    clp.leftMargin = clp.rightMargin = Ui.dp(16);
-                    list.addView(card, clp);
-                });
+                if (buildTidalLibrary(m, uplBadge)) return;
                 return;
             }
-            Widgets.Group g = new Widgets.Group(m, null);
-            g.row(Icons.RECAP, Ui.ACCENT, m.getString(R.string.recap_spotify), null, true, v -> m.push(new RecapPage(m, false)));
-            g.row(Icons.LIST, Ui.ACCENT, m.getString(R.string.upl_title), uplBadge, true, v -> m.push(new UnifiedPlaylistsPage(m)));
-            g.row(Icons.HEART, Ui.ACCENT, m.getString(R.string.lib_liked), null, true, v -> open(R.string.lib_liked, "liked"));
-            g.row(Icons.QUEUE, Ui.ACCENT, m.getString(R.string.lib_playlists), null, true, v -> open(R.string.lib_playlists, "playlists"));
-            g.row(Icons.ALBUM, Ui.ACCENT, m.getString(R.string.lib_albums), null, true, v -> open(R.string.lib_albums, "albums"));
-            g.row(Icons.ARTIST, Ui.ACCENT, m.getString(R.string.lib_artists), null, true, v -> open(R.string.lib_artists, "artists"));
-            g.row(Icons.CLOCK, Ui.ACCENT, m.getString(R.string.lib_recent), null, true, v -> open(R.string.lib_recent, "recent"));
-            content.addView(g, Widgets.MW);
+            buildSpotifyLibrary(m, uplBadge);
+        }
+
+        private void buildYtmLibrary(MainActivity m, String uplBadge) {
+            Widgets.Group yg = new Widgets.Group(m, m.getString(R.string.source_ytm));
+            yg.row(Icons.RECAP, Ui.ACCENT, m.getString(R.string.recap_ytm), null, true, v -> m.push(new RecapPage(m, 1)));
+            yg.row(Icons.LIST, Ui.ACCENT, m.getString(R.string.upl_title), uplBadge, true, v -> m.push(new UnifiedPlaylistsPage(m)));
+            yg.row(Icons.HEART, Ui.ACCENT, m.getString(R.string.lib_liked), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_liked), "VLLM")));
+            yg.row(Icons.QUEUE, Ui.ACCENT, m.getString(R.string.lib_playlists), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_playlists), "FEmusic_liked_playlists")));
+            yg.row(Icons.ALBUM, Ui.ACCENT, m.getString(R.string.lib_albums), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_albums), "FEmusic_liked_albums")));
+            yg.row(Icons.ARTIST, Ui.ACCENT, m.getString(R.string.lib_artists), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_artists), "FEmusic_library_corpus_track_artists")));
+            yg.row(Icons.CLOCK, Ui.ACCENT, m.getString(R.string.lib_recent), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_recent), "FEmusic_history")));
+            String accVal = YouTubeMusic.signedIn(m) ? YouTubeMusic.accountLabel(m) : m.getString(R.string.not_connected);
+            yg.row(Icons.PROFILE, Ui.ACCENT, m.getString(R.string.ytm_account), accVal, true, v -> m.push(new Settings.YouTubeMusicAccountPage(m)));
+            content.addView(yg, Widgets.MW);
+
+            boolean authed = YouTubeMusic.signedIn(m);
+            content.addView(Widgets.section(m, m.getString(authed ? R.string.lib_recently_saved : R.string.ytm_quick_picks)));
+            LinearLayout slot = slot();
+            slot.addView(Widgets.spinner(m, 140));
+            java.util.function.Consumer<List<Widgets.Item>> renderList = list -> {
+                slot.removeAllViews();
+                List<Widgets.Item> tracks = new ArrayList<>();
+                if (list != null) for (Widgets.Item x : list) if (x.track != null) tracks.add(x);
+                if (tracks.isEmpty()) {
+                    // Fallback to YTM Home quick picks so the library is never empty
+                    YouTubeMusic.fetchHome(secs -> {
+                        List<Widgets.Item> fb = new ArrayList<>();
+                        if (secs != null) for (List<Widgets.Item> v : secs.values()) for (Widgets.Item x : v) if (x.track != null) fb.add(x);
+                        if (fb.isEmpty()) { slot.addView(Widgets.caption(m, m.getString(R.string.empty))); return; }
+                        renderYtmTrackCard(m, slot, fb, m.getString(R.string.ytm_quick_picks));
+                    });
+                    return;
+                }
+                renderYtmTrackCard(m, slot, tracks, m.getString(R.string.source_ytm));
+            };
+            if (authed) YouTubeMusic.fetchBrowseList("FEmusic_history", renderList);
+            else YouTubeMusic.fetchExploreCharts(renderList);
+        }
+
+        private boolean buildTidalLibrary(MainActivity m, String uplBadge) {
+            Widgets.Group tg = new Widgets.Group(m, m.getString(R.string.source_tidal));
+            tg.row(Icons.LIST, Ui.ACCENT, m.getString(R.string.upl_title), uplBadge, true, v -> m.push(new UnifiedPlaylistsPage(m)));
+            tg.row(Icons.HEART, Ui.ACCENT, m.getString(R.string.lib_liked), null, true, v -> m.push(new TidalListPage(m, m.getString(R.string.lib_liked), "tracks")));
+            tg.row(Icons.QUEUE, Ui.ACCENT, m.getString(R.string.lib_playlists), null, true, v -> m.push(new TidalListPage(m, m.getString(R.string.lib_playlists), "playlists")));
+            tg.row(Icons.ALBUM, Ui.ACCENT, m.getString(R.string.lib_albums), null, true, v -> m.push(new TidalListPage(m, m.getString(R.string.lib_albums), "albums")));
+            tg.row(Icons.ARTIST, Ui.ACCENT, m.getString(R.string.lib_artists), null, true, v -> m.push(new TidalListPage(m, m.getString(R.string.lib_artists), "artists")));
+            String accVal = Tidal.loggedIn() ? Tidal.accountLabel(m) : m.getString(R.string.not_connected);
+            tg.row(Icons.TIDAL, Tidal.brandColor(), m.getString(R.string.tidal_account), accVal, true, v -> m.push(new Settings.TidalAccountPage(m)));
+            content.addView(tg, Widgets.MW);
+            if (!Tidal.loggedIn()) {
+                content.addView(Widgets.messageCard(m, Icons.TIDAL, m.getString(R.string.tidal_client_id_help),
+                        m.getString(R.string.connect_tidal),
+                        v -> { if (Tidal.configured()) Tidal.login(m); else m.push(new Settings.TidalAccountPage(m)); }));
+                return true;
+            }
+            content.addView(Widgets.section(m, m.getString(R.string.lib_recently_saved)));
+            LinearLayout list = slot();
+            list.addView(Widgets.spinner(m, 120));
+            Tidal.fetchCollection("tracks", items -> {
+                list.removeAllViews();
+                if (items == null || items.isEmpty()) { list.addView(Widgets.caption(m, m.getString(R.string.empty))); return; }
+                LinearLayout card = new LinearLayout(m);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setBackground(Ui.round(Ui.card(), Ui.gStyle ? 26 : 13));
+                card.setClipToOutline(true);
+                for (int i = 0; i < Math.min(20, items.size()); i++) {
+                    final int idx = i;
+                    card.addView(Widgets.trackRow(m, items.get(i), 0, v -> m.playList(items, idx, "TIDAL"), v -> m.trackMenu(items.get(idx), v)), Widgets.MW);
+                }
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                clp.leftMargin = clp.rightMargin = Ui.dp(16);
+                list.addView(card, clp);
+            });
+            return false;
+        }
+
+        private void buildSpotifyLibrary(MainActivity m, String uplBadge) {
+            Widgets.Group group = new Widgets.Group(m, null);
+            fillLibraryRows(group, m, uplBadge);
+            content.addView(group, Widgets.MW);
             if (!Spotify.loggedIn()) {
                 View card = Widgets.messageCard(m, Icons.PROFILE, m.getString(R.string.lib_signin), m.getString(R.string.connect_spotify),
                         v -> { if (Spotify.configured()) Spotify.login(m); else m.push(new Settings.AccountPage(m)); });
@@ -1650,9 +1780,9 @@ final class Pages {
             LinearLayout list = slot();
             list.addView(Widgets.spinner(m, 120));
             Spotify.get("/me/tracks?limit=20", new Spotify.Cb() {
-                @Override public void ok(JSONObject o) {
+                @Override public void ok(JSONObject json) {
                     list.removeAllViews();
-                    List<Widgets.Item> l = items(o.optJSONArray("items"));
+                    List<Widgets.Item> l = items(json.optJSONArray("items"));
                     if (l.isEmpty()) { list.addView(Widgets.caption(m, m.getString(R.string.empty))); return; }
                     LinearLayout card = new LinearLayout(m);
                     card.setOrientation(LinearLayout.VERTICAL);
@@ -1671,6 +1801,16 @@ final class Pages {
                     list.addView(Widgets.caption(m, m.getString(R.string.load_failed)));
                 }
             });
+        }
+
+        private void fillLibraryRows(Widgets.Group g, MainActivity m, String uplBadge) {
+            g.row(Icons.RECAP, Ui.ACCENT, m.getString(R.string.recap_spotify), null, true, v -> m.push(new RecapPage(m, false)));
+            g.row(Icons.LIST, Ui.ACCENT, m.getString(R.string.upl_title), uplBadge, true, v -> m.push(new UnifiedPlaylistsPage(m)));
+            g.row(Icons.HEART, Ui.ACCENT, m.getString(R.string.lib_liked), null, true, v -> open(R.string.lib_liked, "liked"));
+            g.row(Icons.QUEUE, Ui.ACCENT, m.getString(R.string.lib_playlists), null, true, v -> open(R.string.lib_playlists, "playlists"));
+            g.row(Icons.ALBUM, Ui.ACCENT, m.getString(R.string.lib_albums), null, true, v -> open(R.string.lib_albums, "albums"));
+            g.row(Icons.ARTIST, Ui.ACCENT, m.getString(R.string.lib_artists), null, true, v -> open(R.string.lib_artists, "artists"));
+            g.row(Icons.CLOCK, Ui.ACCENT, m.getString(R.string.lib_recent), null, true, v -> open(R.string.lib_recent, "recent"));
         }
 
         private void open(int title, String kind) {
@@ -1752,16 +1892,16 @@ final class Pages {
             boolean hasSong = false;
             for (Widgets.Item x : more) hasSong |= x.track != null;
             if (songs.isEmpty() && hasSong) list.addView(playRow(), Widgets.MW);
-            for (Widgets.Item it : more) {
-                if (it.track == null) {
-                    View row = entityRow(main, it);
-                    row.setOnClickListener(v -> main.openItem(it));
+            for (Widgets.Item item : more) {
+                if (item.track == null) {
+                    View row = entityRow(main, item);
+                    row.setOnClickListener(v -> main.openItem(item));
                     list.addView(row, Widgets.MW);
                     continue;
                 }
                 int index = songs.size();
-                songs.add(it);
-                list.addView(Widgets.trackRow(main, it, 0, v -> playFrom(index), v -> main.trackMenu(it, v)), Widgets.MW);
+                songs.add(item);
+                list.addView(Widgets.trackRow(main, item, 0, v -> playFrom(index), v -> main.trackMenu(item, v)), Widgets.MW);
             }
         }
 
@@ -1817,14 +1957,14 @@ final class Pages {
                         m.getString(R.string.upl_create), v -> m.createUnifiedPlaylistDialog(created -> rebuild())));
             } else {
                 for (UnifiedPlaylist.Playlist pl : pls) {
-                    Widgets.Item it = new Widgets.Item();
-                    it.type = "playlist";
-                    it.id = pl.id;
-                    it.title = pl.name;
-                    it.subtitle = pl.desc;
-                    it.count = pl.tracks.size();
-                    it.image = pl.coverArt();
-                    View row = entityRow(m, it);
+                    Widgets.Item item = new Widgets.Item();
+                    item.type = "playlist";
+                    item.id = pl.id;
+                    item.title = pl.name;
+                    item.subtitle = pl.desc;
+                    item.count = pl.tracks.size();
+                    item.image = pl.coverArt();
+                    View row = entityRow(m, item);
                     row.setOnClickListener(v -> m.push(new UnifiedPlaylistDetailPage(m, pl.id)));
                     content.addView(row, Widgets.MW);
                 }
@@ -1854,30 +1994,30 @@ final class Pages {
 
         @Override void build() {
             MainActivity m = main;
-            UnifiedPlaylist.Playlist pl = UnifiedPlaylist.get(m, playlistId);
-            if (pl == null) {
+            UnifiedPlaylist.Playlist playlist = UnifiedPlaylist.get(m, playlistId);
+            if (playlist == null) {
                 content.addView(Widgets.caption(m, m.getString(R.string.empty)));
                 return;
             }
-            title = pl.name;
+            title = playlist.name;
             m.syncHeader();
 
-            detail = new DetailPanel(this, serviceCounts(pl), new DetailPanel.Host() {
+            detail = new DetailPanel(this, serviceCounts(playlist), new DetailPanel.Host() {
                 @Override public void play(List<Widgets.Item> order, int index, boolean shuffle, boolean natural) {
-                    if (pl.tracks.isEmpty()) { Player.toast(R.string.empty); return; }
-                    int at = shuffle ? (int) (Math.random() * pl.tracks.size()) : indexOf(order.get(index));
-                    UnifiedPlaylist.play(pl, Math.max(0, at), shuffle);
+                    if (playlist.tracks.isEmpty()) { Player.toast(R.string.empty); return; }
+                    int at = shuffle ? (int) (Math.random() * playlist.tracks.size()) : indexOf(order.get(index));
+                    UnifiedPlaylist.play(playlist, Math.max(0, at), shuffle);
                 }
                 private int indexOf(Widgets.Item it) { return songs.indexOf(it); }
-                @Override public void menu(Widgets.Item it, int index, View anchor) { trackRowMenu(pl, pl.tracks.get(index), index, anchor); }
+                @Override public void menu(Widgets.Item it, int index, View anchor) { trackRowMenu(playlist, playlist.tracks.get(index), index, anchor); }
                 @Override public boolean numbered() { return false; }
                 @Override public int addIcon() { return Icons.APPEARANCE; }
-                @Override public void add(View anchor) { m.editUnifiedPlaylistDialog(pl, () -> rebuild()); }
-                @Override public View badge(Widgets.Item it) { return sourceBadgeView(m, pl.tracks.get(songs.indexOf(it)).source, false); }
+                @Override public void add(View anchor) { m.editUnifiedPlaylistDialog(playlist, () -> rebuild()); }
+                @Override public View badge(Widgets.Item it) { return sourceBadgeView(m, playlist.tracks.get(songs.indexOf(it)).source, false); }
             });
-            detail.build(pl.name, Widgets.nonEmpty(pl.desc, m.getString(R.string.upl_subtitle)), pl.coverArt(), pl.coverArt());
+            detail.build(playlist.name, Widgets.nonEmpty(playlist.desc, m.getString(R.string.upl_subtitle)), playlist.coverArt(), playlist.coverArt());
             songs.clear();
-            for (UnifiedPlaylist.Entry e : pl.tracks) songs.add(e.toItem());
+            for (UnifiedPlaylist.Entry e : playlist.tracks) songs.add(e.toItem());
             if (songs.isEmpty()) detail.clearList().addView(Widgets.caption(m, m.getString(R.string.upl_empty)));
             else detail.setTracks(songs);
         }
@@ -1885,9 +2025,9 @@ final class Pages {
         private final List<Widgets.Item> songs = new ArrayList<>();
 
         /** How many songs come from each service, e.g. "Spotify 3 · YouTube Music 4". */
-        private String serviceCounts(UnifiedPlaylist.Playlist pl) {
+        private String serviceCounts(UnifiedPlaylist.Playlist playlist) {
             int spotify = 0, ytm = 0, local = 0;
-            for (UnifiedPlaylist.Entry e : pl.tracks) {
+            for (UnifiedPlaylist.Entry e : playlist.tracks) {
                 if (UnifiedPlaylist.SRC_YTM.equals(e.source)) ytm++;
                 else if (UnifiedPlaylist.SRC_LOCAL.equals(e.source)) local++;
                 else spotify++;
@@ -1899,53 +2039,53 @@ final class Pages {
             return android.text.TextUtils.join(" · ", parts);
         }
 
-        private void trackRowMenu(UnifiedPlaylist.Playlist pl, UnifiedPlaylist.Entry en, int idx, View anchor) {
+        private void trackRowMenu(UnifiedPlaylist.Playlist playlist, UnifiedPlaylist.Entry en, int idx, View anchor) {
             float[] o = Glass.abs(anchor);
             RectF a = new RectF(o[0], o[1], o[0] + anchor.getWidth(), o[1] + anchor.getHeight());
-            List<GlassMenu.Entry> e = new ArrayList<>();
-            e.add(new GlassMenu.Entry(main.getString(R.string.play), Icons.PLAY_SMALL, false, () -> UnifiedPlaylist.play(pl, idx, false)));
+            List<GlassMenu.Entry> entries = new ArrayList<>();
+            entries.add(new GlassMenu.Entry(main.getString(R.string.play), Icons.PLAY_SMALL, false, () -> UnifiedPlaylist.play(playlist, idx, false)));
             if (idx > 0) {
-                e.add(new GlassMenu.Entry(main.getString(R.string.pl_move_up), Icons.CHEVRON_UP, false, () -> {
-                    UnifiedPlaylist.moveTrack(main, pl.id, idx, idx - 1);
+                entries.add(new GlassMenu.Entry(main.getString(R.string.pl_move_up), Icons.CHEVRON_UP, false, () -> {
+                    UnifiedPlaylist.moveTrack(main, playlist.id, idx, idx - 1);
                     rebuild();
                 }));
             }
-            if (idx < pl.tracks.size() - 1) {
-                e.add(new GlassMenu.Entry(main.getString(R.string.pl_move_down), Icons.CHEVRON, false, () -> {
-                    UnifiedPlaylist.moveTrack(main, pl.id, idx, idx + 1);
+            if (idx < playlist.tracks.size() - 1) {
+                entries.add(new GlassMenu.Entry(main.getString(R.string.pl_move_down), Icons.CHEVRON, false, () -> {
+                    UnifiedPlaylist.moveTrack(main, playlist.id, idx, idx + 1);
                     rebuild();
                 }));
             }
             if (en.albumUri != null && !en.albumUri.isEmpty()) {
-                e.add(new GlassMenu.Entry(main.getString(R.string.go_album), Icons.ALBUM, false, () -> main.openUri(en.albumUri, en.album)));
+                entries.add(new GlassMenu.Entry(main.getString(R.string.go_album), Icons.ALBUM, false, () -> main.openUri(en.albumUri, en.album)));
             }
             if (en.artistUri != null && !en.artistUri.isEmpty()) {
-                e.add(new GlassMenu.Entry(main.getString(R.string.go_artist), Icons.ARTIST, false, () -> main.openUri(en.artistUri, en.artist)));
+                entries.add(new GlassMenu.Entry(main.getString(R.string.go_artist), Icons.ARTIST, false, () -> main.openUri(en.artistUri, en.artist)));
             } else if (UnifiedPlaylist.SRC_YTM.equals(en.source) && en.artist != null && !en.artist.isEmpty()) {
-                e.add(new GlassMenu.Entry(main.getString(R.string.go_artist), Icons.ARTIST, false, () -> main.openYtmArtistByName(en.artist)));
+                entries.add(new GlassMenu.Entry(main.getString(R.string.go_artist), Icons.ARTIST, false, () -> main.openYtmArtistByName(en.artist)));
             }
-            e.add(new GlassMenu.Entry(main.getString(R.string.pl_remove_track), Icons.CLOSE, false, () -> {
-                UnifiedPlaylist.removeTrack(main, pl.id, idx);
+            entries.add(new GlassMenu.Entry(main.getString(R.string.pl_remove_track), Icons.CLOSE, false, () -> {
+                UnifiedPlaylist.removeTrack(main, playlist.id, idx);
                 Player.toast(R.string.pl_removed);
                 rebuild();
             }));
-            GlassMenu.show(main, a, e);
+            GlassMenu.show(main, a, entries);
         }
 
         void openMenu(RectF anchor) {
-            UnifiedPlaylist.Playlist pl = UnifiedPlaylist.get(main, playlistId);
-            if (pl == null) return;
-            List<GlassMenu.Entry> e = new ArrayList<>();
-            if (!pl.tracks.isEmpty()) {
-                e.add(new GlassMenu.Entry(main.getString(R.string.play), Icons.PLAY_SMALL, false, () -> UnifiedPlaylist.play(pl, 0, false)));
-                e.add(new GlassMenu.Entry(main.getString(R.string.shuffle), Icons.SHUFFLE, false, () -> UnifiedPlaylist.play(pl, (int) (Math.random() * pl.tracks.size()), true)));
+            UnifiedPlaylist.Playlist playlist = UnifiedPlaylist.get(main, playlistId);
+            if (playlist == null) return;
+            List<GlassMenu.Entry> entries = new ArrayList<>();
+            if (!playlist.tracks.isEmpty()) {
+                entries.add(new GlassMenu.Entry(main.getString(R.string.play), Icons.PLAY_SMALL, false, () -> UnifiedPlaylist.play(playlist, 0, false)));
+                entries.add(new GlassMenu.Entry(main.getString(R.string.shuffle), Icons.SHUFFLE, false, () -> UnifiedPlaylist.play(playlist, (int) (Math.random() * playlist.tracks.size()), true)));
             }
-            e.add(new GlassMenu.Entry(main.getString(R.string.pl_edit), Icons.APPEARANCE, false, () -> main.editUnifiedPlaylistDialog(pl, this::rebuild)));
-            e.add(new GlassMenu.Entry(main.getString(R.string.upl_delete), Icons.CLOSE, false, () -> {
-                UnifiedPlaylist.delete(main, pl.id);
+            entries.add(new GlassMenu.Entry(main.getString(R.string.pl_edit), Icons.APPEARANCE, false, () -> main.editUnifiedPlaylistDialog(playlist, this::rebuild)));
+            entries.add(new GlassMenu.Entry(main.getString(R.string.upl_delete), Icons.CLOSE, false, () -> {
+                UnifiedPlaylist.delete(main, playlist.id);
                 main.pop();
             }));
-            GlassMenu.show(main, anchor, e);
+            GlassMenu.show(main, anchor, entries);
         }
     }
 
@@ -2053,10 +2193,10 @@ final class Pages {
             detail.onSubtitleClick(v -> main.openUri("ytm:browse:" + d.artistBrowseId, artistName));
         }
 
-        private void showArtistSongs(YouTubeMusic.DetailData d) {
+        private void showArtistSongs(YouTubeMusic.DetailData detail) {
             listSlot.removeAllViews();
             if (tracks.isEmpty()) {
-                if (d.shelves.isEmpty()) listSlot.addView(Widgets.caption(main, main.getString(R.string.empty)));
+                if (detail.shelves.isEmpty()) listSlot.addView(Widgets.caption(main, main.getString(R.string.empty)));
                 return;
             }
             listSlot.addView(Widgets.section(main, main.getString(R.string.popular_songs)));
@@ -2080,9 +2220,9 @@ final class Pages {
             }
         }
 
-        private void showShelves(YouTubeMusic.DetailData d) {
+        private void showShelves(YouTubeMusic.DetailData detail) {
             shelvesSlot.removeAllViews();
-            for (Map.Entry<String, List<Widgets.Item>> shelf : d.shelves.entrySet()) {
+            for (Map.Entry<String, List<Widgets.Item>> shelf : detail.shelves.entrySet()) {
                 List<Widgets.Item> shelfItems = shelf.getValue();
                 if (shelfItems == null || shelfItems.isEmpty()) continue;
                 shelvesSlot.addView(Widgets.section(main, shelf.getKey() + "  " + shelfItems.size()));
@@ -2092,7 +2232,7 @@ final class Pages {
                 for (Widgets.Item x : shelfItems) if (x.track != null) playable.add(x);
                 for (Widgets.Item x : shelfItems) {
                     View.OnClickListener click = x.track != null
-                            ? (v -> main.playYtmList(playable, Math.max(0, playable.indexOf(x)), "ytm:browse:" + d.browseId, shelf.getKey()))
+                            ? (v -> main.playYtmList(playable, Math.max(0, playable.indexOf(x)), "ytm:browse:" + detail.browseId, shelf.getKey()))
                             : (v -> main.openItem(x));
                     Widgets.addToRail(rail, Widgets.squareCard(main, x, cardSize, click), Ui.dp(cardSize));
                 }
@@ -2103,46 +2243,58 @@ final class Pages {
         private void buildArtistHeader(MainActivity m) {
             int W = Ui.screenW - m.sideInset() - m.contentInsetPx();
             if (wideArtist()) {
-                int colW = (int) Math.min(W * 0.36f, Math.min(Ui.dp(400), Ui.screenH * 0.55f));
-                LinearLayout split = new LinearLayout(m);
-                split.setOrientation(LinearLayout.HORIZONTAL);
-                LinearLayout left = new LinearLayout(m);
-                left.setOrientation(LinearLayout.VERTICAL);
-                left.setPadding(Ui.dp(20), Ui.dp(8), Ui.dp(8), 0);
-                FrameLayout card = new FrameLayout(m);
-                coverArt = new Img.ArtView(m, 24);
-                coverArt.placeholderIcon = Icons.ARTIST;
-                if (item.image != null && !item.image.isEmpty()) coverArt.setUrl(item.image);
-                card.addView(coverArt, new FrameLayout.LayoutParams(colW, colW));
-                card.setElevation(Ui.dpf(4));
-                card.setOutlineProvider(new android.view.ViewOutlineProvider() {
-                    @Override public void getOutline(View v, android.graphics.Outline o) {
-                        o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dpf(24));
-                    }
-                });
-                left.addView(card, new LinearLayout.LayoutParams(colW, colW));
-                titleView = Ui.text(m, Widgets.nonEmpty(item.title, ""), 30, Ui.heavy, Ui.text());
-                titleView.setSingleLine(false);
-                titleView.setMaxLines(3);
-                titleView.setPadding(Ui.dp(4), Ui.dp(18), 0, Ui.dp(14));
-                left.addView(titleView, new LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT));
-                LinearLayout btns = new LinearLayout(m);
-                btns.addView(DetailPage.pillButton(m, Icons.PLAY_SMALL, m.getString(R.string.play), true, v -> playAll(0, false)),
-                        new LinearLayout.LayoutParams(0, Ui.dp(46), 1f));
-                btns.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(10), 1));
-                btns.addView(DetailPage.pillButton(m, Icons.SHUFFLE, m.getString(R.string.shuffle), false, v -> playAll(0, true)),
-                        new LinearLayout.LayoutParams(0, Ui.dp(46), 1f));
-                left.addView(btns, new LinearLayout.LayoutParams(colW, Ui.dp(46)));
-                split.addView(left, new LinearLayout.LayoutParams(colW + Ui.dp(28), ViewGroup.LayoutParams.WRAP_CONTENT));
-                LinearLayout right = new LinearLayout(m);
-                right.setOrientation(LinearLayout.VERTICAL);
-                split.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                content.addView(split, Widgets.MW);
-                slotHost = right;
-                listSlot = slot();
-                shelvesSlot = slot();
+                buildWideHeader(W, m);
                 return;
             }
+            buildTallHeader(W, m);
+        }
+
+        private void buildWideHeader(int W, MainActivity m) {
+            int colW = (int) Math.min(W * 0.36f, Math.min(Ui.dp(400), Ui.screenH * 0.55f));
+            LinearLayout split = new LinearLayout(m);
+            split.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout left = new LinearLayout(m);
+            left.setOrientation(LinearLayout.VERTICAL);
+            left.setPadding(Ui.dp(20), Ui.dp(8), Ui.dp(8), 0);
+            FrameLayout card = new FrameLayout(m);
+            coverArt = new Img.ArtView(m, 24);
+            coverArt.placeholderIcon = Icons.ARTIST;
+            if (item.image != null && !item.image.isEmpty()) coverArt.setUrl(item.image);
+            card.addView(coverArt, new FrameLayout.LayoutParams(colW, colW));
+            card.setElevation(Ui.dpf(4));
+            card.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override public void getOutline(View v, android.graphics.Outline o) {
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dpf(24));
+                }
+            });
+            left.addView(card, new LinearLayout.LayoutParams(colW, colW));
+            titleView = Ui.text(m, Widgets.nonEmpty(item.title, ""), 30, Ui.heavy, Ui.text());
+            titleView.setSingleLine(false);
+            titleView.setMaxLines(3);
+            titleView.setPadding(Ui.dp(4), Ui.dp(18), 0, Ui.dp(14));
+            left.addView(titleView, new LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT));
+            addHeaderButtons(m, left, colW);
+            split.addView(left, new LinearLayout.LayoutParams(colW + Ui.dp(28), ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout right = new LinearLayout(m);
+            right.setOrientation(LinearLayout.VERTICAL);
+            split.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            content.addView(split, Widgets.MW);
+            slotHost = right;
+            listSlot = slot();
+            shelvesSlot = slot();
+        }
+
+        private void addHeaderButtons(MainActivity m, LinearLayout left, int colW) {
+            LinearLayout btns = new LinearLayout(m);
+            btns.addView(DetailPage.pillButton(m, Icons.PLAY_SMALL, m.getString(R.string.play), true, v -> playAll(0, false)),
+                    new LinearLayout.LayoutParams(0, Ui.dp(46), 1f));
+            btns.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(10), 1));
+            btns.addView(DetailPage.pillButton(m, Icons.SHUFFLE, m.getString(R.string.shuffle), false, v -> playAll(0, true)),
+                    new LinearLayout.LayoutParams(0, Ui.dp(46), 1f));
+            left.addView(btns, new LinearLayout.LayoutParams(colW, Ui.dp(46)));
+        }
+
+        private void buildTallHeader(int W, MainActivity m) {
             int H = Math.min((int) (W * 0.92f), Ui.dp(460));
             FrameLayout hero = new FrameLayout(m);
             coverArt = new Img.ArtView(m, 0);
@@ -2190,15 +2342,15 @@ final class Pages {
         private void syncSubscribeUi() {
             if (subBtn == null) return;
             boolean on = subscribed != null && subscribed;
-            int fg = on ? 0xFFFFFFFF : Ui.ACCENT;
+            int textColor = on ? 0xFFFFFFFF : Ui.ACCENT;
             subBtn.setBackground(Ui.eStyle ? new Expressive.Fill(on ? 1f : 0f, 100f, 12f) : Ui.round(on ? Ui.ACCENT : Ui.chip(), 100));
             if (subBtn.getChildCount() >= 2) {
                 Icons.IconView iv = (Icons.IconView) subBtn.getChildAt(0);
-                iv.color = fg;
+                iv.color = textColor;
                 iv.invalidate();
                 TextView tv = (TextView) subBtn.getChildAt(1);
                 tv.setText(main.getString(on ? R.string.ytm_subscribed : R.string.ytm_subscribe));
-                tv.setTextColor(fg);
+                tv.setTextColor(textColor);
             }
             subBtn.setAlpha(subBusy ? 0.6f : 1f);
         }
@@ -2239,21 +2391,21 @@ final class Pages {
         }
 
         void openMenu(android.graphics.RectF anchor) {
-            List<GlassMenu.Entry> e = new ArrayList<>();
+            List<GlassMenu.Entry> entries = new ArrayList<>();
             if (!tracks.isEmpty()) {
-                e.add(new GlassMenu.Entry(main.getString(R.string.play), Icons.PLAY_SMALL, false, () -> playAll(0, false)));
-                e.add(new GlassMenu.Entry(main.getString(R.string.shuffle), Icons.SHUFFLE, false, () -> playAll(0, true)));
+                entries.add(new GlassMenu.Entry(main.getString(R.string.play), Icons.PLAY_SMALL, false, () -> playAll(0, false)));
+                entries.add(new GlassMenu.Entry(main.getString(R.string.shuffle), Icons.SHUFFLE, false, () -> playAll(0, true)));
             }
             String bid = item.id;
             if (bid != null && !bid.isEmpty()) {
                 String webUrl = "ytm_artist".equals(item.type)
                         ? ("https://music.youtube.com/channel/" + bid)
                         : ("https://music.youtube.com/browse/" + bid);
-                e.add(new GlassMenu.Entry(main.getString(R.string.open_in_ytm), Icons.LINK, false, () -> {
+                entries.add(new GlassMenu.Entry(main.getString(R.string.open_in_ytm), Icons.LINK, false, () -> {
                     try { main.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(webUrl))); } catch (Exception ignored) {}
                 }));
             }
-            if (!e.isEmpty()) GlassMenu.show(main, anchor, e);
+            if (!entries.isEmpty()) GlassMenu.show(main, anchor, entries);
         }
     }
 
@@ -2318,14 +2470,14 @@ final class Pages {
             View sp = Widgets.spinner(main, 90);
             list.addView(sp);
             Spotify.get(path, new Spotify.Cb() {
-                @Override public void ok(JSONObject o) {
+                @Override public void ok(JSONObject json) {
                     loading = false;
                     list.removeView(sp);
-                    JSONObject src = o.optJSONObject("artists") != null ? o.optJSONObject("artists") : o;
-                    JSONArray arr = src.optJSONArray("items");
-                    String n = src.optString("next", null);
-                    next = n == null || "null".equals(n) ? null : n;
-                    List<Widgets.Item> l = items(arr);
+                    JSONObject src = json.optJSONObject("artists") != null ? json.optJSONObject("artists") : json;
+                    JSONArray array = src.optJSONArray("items");
+                    String name = src.optString("next", null);
+                    next = name == null || "null".equals(name) ? null : name;
+                    List<Widgets.Item> l = items(array);
                     int base = all.size();
                     all.addAll(l);
                     if (all.isEmpty()) { list.addView(Widgets.caption(main, main.getString(R.string.empty))); return; }
@@ -2352,40 +2504,40 @@ final class Pages {
         }
     }
 
-    static View entityRow(MainActivity m, Widgets.Item it) {
-        LinearLayout r = new LinearLayout(m);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(Ui.dp(16), Ui.dp(7), Ui.dp(16), Ui.dp(7));
+    static View entityRow(MainActivity m, Widgets.Item item) {
+        LinearLayout row = new LinearLayout(m);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(16), Ui.dp(7), Ui.dp(16), Ui.dp(7));
         Img.ArtView art = new Img.ArtView(m, 8);
-        boolean isArt = "artist".equals(it.type) || "lartist".equals(it.type) || "ytm_artist".equals(it.type);
+        boolean isArt = "artist".equals(item.type) || "lartist".equals(item.type) || "ytm_artist".equals(item.type);
         art.circle = isArt;
         if (art.circle) art.placeholderIcon = Icons.ARTIST;
-        art.setUrl(it.image);
-        r.addView(art, new LinearLayout.LayoutParams(Ui.dp(58), Ui.dp(58)));
+        art.setUrl(item.image);
+        row.addView(art, new LinearLayout.LayoutParams(Ui.dp(58), Ui.dp(58)));
         LinearLayout col = new LinearLayout(m);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(Ui.dp(14), 0, Ui.dp(6), 0);
-        col.addView(Ui.text(m, it.title, 16, Ui.regular, Ui.text()), Widgets.MW);
-        String sub = it.subtitle;
-        if ("artist".equals(it.type) || "lartist".equals(it.type) || ("ytm_artist".equals(it.type) && (sub == null || sub.isEmpty())))
+        col.addView(Ui.text(m, item.title, 16, Ui.regular, Ui.text()), Widgets.MW);
+        String sub = item.subtitle;
+        if ("artist".equals(item.type) || "lartist".equals(item.type) || ("ytm_artist".equals(item.type) && (sub == null || sub.isEmpty())))
             sub = m.getString(R.string.artist);
-        else if (it.count >= 0) sub = (sub == null || sub.isEmpty() ? "" : sub + " · ") + m.getString(R.string.n_tracks, it.count);
+        else if (item.count >= 0) sub = (sub == null || sub.isEmpty() ? "" : sub + " · ") + m.getString(R.string.n_tracks, item.count);
         TextView s = Ui.text(m, Widgets.nonEmpty(sub, ""), 13, Ui.regular, Ui.text2());
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sl.topMargin = Ui.dp(3);
         col.addView(s, sl);
-        r.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        r.addView(new Icons.IconView(m, Icons.CHEVRON, 15, Ui.text3()), new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
-        r.setBackground(Widgets.ripple());
-        r.setOnClickListener(v -> m.openItem(it));
-        return r;
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(new Icons.IconView(m, Icons.CHEVRON, 15, Ui.text3()), new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
+        row.setBackground(Widgets.ripple());
+        row.setOnClickListener(v -> m.openItem(item));
+        return row;
     }
 
     // ------------------------------------------------------------------ Detail (playlist / album / artist)
     static final class DetailPage extends Page {
         final Widgets.Item item;
         private final List<Widgets.Item> tracks = new ArrayList<>();
-        private LinearLayout list, albumsSlot;
+        private LinearLayout list;
 
         DetailPage(MainActivity m, Widgets.Item it) {
             super(m, it.title, false);
@@ -2489,16 +2641,16 @@ final class Pages {
                     try {
                         // Spotify Feb 2026 Dev Mode enforces limit <= 50 on /playlists/{id}/items
                         String reqUrl = nextUrl.replace("limit=100", "limit=50");
-                        JSONObject o = Spotify.callCached(reqUrl);
-                        if (gen != loadGen || o == null) break;
-                        List<Widgets.Item> more = items(o.optJSONArray("items"));
+                        JSONObject json = Spotify.callCached(reqUrl);
+                        if (gen != loadGen || json == null) break;
+                        List<Widgets.Item> more = items(json.optJSONArray("items"));
                         if (more.isEmpty()) break;
                         if (albumSrc != null) decorateAlbumTracks(more, albumSrc);
                         final List<Widgets.Item> batch = more;
                         Spotify.MAIN.post(() -> {
                             if (gen == loadGen && isAttachedToWindow()) appendTracks(batch);
                         });
-                        String n = o.optString("next", "");
+                        String n = json.optString("next", "");
                         if (n.equals(nextUrl) || tracks.size() + batch.size() >= 2000) break;
                         nextUrl = n;
                     } catch (Throwable ignored) {
@@ -2509,46 +2661,50 @@ final class Pages {
         }
 
         /** Track menu inside a Spotify playlist: includes remove & reorder actions for owned/editable playlists. */
-        private void playlistTrackMenu(Widgets.Item it, int idx, View anchor) {
+        private void playlistTrackMenu(Widgets.Item item, int idx, View anchor) {
             float[] o = Glass.abs(anchor);
             android.graphics.RectF a = new android.graphics.RectF(o[0], o[1], o[0] + anchor.getWidth(), o[1] + anchor.getHeight());
-            List<GlassMenu.Entry> e = new ArrayList<>();
-            e.add(new GlassMenu.Entry(main.getString(R.string.play), Icons.PLAY_SMALL, false, () -> playAt(idx, false)));
-            e.add(new GlassMenu.Entry(main.getString(R.string.add_to_queue), Icons.LIST, false, () ->
-                    Spotify.send("POST", "/me/player/queue?uri=" + Spotify.enc(it.uri), null, new Spotify.Cb() {
+            List<GlassMenu.Entry> entries = new ArrayList<>();
+            entries.add(new GlassMenu.Entry(main.getString(R.string.play), Icons.PLAY_SMALL, false, () -> playAt(idx, false)));
+            entries.add(new GlassMenu.Entry(main.getString(R.string.add_to_queue), Icons.LIST, false, () ->
+                    Spotify.send("POST", "/me/player/queue?uri=" + Spotify.enc(item.uri), null, new Spotify.Cb() {
                         @Override public void ok(JSONObject o2) { Player.toast(R.string.added_to_queue); }
                         @Override public void err(int c, String m) { Player.toast(R.string.action_failed); }
                     })));
+            addPlaylistEditEntries(item, entries, idx);
+            JSONObject al = item.raw == null ? null : item.raw.optJSONObject("album");
+            if (al != null && al.optString("uri", null) != null)
+                entries.add(new GlassMenu.Entry(main.getString(R.string.go_album), Icons.ALBUM, false, () -> main.openUri(al.optString("uri"), al.optString("name"))));
+            JSONArray ar = item.raw == null ? null : item.raw.optJSONArray("artists");
+            if (ar != null && ar.length() > 0)
+                entries.add(new GlassMenu.Entry(main.getString(R.string.go_artist), Icons.ARTIST, false, () -> main.openUri(ar.optJSONObject(0).optString("uri"), ar.optJSONObject(0).optString("name"))));
+            entries.add(new GlassMenu.Entry(main.getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(item.uri)));
+            GlassMenu.show(main, a, entries);
+        }
+
+        private void addPlaylistEditEntries(Widgets.Item it, List<GlassMenu.Entry> entries, int idx) {
             if (it.uri != null && it.uri.startsWith("spotify:track:")) {
-                e.add(new GlassMenu.Entry(main.getString(R.string.pl_add_track), Icons.QUEUE, false, () -> main.addToPlaylistDialog(it.uri)));
+                entries.add(new GlassMenu.Entry(main.getString(R.string.pl_add_track), Icons.QUEUE, false, () -> main.addToPlaylistDialog(it.uri)));
                 if (idx > 0) {
-                    e.add(new GlassMenu.Entry(main.getString(R.string.pl_move_up), Icons.CHEVRON_UP, false, () ->
+                    entries.add(new GlassMenu.Entry(main.getString(R.string.pl_move_up), Icons.CHEVRON_UP, false, () ->
                             Spotify.reorderPlaylistTrack(item.id, idx, idx - 1, new Spotify.Cb() {
                                 @Override public void ok(JSONObject r) { loadPlaylist(); }
                                 @Override public void err(int c, String m) { Player.toast(c == 403 ? R.string.pl_relogin_scope : R.string.action_failed); }
                             })));
                 }
                 if (idx < tracks.size() - 1) {
-                    e.add(new GlassMenu.Entry(main.getString(R.string.pl_move_down), Icons.CHEVRON, false, () ->
+                    entries.add(new GlassMenu.Entry(main.getString(R.string.pl_move_down), Icons.CHEVRON, false, () ->
                             Spotify.reorderPlaylistTrack(item.id, idx, idx + 2, new Spotify.Cb() {
                                 @Override public void ok(JSONObject r) { loadPlaylist(); }
                                 @Override public void err(int c, String m) { Player.toast(c == 403 ? R.string.pl_relogin_scope : R.string.action_failed); }
                             })));
                 }
-                e.add(new GlassMenu.Entry(main.getString(R.string.pl_remove_track), Icons.CLOSE, false, () ->
+                entries.add(new GlassMenu.Entry(main.getString(R.string.pl_remove_track), Icons.CLOSE, false, () ->
                         Spotify.removeTrackFromPlaylist(item.id, it.uri, new Spotify.Cb() {
                             @Override public void ok(JSONObject r) { Player.toast(R.string.pl_removed); loadPlaylist(); }
                             @Override public void err(int c, String m) { Player.toast(c == 403 ? R.string.pl_relogin_scope : R.string.action_failed); }
                         })));
             }
-            JSONObject al = it.raw == null ? null : it.raw.optJSONObject("album");
-            if (al != null && al.optString("uri", null) != null)
-                e.add(new GlassMenu.Entry(main.getString(R.string.go_album), Icons.ALBUM, false, () -> main.openUri(al.optString("uri"), al.optString("name"))));
-            JSONArray ar = it.raw == null ? null : it.raw.optJSONArray("artists");
-            if (ar != null && ar.length() > 0)
-                e.add(new GlassMenu.Entry(main.getString(R.string.go_artist), Icons.ARTIST, false, () -> main.openUri(ar.optJSONObject(0).optString("uri"), ar.optJSONObject(0).optString("name"))));
-            e.add(new GlassMenu.Entry(main.getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(it.uri)));
-            GlassMenu.show(main, a, e);
         }
 
         private boolean isOwnedPlaylist() {
@@ -2633,16 +2789,16 @@ final class Pages {
             final int opened = ++loadGen;
             Spotify.getSavedFirst("/albums/" + item.id, new Spotify.Cb() {
                 private int gen = opened;
-                @Override public void ok(JSONObject o) {
+                @Override public void ok(JSONObject json) {
                     if (gen != loadGen) return;
                     gen = ++loadGen;   // the fresh answer may follow a saved one: that one's further pages stop
-                    JSONObject t = o.optJSONObject("tracks");
+                    JSONObject t = json.optJSONObject("tracks");
                     JSONArray a = t == null ? null : t.optJSONArray("items");
                     List<Widgets.Item> l = items(a);
-                    if (l.isEmpty()) { loadAlbumTracksFallback(o, 0, ""); return; }
-                    decorateAlbumTracks(l, o);
+                    if (l.isEmpty()) { loadAlbumTracksFallback(json, 0, ""); return; }
+                    decorateAlbumTracks(l, json);
                     showTracks(l, true);
-                    loadNextPages(t.optString("next", null), o);
+                    loadNextPages(t.optString("next", null), json);
                 }
                 @Override public void err(int c, String e) {
                     if (gen != loadGen) return;
@@ -2652,9 +2808,9 @@ final class Pages {
             });
         }
 
-        private void decorateAlbumTracks(List<Widgets.Item> l, JSONObject src) {
+        private void decorateAlbumTracks(List<Widgets.Item> items, JSONObject src) {
             String img = src != null ? Spotify.image(src, 120) : item.image;
-            for (Widgets.Item it : l) {
+            for (Widgets.Item it : items) {
                 if (it.image == null || it.image.isEmpty()) it.image = img;
                 if (src != null && it.raw != null && it.raw.optJSONObject("album") == null) {
                     try {
@@ -2690,44 +2846,52 @@ final class Pages {
         private void loadAlbumSearchFallback(JSONObject albumObj, int errCode, String errMsg) {
             if (item.title == null || item.title.trim().isEmpty()) { failed(errCode, errMsg); return; }
             Spotify.IO.execute(() -> {
-                JSONArray found = new JSONArray();
-                String wantAlbumId = item.id == null ? "" : item.id;
-                String wantTitle = normArtistName(item.title);
-                String[] qs = {"album:\"" + item.title + "\"", item.title};
-                for (String q : qs) {
-                    try {
-                        JSONObject s = Spotify.callCached("/search?type=track&limit=10&q=" + Spotify.enc(q));
-                        JSONObject trs = s == null ? null : s.optJSONObject("tracks");
-                        JSONArray a = trs == null ? null : trs.optJSONArray("items");
-                        if (a == null) continue;
-                        for (int i = 0; i < a.length(); i++) {
-                            JSONObject tr = a.optJSONObject(i);
-                            if (tr == null) continue;
-                            JSONObject al = tr.optJSONObject("album");
-                            if (al == null) continue;
-                            boolean idMatch = !wantAlbumId.isEmpty() && wantAlbumId.equals(al.optString("id"));
-                            boolean nameMatch = !wantTitle.isEmpty() && wantTitle.equals(normArtistName(al.optString("name")));
-                            if (idMatch || nameMatch) found.put(tr);
-                        }
-                        if (found.length() > 0) break;
-                    } catch (Exception ignored) {}
-                }
-                List<Widgets.Item> l = items(found);
-                java.util.Collections.sort(l, (a, b) -> {
-                    int da = a.raw == null ? 0 : a.raw.optInt("disc_number", 1);
-                    int db = b.raw == null ? 0 : b.raw.optInt("disc_number", 1);
-                    if (da != db) return Integer.compare(da, db);
-                    int ta = a.raw == null ? 0 : a.raw.optInt("track_number", 0);
-                    int tb = b.raw == null ? 0 : b.raw.optInt("track_number", 0);
-                    return Integer.compare(ta, tb);
-                });
-                if (!l.isEmpty()) {
-                    decorateAlbumTracks(l, albumObj != null ? albumObj : item.raw);
-                    Spotify.MAIN.post(() -> showTracks(l, true));
-                } else {
-                    Spotify.MAIN.post(() -> failed(errCode, errMsg));
-                }
+                searchAlbums(albumObj, errCode, errMsg);
             });
+        }
+
+        private void searchAlbums(JSONObject albumObj, int errCode, String errMsg) {
+            JSONArray found = new JSONArray();
+            String wantAlbumId = item.id == null ? "" : item.id;
+            String wantTitle = normArtistName(item.title);
+            String[] qs = {"album:\"" + item.title + "\"", item.title};
+            collectAlbums(qs, wantAlbumId, wantTitle, found);
+            List<Widgets.Item> l = items(found);
+            java.util.Collections.sort(l, (a, b) -> {
+                int da = a.raw == null ? 0 : a.raw.optInt("disc_number", 1);
+                int db = b.raw == null ? 0 : b.raw.optInt("disc_number", 1);
+                if (da != db) return Integer.compare(da, db);
+                int ta = a.raw == null ? 0 : a.raw.optInt("track_number", 0);
+                int tb = b.raw == null ? 0 : b.raw.optInt("track_number", 0);
+                return Integer.compare(ta, tb);
+            });
+            if (!l.isEmpty()) {
+                decorateAlbumTracks(l, albumObj != null ? albumObj : item.raw);
+                Spotify.MAIN.post(() -> showTracks(l, true));
+            } else {
+                Spotify.MAIN.post(() -> failed(errCode, errMsg));
+            }
+        }
+
+        private void collectAlbums(String[] qs, String wantAlbumId, String wantTitle, JSONArray found) {
+            for (String query : qs) {
+                try {
+                    JSONObject s = Spotify.callCached("/search?type=track&limit=10&q=" + Spotify.enc(query));
+                    JSONObject trs = s == null ? null : s.optJSONObject("tracks");
+                    JSONArray array = trs == null ? null : trs.optJSONArray("items");
+                    if (array == null) continue;
+                    for (int i = 0; i < array.length(); i++) {
+                        JSONObject tr = array.optJSONObject(i);
+                        if (tr == null) continue;
+                        JSONObject al = tr.optJSONObject("album");
+                        if (al == null) continue;
+                        boolean idMatch = !wantAlbumId.isEmpty() && wantAlbumId.equals(al.optString("id"));
+                        boolean nameMatch = !wantTitle.isEmpty() && wantTitle.equals(normArtistName(al.optString("name")));
+                        if (idMatch || nameMatch) found.put(tr);
+                    }
+                    if (found.length() > 0) break;
+                } catch (Exception ignored) {}
+            }
         }
 
         // ------------------------------------------------------------ artist
@@ -2803,94 +2967,106 @@ final class Pages {
         private void loadArtistEvents(LinearLayout slot) {
             MainActivity m = main;
             Spotify.fetchArtistEvents(item.title, arr -> {
-                slot.removeAllViews();
-                slot.addView(Widgets.section(m, m.getString(R.string.artist_events)));
-                if (arr == null || arr.length() == 0) {
-                    LinearLayout emptyCard = new LinearLayout(m);
-                    emptyCard.setOrientation(LinearLayout.HORIZONTAL);
-                    emptyCard.setGravity(Gravity.CENTER_VERTICAL);
-                    emptyCard.setPadding(Ui.dp(18), Ui.dp(16), Ui.dp(18), Ui.dp(16));
-                    emptyCard.setBackground(Ui.round(Ui.card(), Ui.gStyle ? 24 : 14));
-                    emptyCard.addView(new Icons.IconView(m, Icons.CLOCK, 18, Ui.text3()), new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20)));
-                    TextView msg = Ui.text(m, m.getString(R.string.artist_no_events), 14, Ui.regular, Ui.text2());
-                    msg.setSingleLine(false);
-                    LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                    ml.leftMargin = Ui.dp(12);
-                    emptyCard.addView(msg, ml);
-                    LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    cl.leftMargin = cl.rightMargin = Ui.dp(16);
-                    slot.addView(emptyCard, cl);
-                    return;
-                }
-                LinearLayout card = new LinearLayout(m);
-                card.setOrientation(LinearLayout.VERTICAL);
-                card.setBackground(Ui.round(Ui.card(), Ui.gStyle ? 26 : 14));
-                card.setClipToOutline(true);
-                int count = Math.min(6, arr.length());
-                for (int i = 0; i < count; i++) {
-                    JSONObject ev = arr.optJSONObject(i);
-                    if (ev == null) continue;
-                    if (i > 0) {
-                        View div = new View(m);
-                        div.setBackgroundColor(Ui.separator());
-                        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
-                        dl.leftMargin = Ui.dp(16);
-                        card.addView(div, dl);
-                    }
-                    String dt = ev.optString("datetime", "");
-                    String dateStr = dt.length() >= 10 ? dt.substring(0, 10).replace('-', '.') : "";
-                    JSONObject vObj = ev.optJSONObject("venue");
-                    String venueName = vObj == null ? "" : vObj.optString("name", "");
-                    String city = vObj == null ? "" : vObj.optString("city", "");
-                    String country = vObj == null ? "" : vObj.optString("country", "");
-                    String loc = city.isEmpty() ? country : (country.isEmpty() ? city : city + ", " + country);
-                    String title = ev.optString("title", "").trim();
-                    if (title.isEmpty()) title = venueName.isEmpty() ? item.title : venueName;
-                    String sub = venueName.isEmpty() || venueName.equals(title) ? loc : (loc.isEmpty() ? venueName : venueName + " · " + loc);
-                    final String evUrl = ev.optString("url", "");
+                showArtistEvents(slot, m, arr);
+            });
+        }
 
-                    LinearLayout row = new LinearLayout(m);
-                    row.setOrientation(LinearLayout.HORIZONTAL);
-                    row.setGravity(Gravity.CENTER_VERTICAL);
-                    row.setPadding(Ui.dp(16), Ui.dp(13), Ui.dp(14), Ui.dp(13));
-                    row.setBackground(Widgets.ripple());
-
-                    if (!dateStr.isEmpty()) {
-                        TextView badge = Ui.text(m, dateStr, 11, Ui.semibold, Ui.ACCENT);
-                        badge.setGravity(Gravity.CENTER);
-                        badge.setPadding(Ui.dp(10), Ui.dp(6), Ui.dp(10), Ui.dp(6));
-                        badge.setBackground(Ui.round(Ui.alpha(Ui.ACCENT, 0.14f), 100));
-                        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                        bl.rightMargin = Ui.dp(12);
-                        row.addView(badge, bl);
-                    }
-                    LinearLayout col = new LinearLayout(m);
-                    col.setOrientation(LinearLayout.VERTICAL);
-                    TextView tv = Ui.text(m, title, 15, Ui.semibold, Ui.text());
-                    col.addView(tv, Widgets.MW);
-                    if (!sub.isEmpty()) {
-                        TextView sv = Ui.text(m, sub, 13, Ui.regular, Ui.text2());
-                        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                        sl.topMargin = Ui.dp(2);
-                        col.addView(sv, sl);
-                    }
-                    row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                    if (!evUrl.isEmpty()) {
-                        row.addView(new Icons.IconView(m, Icons.CHEVRON, 15, Ui.text3()), new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
-                        row.setOnClickListener(x -> {
-                            try {
-                                android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(evUrl));
-                                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-                                m.startActivity(intent);
-                            } catch (Exception ignored) {}
-                        });
-                    }
-                    card.addView(row, Widgets.MW);
-                }
+        private void showArtistEvents(LinearLayout slot, MainActivity m, JSONArray array) {
+            slot.removeAllViews();
+            slot.addView(Widgets.section(m, m.getString(R.string.artist_events)));
+            if (array == null || array.length() == 0) {
+                LinearLayout emptyCard = new LinearLayout(m);
+                emptyCard.setOrientation(LinearLayout.HORIZONTAL);
+                emptyCard.setGravity(Gravity.CENTER_VERTICAL);
+                emptyCard.setPadding(Ui.dp(18), Ui.dp(16), Ui.dp(18), Ui.dp(16));
+                emptyCard.setBackground(Ui.round(Ui.card(), Ui.gStyle ? 24 : 14));
+                emptyCard.addView(new Icons.IconView(m, Icons.CLOCK, 18, Ui.text3()), new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20)));
+                TextView msg = Ui.text(m, m.getString(R.string.artist_no_events), 14, Ui.regular, Ui.text2());
+                msg.setSingleLine(false);
+                LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                ml.leftMargin = Ui.dp(12);
+                emptyCard.addView(msg, ml);
                 LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 cl.leftMargin = cl.rightMargin = Ui.dp(16);
-                slot.addView(card, cl);
-            });
+                slot.addView(emptyCard, cl);
+                return;
+            }
+            LinearLayout card = new LinearLayout(m);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(Ui.round(Ui.card(), Ui.gStyle ? 26 : 14));
+            card.setClipToOutline(true);
+            int count = Math.min(6, array.length());
+            for (int i = 0; i < count; i++) {
+                addEventRow(array, i, m, card);
+            }
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cl.leftMargin = cl.rightMargin = Ui.dp(16);
+            slot.addView(card, cl);
+        }
+
+        private void addEventRow(JSONArray array, int i, MainActivity m, LinearLayout card) {
+            JSONObject ev = array.optJSONObject(i);
+            if (ev == null) return;
+            if (i > 0) {
+                View div = new View(m);
+                div.setBackgroundColor(Ui.separator());
+                LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
+                dl.leftMargin = Ui.dp(16);
+                card.addView(div, dl);
+            }
+            String dt = ev.optString("datetime", "");
+            String dateStr = dt.length() >= 10 ? dt.substring(0, 10).replace('-', '.') : "";
+            JSONObject vObj = ev.optJSONObject("venue");
+            String venueName = vObj == null ? "" : vObj.optString("name", "");
+            String city = vObj == null ? "" : vObj.optString("city", "");
+            String country = vObj == null ? "" : vObj.optString("country", "");
+            String loc = city.isEmpty() ? country : (country.isEmpty() ? city : city + ", " + country);
+            String title = ev.optString("title", "").trim();
+            if (title.isEmpty()) title = venueName.isEmpty() ? item.title : venueName;
+            String sub = venueName.isEmpty() || venueName.equals(title) ? loc : (loc.isEmpty() ? venueName : venueName + " · " + loc);
+            final String evUrl = ev.optString("url", "");
+
+            LinearLayout row = new LinearLayout(m);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(Ui.dp(16), Ui.dp(13), Ui.dp(14), Ui.dp(13));
+            row.setBackground(Widgets.ripple());
+
+            fillEventRow(dateStr, m, row, title, sub, evUrl);
+            card.addView(row, Widgets.MW);
+        }
+
+        private void fillEventRow(String dateStr, MainActivity m, LinearLayout row, String title, String sub, String evUrl) {
+            if (!dateStr.isEmpty()) {
+                TextView badge = Ui.text(m, dateStr, 11, Ui.semibold, Ui.ACCENT);
+                badge.setGravity(Gravity.CENTER);
+                badge.setPadding(Ui.dp(10), Ui.dp(6), Ui.dp(10), Ui.dp(6));
+                badge.setBackground(Ui.round(Ui.alpha(Ui.ACCENT, 0.14f), 100));
+                LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                bl.rightMargin = Ui.dp(12);
+                row.addView(badge, bl);
+            }
+            LinearLayout col = new LinearLayout(m);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView tv = Ui.text(m, title, 15, Ui.semibold, Ui.text());
+            col.addView(tv, Widgets.MW);
+            if (!sub.isEmpty()) {
+                TextView sv = Ui.text(m, sub, 13, Ui.regular, Ui.text2());
+                LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                sl.topMargin = Ui.dp(2);
+                col.addView(sv, sl);
+            }
+            row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if (!evUrl.isEmpty()) {
+                row.addView(new Icons.IconView(m, Icons.CHEVRON, 15, Ui.text3()), new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
+                row.setOnClickListener(x -> {
+                    try {
+                        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(evUrl));
+                        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                        m.startActivity(intent);
+                    } catch (Exception ignored) {}
+                });
+            }
         }
 
         private void buildArtistWide() {
@@ -2899,6 +3075,24 @@ final class Pages {
             int colW = (int) Math.min(W * 0.36f, Math.min(Ui.dp(400), Ui.screenH * 0.55f));
             LinearLayout split = new LinearLayout(m);
             split.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout left = addArtistColumn(m, colW);
+            split.addView(left, new LinearLayout.LayoutParams(colW + Ui.dp(28), ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout right = new LinearLayout(m);
+            right.setOrientation(LinearLayout.VERTICAL);
+            split.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            content.addView(split, Widgets.MW);
+            // every section below lands in the right-hand column
+            slotHost = right;
+            topSlot = slot();
+            topSlot.addView(Widgets.section(m, m.getString(R.string.popular_songs)));
+            list = slot();
+            list.addView(Widgets.spinner(m, 120));
+            initArtistDiscog();
+            loadArtistEvents(slot());
+            loadArtistTracks();
+        }
+
+        private LinearLayout addArtistColumn(MainActivity m, int colW) {
             LinearLayout left = new LinearLayout(m);
             left.setOrientation(LinearLayout.VERTICAL);
             left.setPadding(Ui.dp(20), Ui.dp(8), Ui.dp(8), 0);
@@ -2925,20 +3119,7 @@ final class Pages {
             LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(colW, Ui.dp(44));
             fl.topMargin = Ui.dp(10);
             left.addView(makeFollowButton(m), fl);
-            split.addView(left, new LinearLayout.LayoutParams(colW + Ui.dp(28), ViewGroup.LayoutParams.WRAP_CONTENT));
-            LinearLayout right = new LinearLayout(m);
-            right.setOrientation(LinearLayout.VERTICAL);
-            split.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            content.addView(split, Widgets.MW);
-            // every section below lands in the right-hand column
-            slotHost = right;
-            topSlot = slot();
-            topSlot.addView(Widgets.section(m, m.getString(R.string.popular_songs)));
-            list = slot();
-            list.addView(Widgets.spinner(m, 120));
-            initArtistDiscog();
-            loadArtistEvents(slot());
-            loadArtistTracks();
+            return left;
         }
 
         private void buildArtist() {
@@ -2958,16 +3139,7 @@ final class Pages {
             FrameLayout.LayoutParams nl = new FrameLayout.LayoutParams(W - Ui.dp(110), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
             nl.setMargins(Ui.dp(20), 0, 0, Ui.dp(22));
             hero.addView(name, nl);
-            FrameLayout play = new FrameLayout(m);
-            play.setBackground(Ui.eStyle ? new Expressive.Fill(1f, 20f, 28f) : Ui.round(Ui.ACCENT, 100));
-            play.setElevation(Ui.dpf(6));
-            play.addView(new Icons.IconView(m, Icons.PLAY_SMALL, 24, 0xFFFFFFFF), new FrameLayout.LayoutParams(Ui.dp(56), Ui.dp(56)));
-            FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(Ui.dp(56), Ui.dp(56), Gravity.BOTTOM | Gravity.END);
-            pl.setMargins(0, 0, Ui.dp(20), Ui.dp(20));
-            hero.addView(play, pl);
-            play.setOnClickListener(v -> playAt(0, false));
-            Ui.press(play, 0.9f);
-            content.addView(hero, new LinearLayout.LayoutParams(W, H));
+            addPlayButton(m, hero, W, H);
 
             LinearLayout row = new LinearLayout(m);
             row.setPadding(Ui.dp(16), Ui.dp(16), Ui.dp(16), 0);
@@ -2983,6 +3155,19 @@ final class Pages {
             initArtistDiscog();
             loadArtistEvents(slot());
             loadArtistTracks();
+        }
+
+        private void addPlayButton(MainActivity m, FrameLayout hero, int W, int H) {
+            FrameLayout play = new FrameLayout(m);
+            play.setBackground(Ui.eStyle ? new Expressive.Fill(1f, 20f, 28f) : Ui.round(Ui.ACCENT, 100));
+            play.setElevation(Ui.dpf(6));
+            play.addView(new Icons.IconView(m, Icons.PLAY_SMALL, 24, 0xFFFFFFFF), new FrameLayout.LayoutParams(Ui.dp(56), Ui.dp(56)));
+            FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(Ui.dp(56), Ui.dp(56), Gravity.BOTTOM | Gravity.END);
+            pl.setMargins(0, 0, Ui.dp(20), Ui.dp(20));
+            hero.addView(play, pl);
+            play.setOnClickListener(v -> playAt(0, false));
+            Ui.press(play, 0.9f);
+            content.addView(hero, new LinearLayout.LayoutParams(W, H));
         }
 
         /** Sets up the 4 horizontal 9.5.7 release slots (album / single / appears_on / compilation) and starts loading. */
@@ -3002,59 +3187,67 @@ final class Pages {
             final int gen = discogGen;
             Spotify.IO.execute(() -> {
                 // /artists/{id}/top-tracks was removed in Spotify's Feb 2026 dev-mode update -> go straight to 1 cached search!
-                JSONArray trArr = new JSONArray();
-                String wantId = item.id == null ? "" : item.id;
-                String wantName = normArtistName(item.title);
-                try {
-                    String q = "/search?type=track&limit=10&q=" + Spotify.enc("artist:\"" + item.title + "\"");
-                    JSONObject t = Spotify.callCached(q).optJSONObject("tracks");
-                    JSONArray a = t == null ? null : t.optJSONArray("items");
-                    if (a != null) {
-                        for (int i = 0; i < a.length(); i++) {
-                            JSONObject tr = a.optJSONObject(i);
-                            if (tr != null) trArr.put(tr);
-                        }
-                    }
-                } catch (Exception ignored) {}
-                // Fallback for artists whose localized/punctuation name doesn't match quoted artist:"..."
-                if (trArr.length() == 0 && item.title != null && !item.title.trim().isEmpty()) {
-                    try {
-                        String q2 = "/search?type=track&limit=10&q=" + Spotify.enc(item.title);
-                        JSONObject t2 = Spotify.callCached(q2).optJSONObject("tracks");
-                        JSONArray a2 = t2 == null ? null : t2.optJSONArray("items");
-                        if (a2 != null) {
-                            for (int i = 0; i < a2.length(); i++) {
-                                JSONObject tr = a2.optJSONObject(i);
-                                if (tr != null && artistMatchRank(tr.optJSONArray("artists"), wantId, wantName) > 0) trArr.put(tr);
-                            }
-                        }
-                    } catch (Exception ignored) {}
-                }
-                // Immediately seed release rails from these proven tracks (0 extra API calls!) so albums appear the
-                // instant Popular Songs appear, even if /artists/{id}/albums or /search?type=album is 403/429!
-                if (trArr.length() > 0 && mergeTracksIntoDiscog(gen, trArr, true)) {
-                    Spotify.MAIN.post(() -> renderDiscogBuckets(gen));
-                }
-                final JSONArray ft = trArr;
-                Spotify.MAIN.post(() -> showTopTracks(items(ft)));
+                findArtistTracks(gen);
             });
         }
 
+        private void findArtistTracks(int gen) {
+            JSONArray trArr = new JSONArray();
+            String wantId = item.id == null ? "" : item.id;
+            String wantName = normArtistName(item.title);
+            readArtistTracks(trArr);
+            // Fallback for artists whose localized/punctuation name doesn't match quoted artist:"..."
+            if (trArr.length() == 0 && item.title != null && !item.title.trim().isEmpty()) {
+                try {
+                    String q2 = "/search?type=track&limit=10&q=" + Spotify.enc(item.title);
+                    JSONObject t2 = Spotify.callCached(q2).optJSONObject("tracks");
+                    JSONArray a2 = t2 == null ? null : t2.optJSONArray("items");
+                    if (a2 != null) {
+                        for (int i = 0; i < a2.length(); i++) {
+                            JSONObject tr = a2.optJSONObject(i);
+                            if (tr != null && artistMatchRank(tr.optJSONArray("artists"), wantId, wantName) > 0) trArr.put(tr);
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+            // Immediately seed release rails from these proven tracks (0 extra API calls!) so albums appear the
+            // instant Popular Songs appear, even if /artists/{id}/albums or /search?type=album is 403/429!
+            if (trArr.length() > 0 && mergeTracksIntoDiscog(gen, trArr, true)) {
+                Spotify.MAIN.post(() -> renderDiscogBuckets(gen));
+            }
+            final JSONArray ft = trArr;
+            Spotify.MAIN.post(() -> showTopTracks(items(ft)));
+        }
+
+        private void readArtistTracks(JSONArray trArr) {
+            try {
+                String q = "/search?type=track&limit=10&q=" + Spotify.enc("artist:\"" + item.title + "\"");
+                JSONObject t = Spotify.callCached(q).optJSONObject("tracks");
+                JSONArray a = t == null ? null : t.optJSONArray("items");
+                if (a != null) {
+                    for (int i = 0; i < a.length(); i++) {
+                        JSONObject tr = a.optJSONObject(i);
+                        if (tr != null) trArr.put(tr);
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
         /** Top 5 rows, with a "show all" row that expands in place. */
-        private void showTopTracks(List<Widgets.Item> l) {
+        private void showTopTracks(List<Widgets.Item> items) {
             list.removeAllViews();
             tracks.clear();
-            tracks.addAll(l);
-            if (l.isEmpty()) { topSlot.setVisibility(GONE); list.setVisibility(GONE); return; }
-            int shown = Math.min(5, l.size());
-            for (int i = 0; i < l.size(); i++) {
+            tracks.addAll(items);
+            if (items.isEmpty()) { topSlot.setVisibility(GONE); list.setVisibility(GONE); return; }
+            int shown = Math.min(5, items.size());
+            for (int i = 0; i < items.size(); i++) {
                 final int idx = i;
-                Widgets.Item it = l.get(i);
+                Widgets.Item it = items.get(i);
                 View r = Widgets.trackRow(main, it, 0, v -> playAt(idx, false), v -> main.trackMenu(it, v));
                 if (i >= shown) r.setVisibility(GONE);
                 list.addView(r, Widgets.MW);
             }
-            if (l.size() > shown) {
+            if (items.size() > shown) {
                 TextView more = Ui.text(main, main.getString(R.string.show_all), 15, Ui.semibold, Ui.ACCENT);
                 more.setPadding(Ui.dp(20), Ui.dp(10), Ui.dp(20), Ui.dp(10));
                 more.setOnClickListener(v -> {
@@ -3075,111 +3268,140 @@ final class Pages {
          */
         private void loadAllArtistGroups(int gen) {
             Spotify.IO.execute(() -> {
-                String wantId = item.id == null ? "" : item.id;
-                String wantName = normArtistName(item.title);
-                String mkt = (Spotify.country != null && Spotify.country.length() == 2) ? ("&market=" + Spotify.enc(Spotify.country)) : "";
-                StringBuilder errLog = new StringBuilder();
-                boolean rateLimited = false;
-                boolean directWorked = false;
-                String workingMkt = "";
+                findReleases(gen);
+            });
+        }
 
-                // Step 1: Compact per-group /artists/{id}/albums (album up to 10, single up to 10, appears_on+compilation combined into 1 call;
-                // stops immediately on 403/404/429 and serves instant 0-call hits from 30-min disk cache on revisits!)
-                if (!wantId.isEmpty() && !Spotify.isRateLimited()) {
-                    String[] groups = {"album", "single", "appears_on,compilation"};
-                    int[] maxOffsets = {10, 10, 10};
-                    int[] forcedBuckets = {0, 1, -1};
-                    boolean stopDirect = false;
-                    for (int gi = 0; gi < groups.length && !stopDirect; gi++) {
-                        if (Spotify.isRateLimited()) { rateLimited = true; break; }
-                        for (int off = 0; off < maxOffsets[gi] && !stopDirect; off += 10) {
-                            if (Spotify.isRateLimited()) { rateLimited = true; stopDirect = true; break; }
-                            JSONObject o = null;
-                            try {
-                                o = Spotify.callCached("/artists/" + wantId + "/albums?include_groups=" + groups[gi] + "&limit=10&offset=" + off + workingMkt);
-                            } catch (Spotify.ApiError ae) {
-                                if (ae.code == 429) rateLimited = true;
-                                if (errLog.length() == 0) {
-                                    errLog.append(ae.code == 429 && !Spotify.lastRateReason.isEmpty() ? Spotify.lastRateReason : ("albums " + ae.code));
-                                }
-                                stopDirect = true;
-                                break;
-                            } catch (Exception ignored) {
-                                if (errLog.length() == 0) errLog.append("albums net");
-                                stopDirect = true;
-                                break;
-                            }
-                            JSONArray a = o == null ? null : o.optJSONArray("items");
-                            if ((a == null || a.length() == 0) && gi == 0 && off == 0 && workingMkt.isEmpty() && !mkt.isEmpty()) {
-                                try {
-                                    JSONObject p2 = Spotify.callCached("/artists/" + wantId + "/albums?include_groups=album&limit=10&offset=0" + mkt);
-                                    JSONArray a2 = p2 == null ? null : p2.optJSONArray("items");
-                                    if (a2 != null && a2.length() > 0) {
-                                        o = p2;
-                                        a = a2;
-                                        workingMkt = mkt;
-                                    }
-                                } catch (Spotify.ApiError ae2) {
-                                    if (ae2.code == 429) rateLimited = true;
-                                    stopDirect = true;
-                                    break;
-                                } catch (Exception ignored) {}
-                            }
-                            if (a == null || a.length() == 0) break;
-                            directWorked = true;
-                            if (mergeAlbumsIntoDiscog(gen, a, forcedBuckets[gi], wantId, wantName)) {
-                                Spotify.MAIN.post(() -> renderDiscogBuckets(gen));
-                            }
-                            String next = o.optString("next", null);
-                            if (next == null || "null".equals(next)) break;
+        private void findReleases(int gen) {
+            ReleaseSearch direct = new ReleaseSearch(gen);
+            // Step 1: Compact per-group /artists/{id}/albums (album up to 10, single up to 10, appears_on+compilation combined into 1 call;
+            // stops immediately on 403/404/429 and serves instant 0-call hits from 30-min disk cache on revisits!)
+            if (!direct.wantId.isEmpty() && !Spotify.isRateLimited()) direct.run();
+
+            // Step 2: Free-text album search (only when direct endpoint failed/blocked and not rate-limited)
+            boolean rateLimited = searchReleases(direct.rateLimited, direct.worked, direct.wantId, direct.wantName, gen, direct.errLog);
+
+            // Step 3: Second page of track search to catch more releases when direct album endpoint is blocked
+            readMoreTracks(rateLimited, direct.worked, gen);
+
+            final boolean partialFail = rateLimited || (!direct.worked && direct.errLog.length() > 0);
+            final String errSummary = direct.errLog.length() > 0 ? direct.errLog.toString() : "empty";
+            Spotify.MAIN.post(() -> finishDiscog(gen, partialFail, errSummary));
+        }
+
+        /** Reads the artist's releases group by group from the direct endpoint and remembers how that went. */
+        private final class ReleaseSearch {
+            final int gen;
+            final String wantId = item.id == null ? "" : item.id;
+            final String wantName = normArtistName(item.title);
+            final String mkt = (Spotify.country != null && Spotify.country.length() == 2) ? ("&market=" + Spotify.enc(Spotify.country)) : "";
+            final StringBuilder errLog = new StringBuilder();
+            boolean rateLimited, worked;
+            private String workingMkt = "";
+            private boolean stop;
+
+            ReleaseSearch(int gen) { this.gen = gen; }
+
+            void run() {
+                String[] groups = {"album", "single", "appears_on,compilation"};
+                int[] maxOffsets = {10, 10, 10};
+                int[] forcedBuckets = {0, 1, -1};
+                for (int gi = 0; gi < groups.length && !stop; gi++) {
+                    if (Spotify.isRateLimited()) { rateLimited = true; break; }
+                    for (int off = 0; off < maxOffsets[gi] && !stop; off += 10) {
+                        if (Spotify.isRateLimited()) { rateLimited = true; stop = true; break; }
+                        JSONObject page = fetchPage(groups[gi], off);
+                        if (stop) break;
+                        if (isEmpty(page) && gi == 0 && off == 0 && workingMkt.isEmpty() && !mkt.isEmpty()) {
+                            JSONObject withMarket = fetchWithMarket();
+                            if (stop) break;
+                            if (withMarket != null) page = withMarket;
                         }
-                    }
-                }
-
-                // Step 2: Free-text album search (only when direct endpoint failed/blocked and not rate-limited)
-                if (!rateLimited && !Spotify.isRateLimited() && !directWorked && item.title != null && !item.title.trim().isEmpty()) {
-                    for (int off = 0; off < 10 && !rateLimited; off += 10) {
-                        try {
-                            JSONObject s = Spotify.callCached("/search?type=album&limit=10&offset=" + off + "&q=" + Spotify.enc(item.title));
-                            JSONObject albObj = s == null ? null : s.optJSONObject("albums");
-                            JSONArray a = albObj == null ? null : albObj.optJSONArray("items");
-                            if (a == null || a.length() == 0) break;
-                            boolean changed = false;
-                            for (int i = 0; i < a.length(); i++) {
-                                JSONObject al = a.optJSONObject(i);
-                                if (al == null) continue;
-                                int rank = artistMatchRank(al.optJSONArray("artists"), wantId, wantName);
-                                if (rank == 0) continue;
-                                int bucket = classifyBucket(al, rank == 2);
-                                if (putDiscog(gen, bucket, al)) changed = true;
-                            }
-                            if (changed) Spotify.MAIN.post(() -> renderDiscogBuckets(gen));
-                            if (a.length() < 10) break;
-                        } catch (Spotify.ApiError ae) {
-                            if (ae.code == 429) rateLimited = true;
-                            if (errLog.length() > 0) errLog.append(" · ");
-                            errLog.append(ae.code == 429 && !Spotify.lastRateReason.isEmpty() ? Spotify.lastRateReason : ("search " + ae.code));
-                            break;
-                        } catch (Exception ignored) { break; }
-                    }
-                }
-
-                // Step 3: Second page of track search to catch more releases when direct album endpoint is blocked
-                if (!rateLimited && !directWorked && discogCount(gen) < 8 && item.title != null && !item.title.trim().isEmpty()) {
-                    try {
-                        JSONObject s = Spotify.callCached("/search?type=track&limit=10&offset=10&q=" + Spotify.enc("artist:\"" + item.title + "\""));
-                        JSONObject trObj = s == null ? null : s.optJSONObject("tracks");
-                        JSONArray a = trObj == null ? null : trObj.optJSONArray("items");
-                        if (a != null && a.length() > 0 && mergeTracksIntoDiscog(gen, a, false)) {
+                        if (isEmpty(page)) break;
+                        worked = true;
+                        if (mergeAlbumsIntoDiscog(gen, page.optJSONArray("items"), forcedBuckets[gi], wantId, wantName)) {
                             Spotify.MAIN.post(() -> renderDiscogBuckets(gen));
                         }
-                    } catch (Exception ignored) {}
+                        String next = page.optString("next", null);
+                        if (next == null || "null".equals(next)) break;
+                    }
                 }
+            }
 
-                final boolean partialFail = rateLimited || (!directWorked && errLog.length() > 0);
-                final String errSummary = errLog.length() > 0 ? errLog.toString() : "empty";
-                Spotify.MAIN.post(() -> finishDiscog(gen, partialFail, errSummary));
-            });
+            private boolean isEmpty(JSONObject page) {
+                JSONArray items = page == null ? null : page.optJSONArray("items");
+                return items == null || items.length() == 0;
+            }
+
+            private JSONObject fetchPage(String group, int off) {
+                try {
+                    return Spotify.callCached("/artists/" + wantId + "/albums?include_groups=" + group + "&limit=10&offset=" + off + workingMkt);
+                } catch (Spotify.ApiError ae) {
+                    if (ae.code == 429) rateLimited = true;
+                    if (errLog.length() == 0) {
+                        errLog.append(ae.code == 429 && !Spotify.lastRateReason.isEmpty() ? Spotify.lastRateReason : ("albums " + ae.code));
+                    }
+                } catch (Exception ignored) {
+                    if (errLog.length() == 0) errLog.append("albums net");
+                }
+                stop = true;
+                return null;
+            }
+
+            /** Some accounts only get albums with an explicit market: the page when that worked, null when not. */
+            private JSONObject fetchWithMarket() {
+                try {
+                    JSONObject page = Spotify.callCached("/artists/" + wantId + "/albums?include_groups=album&limit=10&offset=0" + mkt);
+                    if (!isEmpty(page)) { workingMkt = mkt; return page; }
+                } catch (Spotify.ApiError ae2) {
+                    if (ae2.code == 429) rateLimited = true;
+                    stop = true;
+                } catch (Exception ignored) {}
+                return null;
+            }
+        }
+
+        private boolean searchReleases(boolean rateLimited, boolean directWorked, String wantId, String wantName, int gen, StringBuilder errLog) {
+            if (!rateLimited && !Spotify.isRateLimited() && !directWorked && item.title != null && !item.title.trim().isEmpty()) {
+                for (int off = 0; off < 10 && !rateLimited; off += 10) {
+                    try {
+                        JSONObject s = Spotify.callCached("/search?type=album&limit=10&offset=" + off + "&q=" + Spotify.enc(item.title));
+                        JSONObject albObj = s == null ? null : s.optJSONObject("albums");
+                        JSONArray array = albObj == null ? null : albObj.optJSONArray("items");
+                        if (array == null || array.length() == 0) break;
+                        boolean changed = false;
+                        for (int i = 0; i < array.length(); i++) {
+                            JSONObject al = array.optJSONObject(i);
+                            if (al == null) continue;
+                            int rank = artistMatchRank(al.optJSONArray("artists"), wantId, wantName);
+                            if (rank == 0) continue;
+                            int bucket = classifyBucket(al, rank == 2);
+                            if (putDiscog(gen, bucket, al)) changed = true;
+                        }
+                        if (changed) Spotify.MAIN.post(() -> renderDiscogBuckets(gen));
+                        if (array.length() < 10) break;
+                    } catch (Spotify.ApiError ae) {
+                        if (ae.code == 429) rateLimited = true;
+                        if (errLog.length() > 0) errLog.append(" · ");
+                        errLog.append(ae.code == 429 && !Spotify.lastRateReason.isEmpty() ? Spotify.lastRateReason : ("search " + ae.code));
+                        break;
+                    } catch (Exception ignored) { break; }
+                }
+            }
+            return rateLimited;
+        }
+
+        private void readMoreTracks(boolean rateLimited, boolean directWorked, int gen) {
+            if (!rateLimited && !directWorked && discogCount(gen) < 8 && item.title != null && !item.title.trim().isEmpty()) {
+                try {
+                    JSONObject s = Spotify.callCached("/search?type=track&limit=10&offset=10&q=" + Spotify.enc("artist:\"" + item.title + "\""));
+                    JSONObject trObj = s == null ? null : s.optJSONObject("tracks");
+                    JSONArray a = trObj == null ? null : trObj.optJSONArray("items");
+                    if (a != null && a.length() > 0 && mergeTracksIntoDiscog(gen, a, false)) {
+                        Spotify.MAIN.post(() -> renderDiscogBuckets(gen));
+                    }
+                } catch (Exception ignored) {}
+            }
         }
 
         private int discogCount(int gen) {
@@ -3216,10 +3438,10 @@ final class Pages {
             }
         }
 
-        private boolean mergeAlbumsIntoDiscog(int gen, JSONArray arr, int forcedBucket, String wantId, String wantName) {
+        private boolean mergeAlbumsIntoDiscog(int gen, JSONArray array, int forcedBucket, String wantId, String wantName) {
             boolean changed = false;
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject al = arr.optJSONObject(i);
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject al = array.optJSONObject(i);
                 if (al == null) continue;
                 int bucket = forcedBucket;
                 if (bucket < 0) {
@@ -3341,19 +3563,19 @@ final class Pages {
             return 0;
         }
 
-        private void render957Rail(LinearLayout slot, String title, List<Widgets.Item> l) {
-            if (l.isEmpty()) return;
+        private void render957Rail(LinearLayout slot, String title, List<Widgets.Item> items) {
+            if (items.isEmpty()) return;
             StringBuilder sig = new StringBuilder();
-            for (Widgets.Item x : l) sig.append(x.id).append('|');
+            for (Widgets.Item x : items) sig.append(x.id).append('|');
             String s = sig.toString();
             if (s.equals(slot.getTag())) return;
             boolean animate = slot.getChildCount() == 0;
             slot.setTag(s);
             slot.removeAllViews();
-            slot.addView(Widgets.section(main, title + "  " + l.size()));
+            slot.addView(Widgets.section(main, title + "  " + items.size()));
             LinearLayout row = Widgets.rail(slot, 10);
             int size = Widgets.squareDp();
-            for (Widgets.Item x : l) {
+            for (Widgets.Item x : items) {
                 if (x.type == null || x.type.isEmpty()) x.type = "album";
                 if ((x.uri == null || x.uri.isEmpty()) && x.id != null && !x.id.isEmpty()) x.uri = "spotify:album:" + x.id;
                 String date = x.raw == null ? "" : x.raw.optString("release_date", "");
@@ -3401,12 +3623,12 @@ final class Pages {
         @Override void onScrolled(int y) {}
 
         void openMenu(android.graphics.RectF anchor) {
-            List<GlassMenu.Entry> e = new ArrayList<>();
+            List<GlassMenu.Entry> entries = new ArrayList<>();
             if ("artist".equals(item.type)) {
-                e.add(new GlassMenu.Entry(main.getString(following ? R.string.following : R.string.follow),
+                entries.add(new GlassMenu.Entry(main.getString(following ? R.string.following : R.string.follow),
                         following ? Icons.HEART_FILL : Icons.HEART, following, this::toggleFollow));
             } else if ("playlist".equals(item.type)) {
-                e.add(new GlassMenu.Entry(main.getString(R.string.pl_edit), Icons.APPEARANCE, false, () -> {
+                entries.add(new GlassMenu.Entry(main.getString(R.string.pl_edit), Icons.APPEARANCE, false, () -> {
                     String curDesc = item.raw == null ? "" : item.raw.optString("description", "");
                     main.editPlaylistDialog(item.id, item.title, curDesc, item.image, (newName, newDesc) -> {
                         item.title = newName;
@@ -3418,7 +3640,7 @@ final class Pages {
                         refreshPlaylistHeader();
                     });
                 }));
-                e.add(new GlassMenu.Entry(main.getString(R.string.pl_cover_change), Icons.ALBUM, false, () ->
+                entries.add(new GlassMenu.Entry(main.getString(R.string.pl_cover_change), Icons.ALBUM, false, () ->
                         main.pickPlaylistCover(uri -> Spotify.uploadPlaylistImage(main, item.id, uri, new Spotify.Cb() {
                             @Override public void ok(JSONObject r) {
                                 Player.toast(R.string.pl_cover_updated);
@@ -3429,9 +3651,9 @@ final class Pages {
                             }
                         }))));
             }
-            e.add(new GlassMenu.Entry(main.getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(item.uri)));
-            e.add(new GlassMenu.Entry(main.getString(R.string.shuffle), Icons.SHUFFLE, false, () -> playAt(0, true)));
-            GlassMenu.show(main, anchor, e);
+            entries.add(new GlassMenu.Entry(main.getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(item.uri)));
+            entries.add(new GlassMenu.Entry(main.getString(R.string.shuffle), Icons.SHUFFLE, false, () -> playAt(0, true)));
+            GlassMenu.show(main, anchor, entries);
         }
 
         private void refreshPlaylistHeader() {
@@ -3635,16 +3857,26 @@ final class Pages {
 
         static List<Widgets.Item> filterOfficialSpotifyRecapPlaylists(JSONObject plsObj) {
             List<Widgets.Item> out = new ArrayList<>();
-            JSONArray arr = plsObj == null ? null : plsObj.optJSONArray("items");
-            if (arr == null) return out;
+            JSONArray array = plsObj == null ? null : plsObj.optJSONArray("items");
+            if (array == null) return out;
             java.util.HashSet<String> seen = new java.util.HashSet<>();
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o == null) continue;
-                JSONObject own = o.optJSONObject("owner");
+            addIfRecap(array, seen, out);
+            out.sort((a, b) -> {
+                int ya = isYearEndSpotifyTitle(a.title) ? Math.max(1, extractYearFromTitle(a.title)) : 0;
+                int yb = isYearEndSpotifyTitle(b.title) ? Math.max(1, extractYearFromTitle(b.title)) : 0;
+                return Integer.compare(yb, ya);
+            });
+            return out;
+        }
+
+        private static void addIfRecap(JSONArray array, java.util.HashSet<String> seen, List<Widgets.Item> out) {
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject json = array.optJSONObject(i);
+                if (json == null) continue;
+                JSONObject own = json.optJSONObject("owner");
                 String oid = own != null ? own.optString("id", "") : "";
                 String odn = own != null ? own.optString("display_name", "") : "";
-                String name = o.optString("name", "");
+                String name = json.optString("name", "");
                 String low = name.toLowerCase(Locale.US);
                 boolean bySpotify = "spotify".equalsIgnoreCase(oid) || "spotify".equalsIgnoreCase(odn);
                 boolean officialTitle = low.contains("top songs") || low.contains("wrapped") || low.contains("your top")
@@ -3654,25 +3886,19 @@ final class Pages {
                         || name.contains("연말결산") || name.contains("연말 결산") || name.contains("리캡")
                         || name.contains("トップソング") || name.contains("まとめ");
                 if ((bySpotify && officialTitle) || isYearEndSpotifyTitle(name)) {
-                    String pid = o.optString("id");
-                    if (!pid.isEmpty() && !seen.add(pid)) continue;
+                    String peerId = json.optString("id");
+                    if (!peerId.isEmpty() && !seen.add(peerId)) continue;
                     Widgets.Item it = new Widgets.Item();
                     it.type = "playlist";
-                    it.id = pid;
-                    it.uri = o.optString("uri");
+                    it.id = peerId;
+                    it.uri = json.optString("uri");
                     it.title = name;
                     it.subtitle = odn.isEmpty() ? "Spotify" : odn;
-                    it.image = Spotify.image(o, 300);
-                    it.raw = o;
+                    it.image = Spotify.image(json, 300);
+                    it.raw = json;
                     out.add(it);
                 }
             }
-            out.sort((a, b) -> {
-                int ya = isYearEndSpotifyTitle(a.title) ? Math.max(1, extractYearFromTitle(a.title)) : 0;
-                int yb = isYearEndSpotifyTitle(b.title) ? Math.max(1, extractYearFromTitle(b.title)) : 0;
-                return Integer.compare(yb, ya);
-            });
-            return out;
         }
 
         private static JSONObject fetchSpotifyPlaylistsPaged() {
@@ -3717,63 +3943,11 @@ final class Pages {
         }
 
         private void load() {
-            final int my = ++req;
+            final int requestId = ++req;
             MainActivity m = main;
             body.removeAllViews();
             if (sourceMode == 1) {
-                // YouTube Music Recap: Official Recap on 이번 달 / 전체 기간, plus 분기별 / 연말 리캡 via on-device YTM history + official playlists!
-                body.addView(Widgets.spinner(m, 160));
-                final String p = currentOnDevicePeriodParam();
-                final boolean preferHistoryPeriod = (periodIdx == 0 || periodIdx == 1);
-                YouTubeMusic.fetchOfficialRecap(off -> {
-                    if (my != req) return;
-                    body.removeAllViews();
-                    if (!preferHistoryPeriod && off != null && off.fromOfficial && (!off.topTracks.isEmpty() || !off.playlists.isEmpty())) {
-                        String topAr = off.topArtists.isEmpty() ? "" : off.topArtists.get(0).title;
-                        body.addView(heroCard(m, off.headline, off.periodLabel, off.statSummary, topAr, true));
-                        if (!off.playlists.isEmpty()) {
-                            body.addView(Widgets.section(m, m.getString(R.string.recap_official_playlists)));
-                            LinearLayout row = Widgets.rail(body, 10);
-                            int sz = Widgets.squareDp();
-                            for (Widgets.Item pl : off.playlists) {
-                                Widgets.addToRail(row, Widgets.squareCard(m, pl, sz, v -> m.openItem(pl)), Ui.dp(sz));
-                            }
-                        }
-                        if (!off.topArtists.isEmpty()) {
-                            body.addView(Widgets.section(m, m.getString(R.string.recap_top_artists)));
-                            LinearLayout aCard = rankedListCard(m);
-                            for (int i = 0; i < Math.min(15, off.topArtists.size()); i++) {
-                                Widgets.Item ar = off.topArtists.get(i);
-                                aCard.addView(Widgets.rankedArtistRow(m, ar, i + 1, v -> {
-                                    if ("ytm_artist".equals(ar.type) || (ar.uri != null && ar.uri.startsWith("ytm:browse:"))) m.openItem(ar);
-                                    else { m.onSearch(); m.onQuery(ar.title, true); }
-                                }), Widgets.MW);
-                            }
-                            body.addView(aCard, cardParams());
-                        }
-                        if (!off.topTracks.isEmpty()) {
-                            body.addView(Widgets.section(m, m.getString(R.string.recap_top_tracks)));
-                            LinearLayout card = rankedListCard(m);
-                            for (int i = 0; i < Math.min(20, off.topTracks.size()); i++) {
-                                final int idx = i;
-                                Widgets.Item it = off.topTracks.get(i);
-                                card.addView(Widgets.rankedTrackRow(m, it, i + 1,
-                                        v -> m.playList(off.topTracks, idx, off.headline), v -> m.trackMenu(it, v)), Widgets.MW);
-                            }
-                            body.addView(card, cardParams());
-                        }
-                        return;
-                    }
-                    if (off != null && !off.playlists.isEmpty()) {
-                        body.addView(Widgets.section(m, m.getString(R.string.recap_official_playlists)));
-                        LinearLayout row = Widgets.rail(body, 10);
-                        int sz = Widgets.squareDp();
-                        for (Widgets.Item pl : off.playlists) {
-                            Widgets.addToRail(row, Widgets.squareCard(m, pl, sz, v -> m.openItem(pl)), Ui.dp(sz));
-                        }
-                    }
-                    renderOnDeviceRecap(m, "ytm", p);
-                });
+                loadYtmRecap(m, requestId);
                 return;
             }
             if (sourceMode == 2 || sourceMode == 3) {
@@ -3786,142 +3960,234 @@ final class Pages {
                 connectPrompt(this, body);
                 return;
             }
+            loadSpotifyRecap(m, requestId);
+        }
+
+        private void loadYtmRecap(MainActivity m, int my) {
+            // YouTube Music Recap: Official Recap on 이번 달 / 전체 기간, plus 분기별 / 연말 리캡 via on-device YTM history + official playlists!
+            body.addView(Widgets.spinner(m, 160));
+            final String p = currentOnDevicePeriodParam();
+            final boolean preferHistoryPeriod = (periodIdx == 0 || periodIdx == 1);
+            YouTubeMusic.fetchOfficialRecap(off -> {
+                showYtmRecap(my, preferHistoryPeriod, off, m, p);
+            });
+            return;
+        }
+
+        private void showYtmRecap(int requestId, boolean preferHistoryPeriod, YouTubeMusic.OfficialRecap off, MainActivity m, String p) {
+            if (requestId != req) return;
+            body.removeAllViews();
+            if (!preferHistoryPeriod && off != null && off.fromOfficial && (!off.topTracks.isEmpty() || !off.playlists.isEmpty())) {
+                showOfficialRecap(off, m);
+                return;
+            }
+            if (off != null && !off.playlists.isEmpty()) {
+                body.addView(Widgets.section(m, m.getString(R.string.recap_official_playlists)));
+                LinearLayout row = Widgets.rail(body, 10);
+                int sz = Widgets.squareDp();
+                for (Widgets.Item pl : off.playlists) {
+                    Widgets.addToRail(row, Widgets.squareCard(m, pl, sz, v -> m.openItem(pl)), Ui.dp(sz));
+                }
+            }
+            renderOnDeviceRecap(m, "ytm", p);
+        }
+
+        private void showOfficialRecap(YouTubeMusic.OfficialRecap off, MainActivity m) {
+            String topAr = off.topArtists.isEmpty() ? "" : off.topArtists.get(0).title;
+            body.addView(heroCard(m, off.headline, off.periodLabel, off.statSummary, topAr, true));
+            if (!off.playlists.isEmpty()) {
+                body.addView(Widgets.section(m, m.getString(R.string.recap_official_playlists)));
+                LinearLayout row = Widgets.rail(body, 10);
+                int sz = Widgets.squareDp();
+                for (Widgets.Item pl : off.playlists) {
+                    Widgets.addToRail(row, Widgets.squareCard(m, pl, sz, v -> m.openItem(pl)), Ui.dp(sz));
+                }
+            }
+            if (!off.topArtists.isEmpty()) {
+                body.addView(Widgets.section(m, m.getString(R.string.recap_top_artists)));
+                LinearLayout aCard = rankedListCard(m);
+                for (int i = 0; i < Math.min(15, off.topArtists.size()); i++) {
+                    Widgets.Item ar = off.topArtists.get(i);
+                    aCard.addView(Widgets.rankedArtistRow(m, ar, i + 1, v -> {
+                        if ("ytm_artist".equals(ar.type) || (ar.uri != null && ar.uri.startsWith("ytm:browse:"))) m.openItem(ar);
+                        else { m.onSearch(); m.onQuery(ar.title, true); }
+                    }), Widgets.MW);
+                }
+                body.addView(aCard, cardParams());
+            }
+            if (!off.topTracks.isEmpty()) {
+                body.addView(Widgets.section(m, m.getString(R.string.recap_top_tracks)));
+                LinearLayout card = rankedListCard(m);
+                for (int i = 0; i < Math.min(20, off.topTracks.size()); i++) {
+                    final int idx = i;
+                    Widgets.Item it = off.topTracks.get(i);
+                    card.addView(Widgets.rankedTrackRow(m, it, i + 1,
+                            v -> m.playList(off.topTracks, idx, off.headline), v -> m.trackMenu(it, v)), Widgets.MW);
+                }
+                body.addView(card, cardParams());
+            }
+        }
+
+        private void loadSpotifyRecap(MainActivity m, int my) {
             body.addView(Widgets.spinner(m, 180));
             final boolean isYearEnd = (periodIdx == 3);
             final String range = periodIdx == 0 ? "short_term" : (periodIdx == 1 ? "medium_term" : "long_term");
             Spotify.IO.execute(() -> {
-                JSONObject trObj = null, arObj = null;
-                JSONObject plObj = fetchSpotifyPlaylistsPaged();
-                final List<Widgets.Item> offPls = filterOfficialSpotifyRecapPlaylists(plObj);
-                try { trObj = Spotify.callCached("/me/top/tracks?limit=20&time_range=" + range); } catch (Exception ignored) {}
-                try { arObj = Spotify.callCached("/me/top/artists?limit=15&time_range=" + range); } catch (Exception ignored) {}
-                final List<Widgets.Item> topT = items(trObj == null ? null : trObj.optJSONArray("items"));
-                final List<Widgets.Item> topA = items(arObj == null ? null : arObj.optJSONArray("items"));
-
-                Widgets.Item pickedWrapped = null;
-                List<Widgets.Item> wrappedTracks = java.util.Collections.emptyList();
-                if (isYearEnd && !offPls.isEmpty()) {
-                    for (Widgets.Item wpl : offPls) {
-                        if (selectedSpWrappedId != null && selectedSpWrappedId.equals(wpl.id)) { pickedWrapped = wpl; break; }
-                    }
-                    if (pickedWrapped == null) {
-                        for (Widgets.Item wpl : offPls) {
-                            if (isYearEndSpotifyTitle(wpl.title)) { pickedWrapped = wpl; break; }
-                        }
-                        if (pickedWrapped == null) pickedWrapped = offPls.get(0);
-                        selectedSpWrappedId = pickedWrapped.id;
-                    }
-                    wrappedTracks = fetchPlaylistTracksSync(pickedWrapped.id);
-                }
-                final Widgets.Item finalWrapped = pickedWrapped;
-                final List<Widgets.Item> finalWrappedTracks = wrappedTracks;
-
-                Spotify.MAIN.post(() -> {
-                    if (my != req) return;
-                    body.removeAllViews();
-                    if (isYearEnd) {
-                        if (offPls.size() > 1) {
-                            String[] wNames = new String[offPls.size()];
-                            int curIdx = 0;
-                            for (int i = 0; i < offPls.size(); i++) {
-                                wNames[i] = offPls.get(i).title;
-                                if (finalWrapped != null && finalWrapped.id.equals(offPls.get(i).id)) curIdx = i;
-                            }
-                            Widgets.Chips wChips = new Widgets.Chips(m, wNames, idx -> {
-                                selectedSpWrappedId = offPls.get(idx).id;
-                                load();
-                            });
-                            wChips.set(curIdx, false);
-                            LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                            wlp.bottomMargin = Ui.dp(10);
-                            body.addView(wChips, wlp);
-                        }
-                        List<Widgets.Item> showTracks = !finalWrappedTracks.isEmpty() ? finalWrappedTracks : topT;
-                        if (finalWrapped != null && !showTracks.isEmpty()) {
-                            String topArtist = !topA.isEmpty() ? topA.get(0).title : (showTracks.get(0).subtitle != null ? showTracks.get(0).subtitle : "");
-                            body.addView(heroCard(m, m.getString(R.string.recap_spotify_wrapped), finalWrapped.title,
-                                    m.getString(R.string.n_tracks, showTracks.size()), topArtist, false));
-                            if (!offPls.isEmpty()) {
-                                body.addView(Widgets.section(m, m.getString(R.string.recap_official_playlists)));
-                                LinearLayout row = Widgets.rail(body, 10);
-                                int sz = Widgets.squareDp();
-                                for (Widgets.Item pl : offPls) Widgets.addToRail(row, Widgets.squareCard(m, pl, sz, v -> m.openItem(pl)), Ui.dp(sz));
-                            }
-                            if (!topA.isEmpty()) {
-                                body.addView(Widgets.section(m, m.getString(R.string.recap_top_artists)));
-                                LinearLayout aCard = rankedListCard(m);
-                                for (int i = 0; i < topA.size(); i++) {
-                                    Widgets.Item x = topA.get(i);
-                                    aCard.addView(Widgets.rankedArtistRow(m, x, i + 1, v -> m.openItem(x)), Widgets.MW);
-                                }
-                                body.addView(aCard, cardParams());
-                            }
-                            body.addView(Widgets.section(m, m.getString(R.string.recap_top_tracks)));
-                            LinearLayout card = rankedListCard(m);
-                            for (int i = 0; i < showTracks.size(); i++) {
-                                final int idx = i;
-                                card.addView(Widgets.rankedTrackRow(m, showTracks.get(i), i + 1,
-                                        v -> m.playList(showTracks, idx, finalWrapped.title), v -> m.trackMenu(showTracks.get(idx), v)), Widgets.MW);
-                            }
-                            body.addView(card, cardParams());
-                            return;
-                        }
-                        // Fallback to Prism's recorded yearly Spotify stats if user has no saved Wrapped playlist
-                        Recap.Summary spYear = Recap.spotifySummary(m, "year");
-                        if (spYear.totalPlays > 0) {
-                            renderOnDeviceRecap(m, "spotify", "year");
-                            return;
-                        }
-                    }
-
-                    if (topT.isEmpty() && topA.isEmpty() && offPls.isEmpty()) {
-                        body.addView(Widgets.messageCard(m, Icons.RECAP, m.getString(R.string.recap_empty), null, null));
-                        return;
-                    }
-                    String topArtist = topA.isEmpty() ? "" : topA.get(0).title;
-                    String periodLabel = periodIdx == 0 ? m.getString(R.string.chart_short) : (periodIdx == 1 ? m.getString(R.string.chart_medium) : m.getString(R.string.chart_long));
-                    body.addView(heroCard(m, m.getString(R.string.recap_spotify), periodLabel, m.getString(R.string.n_tracks, topT.size()), topArtist, false));
-                    if (!offPls.isEmpty()) {
-                        body.addView(Widgets.section(m, m.getString(R.string.recap_official_playlists)));
-                        LinearLayout row = Widgets.rail(body, 10);
-                        int sz = Widgets.squareDp();
-                        for (Widgets.Item pl : offPls) Widgets.addToRail(row, Widgets.squareCard(m, pl, sz, v -> m.openItem(pl)), Ui.dp(sz));
-                    }
-                    if (!topA.isEmpty()) {
-                        body.addView(Widgets.section(m, m.getString(R.string.recap_top_artists)));
-                        LinearLayout aCard = rankedListCard(m);
-                        for (int i = 0; i < topA.size(); i++) {
-                            Widgets.Item x = topA.get(i);
-                            aCard.addView(Widgets.rankedArtistRow(m, x, i + 1, v -> m.openItem(x)), Widgets.MW);
-                        }
-                        body.addView(aCard, cardParams());
-                    }
-                    if (!topT.isEmpty()) {
-                        body.addView(Widgets.section(m, m.getString(R.string.recap_top_tracks)));
-                        LinearLayout card = rankedListCard(m);
-                        for (int i = 0; i < topT.size(); i++) {
-                            final int idx = i;
-                            card.addView(Widgets.rankedTrackRow(m, topT.get(i), i + 1, v -> m.playList(topT, idx, null), v -> m.trackMenu(topT.get(idx), v)), Widgets.MW);
-                        }
-                        body.addView(card, cardParams());
-                    }
-                });
+                readSpotifyRecap(range, isYearEnd, my, m);
             });
+        }
+
+        private void readSpotifyRecap(String range, boolean isYearEnd, int requestId, MainActivity m) {
+            JSONObject trObj = null, arObj = null;
+            JSONObject plObj = fetchSpotifyPlaylistsPaged();
+            final List<Widgets.Item> offPls = filterOfficialSpotifyRecapPlaylists(plObj);
+            try { trObj = Spotify.callCached("/me/top/tracks?limit=20&time_range=" + range); } catch (Exception ignored) {}
+            try { arObj = Spotify.callCached("/me/top/artists?limit=15&time_range=" + range); } catch (Exception ignored) {}
+            final List<Widgets.Item> topT = items(trObj == null ? null : trObj.optJSONArray("items"));
+            final List<Widgets.Item> topA = items(arObj == null ? null : arObj.optJSONArray("items"));
+
+            Widgets.Item pickedWrapped = null;
+            List<Widgets.Item> wrappedTracks = java.util.Collections.emptyList();
+            if (isYearEnd && !offPls.isEmpty()) {
+                for (Widgets.Item wpl : offPls) {
+                    if (selectedSpWrappedId != null && selectedSpWrappedId.equals(wpl.id)) { pickedWrapped = wpl; break; }
+                }
+                if (pickedWrapped == null) {
+                    for (Widgets.Item wpl : offPls) {
+                        if (isYearEndSpotifyTitle(wpl.title)) { pickedWrapped = wpl; break; }
+                    }
+                    if (pickedWrapped == null) pickedWrapped = offPls.get(0);
+                    selectedSpWrappedId = pickedWrapped.id;
+                }
+                wrappedTracks = fetchPlaylistTracksSync(pickedWrapped.id);
+            }
+            final Widgets.Item finalWrapped = pickedWrapped;
+            final List<Widgets.Item> finalWrappedTracks = wrappedTracks;
+
+            Spotify.MAIN.post(() -> {
+                showSpotifyRecap(requestId, isYearEnd, offPls, finalWrapped, m, finalWrappedTracks, topT, topA);
+            });
+        }
+
+        private void showSpotifyRecap(int requestId, boolean isYearEnd, List<Widgets.Item> offPls, Widgets.Item finalWrapped, MainActivity m,
+                List<Widgets.Item> finalWrappedTracks, List<Widgets.Item> topT, List<Widgets.Item> topA) {
+            if (requestId != req) return;
+            body.removeAllViews();
+            if (isYearEnd) {
+                if (showYearEndRecap(offPls, finalWrapped, m, finalWrappedTracks, topT, topA)) return;
+            }
+
+            if (topT.isEmpty() && topA.isEmpty() && offPls.isEmpty()) {
+                body.addView(Widgets.messageCard(m, Icons.RECAP, m.getString(R.string.recap_empty), null, null));
+                return;
+            }
+            String topArtist = topA.isEmpty() ? "" : topA.get(0).title;
+            String periodLabel = periodIdx == 0 ? m.getString(R.string.chart_short) : (periodIdx == 1 ? m.getString(R.string.chart_medium) : m.getString(R.string.chart_long));
+            body.addView(heroCard(m, m.getString(R.string.recap_spotify), periodLabel, m.getString(R.string.n_tracks, topT.size()), topArtist, false));
+            showRecapLists(offPls, m, topA, topT);
+        }
+
+        private boolean showYearEndRecap(List<Widgets.Item> offPls, Widgets.Item finalWrapped, MainActivity m,
+                List<Widgets.Item> finalWrappedTracks, List<Widgets.Item> topT, List<Widgets.Item> topA) {
+            addYearEndPicker(offPls, finalWrapped, m);
+            List<Widgets.Item> showTracks = !finalWrappedTracks.isEmpty() ? finalWrappedTracks : topT;
+            if (finalWrapped != null && !showTracks.isEmpty()) {
+                String topArtist = !topA.isEmpty() ? topA.get(0).title : (showTracks.get(0).subtitle != null ? showTracks.get(0).subtitle : "");
+                body.addView(heroCard(m, m.getString(R.string.recap_spotify_wrapped), finalWrapped.title,
+                        m.getString(R.string.n_tracks, showTracks.size()), topArtist, false));
+                if (!offPls.isEmpty()) {
+                    body.addView(Widgets.section(m, m.getString(R.string.recap_official_playlists)));
+                    LinearLayout row = Widgets.rail(body, 10);
+                    int sz = Widgets.squareDp();
+                    for (Widgets.Item pl : offPls) Widgets.addToRail(row, Widgets.squareCard(m, pl, sz, v -> m.openItem(pl)), Ui.dp(sz));
+                }
+                if (!topA.isEmpty()) {
+                    body.addView(Widgets.section(m, m.getString(R.string.recap_top_artists)));
+                    LinearLayout aCard = rankedListCard(m);
+                    for (int i = 0; i < topA.size(); i++) {
+                        Widgets.Item x = topA.get(i);
+                        aCard.addView(Widgets.rankedArtistRow(m, x, i + 1, v -> m.openItem(x)), Widgets.MW);
+                    }
+                    body.addView(aCard, cardParams());
+                }
+                body.addView(Widgets.section(m, m.getString(R.string.recap_top_tracks)));
+                LinearLayout card = rankedListCard(m);
+                for (int i = 0; i < showTracks.size(); i++) {
+                    final int idx = i;
+                    card.addView(Widgets.rankedTrackRow(m, showTracks.get(i), i + 1,
+                            v -> m.playList(showTracks, idx, finalWrapped.title), v -> m.trackMenu(showTracks.get(idx), v)), Widgets.MW);
+                }
+                body.addView(card, cardParams());
+                return true;
+            }
+            // Fallback to Prism's recorded yearly Spotify stats if user has no saved Wrapped playlist
+            Recap.Summary spYear = Recap.spotifySummary(m, "year");
+            if (spYear.totalPlays > 0) {
+                renderOnDeviceRecap(m, "spotify", "year");
+                return true;
+            }
+            return false;
+        }
+
+        private void addYearEndPicker(List<Widgets.Item> offPls, Widgets.Item finalWrapped, MainActivity m) {
+            if (offPls.size() > 1) {
+                String[] wNames = new String[offPls.size()];
+                int curIdx = 0;
+                for (int i = 0; i < offPls.size(); i++) {
+                    wNames[i] = offPls.get(i).title;
+                    if (finalWrapped != null && finalWrapped.id.equals(offPls.get(i).id)) curIdx = i;
+                }
+                Widgets.Chips wChips = new Widgets.Chips(m, wNames, idx -> {
+                    selectedSpWrappedId = offPls.get(idx).id;
+                    load();
+                });
+                wChips.set(curIdx, false);
+                LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                wlp.bottomMargin = Ui.dp(10);
+                body.addView(wChips, wlp);
+            }
+        }
+
+        private void showRecapLists(List<Widgets.Item> offPls, MainActivity m, List<Widgets.Item> topA, List<Widgets.Item> topT) {
+            if (!offPls.isEmpty()) {
+                body.addView(Widgets.section(m, m.getString(R.string.recap_official_playlists)));
+                LinearLayout row = Widgets.rail(body, 10);
+                int sz = Widgets.squareDp();
+                for (Widgets.Item pl : offPls) Widgets.addToRail(row, Widgets.squareCard(m, pl, sz, v -> m.openItem(pl)), Ui.dp(sz));
+            }
+            if (!topA.isEmpty()) {
+                body.addView(Widgets.section(m, m.getString(R.string.recap_top_artists)));
+                LinearLayout aCard = rankedListCard(m);
+                for (int i = 0; i < topA.size(); i++) {
+                    Widgets.Item x = topA.get(i);
+                    aCard.addView(Widgets.rankedArtistRow(m, x, i + 1, v -> m.openItem(x)), Widgets.MW);
+                }
+                body.addView(aCard, cardParams());
+            }
+            if (!topT.isEmpty()) {
+                body.addView(Widgets.section(m, m.getString(R.string.recap_top_tracks)));
+                LinearLayout card = rankedListCard(m);
+                for (int i = 0; i < topT.size(); i++) {
+                    final int idx = i;
+                    card.addView(Widgets.rankedTrackRow(m, topT.get(i), i + 1, v -> m.playList(topT, idx, null), v -> m.trackMenu(topT.get(idx), v)), Widgets.MW);
+                }
+                body.addView(card, cardParams());
+            }
         }
 
         private void renderOnDeviceRecap(MainActivity m, String sourceKey, String p) {
             boolean isYtm = "ytm".equals(sourceKey);
             boolean isSp = "spotify".equals(sourceKey);
-            Recap.Summary s = Recap.summaryForSource(m, p, sourceKey);
-            if (s.totalPlays == 0) {
+            Recap.Summary summary = Recap.summaryForSource(m, p, sourceKey);
+            if (summary.totalPlays == 0) {
                 body.addView(Widgets.messageCard(m, Icons.RECAP, m.getString(R.string.recap_empty),
                         isYtm && !YouTubeMusic.signedIn(m) ? m.getString(R.string.ytm_sign_in) : null,
                         isYtm && !YouTubeMusic.signedIn(m) ? v -> YouTubeMusic.showSignInDialog(m, this::load) : null));
                 return;
             }
-            String statTime = s.totalMs >= 3600_000L
-                    ? m.getString(R.string.recap_hours, s.totalMs / 3600_000f)
-                    : m.getString(R.string.recap_mins, Math.max(1, (int) (s.totalMs / 60_000L)));
+            String statTime = summary.totalMs >= 3600_000L
+                    ? m.getString(R.string.recap_hours, summary.totalMs / 3600_000f)
+                    : m.getString(R.string.recap_mins, Math.max(1, (int) (summary.totalMs / 60_000L)));
             String kicker;
             if (p != null && p.startsWith("quarter")) {
                 String qk = p.length() > 8 ? p.substring(8) : Recap.currentQuarterKey();
@@ -3932,25 +4198,33 @@ final class Pages {
             } else {
                 kicker = m.getString(isYtm ? R.string.recap_ytm : (isSp ? R.string.recap_spotify : ("all".equals(sourceKey) ? R.string.recap_prism : R.string.recap_local)));
             }
-            String subStat = m.getString(R.string.recap_plays, s.totalPlays)
-                    + " · " + m.getString(R.string.recap_unique_stats, s.uniqueTracks, s.uniqueArtists);
-            if (p != null && p.startsWith("year") && s.peakMonth > 0) {
-                subStat += "\n" + m.getString(R.string.recap_peak_month, s.peakMonth);
+            String subStat = m.getString(R.string.recap_plays, summary.totalPlays)
+                    + " · " + m.getString(R.string.recap_unique_stats, summary.uniqueTracks, summary.uniqueArtists);
+            if (p != null && p.startsWith("year") && summary.peakMonth > 0) {
+                subStat += "\n" + m.getString(R.string.recap_peak_month, summary.peakMonth);
             }
-            String topAr = s.topArtists.isEmpty() ? "" : s.topArtists.get(0).name;
+            String topAr = summary.topArtists.isEmpty() ? "" : summary.topArtists.get(0).name;
             body.addView(heroCard(m, kicker, statTime, subStat, topAr, isYtm));
 
-            if (!s.topArtists.isEmpty()) {
+            addTopArtists(summary, m, isYtm, isSp);
+            if (!summary.topTracks.isEmpty()) {
+                addTopTracks(m, summary, kicker);
+            }
+            addTopAlbums(summary, m, isYtm, isSp);
+        }
+
+        private void addTopArtists(Recap.Summary summary, MainActivity m, boolean isYtm, boolean isSp) {
+            if (!summary.topArtists.isEmpty()) {
                 body.addView(Widgets.section(m, m.getString(R.string.recap_top_artists)));
                 LinearLayout aCard = rankedListCard(m);
-                for (int i = 0; i < Math.min(15, s.topArtists.size()); i++) {
-                    Recap.Entry ar = s.topArtists.get(i);
-                    Widgets.Item it = new Widgets.Item();
-                    it.type = isYtm ? "ytm_artist" : "lartist";
-                    it.title = ar.name;
-                    it.subtitle = m.getString(R.string.recap_plays, ar.plays);
-                    it.image = ar.art;
-                    aCard.addView(Widgets.rankedArtistRow(m, it, i + 1, v -> {
+                for (int i = 0; i < Math.min(15, summary.topArtists.size()); i++) {
+                    Recap.Entry ar = summary.topArtists.get(i);
+                    Widgets.Item item = new Widgets.Item();
+                    item.type = isYtm ? "ytm_artist" : "lartist";
+                    item.title = ar.name;
+                    item.subtitle = m.getString(R.string.recap_plays, ar.plays);
+                    item.image = ar.art;
+                    aCard.addView(Widgets.rankedArtistRow(m, item, i + 1, v -> {
                         if (!isYtm && !isSp) {
                             String uri = "lartist:" + ar.name;
                             if (!LocalMusic.tracksFor(uri).isEmpty()) { m.openUri(uri, ar.name); return; }
@@ -3961,50 +4235,54 @@ final class Pages {
                 }
                 body.addView(aCard, cardParams());
             }
-            if (!s.topTracks.isEmpty()) {
-                body.addView(Widgets.section(m, m.getString(R.string.recap_top_tracks)));
-                List<Widgets.Item> playItems = new ArrayList<>();
-                for (Recap.Entry e : s.topTracks) {
-                    boolean entryYtm = e.uri != null && e.uri.startsWith("ytm:");
-                    boolean entrySp = (e.uri != null && e.uri.startsWith("spotify:")) || (e.id != null && e.id.startsWith("sp:"));
-                    Widgets.Item it = new Widgets.Item();
-                    it.id = e.id;
-                    it.uri = e.uri;
-                    it.title = e.name;
-                    it.subtitle = e.artist + " · " + m.getString(R.string.recap_plays, e.plays);
-                    it.image = e.art;
-                    if (entrySp) {
-                        it.type = "track";
-                    } else {
-                        Player.Track tr = new Player.Track();
-                        tr.id = e.id; tr.uri = e.uri; tr.name = e.name; tr.artist = e.artist; tr.album = e.album;
-                        tr.art = e.art; tr.artSmall = e.art; tr.duration = e.durationMs;
-                        it.type = entryYtm ? "ytm_track" : "ltrack";
-                        it.track = tr;
-                    }
-                    playItems.add(it);
+        }
+
+        private void addTopTracks(MainActivity m, Recap.Summary summary, String kicker) {
+            body.addView(Widgets.section(m, m.getString(R.string.recap_top_tracks)));
+            List<Widgets.Item> playItems = new ArrayList<>();
+            for (Recap.Entry entry : summary.topTracks) {
+                boolean entryYtm = entry.uri != null && entry.uri.startsWith("ytm:");
+                boolean entrySp = (entry.uri != null && entry.uri.startsWith("spotify:")) || (entry.id != null && entry.id.startsWith("sp:"));
+                Widgets.Item item = new Widgets.Item();
+                item.id = entry.id;
+                item.uri = entry.uri;
+                item.title = entry.name;
+                item.subtitle = entry.artist + " · " + m.getString(R.string.recap_plays, entry.plays);
+                item.image = entry.art;
+                if (entrySp) {
+                    item.type = "track";
+                } else {
+                    Player.Track tr = new Player.Track();
+                    tr.id = entry.id; tr.uri = entry.uri; tr.name = entry.name; tr.artist = entry.artist; tr.album = entry.album;
+                    tr.art = entry.art; tr.artSmall = entry.art; tr.duration = entry.durationMs;
+                    item.type = entryYtm ? "ytm_track" : "ltrack";
+                    item.track = tr;
                 }
-                LinearLayout card = rankedListCard(m);
-                for (int i = 0; i < Math.min(20, playItems.size()); i++) {
-                    final int idx = i;
-                    Widgets.Item it = playItems.get(i);
-                    card.addView(Widgets.rankedTrackRow(m, it, i + 1, v -> m.playList(playItems, idx, kicker),
-                            v -> m.trackMenu(it, v)), Widgets.MW);
-                }
-                body.addView(card, cardParams());
+                playItems.add(item);
             }
-            if (!s.topAlbums.isEmpty()) {
+            LinearLayout card = rankedListCard(m);
+            for (int i = 0; i < Math.min(20, playItems.size()); i++) {
+                final int idx = i;
+                Widgets.Item it = playItems.get(i);
+                card.addView(Widgets.rankedTrackRow(m, it, i + 1, v -> m.playList(playItems, idx, kicker),
+                        v -> m.trackMenu(it, v)), Widgets.MW);
+            }
+            body.addView(card, cardParams());
+        }
+
+        private void addTopAlbums(Recap.Summary summary, MainActivity m, boolean isYtm, boolean isSp) {
+            if (!summary.topAlbums.isEmpty()) {
                 body.addView(Widgets.section(m, m.getString(R.string.recap_top_albums)));
                 LinearLayout row = Widgets.rail(body, 10);
                 int sz = Widgets.squareDp();
-                for (int i = 0; i < Math.min(10, s.topAlbums.size()); i++) {
-                    Recap.Entry al = s.topAlbums.get(i);
-                    Widgets.Item it = new Widgets.Item();
-                    it.type = "album";
-                    it.title = al.name;
-                    it.subtitle = al.artist + " · " + m.getString(R.string.recap_plays, al.plays);
-                    it.image = al.art;
-                    Widgets.addToRail(row, Widgets.squareCard(m, it, sz, v -> {
+                for (int i = 0; i < Math.min(10, summary.topAlbums.size()); i++) {
+                    Recap.Entry al = summary.topAlbums.get(i);
+                    Widgets.Item item = new Widgets.Item();
+                    item.type = "album";
+                    item.title = al.name;
+                    item.subtitle = al.artist + " · " + m.getString(R.string.recap_plays, al.plays);
+                    item.image = al.art;
+                    Widgets.addToRail(row, Widgets.squareCard(m, item, sz, v -> {
                         if (!isYtm && !isSp) {
                             for (Widgets.Item g : localGroups(true)) {
                                 if (al.name != null && al.name.equalsIgnoreCase(g.title)) { m.openItem(g); return; }
@@ -4018,41 +4296,8 @@ final class Pages {
         }
 
         private static View heroCard(Context c, String kicker, String bigStat, String subStat, String topArtist, boolean ytmTheme) {
-            final float radDp = Ui.gStyle ? 24f : 20f;
             final int accent = ytmTheme ? Ui.resolveAccent(c, Ui.accentKey(MainActivity.prefs(c), "ytm")) : Ui.ACCENT;
-            LinearLayout box = new LinearLayout(c) {
-                private final RectF r = new RectF();
-                private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-                private final Paint st = new Paint(Paint.ANTI_ALIAS_FLAG);
-                private LinearGradient washGrad;
-                private int washW, washH, washAccent;
-                { setWillNotDraw(false); st.setStyle(Paint.Style.STROKE); }
-                @Override protected void onDraw(Canvas cv) {
-                    float w = getWidth(), h = getHeight();
-                    if (w <= 0 || h <= 0) return;
-                    r.set(0, 0, w, h);
-                    float rad = Ui.dpf(radDp);
-                    p.setShader(null);
-                    p.setColor(Ui.card());
-                    cv.drawRoundRect(r, rad, rad, p);
-                    // Subtle accent surface wash (cached shader for 0 per-frame allocations)
-                    int wi = Math.round(w), hi = Math.round(h);
-                    if (washGrad == null || washW != wi || washH != hi || washAccent != accent) {
-                        washW = wi; washH = hi; washAccent = accent;
-                        washGrad = new LinearGradient(0, 0, w * 0.85f, h,
-                                new int[]{Ui.alpha(accent, Ui.dark ? 0.24f : 0.12f), Ui.alpha(accent, Ui.dark ? 0.06f : 0.02f)},
-                                null, Shader.TileMode.CLAMP);
-                    }
-                    p.setShader(washGrad);
-                    cv.drawRoundRect(r, rad, rad, p);
-                    p.setShader(null);
-                    st.setStrokeWidth(Math.max(1f, Ui.dpf(0.95f)));
-                    st.setColor(Ui.dark ? 0x2EFFFFFF : 0x1A000000);
-                    float half = st.getStrokeWidth() * 0.5f;
-                    r.inset(half, half);
-                    cv.drawRoundRect(r, Math.max(0f, rad - half), Math.max(0f, rad - half), st);
-                }
-            };
+            LinearLayout box = new HeroBox(c, accent);
             box.setOrientation(LinearLayout.VERTICAL);
             box.setPadding(Ui.dp(20), Ui.dp(18), Ui.dp(20), Ui.dp(18));
             box.setElevation(Ui.dpf(Ui.dark ? 0f : 1.5f));
@@ -4070,6 +4315,42 @@ final class Pages {
             lp.setMargins(Ui.dp(16), Ui.dp(4), Ui.dp(16), Ui.dp(8));
             box.setLayoutParams(lp);
             return box;
+        }
+
+        private static final class HeroBox extends LinearLayout {
+            private final float radDp = Ui.gStyle ? 24f : 20f;
+            private final int accent;
+            private final RectF r = new RectF();
+            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint st = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private LinearGradient washGrad;
+            private int washW, washH, washAccent;
+            HeroBox(Context c, int accent) { super(c); this.accent = accent; setWillNotDraw(false); st.setStyle(Paint.Style.STROKE); }
+            @Override protected void onDraw(Canvas cv) {
+                float w = getWidth(), h = getHeight();
+                if (w <= 0 || h <= 0) return;
+                r.set(0, 0, w, h);
+                float rad = Ui.dpf(radDp);
+                p.setShader(null);
+                p.setColor(Ui.card());
+                cv.drawRoundRect(r, rad, rad, p);
+                // Subtle accent surface wash (cached shader for 0 per-frame allocations)
+                int wi = Math.round(w), hi = Math.round(h);
+                if (washGrad == null || washW != wi || washH != hi || washAccent != accent) {
+                    washW = wi; washH = hi; washAccent = accent;
+                    washGrad = new LinearGradient(0, 0, w * 0.85f, h,
+                            new int[]{Ui.alpha(accent, Ui.dark ? 0.24f : 0.12f), Ui.alpha(accent, Ui.dark ? 0.06f : 0.02f)},
+                            null, Shader.TileMode.CLAMP);
+                }
+                p.setShader(washGrad);
+                cv.drawRoundRect(r, rad, rad, p);
+                p.setShader(null);
+                st.setStrokeWidth(Math.max(1f, Ui.dpf(0.95f)));
+                st.setColor(Ui.dark ? 0x2EFFFFFF : 0x1A000000);
+                float half = st.getStrokeWidth() * 0.5f;
+                r.inset(half, half);
+                cv.drawRoundRect(r, Math.max(0f, rad - half), Math.max(0f, rad - half), st);
+            }
         }
     }
 
@@ -4122,29 +4403,7 @@ final class Pages {
             results.removeAllViews();
             List<String> hist = getHistory();
             if (!hist.isEmpty()) {
-                LinearLayout hRow = new LinearLayout(m);
-                hRow.setOrientation(LinearLayout.HORIZONTAL);
-                hRow.setGravity(Gravity.CENTER_VERTICAL);
-                TextView sec = Widgets.section(m, m.getString(R.string.search_recent));
-                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                slp.setMargins(Ui.dp(18), Ui.dp(20), Ui.dp(8), Ui.dp(10));
-                hRow.addView(sec, slp);
-                TextView clr = Ui.text(m, m.getString(R.string.search_clear), 13, Ui.semibold, Ui.ACCENT);
-                clr.setPadding(Ui.dp(16), Ui.dp(18), Ui.dp(18), Ui.dp(8));
-                clr.setOnClickListener(v -> { MainActivity.prefs(m).edit().remove(PREF_HISTORY).apply(); showBrowse(); });
-                hRow.addView(clr);
-                results.addView(hRow, Widgets.MW);
-                LinearLayout chipRail = Widgets.rail(results, 8);
-                for (String term : hist) {
-                    TextView chip = Ui.text(m, term, 13.5f, Ui.medium, Ui.text());
-                    chip.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(14), Ui.dp(8));
-                    chip.setBackground(Expressive.chip(false));
-                    chip.setOnClickListener(v -> pickSuggestion(term));
-                    Ui.press(chip, 0.95f);
-                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    clp.rightMargin = Ui.dp(8);
-                    chipRail.addView(chip, clp);
-                }
+                addRecentSearches(m, hist);
             }
             results.addView(Widgets.section(m, m.getString(R.string.browse_genres)));
             String[] g = m.getResources().getStringArray(R.array.genres);
@@ -4155,6 +4414,36 @@ final class Pages {
             int gcols = Math.max(2, Math.min(Ui.desktopUi ? 6 : 4, avail / Ui.dp(Ui.desktopUi ? 195 : 200)));
             int colW = (avail - Ui.dp(12) * (gcols - 1)) / gcols;
             LinearLayout grid = null;
+            addGenreCard(g, gcols, grid, m, cols, colW);
+        }
+
+        private void addRecentSearches(MainActivity m, List<String> hist) {
+            LinearLayout hRow = new LinearLayout(m);
+            hRow.setOrientation(LinearLayout.HORIZONTAL);
+            hRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView sec = Widgets.section(m, m.getString(R.string.search_recent));
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            slp.setMargins(Ui.dp(18), Ui.dp(20), Ui.dp(8), Ui.dp(10));
+            hRow.addView(sec, slp);
+            TextView clr = Ui.text(m, m.getString(R.string.search_clear), 13, Ui.semibold, Ui.ACCENT);
+            clr.setPadding(Ui.dp(16), Ui.dp(18), Ui.dp(18), Ui.dp(8));
+            clr.setOnClickListener(v -> { MainActivity.prefs(m).edit().remove(PREF_HISTORY).apply(); showBrowse(); });
+            hRow.addView(clr);
+            results.addView(hRow, Widgets.MW);
+            LinearLayout chipRail = Widgets.rail(results, 8);
+            for (String term : hist) {
+                TextView chip = Ui.text(m, term, 13.5f, Ui.medium, Ui.text());
+                chip.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(14), Ui.dp(8));
+                chip.setBackground(Expressive.chip(false));
+                chip.setOnClickListener(v -> pickSuggestion(term));
+                Ui.press(chip, 0.95f);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                clp.rightMargin = Ui.dp(8);
+                chipRail.addView(chip, clp);
+            }
+        }
+
+        private void addGenreCard(String[] g, int gcols, LinearLayout grid, MainActivity m, int[][] cols, int colW) {
             for (int i = 1; i < g.length; i++) {
                 if ((i - 1) % gcols == 0) {
                     grid = new LinearLayout(m);
@@ -4163,7 +4452,7 @@ final class Pages {
                     results.addView(grid, gl);
                 }
                 final String label = g[i];
-                final String q = ExplorePage.QUERIES[i];
+                final String query = ExplorePage.QUERIES[i];
                 TextView tile = Ui.text(m, label, 17, Ui.bold, 0xFFFFFFFF);
                 tile.setGravity(Gravity.BOTTOM | Gravity.START);
                 tile.setPadding(Ui.dp(14), 0, Ui.dp(14), Ui.dp(12));
@@ -4173,7 +4462,7 @@ final class Pages {
                 tile.setBackground(gd);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(colW, Ui.dp(96));
                 if ((i - 1) % gcols < gcols - 1) lp.rightMargin = Ui.dp(12);
-                tile.setOnClickListener(v -> pickSuggestion(q));
+                tile.setOnClickListener(v -> pickSuggestion(query));
                 Ui.press(tile, 0.96f);
                 grid.addView(tile, lp);
             }
@@ -4218,11 +4507,11 @@ final class Pages {
 
         /** Live recommended search terms (local library matches + recent matches + YouTube/Google Suggest API). */
         private void doSuggestions() {
-            final int my = ++sugReq;
-            final String q = pending;
-            if (q.isEmpty() || suggestSlot == null) return;
+            final int requestId = ++sugReq;
+            final String query = pending;
+            if (query.isEmpty() || suggestSlot == null) return;
             List<String> instant = new ArrayList<>();
-            String low = q.toLowerCase(Locale.ROOT);
+            String low = query.toLowerCase(Locale.ROOT);
             for (String h : getHistory()) {
                 if (h.toLowerCase(Locale.ROOT).contains(low) && !instant.contains(h)) instant.add(h);
                 if (instant.size() >= 3) break;
@@ -4233,8 +4522,8 @@ final class Pages {
                 if (instant.size() >= 5) break;
             }
             renderSuggestions(instant);
-            YouTubeMusic.fetchSuggestions(q, remote -> {
-                if (my != sugReq || !q.equals(pending) || q.equals(committed)) return;
+            YouTubeMusic.fetchSuggestions(query, remote -> {
+                if (requestId != sugReq || !query.equals(pending) || query.equals(committed)) return;
                 List<String> merged = new ArrayList<>(instant);
                 for (String r : remote) {
                     if (!merged.contains(r)) merged.add(r);
@@ -4281,12 +4570,12 @@ final class Pages {
         }
 
         private void doSearch() {
-            final int my = ++req;
-            final String q = pending;
+            final int requestId = ++req;
+            final String query = pending;
             MainActivity m = main;
             results.removeAllViews();
             if (m.isLocalSource()) {
-                List<Widgets.Item> tr = localSearch(q);
+                List<Widgets.Item> tr = localSearch(query);
                 if (tr.isEmpty()) { results.addView(Widgets.caption(m, m.getString(R.string.no_results))); return; }
                 results.addView(Widgets.section(m, m.getString(R.string.songs)));
                 for (int i = 0; i < Math.min(100, tr.size()); i++) {
@@ -4296,101 +4585,122 @@ final class Pages {
                 return;
             }
             if (m.isYtmSource()) {
-                results.addView(Widgets.spinner(m, 160));
-                YouTubeMusic.searchAll(q, bundle -> {
-                    if (my != req) return;
-                    results.removeAllViews();
-                    if (bundle != null && bundle.geoBlocked) {
-                        YtmVpn.RegionInfo ri = YtmVpn.cachedRegionInfo();
-                        results.addView(koreaIpNoticeCard(m, ri != null ? ri.country : "KR", ri != null ? ri.ip : "", this::doSearch), Widgets.MW);
-                    }
-                    if (bundle == null || bundle.isEmpty()) {
-                        if (bundle == null || !bundle.geoBlocked) results.addView(Widgets.caption(m, m.getString(R.string.no_results)));
-                        return;
-                    }
-                    if (bundle.topResult != null) {
-                        results.addView(Widgets.section(m, m.getString(R.string.ytm_top_result)));
-                        final Widgets.Item top = bundle.topResult;
-                        if (top.track != null) {
-                            List<Widgets.Item> single = new ArrayList<>();
-                            single.add(top);
-                            results.addView(Widgets.trackRow(m, top, 0, v -> m.playList(single, 0, q), v -> m.trackMenu(top, v)), Widgets.MW);
-                        } else {
-                            results.addView(entityRow(m, top), Widgets.MW);
-                        }
-                    }
-                    if (!bundle.tracks.isEmpty()) {
-                        results.addView(Widgets.section(m, m.getString(R.string.songs)));
-                        int showN = Math.min(15, bundle.tracks.size());
-                        for (int i = 0; i < showN; i++) {
-                            final int idx = i;
-                            Widgets.Item it = bundle.tracks.get(i);
-                            results.addView(Widgets.trackRow(m, it, 0, v -> m.playList(bundle.tracks, idx, q), v -> m.trackMenu(it, v)), Widgets.MW);
-                        }
-                    }
-                    rail(R.string.artists, bundle.artists);
-                    rail(R.string.albums, bundle.albums);
-                    if (!bundle.videos.isEmpty()) {
-                        results.addView(Widgets.section(m, m.getString(R.string.ytm_videos)));
-                        int showV = Math.min(8, bundle.videos.size());
-                        for (int i = 0; i < showV; i++) {
-                            final int idx = i;
-                            Widgets.Item it = bundle.videos.get(i);
-                            results.addView(Widgets.trackRow(m, it, 0, v -> m.playList(bundle.videos, idx, q), v -> m.trackMenu(it, v)), Widgets.MW);
-                        }
-                    }
-                    rail(R.string.playlists, bundle.playlists);
-                });
+                searchYtm(m, query, requestId);
                 return;
             }
             if (m.isTidalSource()) {
-                if (!Tidal.loggedIn()) {
-                    results.addView(Widgets.messageCard(m, Icons.TIDAL, m.getString(R.string.tidal_client_id_help),
-                            m.getString(R.string.connect_tidal), v -> m.push(new Settings.TidalAccountPage(m))));
-                    return;
-                }
-                results.addView(Widgets.spinner(m, 160));
-                Tidal.search(q, bundle -> {
-                    if (my != req) return;
-                    results.removeAllViews();
-                    if (bundle == null || bundle.isEmpty()) {
-                        results.addView(Widgets.caption(m, m.getString(R.string.no_results)));
-                        return;
-                    }
-                    if (bundle.topResult != null) {
-                        results.addView(Widgets.section(m, m.getString(R.string.ytm_top_result)));
-                        final Widgets.Item top = bundle.topResult;
-                        if (top.track != null) {
-                            List<Widgets.Item> single = new ArrayList<>();
-                            single.add(top);
-                            results.addView(Widgets.trackRow(m, top, 0, v -> m.playList(single, 0, q), v -> m.trackMenu(top, v)), Widgets.MW);
-                        } else {
-                            results.addView(entityRow(m, top), Widgets.MW);
-                        }
-                    }
-                    if (!bundle.tracks.isEmpty()) {
-                        results.addView(Widgets.section(m, m.getString(R.string.songs)));
-                        for (int i = 0; i < Math.min(15, bundle.tracks.size()); i++) {
-                            final int idx = i;
-                            Widgets.Item it = bundle.tracks.get(i);
-                            results.addView(Widgets.trackRow(m, it, 0, v -> m.playList(bundle.tracks, idx, q), v -> m.trackMenu(it, v)), Widgets.MW);
-                        }
-                    }
-                    rail(R.string.artists, bundle.artists);
-                    rail(R.string.albums, bundle.albums);
-                    rail(R.string.playlists, bundle.playlists);
-                });
+                if (searchTidal(m, query, requestId)) return;
                 return;
             }
+            searchSpotify(m, query, requestId);
+        }
+
+        private void searchYtm(MainActivity m, String q, int my) {
             results.addView(Widgets.spinner(m, 160));
-            Spotify.get("/search?type=track,artist,album,playlist&limit=8&q=" + Spotify.enc(q), new Spotify.Cb() {
-                @Override public void ok(JSONObject o) {
-                    if (my != req) return;
+            YouTubeMusic.searchAll(q, bundle -> {
+                showYtmResults(my, bundle, m, q);
+            });
+        }
+
+        private void showYtmResults(int requestId, YouTubeMusic.SearchBundle bundle, MainActivity m, String query) {
+            if (requestId != req) return;
+            results.removeAllViews();
+            if (bundle != null && bundle.geoBlocked) {
+                YtmVpn.RegionInfo ri = YtmVpn.cachedRegionInfo();
+                results.addView(koreaIpNoticeCard(m, ri != null ? ri.country : "KR", ri != null ? ri.ip : "", this::doSearch), Widgets.MW);
+            }
+            if (bundle == null || bundle.isEmpty()) {
+                if (bundle == null || !bundle.geoBlocked) results.addView(Widgets.caption(m, m.getString(R.string.no_results)));
+                return;
+            }
+            if (bundle.topResult != null) {
+                results.addView(Widgets.section(m, m.getString(R.string.ytm_top_result)));
+                final Widgets.Item top = bundle.topResult;
+                if (top.track != null) {
+                    List<Widgets.Item> single = new ArrayList<>();
+                    single.add(top);
+                    results.addView(Widgets.trackRow(m, top, 0, v -> m.playList(single, 0, query), v -> m.trackMenu(top, v)), Widgets.MW);
+                } else {
+                    results.addView(entityRow(m, top), Widgets.MW);
+                }
+            }
+            addTracksAndVideos(bundle, m, query);
+            rail(R.string.playlists, bundle.playlists);
+        }
+
+        private void addTracksAndVideos(YouTubeMusic.SearchBundle bundle, MainActivity m, String query) {
+            if (!bundle.tracks.isEmpty()) {
+                results.addView(Widgets.section(m, m.getString(R.string.songs)));
+                int showN = Math.min(15, bundle.tracks.size());
+                for (int i = 0; i < showN; i++) {
+                    final int idx = i;
+                    Widgets.Item it = bundle.tracks.get(i);
+                    results.addView(Widgets.trackRow(m, it, 0, v -> m.playList(bundle.tracks, idx, query), v -> m.trackMenu(it, v)), Widgets.MW);
+                }
+            }
+            rail(R.string.artists, bundle.artists);
+            rail(R.string.albums, bundle.albums);
+            if (!bundle.videos.isEmpty()) {
+                results.addView(Widgets.section(m, m.getString(R.string.ytm_videos)));
+                int showV = Math.min(8, bundle.videos.size());
+                for (int i = 0; i < showV; i++) {
+                    final int idx = i;
+                    Widgets.Item it = bundle.videos.get(i);
+                    results.addView(Widgets.trackRow(m, it, 0, v -> m.playList(bundle.videos, idx, query), v -> m.trackMenu(it, v)), Widgets.MW);
+                }
+            }
+        }
+
+        private boolean searchTidal(MainActivity m, String query, int requestId) {
+            if (!Tidal.loggedIn()) {
+                results.addView(Widgets.messageCard(m, Icons.TIDAL, m.getString(R.string.tidal_client_id_help),
+                        m.getString(R.string.connect_tidal), v -> m.push(new Settings.TidalAccountPage(m))));
+                return true;
+            }
+            results.addView(Widgets.spinner(m, 160));
+            Tidal.search(query, bundle -> {
+                if (requestId != req) return;
+                results.removeAllViews();
+                if (bundle == null || bundle.isEmpty()) {
+                    results.addView(Widgets.caption(m, m.getString(R.string.no_results)));
+                    return;
+                }
+                if (bundle.topResult != null) {
+                    results.addView(Widgets.section(m, m.getString(R.string.ytm_top_result)));
+                    final Widgets.Item top = bundle.topResult;
+                    if (top.track != null) {
+                        List<Widgets.Item> single = new ArrayList<>();
+                        single.add(top);
+                        results.addView(Widgets.trackRow(m, top, 0, v -> m.playList(single, 0, query), v -> m.trackMenu(top, v)), Widgets.MW);
+                    } else {
+                        results.addView(entityRow(m, top), Widgets.MW);
+                    }
+                }
+                if (!bundle.tracks.isEmpty()) {
+                    results.addView(Widgets.section(m, m.getString(R.string.songs)));
+                    for (int i = 0; i < Math.min(15, bundle.tracks.size()); i++) {
+                        final int idx = i;
+                        Widgets.Item it = bundle.tracks.get(i);
+                        results.addView(Widgets.trackRow(m, it, 0, v -> m.playList(bundle.tracks, idx, query), v -> m.trackMenu(it, v)), Widgets.MW);
+                    }
+                }
+                rail(R.string.artists, bundle.artists);
+                rail(R.string.albums, bundle.albums);
+                rail(R.string.playlists, bundle.playlists);
+            });
+            return false;
+        }
+
+        private void searchSpotify(MainActivity m, String query, int requestId) {
+            results.addView(Widgets.spinner(m, 160));
+            Spotify.get("/search?type=track,artist,album,playlist&limit=8&q=" + Spotify.enc(query), new Spotify.Cb() {
+                @Override public void ok(JSONObject json) {
+                    if (requestId != req) return;
                     results.removeAllViews();
-                    List<Widgets.Item> tr = items(sub(o, "tracks"));
-                    List<Widgets.Item> ar = items(sub(o, "artists"));
-                    List<Widgets.Item> al = items(sub(o, "albums"));
-                    List<Widgets.Item> pl = items(sub(o, "playlists"));
+                    List<Widgets.Item> tr = items(sub(json, "tracks"));
+                    List<Widgets.Item> ar = items(sub(json, "artists"));
+                    List<Widgets.Item> al = items(sub(json, "albums"));
+                    List<Widgets.Item> pl = items(sub(json, "playlists"));
                     if (tr.isEmpty() && ar.isEmpty() && al.isEmpty() && pl.isEmpty()) {
                         results.addView(Widgets.caption(m, m.getString(R.string.no_results)));
                         return;
@@ -4407,7 +4717,7 @@ final class Pages {
                     rail(R.string.playlists, pl);
                 }
                 @Override public void err(int c, String e) {
-                    if (my != req) return;
+                    if (requestId != req) return;
                     results.removeAllViews();
                     results.addView(Widgets.caption(m, m.getString(Spotify.loggedIn() ? R.string.load_failed : R.string.login_needed)));
                 }

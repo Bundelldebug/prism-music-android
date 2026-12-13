@@ -143,9 +143,9 @@ final class LocalShare {
         RNG.nextBytes(b);
         StringBuilder sb = new StringBuilder(32);
         for (byte x : b) sb.append(String.format(Locale.US, "%02x", x & 0xff));
-        String tok = sb.toString();
+        String token = sb.toString();
 
-        ShareSession ses = new ShareSession(tok);
+        ShareSession ses = new ShareSession(token);
         if (tracks != null) {
             int limit = Math.min(40, tracks.size());
             for (int i = 0; i < limit; i++) {
@@ -159,7 +159,7 @@ final class LocalShare {
         }
         synchronized (HOST_LOCK) {
             pruneSessionsLocked();
-            SESSIONS.put(tok, ses);
+            SESSIONS.put(token, ses);
             while (SESSIONS.size() > MAX_SESSIONS) {
                 Iterator<String> it = SESSIONS.keySet().iterator();
                 if (!it.hasNext()) break;
@@ -167,7 +167,7 @@ final class LocalShare {
                 it.remove();
             }
         }
-        return tok;
+        return token;
     }
 
     private static void pruneSessionsLocked() {
@@ -218,27 +218,27 @@ final class LocalShare {
     static JSONObject handleLocalOpen(Context ctx, JSONObject msg) {
         JSONObject out = new JSONObject();
         try {
-            String tok = msg.optString("shareToken", "");
+            String token = msg.optString("shareToken", "");
             String tid = msg.optString("trackId", "");
-            Player.Track t = lookupAllowedTrack(tok, tid);
-            if (t == null) return out.put("ok", false).put("error", "Not authorized");
-            long size = trackByteSize(ctx, t);
+            Player.Track track = lookupAllowedTrack(token, tid);
+            if (track == null) return out.put("ok", false).put("error", "Not authorized");
+            long size = trackByteSize(ctx, track);
             if (size <= 0) return out.put("ok", false).put("error", "Unavailable");
             String mime = "audio/mpeg";
             try {
-                if (ctx != null && t.uri.startsWith("content://")) {
-                    String ct = ctx.getContentResolver().getType(Uri.parse(t.uri));
+                if (ctx != null && track.uri.startsWith("content://")) {
+                    String ct = ctx.getContentResolver().getType(Uri.parse(track.uri));
                     if (ct != null && !ct.isEmpty()) mime = ct;
                 }
             } catch (Throwable ignored) {}
             out.put("ok", true)
                     .put("size", size)
                     .put("mime", mime)
-                    .put("name", t.name == null ? "" : t.name)
-                    .put("artist", t.artist == null ? "" : t.artist)
-                    .put("album", t.album == null ? "" : t.album)
-                    .put("duration", t.duration)
-                    .put("hasArt", t.art != null && !t.art.isEmpty());
+                    .put("name", track.name == null ? "" : track.name)
+                    .put("artist", track.artist == null ? "" : track.artist)
+                    .put("album", track.album == null ? "" : track.album)
+                    .put("duration", track.duration)
+                    .put("hasArt", track.art != null && !track.art.isEmpty());
         } catch (Throwable e) {
             try { out.put("ok", false).put("error", e.getMessage() == null ? "Open failed" : e.getMessage()); } catch (Throwable ignored) {}
         }
@@ -248,47 +248,59 @@ final class LocalShare {
     static JSONObject handleLocalChunk(Context ctx, JSONObject msg) {
         JSONObject out = new JSONObject();
         try {
-            String tok = msg.optString("shareToken", "");
+            String token = msg.optString("shareToken", "");
             String tid = msg.optString("trackId", "");
             long offset = Math.max(0L, msg.optLong("offset", 0L));
             int reqLen = Math.max(1, Math.min(MAX_CHUNK_LEN, msg.optInt("length", BLOCK_SIZE)));
-            Player.Track t = lookupAllowedTrack(tok, tid);
-            if (t == null) return out.put("ok", false).put("error", "Not authorized");
+            Player.Track track = lookupAllowedTrack(token, tid);
+            if (track == null) return out.put("ok", false).put("error", "Not authorized");
 
             byte[] data;
             long total;
             if (testFileResolver != null) {
-                File f = testFileResolver.apply(t.id != null ? t.id : t.uri);
+                File f = testFileResolver.apply(track.id != null ? track.id : track.uri);
                 if (f == null || !f.exists()) return out.put("ok", false).put("error", "Missing file");
                 total = f.length();
                 data = readFileRange(f, offset, reqLen);
             } else {
-                Uri u = Uri.parse(t.uri);
+                Uri u = Uri.parse(track.uri);
                 if ("file".equalsIgnoreCase(u.getScheme())) {
                     File f = new File(u.getPath() == null ? "" : u.getPath());
                     total = f.length();
                     data = readFileRange(f, offset, reqLen);
                 } else {
-                    try (ParcelFileDescriptor pfd = ctx.getContentResolver().openFileDescriptor(u, "r")) {
-                        if (pfd == null) return out.put("ok", false).put("error", "Open failed");
-                        try (FileInputStream fis = new FileInputStream(pfd.getFileDescriptor());
-                             FileChannel ch = fis.getChannel()) {
-                            total = ch.size();
-                            data = readChannelRange(ch, total, offset, reqLen);
-                        }
-                    }
+                    long[] size = new long[1];
+                    data = readContentRange(ctx, u, offset, reqLen, size);
+                    if (data == null) return out.put("ok", false).put("error", "Open failed");
+                    total = size[0];
                 }
             }
             boolean eof = (offset + data.length) >= total;
-            out.put("ok", true)
-                    .put("offset", offset)
-                    .put("total", total)
-                    .put("eof", eof)
-                    .put("data", Base64.encodeToString(data, Base64.NO_WRAP));
+            writeChunk(out, offset, total, eof, data);
         } catch (Throwable e) {
             try { out.put("ok", false).put("error", e.getMessage() == null ? "Read failed" : e.getMessage()); } catch (Throwable ignored) {}
         }
         return out;
+    }
+
+    /** Reads part of a content:// file and reports its whole size; null when it cannot be opened. */
+    private static byte[] readContentRange(Context ctx, Uri u, long offset, int reqLen, long[] size) throws Exception {
+        try (ParcelFileDescriptor pfd = ctx.getContentResolver().openFileDescriptor(u, "r")) {
+            if (pfd == null) return null;
+            try (FileInputStream fis = new FileInputStream(pfd.getFileDescriptor());
+                 FileChannel ch = fis.getChannel()) {
+                size[0] = ch.size();
+                return readChannelRange(ch, size[0], offset, reqLen);
+            }
+        }
+    }
+
+    private static void writeChunk(JSONObject out, long offset, long total, boolean eof, byte[] data) throws org.json.JSONException {
+        out.put("ok", true)
+                .put("offset", offset)
+                .put("total", total)
+                .put("eof", eof)
+                .put("data", Base64.encodeToString(data, Base64.NO_WRAP));
     }
 
     private static byte[] readFileRange(File f, long offset, int reqLen) throws IOException {
@@ -331,86 +343,105 @@ final class LocalShare {
         return out;
     }
 
-    private static byte[] loadTrackArtJpeg(Context ctx, Player.Track t) {
-        if (ctx == null || t == null) return null;
+    private static byte[] loadTrackArtJpeg(Context ctx, Player.Track track) {
+        if (ctx == null || track == null) return null;
         Bitmap bmp = null;
         try {
-            if (t.albumUri != null && !t.albumUri.isEmpty()) {
-                try {
-                    File custom = LocalMusic.coverFile(t.albumUri);
-                    if (custom.exists()) bmp = BitmapFactory.decodeFile(custom.getAbsolutePath());
-                } catch (Throwable ignored) {}
-            }
-            if (bmp == null && t.art != null && t.art.startsWith("file://")) {
-                try {
-                    String p = t.art.substring(7);
-                    int q = p.indexOf('?');
-                    if (q >= 0) p = p.substring(0, q);
-                    if (Img.isAllowedLocalArtFile(t.art)) bmp = BitmapFactory.decodeFile(p);
-                } catch (Throwable ignored) {}
-            }
-            if (bmp == null && t.albumId > 0) {
-                try {
-                    Uri albUri = android.content.ContentUris.withAppendedId(
-                            android.provider.MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, t.albumId);
-                    bmp = ctx.getContentResolver().loadThumbnail(albUri, new Size(640, 640), null);
-                } catch (Throwable ignored) {}
-            }
-            if (bmp == null && t.art != null && t.art.startsWith("content://")) {
-                try {
-                    String main = t.art;
-                    int h = main.indexOf("#song=");
-                    if (h >= 0) main = main.substring(0, h);
-                    bmp = ctx.getContentResolver().loadThumbnail(Uri.parse(main), new Size(640, 640), null);
-                } catch (Throwable ignored) {}
-            }
-            if (bmp == null && t.uri != null && t.uri.startsWith("content://")) {
-                try {
-                    bmp = ctx.getContentResolver().loadThumbnail(Uri.parse(t.uri), new Size(640, 640), null);
-                } catch (Throwable ignored) {}
-            }
-            if (bmp == null && t.uri != null && t.uri.startsWith("content://")) {
-                MediaMetadataRetriever mmr = new MediaMetadataRetriever();
-                try {
-                    mmr.setDataSource(ctx, Uri.parse(t.uri));
-                    byte[] raw = mmr.getEmbeddedPicture();
-                    if (raw != null && raw.length > 0) bmp = BitmapFactory.decodeByteArray(raw, 0, raw.length);
-                } finally {
-                    try { mmr.release(); } catch (Throwable ignored) {}
-                }
-            }
+            bmp = loadArtBitmap(track, bmp, ctx);
             if (bmp == null) return null;
-            int maxDim = Math.max(bmp.getWidth(), bmp.getHeight());
-            if (maxDim > 640) {
-                float sc = 640f / maxDim;
-                Bitmap scaled = Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(bmp.getWidth() * sc)),
-                        Math.max(1, Math.round(bmp.getHeight() * sc)), true);
-                if (scaled != bmp) bmp.recycle();
-                bmp = scaled;
-            }
-            int[] quals = {82, 70, 56, 42};
-            byte[] best = null;
-            for (int q : quals) {
-                ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                bmp.compress(Bitmap.CompressFormat.JPEG, q, bos);
-                best = bos.toByteArray();
-                if (best.length <= 220_000) break;
-            }
-            if (best != null && best.length > 220_000 && Math.max(bmp.getWidth(), bmp.getHeight()) > 420) {
-                float sc = 420f / Math.max(bmp.getWidth(), bmp.getHeight());
-                Bitmap small = Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(bmp.getWidth() * sc)),
-                        Math.max(1, Math.round(bmp.getHeight() * sc)), true);
-                ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                small.compress(Bitmap.CompressFormat.JPEG, 72, bos);
-                if (small != bmp) small.recycle();
-                best = bos.toByteArray();
-            }
-            bmp.recycle();
-            return (best != null && best.length <= 240_000) ? best : null;
+            return compressArt(bmp);
         } catch (Throwable ignored) {
             if (bmp != null && !bmp.isRecycled()) bmp.recycle();
             return null;
         }
+    }
+
+    private static Bitmap loadArtBitmap(Player.Track track, Bitmap bmp, Context ctx) {
+        if (track.albumUri != null && !track.albumUri.isEmpty()) {
+            try {
+                File custom = LocalMusic.coverFile(track.albumUri);
+                if (custom.exists()) bmp = BitmapFactory.decodeFile(custom.getAbsolutePath());
+            } catch (Throwable ignored) {}
+        }
+        bmp = loadFileArt(bmp, track);
+        if (bmp == null && track.albumId > 0) {
+            try {
+                Uri albUri = android.content.ContentUris.withAppendedId(
+                        android.provider.MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, track.albumId);
+                bmp = ctx.getContentResolver().loadThumbnail(albUri, new Size(640, 640), null);
+            } catch (Throwable ignored) {}
+        }
+        if (bmp == null && track.art != null && track.art.startsWith("content://")) {
+            try {
+                String main = track.art;
+                int h = main.indexOf("#song=");
+                if (h >= 0) main = main.substring(0, h);
+                bmp = ctx.getContentResolver().loadThumbnail(Uri.parse(main), new Size(640, 640), null);
+            } catch (Throwable ignored) {}
+        }
+        if (bmp == null && track.uri != null && track.uri.startsWith("content://")) {
+            try {
+                bmp = ctx.getContentResolver().loadThumbnail(Uri.parse(track.uri), new Size(640, 640), null);
+            } catch (Throwable ignored) {}
+        }
+        bmp = loadEmbeddedArt(bmp, track, ctx);
+        return bmp;
+    }
+
+    private static Bitmap loadFileArt(Bitmap bmp, Player.Track track) {
+        if (bmp == null && track.art != null && track.art.startsWith("file://")) {
+            try {
+                String p = track.art.substring(7);
+                int q = p.indexOf('?');
+                if (q >= 0) p = p.substring(0, q);
+                if (Img.isAllowedLocalArtFile(track.art)) bmp = BitmapFactory.decodeFile(p);
+            } catch (Throwable ignored) {}
+        }
+        return bmp;
+    }
+
+    private static Bitmap loadEmbeddedArt(Bitmap bmp, Player.Track track, Context ctx) {
+        if (bmp == null && track.uri != null && track.uri.startsWith("content://")) {
+            MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+            try {
+                mmr.setDataSource(ctx, Uri.parse(track.uri));
+                byte[] raw = mmr.getEmbeddedPicture();
+                if (raw != null && raw.length > 0) bmp = BitmapFactory.decodeByteArray(raw, 0, raw.length);
+            } finally {
+                try { mmr.release(); } catch (Throwable ignored) {}
+            }
+        }
+        return bmp;
+    }
+
+    private static byte[] compressArt(Bitmap bmp) {
+        int maxDim = Math.max(bmp.getWidth(), bmp.getHeight());
+        if (maxDim > 640) {
+            float sc = 640f / maxDim;
+            Bitmap scaled = Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(bmp.getWidth() * sc)),
+                    Math.max(1, Math.round(bmp.getHeight() * sc)), true);
+            if (scaled != bmp) bmp.recycle();
+            bmp = scaled;
+        }
+        int[] quals = {82, 70, 56, 42};
+        byte[] best = null;
+        for (int q : quals) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            bmp.compress(Bitmap.CompressFormat.JPEG, q, bos);
+            best = bos.toByteArray();
+            if (best.length <= 220_000) break;
+        }
+        if (best != null && best.length > 220_000 && Math.max(bmp.getWidth(), bmp.getHeight()) > 420) {
+            float sc = 420f / Math.max(bmp.getWidth(), bmp.getHeight());
+            Bitmap small = Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(bmp.getWidth() * sc)),
+                    Math.max(1, Math.round(bmp.getHeight() * sc)), true);
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            small.compress(Bitmap.CompressFormat.JPEG, 72, bos);
+            if (small != bmp) small.recycle();
+            best = bos.toByteArray();
+        }
+        bmp.recycle();
+        return (best != null && best.length <= 240_000) ? best : null;
     }
 
     // ================================================================ Client (Receiver) Side

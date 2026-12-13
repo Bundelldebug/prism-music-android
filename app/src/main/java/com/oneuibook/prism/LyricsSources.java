@@ -209,13 +209,7 @@ final class LyricsSources {
         if (isrc != null) qs.append("&isrc=").append(q(isrc));
         java.util.concurrent.ExecutorCompletionService<Object[]> ecs = new java.util.concurrent.ExecutorCompletionService<>(LP_POOL);
         List<java.util.concurrent.Future<Object[]>> fs = new ArrayList<>();
-        for (String h : hosts) {
-            final String host = h;
-            fs.add(ecs.submit(() -> {
-                String body = Lyrics.getText(host + qs, 6000);
-                return new Object[]{host, body == null ? null : parseLyricsPlus(new JSONObject(body))};
-            }));
-        }
+        askMirrors(hosts, fs, ecs, qs);
         long deadline = System.currentTimeMillis() + 7000;
         try {
             for (int i = 0; i < fs.size(); i++) {
@@ -241,10 +235,21 @@ final class LyricsSources {
         return null;
     }
 
-    static Lyrics.Result parseLyricsPlus(JSONObject o) {
-        JSONArray ls = o == null ? null : o.optJSONArray("lyrics");
+    private static void askMirrors(List<String> hosts, List<java.util.concurrent.Future<Object[]>> fs,
+            java.util.concurrent.ExecutorCompletionService<Object[]> ecs, StringBuilder qs) {
+        for (String h : hosts) {
+            final String host = h;
+            fs.add(ecs.submit(() -> {
+                String body = Lyrics.getText(host + qs, 6000);
+                return new Object[]{host, body == null ? null : parseLyricsPlus(new JSONObject(body))};
+            }));
+        }
+    }
+
+    static Lyrics.Result parseLyricsPlus(JSONObject json) {
+        JSONArray ls = json == null ? null : json.optJSONArray("lyrics");
         if (ls == null || ls.length() == 0) return null;
-        Lyrics.Result r = new Lyrics.Result();
+        Lyrics.Result result = new Lyrics.Result();
         for (int i = 0; i < ls.length(); i++) {
             JSONObject l = ls.optJSONObject(i);
             if (l == null || !l.has("time")) continue;
@@ -267,11 +272,11 @@ final class LyricsSources {
             String line = text.length() > 0 ? text.toString().trim() : l.optString("text", "").trim();
             if (line.isEmpty()) continue;
             long start = words.isEmpty() ? t : Math.min(t, words.get(0).start);
-            r.lines.add(new Lyrics.Line(start, dur > 0 ? t + dur : 0, line, words.isEmpty() ? null : words));
+            result.lines.add(new Lyrics.Line(start, dur > 0 ? t + dur : 0, line, words.isEmpty() ? null : words));
         }
-        r.lines.sort((a, b) -> Long.compare(a.time, b.time));
-        r.synced = !r.lines.isEmpty();
-        return r.synced ? r : null;
+        result.lines.sort((a, b) -> Long.compare(a.time, b.time));
+        result.synced = !result.lines.isEmpty();
+        return result.synced ? result : null;
     }
 
     // ------------------------------------------------------------------ Unison
@@ -282,9 +287,9 @@ final class LyricsSources {
             if (durMs > 0) u.append("&duration=").append(durMs / 1000L);
             String body = Lyrics.getText(u.toString(), 5500);
             if (body == null) return null;
-            JSONObject o = new JSONObject(body);
-            if (!o.optBoolean("success", false)) return null;
-            JSONObject d = o.optJSONObject("data");
+            JSONObject json = new JSONObject(body);
+            if (!json.optBoolean("success", false)) return null;
+            JSONObject d = json.optJSONObject("data");
             if (d == null) return null;
             String text = d.optString("lyrics", "");
             if (text.trim().isEmpty()) return null;
@@ -298,9 +303,9 @@ final class LyricsSources {
     }
 
     // ------------------------------------------------------------------ YouTube Music lyrics tab
-    static Lyrics.Result youtubeMusic(Player.Track t) {
-        if (t == null || !YouTubeMusic.isYtm(t)) return null;
-        String vid = YouTubeMusic.videoIdOf(t.uri != null ? t.uri : t.id);
+    static Lyrics.Result youtubeMusic(Player.Track track) {
+        if (track == null || !YouTubeMusic.isYtm(track)) return null;
+        String vid = YouTubeMusic.videoIdOf(track.uri != null ? track.uri : track.id);
         if (vid == null || !vid.matches("[A-Za-z0-9_-]{11}")) return null;
         try {
             String text = YouTubeMusic.lyricsText(vid);
@@ -467,7 +472,7 @@ final class LyricsSources {
         if (!any) return null;
         if (v.contains(",0)") || v.matches("(?s).*\\]\\(\\d+,\\d+,\\d+\\).*")) yrc = Lyrics.parseYrc(v);
         if (yrc != null && !yrc.lines.isEmpty() && yrc.lines.get(0).words != null) return yrc;
-        Lyrics.Result r = new Lyrics.Result();
+        Lyrics.Result result = new Lyrics.Result();
         for (String line : v.split("\n")) {
             Matcher m = QRC_LINE.matcher(line.trim());
             if (!m.matches()) continue;
@@ -483,11 +488,11 @@ final class LyricsSources {
             }
             String s = text.toString().trim();
             if (s.isEmpty()) continue;
-            r.lines.add(new Lyrics.Line(words.isEmpty() ? ls : Math.min(ls, words.get(0).start), ls + ld, s, words.isEmpty() ? null : words));
+            result.lines.add(new Lyrics.Line(words.isEmpty() ? ls : Math.min(ls, words.get(0).start), ls + ld, s, words.isEmpty() ? null : words));
         }
-        r.lines.sort((a, b) -> Long.compare(a.time, b.time));
-        r.synced = !r.lines.isEmpty();
-        return r.synced ? r : yrc;
+        result.lines.sort((a, b) -> Long.compare(a.time, b.time));
+        result.synced = !result.lines.isEmpty();
+        return result.synced ? result : yrc;
     }
 
     private static Lyrics.Result ttmlFrom(String url) throws Exception {
@@ -503,112 +508,48 @@ final class LyricsSources {
     static Lyrics.Result parseTtml(String xml) {
         if (xml == null || xml.isEmpty()) return null;
         try {
-            XmlPullParser p = android.util.Xml.newPullParser();
+            return new TtmlReader(xml).read();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Walks one TTML document: body lines with their words, plus the translations / transliterations in its head. */
+    private static final class TtmlReader {
+        private final XmlPullParser p;
+        private final Lyrics.Result r = new Lyrics.Result();
+        private final List<String> keys = new ArrayList<>();
+        private final Map<String, String> trans = new HashMap<>(), roman = new HashMap<>();
+        private final String appLang = Locale.getDefault().getLanguage();
+        // the line being read
+        private boolean inP;
+        private long pBegin, pEnd;
+        private String pKey;
+        private final StringBuilder lineText = new StringBuilder();
+        private List<Lyrics.Word> words = new ArrayList<>();
+        private int spanDepth, bgDepth;
+        private long spanBegin = -1, spanEnd = -1;
+        private final StringBuilder spanText = new StringBuilder();
+        // head: translations / transliterations
+        private int metaMode; // 1 translation (matching language), 2 transliteration, 3 translation (other language)
+        private String metaFor;
+        private final StringBuilder metaText = new StringBuilder();
+
+        TtmlReader(String xml) throws Exception {
+            p = android.util.Xml.newPullParser();
             p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false);
             p.setInput(new java.io.StringReader(xml));
-            Lyrics.Result r = new Lyrics.Result();
-            List<String> keys = new ArrayList<>();
-            Map<String, String> trans = new HashMap<>(), roman = new HashMap<>();
-            String appLang = Locale.getDefault().getLanguage();
-            // state
-            boolean inP = false;
-            long pBegin = 0, pEnd = 0;
-            String pKey = null;
-            StringBuilder lineText = new StringBuilder();
-            List<Lyrics.Word> words = new ArrayList<>();
-            int spanDepth = 0, bgDepth = 0;
-            long spanBegin = -1, spanEnd = -1;
-            StringBuilder spanText = new StringBuilder();
-            // head: translations / transliterations
-            int metaMode = 0; // 1 translation (matching language), 2 transliteration, 3 translation (other language)
-            String metaFor = null;
-            StringBuilder metaText = new StringBuilder();
+        }
+
+        Lyrics.Result read() throws Exception {
             int ev;
             while ((ev = p.next()) != XmlPullParser.END_DOCUMENT) {
-                String name = ev == XmlPullParser.START_TAG || ev == XmlPullParser.END_TAG ? local(p.getName()) : null;
-                if (ev == XmlPullParser.START_TAG) {
-                    if ("translation".equals(name)) {
-                        String lang = attr(p, "lang");
-                        metaMode = lang != null && lang.toLowerCase(Locale.ROOT).startsWith(appLang) ? 1 : 3;
-                    } else if ("transliteration".equals(name)) {
-                        metaMode = 2;
-                    } else if ("text".equals(name) && metaMode != 0) {
-                        metaFor = attr(p, "for");
-                        metaText.setLength(0);
-                    } else if ("p".equals(name)) {
-                        inP = true;
-                        pBegin = time(attr(p, "begin"));
-                        pEnd = time(attr(p, "end"));
-                        pKey = attr(p, "key");
-                        lineText.setLength(0);
-                        words = new ArrayList<>();
-                        spanDepth = 0; bgDepth = 0;
-                    } else if ("span".equals(name) && inP) {
-                        spanDepth++;
-                        String role = attr(p, "role");
-                        if (bgDepth > 0 || (role != null && role.contains("bg"))) { bgDepth++; continue; }
-                        String b = attr(p, "begin");
-                        if (b != null) {
-                            spanBegin = time(b);
-                            spanEnd = time(attr(p, "end"));
-                            spanText.setLength(0);
-                        }
-                    }
-                } else if (ev == XmlPullParser.TEXT) {
-                    String t = p.getText();
-                    if (metaFor != null) { metaText.append(t); continue; }
-                    if (!inP || bgDepth > 0) continue;
-                    if (spanDepth > 0 && spanBegin >= 0) spanText.append(t);
-                    else {
-                        // whitespace between spans: the word boundary, carried on the previous syllable
-                        String ws = t.replaceAll("\\s+", " ");
-                        if (!words.isEmpty() && ws.trim().isEmpty()) {
-                            Lyrics.Word last = words.remove(words.size() - 1);
-                            words.add(new Lyrics.Word(last.start, last.duration, last.text + " "));
-                            lineText.append(' ');
-                        } else if (spanDepth == 0) lineText.append(ws);
-                    }
-                } else if (ev == XmlPullParser.END_TAG) {
-                    if ("text".equals(name) && metaFor != null) {
-                        String v = metaText.toString().trim();
-                        if (!v.isEmpty()) {
-                            if (metaMode == 1) trans.put(metaFor, v);
-                            else if (metaMode == 2) roman.put(metaFor, v);
-                        }
-                        metaFor = null;
-                    } else if ("translation".equals(name) || "transliteration".equals(name)) {
-                        metaMode = 0;
-                    } else if ("span".equals(name) && inP) {
-                        if (bgDepth > 0) { bgDepth--; spanDepth--; continue; }
-                        spanDepth--;
-                        if (spanBegin >= 0 && spanDepth == 0) {
-                            String st = spanText.toString().replace('\n', ' ');
-                            if (!st.isEmpty()) {
-                                words.add(new Lyrics.Word(spanBegin, Math.max(1L, spanEnd - spanBegin), st));
-                                lineText.append(st);
-                            }
-                            spanBegin = -1;
-                        }
-                    } else if ("p".equals(name) && inP) {
-                        inP = false;
-                        String text = lineText.toString().replaceAll("\\s+", " ").trim();
-                        if (text.isEmpty()) continue;
-                        long start = words.isEmpty() ? pBegin : Math.min(pBegin, words.get(0).start);
-                        Lyrics.Line line = new Lyrics.Line(start, pEnd > start ? pEnd : 0, text, words.isEmpty() ? null : words);
-                        r.lines.add(line);
-                        keys.add(pKey);
-                    }
-                }
+                if (ev == XmlPullParser.START_TAG) startTag(local(p.getName()));
+                else if (ev == XmlPullParser.TEXT) text(p.getText());
+                else if (ev == XmlPullParser.END_TAG) endTag(local(p.getName()));
             }
             if (r.lines.isEmpty()) return null;
-            for (int i = 0; i < r.lines.size(); i++) {
-                String k = keys.get(i);
-                if (k == null) continue;
-                String tr = trans.get(k);
-                if (tr != null) r.lines.get(i).trans = tr;
-                String ro = roman.get(k);
-                if (ro != null) r.lines.get(i).roman = ro;
-            }
+            applyTtmlTranslations(r, keys, trans, roman);
             boolean anyTime = false;
             for (Lyrics.Line l : r.lines) if (l.time > 0 || l.words != null) { anyTime = true; break; }
             r.synced = anyTime;
@@ -618,8 +559,102 @@ final class LyricsSources {
             }
             r.lines.sort((a, b) -> Long.compare(a.time, b.time));
             return r;
-        } catch (Exception e) {
-            return null;
+        }
+
+        private void startTag(String name) {
+            if ("translation".equals(name)) {
+                String lang = attr(p, "lang");
+                metaMode = lang != null && lang.toLowerCase(Locale.ROOT).startsWith(appLang) ? 1 : 3;
+            } else if ("transliteration".equals(name)) {
+                metaMode = 2;
+            } else if ("text".equals(name) && metaMode != 0) {
+                metaFor = attr(p, "for");
+                metaText.setLength(0);
+            } else if ("p".equals(name)) {
+                beginLine();
+            } else if ("span".equals(name) && inP) {
+                spanDepth++;
+                String role = attr(p, "role");
+                if (bgDepth > 0 || (role != null && role.contains("bg"))) { bgDepth++; return; }
+                String b = attr(p, "begin");
+                if (b != null) {
+                    spanBegin = time(b);
+                    spanEnd = time(attr(p, "end"));
+                    spanText.setLength(0);
+                }
+            }
+        }
+
+        private void beginLine() {
+            inP = true;
+            pBegin = time(attr(p, "begin"));
+            pEnd = time(attr(p, "end"));
+            pKey = attr(p, "key");
+            lineText.setLength(0);
+            words = new ArrayList<>();
+            spanDepth = 0; bgDepth = 0;
+        }
+
+        private void text(String t) {
+            if (metaFor != null) { metaText.append(t); return; }
+            if (!inP || bgDepth > 0) return;
+            if (spanDepth > 0 && spanBegin >= 0) spanText.append(t);
+            else {
+                // whitespace between spans: the word boundary, carried on the previous syllable
+                String ws = t.replaceAll("\\s+", " ");
+                if (!words.isEmpty() && ws.trim().isEmpty()) {
+                    Lyrics.Word last = words.remove(words.size() - 1);
+                    words.add(new Lyrics.Word(last.start, last.duration, last.text + " "));
+                    lineText.append(' ');
+                } else if (spanDepth == 0) lineText.append(ws);
+            }
+        }
+
+        private void endTag(String name) {
+            if ("text".equals(name) && metaFor != null) {
+                String v = metaText.toString().trim();
+                if (!v.isEmpty()) {
+                    if (metaMode == 1) trans.put(metaFor, v);
+                    else if (metaMode == 2) roman.put(metaFor, v);
+                }
+                metaFor = null;
+            } else if ("translation".equals(name) || "transliteration".equals(name)) {
+                metaMode = 0;
+            } else if ("span".equals(name) && inP) {
+                if (bgDepth > 0) { bgDepth--; spanDepth--; return; }
+                spanDepth--;
+                if (spanBegin >= 0 && spanDepth == 0) {
+                    String st = spanText.toString().replace('\n', ' ');
+                    if (!st.isEmpty()) {
+                        words.add(new Lyrics.Word(spanBegin, Math.max(1L, spanEnd - spanBegin), st));
+                        lineText.append(st);
+                    }
+                    spanBegin = -1;
+                }
+            } else if ("p".equals(name) && inP) {
+                endLine();
+            }
+        }
+
+        private void endLine() {
+            inP = false;
+            String text = lineText.toString().replaceAll("\\s+", " ").trim();
+            if (text.isEmpty()) return;
+            long start = words.isEmpty() ? pBegin : Math.min(pBegin, words.get(0).start);
+            Lyrics.Line line = new Lyrics.Line(start, pEnd > start ? pEnd : 0, text, words.isEmpty() ? null : words);
+            r.lines.add(line);
+            keys.add(pKey);
+        }
+    }
+
+    private static void applyTtmlTranslations(Lyrics.Result r, List<String> keys, Map<String, String> trans, Map<String, String> roman) {
+        for (int i = 0; i < r.lines.size(); i++) {
+            String k = keys.get(i);
+            if (k == null) continue;
+            String tr = trans.get(k);
+            if (tr != null) r.lines.get(i).trans = tr;
+            String ro = roman.get(k);
+            if (ro != null) r.lines.get(i).roman = ro;
         }
     }
 

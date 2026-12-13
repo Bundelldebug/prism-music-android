@@ -236,49 +236,53 @@ final class Lyrics {
     }
 
     /** Main thread. Callbacks always run (on the main thread), even when a lookup throws. */
-    static void fetch(Player.Track t, Consumer<Result> cb) {
-        if (t == null || t.id == null) { if (cb != null) cb.accept(null); return; }
+    static void fetch(Player.Track track, Consumer<Result> cb) {
+        if (track == null || track.id == null) { if (cb != null) cb.accept(null); return; }
         Result cached;
         boolean miss;
         synchronized (CACHE) {
-            cached = CACHE.get(t.id);
-            miss = cached == null && missingNow(t.id);
+            cached = CACHE.get(track.id);
+            miss = cached == null && missingNow(track.id);
         }
         if (cached != null || miss) { if (cb != null) cb.accept(cached); return; }
-        Result saved = savedNow(t);
+        Result saved = savedNow(track);
         if (saved != null) { if (cb != null) cb.accept(saved); return; }
-        List<Consumer<Result>> waiting = PENDING.get(t.id);
+        List<Consumer<Result>> waiting = PENDING.get(track.id);
         if (waiting != null) { if (cb != null) waiting.add(cb); return; }
         waiting = new ArrayList<>();
         if (cb != null) waiting.add(cb);
-        PENDING.put(t.id, waiting);
+        PENDING.put(track.id, waiting);
         final Context ctx = Img.appContext;
         final int gen = generation;
+        startFetch(ctx, track, gen);
+    }
+
+    private static void startFetch(Context ctx, Player.Track track, int gen) {
         POOL.execute(() -> {
-            Result r = null;
+            Result result = null;
             boolean failed = false;
             try {
-                r = resolve(ctx, t, gen);
+                result = resolve(ctx, track, gen);
             } catch (Throwable e) {
                 failed = true;   // a broken provider response must not wedge this song's lyrics
             }
-            final Result res = r;
+            final Result res = result;
             final boolean err = failed;
             Spotify.MAIN.post(() -> {
-                List<Consumer<Result>> cbs = PENDING.remove(t.id);
+                List<Consumer<Result>> cbs = PENDING.remove(track.id);
                 if (gen != generation) {
                     // settings changed while this lookup ran: throw it away and look up again with the new settings
                     if (cbs != null && !cbs.isEmpty()) {
                         Consumer<Result> first = cbs.get(0);
-                        fetch(t, first);
-                        List<Consumer<Result>> again = PENDING.get(t.id);
+                        fetch(track, first);
+                        List<Consumer<Result>> again = PENDING.get(track.id);
                         for (int i = 1; i < cbs.size(); i++) { if (again != null) again.add(cbs.get(i)); else cbs.get(i).accept(null); }
                     }
                     return;
                 }
                 synchronized (CACHE) {
-                    if (res != null) CACHE.put(t.id, res);
-                    else if (!err) MISSING.put(t.id, System.currentTimeMillis());
+                    if (res != null) CACHE.put(track.id, res);
+                    else if (!err) MISSING.put(track.id, System.currentTimeMillis());
                 }
                 if (cbs != null) for (Consumer<Result> k : cbs) k.accept(res);
             });
@@ -286,58 +290,65 @@ final class Lyrics {
     }
 
     /** Worker thread: per-track local lyrics → disk cache → providers (Namuwiki first when enabled). */
-    private static Result resolve(Context ctx, Player.Track t, int gen) {
-        Result custom = readLocalResult(ctx, t);
+    private static Result resolve(Context ctx, Player.Track track, int gen) {
+        Result custom = readLocalResult(ctx, track);
         if (custom != null) return custom;
-        Result r = readDisk(t.id);
+        Result result = readDisk(track.id);
         boolean wantKoSub = wantNativeKorean(ctx);
         boolean useNamu = namuwikiEnabled(ctx);
         String prio = priority(ctx);
         boolean dirty = false;
-        String namuArtist = primaryArtist(t.artist);
-        String namuTitle = t.name == null ? "" : t.name.trim();
-        String namuClean = cleanTitle(namuTitle);
-        String picked = r == null ? pickedProvider(ctx, t.id) : null;
+        String picked = result == null ? pickedProvider(ctx, track.id) : null;
         if (picked != null) {
-            r = lookupProvider(ctx, t, picked);
-            dirty = r != null;
+            result = lookupProvider(ctx, track, picked);
+            dirty = result != null;
         }
-        if (r == null) {
-            if (SRC_NAMU.equals(prio)) {
-                // Namuwiki asked first: its lyrics / translations win when they belong to this song
-                NamuMatch nm = fetchNamuwiki(namuArtist, namuTitle, namuClean);
-                Result other = lookup(ctx, t, wantKoSub, SRC_NAMU);
-                r = resolveWithNamuPriority(nm, other, wantKoSub);
-            } else if (!PRIORITY_AUTO.equals(prio)) {
-                // another provider asked first: its synced lyrics win; its plain lyrics win unless a synced
-                // version of the same text exists elsewhere (then that one supplies the timing)
-                Result first = lookupOne(ctx, t, prio, wantKoSub);
-                if (first != null && first.synced) r = first;
-                else {
-                    Result other = lookup(ctx, t, wantKoSub, prio);
-                    r = preferPlain(first, other);
-                }
-            } else {
-                r = lookup(ctx, t, wantKoSub, null);
-            }
-            // Namuwiki in the list (not first): fills in when nothing else had lyrics, or adds its Korean
-            // translation to synced lyrics of the same song
-            if (useNamu && !SRC_NAMU.equals(prio) && (r == null || (wantKoSub && !hasTranslations(r) && needsKoreanTranslation(r)))) {
-                NamuMatch nm = fetchNamuwiki(namuArtist, namuTitle, namuClean);
-                if (nm != null && nm.hasLyrics()) r = r == null ? resolveWithNamuPriority(nm, null, wantKoSub) : resolveWithNamuPriority(nm, r, wantKoSub);
-            }
-            dirty = r != null;
+        if (result == null) {
+            result = search(ctx, track, prio, wantKoSub, useNamu);
+            dirty = result != null;
         }
-        if (r != null && !wantKoSub && r.transEngine == null) {
-            for (Line l : r.lines) l.trans = null;   // r is this lookup's own copy (fresh or read from disk)
+        if (result != null && !wantKoSub && result.transEngine == null) {
+            for (Line l : result.lines) l.trans = null;   // r is this lookup's own copy (fresh or read from disk)
         }
         // machine translation (off unless chosen in settings), only where the source has no translation of its own
-        if (r != null && r.transEngine == null && !hasTranslations(r) && LyricsTranslate.enabled(ctx)) {
-            if (LyricsTranslate.translate(ctx, r)) dirty = true;
+        if (result != null && result.transEngine == null && !hasTranslations(result) && LyricsTranslate.enabled(ctx)) {
+            if (LyricsTranslate.translate(ctx, result)) dirty = true;
         }
         // only results made under the current settings reach the disk cache
-        if (dirty && r != null && gen == generation) writeDisk(t.id, r);
-        return r;
+        if (dirty && result != null && gen == generation) writeDisk(track.id, result);
+        return result;
+    }
+
+    /** Asks the providers in the user's order; null when none has lyrics. */
+    private static Result search(Context ctx, Player.Track track, String prio, boolean wantKoSub, boolean useNamu) {
+        String namuArtist = primaryArtist(track.artist);
+        String namuTitle = track.name == null ? "" : track.name.trim();
+        String namuClean = cleanTitle(namuTitle);
+        Result result;
+        if (SRC_NAMU.equals(prio)) {
+            // Namuwiki asked first: its lyrics / translations win when they belong to this song
+            NamuMatch nm = fetchNamuwiki(namuArtist, namuTitle, namuClean);
+            Result other = lookup(ctx, track, wantKoSub, SRC_NAMU);
+            result = resolveWithNamuPriority(nm, other, wantKoSub);
+        } else if (!PRIORITY_AUTO.equals(prio)) {
+            // another provider asked first: its synced lyrics win; its plain lyrics win unless a synced
+            // version of the same text exists elsewhere (then that one supplies the timing)
+            Result first = lookupOne(ctx, track, prio, wantKoSub);
+            if (first != null && first.synced) result = first;
+            else {
+                Result other = lookup(ctx, track, wantKoSub, prio);
+                result = preferPlain(first, other);
+            }
+        } else {
+            result = lookup(ctx, track, wantKoSub, null);
+        }
+        // Namuwiki in the list (not first): fills in when nothing else had lyrics, or adds its Korean
+        // translation to synced lyrics of the same song
+        if (useNamu && !SRC_NAMU.equals(prio) && (result == null || (wantKoSub && !hasTranslations(result) && needsKoreanTranslation(result)))) {
+            NamuMatch nm = fetchNamuwiki(namuArtist, namuTitle, namuClean);
+            if (nm != null && nm.hasLyrics()) result = result == null ? resolveWithNamuPriority(nm, null, wantKoSub) : resolveWithNamuPriority(nm, result, wantKoSub);
+        }
+        return result;
     }
 
     /** Preferred provider gave plain lyrics: keep them, unless {@code other} is a synced version of the same text. */
@@ -353,24 +364,24 @@ final class Lyrics {
     }
 
     /** One provider only (for "ask this one first"). */
-    private static Result lookupOne(Context c, Player.Track t, String id, boolean wantKoSub) {
-        String artist = primaryArtist(t.artist), name = t.name == null ? "" : t.name.trim(), clean = cleanTitle(name);
-        Result r = null;
+    private static Result lookupOne(Context c, Player.Track track, String id, boolean wantKoSub) {
+        String artist = primaryArtist(track.artist), name = track.name == null ? "" : track.name.trim(), clean = cleanTitle(name);
+        Result result = null;
         try {
             switch (id) {
-                case SRC_LRCLIB: r = lookupLrclib(artist, name, clean, t.album, t.duration / 1000L); break;
-                case SRC_NETEASE: r = lookupNetEase(artist, name, clean, t.duration, wantKoSub); break;
-                case SRC_QQ: r = lookupQqMusic(artist, name, clean, t.duration, wantKoSub); break;
-                case SRC_KUGOU: r = lookupKugou(artist, clean, t.duration); break;
-                case SRC_SIMPMUSIC: r = lookupSimpMusic(artist, name, clean, t.duration); break;
-                case SRC_MUSIXMATCH: r = lookupMusixmatch(c, artist, clean, t.duration); break;
-                case SRC_LYRICSOVH: r = lookupLyricsOvh(artist, clean); break;
-                default: r = lookupExtra(t, id, artist, clean); break;
+                case SRC_LRCLIB: result = lookupLrclib(artist, name, clean, track.album, track.duration / 1000L); break;
+                case SRC_NETEASE: result = lookupNetEase(artist, name, clean, track.duration, wantKoSub); break;
+                case SRC_QQ: result = lookupQqMusic(artist, name, clean, track.duration, wantKoSub); break;
+                case SRC_KUGOU: result = lookupKugou(artist, clean, track.duration); break;
+                case SRC_SIMPMUSIC: result = lookupSimpMusic(artist, name, clean, track.duration); break;
+                case SRC_MUSIXMATCH: result = lookupMusixmatch(c, artist, clean, track.duration); break;
+                case SRC_LYRICSOVH: result = lookupLyricsOvh(artist, clean); break;
+                default: result = lookupExtra(track, id, artist, clean); break;
             }
         } catch (Exception ignored) {}
-        if (r == null) return null;
-        if (wantKoSub) extractDualKoreanLines(r);
-        return finish(r, t.duration, wantKoSub);
+        if (result == null) return null;
+        if (wantKoSub) extractDualKoreanLines(result);
+        return finish(result, track.duration, wantKoSub);
     }
 
     // ---- Provider: Musixmatch (official developer API with the user's own key) ----
@@ -385,9 +396,9 @@ final class Lyrics {
         String key = SecureVault.get(MainActivity.prefs(c), PREF_MXM_KEY);
         if (key == null || key.trim().isEmpty() || artist.isEmpty() || title.isEmpty()) return null;
         String base = "https://api.musixmatch.com/ws/1.1/";
-        String q = "q_track=" + Spotify.enc(title) + "&q_artist=" + Spotify.enc(artist) + "&apikey=" + Spotify.enc(key.trim());
+        String query = "q_track=" + Spotify.enc(title) + "&q_artist=" + Spotify.enc(artist) + "&apikey=" + Spotify.enc(key.trim());
         try {
-            String sub = base + "matcher.subtitle.get?" + q + "&subtitle_format=lrc"
+            String sub = base + "matcher.subtitle.get?" + query + "&subtitle_format=lrc"
                     + (durMs > 0 ? "&f_subtitle_length=" + (durMs / 1000L) + "&f_subtitle_length_max_deviation=4" : "");
             JSONObject o = getObj(sub, 5500);
             JSONObject body = mxmBody(o);
@@ -398,8 +409,8 @@ final class Lyrics {
             }
         } catch (Exception ignored) {}
         try {
-            JSONObject o = getObj(base + "matcher.lyrics.get?" + q, 5500);
-            JSONObject body = mxmBody(o);
+            JSONObject json = getObj(base + "matcher.lyrics.get?" + query, 5500);
+            JSONObject body = mxmBody(json);
             JSONObject ly = body == null ? null : body.optJSONObject("lyrics");
             if (ly == null) return null;
             String text = ly.optString("lyrics_body", "");
@@ -426,16 +437,16 @@ final class Lyrics {
     }
 
     /** B1A1 providers (see {@link LyricsSources}). */
-    static Result lookupExtra(Player.Track t, String id, String artist, String clean) {
-        if (t == null || id == null) return null;
+    static Result lookupExtra(Player.Track track, String id, String artist, String clean) {
+        if (track == null || id == null) return null;
         switch (id) {
-            case SRC_LRCRED: return LyricsSources.lrcRed(t.id, clean, artist, t.duration);
-            case SRC_BINI: return LyricsSources.bini(t.id, clean, artist, t.album, t.duration);
-            case SRC_BETTER: return LyricsSources.betterLyrics(clean, artist, t.album, t.duration, false);
-            case SRC_PORTATO: return LyricsSources.betterLyrics(clean, artist, t.album, t.duration, true);
-            case SRC_LYRICSPLUS: return LyricsSources.lyricsPlus(t.id, clean, artist, t.album, t.duration);
-            case SRC_UNISON: return LyricsSources.unison(clean, artist, t.album, t.duration);
-            case SRC_YTM: return LyricsSources.youtubeMusic(t);
+            case SRC_LRCRED: return LyricsSources.lrcRed(track.id, clean, artist, track.duration);
+            case SRC_BINI: return LyricsSources.bini(track.id, clean, artist, track.album, track.duration);
+            case SRC_BETTER: return LyricsSources.betterLyrics(clean, artist, track.album, track.duration, false);
+            case SRC_PORTATO: return LyricsSources.betterLyrics(clean, artist, track.album, track.duration, true);
+            case SRC_LYRICSPLUS: return LyricsSources.lyricsPlus(track.id, clean, artist, track.album, track.duration);
+            case SRC_UNISON: return LyricsSources.unison(clean, artist, track.album, track.duration);
+            case SRC_YTM: return LyricsSources.youtubeMusic(track);
             case SRC_GENIUS: return LyricsSources.genius(clean, artist);
             default: return null;
         }
@@ -454,12 +465,12 @@ final class Lyrics {
      * a lower one finishing first never pre-empts one still pending ahead of it. Bini runs first on its own (short)
      * because the ISRC it reports lets lrc.red / LyricsPlus name the exact recording.
      */
-    private static Result raceWordSources(Context c, Player.Track t, String artist, String clean, String skip) {
+    private static Result raceWordSources(Context c, Player.Track track, String artist, String clean, String skip) {
         List<String> ids = new ArrayList<>();
         for (String id : WORD_SOURCES) if (isProviderEnabled(c, id) && !id.equals(skip)) ids.add(id);
         if (ids.isEmpty()) return null;
         List<java.util.concurrent.Future<Result>> fs = new ArrayList<>();
-        for (String id : ids) fs.add(RACE.submit(() -> lookupExtra(t, id, artist, clean)));
+        for (String id : ids) fs.add(RACE.submit(() -> lookupExtra(track, id, artist, clean)));
         Result lineSynced = null;
         long deadline = System.currentTimeMillis() + 8000;
         try {
@@ -508,18 +519,22 @@ final class Lyrics {
      * Asks every enabled source for this song at the same time (each gets ~9 s) and answers, on the main thread,
      * with only the ones that found lyrics. Repeated calls for the same song share one run.
      */
-    static void probe(Context c, Player.Track t, Consumer<java.util.Map<String, Result>> cb) {
-        if (t == null || t.id == null || c == null) { if (cb != null) cb.accept(new java.util.LinkedHashMap<>()); return; }
-        java.util.Map<String, Result> known = probed(t.id);
+    static void probe(Context c, Player.Track track, Consumer<java.util.Map<String, Result>> cb) {
+        if (track == null || track.id == null || c == null) { if (cb != null) cb.accept(new java.util.LinkedHashMap<>()); return; }
+        java.util.Map<String, Result> known = probed(track.id);
         if (known != null) { if (cb != null) Spotify.MAIN.post(() -> cb.accept(known)); return; }
         synchronized (PROBING) {
-            java.util.List<Consumer<java.util.Map<String, Result>>> w = PROBING.get(t.id);
+            java.util.List<Consumer<java.util.Map<String, Result>>> w = PROBING.get(track.id);
             if (w != null) { if (cb != null) w.add(cb); return; }
             w = new java.util.ArrayList<>();
             if (cb != null) w.add(cb);
-            PROBING.put(t.id, w);
+            PROBING.put(track.id, w);
         }
         final Context ctx = c.getApplicationContext();
+        startProbe(ctx, track);
+    }
+
+    private static void startProbe(Context ctx, Player.Track track) {
         new Thread(() -> {
             java.util.List<String> ids = new java.util.ArrayList<>();
             java.util.List<java.util.concurrent.Future<Result>> fs = new java.util.ArrayList<>();
@@ -527,7 +542,7 @@ final class Lyrics {
                 if (!isProviderEnabled(ctx, id)) continue;
                 ids.add(id);
                 fs.add(PROBE_POOL.submit(() -> {
-                    Result r = lookupProvider(ctx, t, id);
+                    Result r = lookupProvider(ctx, track, id);
                     if (r != null && !wantNativeKorean(ctx) && r.transEngine == null) for (Line l : r.lines) l.trans = null;
                     return r == null || r.lines.isEmpty() ? null : r;
                 }));
@@ -543,9 +558,9 @@ final class Lyrics {
                     fs.get(i).cancel(true);
                 }
             }
-            synchronized (PROBED) { PROBED.put(t.id, found); }
+            synchronized (PROBED) { PROBED.put(track.id, found); }
             java.util.List<Consumer<java.util.Map<String, Result>>> w;
-            synchronized (PROBING) { w = PROBING.remove(t.id); }
+            synchronized (PROBING) { w = PROBING.remove(track.id); }
             if (w != null) Spotify.MAIN.post(() -> { for (Consumer<java.util.Map<String, Result>> x : w) x.accept(found); });
         }, "lyr-probe-run").start();
     }
@@ -564,30 +579,30 @@ final class Lyrics {
      * replaces the cached lyrics and the choice is remembered. Callback on the main thread with null when that
      * provider had nothing (the old lyrics then stay).
      */
-    static void fetchFrom(Player.Track t, String providerId, Consumer<Result> cb) {
+    static void fetchFrom(Player.Track track, String providerId, Consumer<Result> cb) {
         Context ctx = Img.appContext;
-        if (t == null || t.id == null || ctx == null) { if (cb != null) cb.accept(null); return; }
-        String key = "lyr_pick_" + Integer.toHexString(t.id.hashCode());
+        if (track == null || track.id == null || ctx == null) { if (cb != null) cb.accept(null); return; }
+        String key = "lyr_pick_" + Integer.toHexString(track.id.hashCode());
         if (providerId == null || PRIORITY_AUTO.equals(providerId)) {
             MainActivity.prefs(ctx).edit().remove(key).apply();
-            synchronized (CACHE) { CACHE.remove(t.id); MISSING.remove(t.id); }
-            File f = file(t.id);
+            synchronized (CACHE) { CACHE.remove(track.id); MISSING.remove(track.id); }
+            File f = file(track.id);
             if (f != null) f.delete();
-            fetch(t, cb);
+            fetch(track, cb);
             return;
         }
         POOL.execute(() -> {
-            Result r = null;
-            java.util.Map<String, Result> pr = probed(t.id);
-            if (pr != null && pr.containsKey(providerId)) r = pr.get(providerId);   // already found by the picker
-            else try { r = lookupProvider(ctx, t, providerId); } catch (Throwable ignored) {}
-            if (r != null && !wantNativeKorean(ctx) && r.transEngine == null) for (Line l : r.lines) l.trans = null;
-            final Result res = r;
-            if (res != null) writeDisk(t.id, res);
+            Result result = null;
+            java.util.Map<String, Result> pr = probed(track.id);
+            if (pr != null && pr.containsKey(providerId)) result = pr.get(providerId);   // already found by the picker
+            else try { result = lookupProvider(ctx, track, providerId); } catch (Throwable ignored) {}
+            if (result != null && !wantNativeKorean(ctx) && result.transEngine == null) for (Line l : result.lines) l.trans = null;
+            final Result res = result;
+            if (res != null) writeDisk(track.id, res);
             Spotify.MAIN.post(() -> {
                 if (res != null) {
                     MainActivity.prefs(ctx).edit().putString(key, providerId).apply();
-                    synchronized (CACHE) { CACHE.put(t.id, res); MISSING.remove(t.id); }
+                    synchronized (CACHE) { CACHE.put(track.id, res); MISSING.remove(track.id); }
                 }
                 if (cb != null) cb.accept(res);
             });
@@ -595,128 +610,116 @@ final class Lyrics {
     }
 
     /** All enabled providers in list order; {@code skip} = a provider already asked (null for none). */
-    private static Result lookup(Context c, Player.Track t, boolean wantKoSub, String skip) {
+    private static Result lookup(Context c, Player.Track track, boolean wantKoSub, String skip) {
+        String artist = primaryArtist(track.artist);
+        String name = track.name == null ? "" : track.name.trim();
+        String clean = cleanTitle(name);
+        Candidates best = new Candidates();
+
+        // 0) word / syllable-timed Apple & QQ sources, raced together (B1A1)
+        Result word = raceWordSources(c, track, artist, clean, skip);
+        if (word != null) {
+            if (wantKoSub) extractDualKoreanLines(word);
+            if (wantKoSub && !hasTranslations(word) && needsKoreanTranslation(word)) borrowKorean(c, word, artist, name, clean, track.duration);
+            if (wordSynced(word)) return finish(word, track.duration, wantKoSub);
+            best.synced = word;
+        }
+        Result result = lookupSynced(c, track, wantKoSub, skip, best);
+        if (result != null) return finish(result, track.duration, wantKoSub);
+        if (best.synced != null) return finish(best.synced, track.duration, wantKoSub);
+
+        result = lookupFallbacks(c, track, wantKoSub, skip, best);
+        if (result != null) return finish(result, track.duration, wantKoSub);
+        if (best.plain != null) return finish(best.plain, track.duration, wantKoSub);
+
+        // 7a) Genius (plain text, large catalogue), then 7) lyrics.ovh (plain text fallback)
+        if (asks(c, SRC_GENIUS, skip)) result = lookupExtra(track, SRC_GENIUS, artist, clean);
+        if (result == null && asks(c, SRC_LYRICSOVH, skip)) result = lookupLyricsOvh(artist, clean);
+        return result == null ? null : finish(result, track.duration, wantKoSub);
+    }
+
+    /** The first usable results met on the way: kept for when nothing better turns up. */
+    private static final class Candidates {
+        Result synced, plain;
+    }
+
+    private static boolean asks(Context c, String provider, String skip) {
+        return isProviderEnabled(c, provider) && !provider.equals(skip);
+    }
+
+    /** Keeps the finer timing and borrows the human Korean translation from NetEase / QQ when they have it. */
+    private static void borrowKorean(Context c, Result word, String artist, String name, String clean, long durMs) {
+        Result tr = null;
+        if (isProviderEnabled(c, SRC_NETEASE)) tr = lookupNetEase(artist, name, clean, durMs, true);
+        if ((tr == null || !hasTranslations(tr)) && isProviderEnabled(c, SRC_QQ)) tr = lookupQqMusic(artist, name, clean, durMs, true);
+        if (tr != null && hasTranslations(tr)) {
+            Result tt = new Result();
+            for (Line l : tr.lines) if (l.trans != null) tt.lines.add(new Line(l.time, l.trans));
+            mergeTranslationByTime(word, tt);
+        }
+    }
+
+    /** LRCLIB, NetEase and QQ: the first synced result that needs no further translation, or null. */
+    private static Result lookupSynced(Context c, Player.Track t, boolean wantKoSub, String skip, Candidates best) {
         String artist = primaryArtist(t.artist);
         String name = t.name == null ? "" : t.name.trim();
         String clean = cleanTitle(name);
-        long durSec = t.duration / 1000L;
-        Result bestSynced = null;
-        Result plainFallback = null;
-
-        // 0) word / syllable-timed Apple & QQ sources, raced together (B1A1)
-        Result word = raceWordSources(c, t, artist, clean, skip);
-        if (word != null) {
-            if (wantKoSub) extractDualKoreanLines(word);
-            if (wantKoSub && !hasTranslations(word) && needsKoreanTranslation(word)) {
-                // keep the finer timing, borrow the human Korean translation from NetEase / QQ when they have it
-                Result tr = null;
-                if (isProviderEnabled(c, SRC_NETEASE)) tr = lookupNetEase(artist, name, clean, t.duration, true);
-                if ((tr == null || !hasTranslations(tr)) && isProviderEnabled(c, SRC_QQ)) tr = lookupQqMusic(artist, name, clean, t.duration, true);
-                if (tr != null && hasTranslations(tr)) {
-                    Result tt = new Result();
-                    for (Line l : tr.lines) if (l.trans != null) tt.lines.add(new Line(l.time, l.trans));
-                    mergeTranslationByTime(word, tt);
-                }
-            }
-            if (wordSynced(word)) return finish(word, t.duration, wantKoSub);
-            bestSynced = word;
-        }
 
         // 1) LRCLIB
-        if (isProviderEnabled(c, SRC_LRCLIB) && !SRC_LRCLIB.equals(skip)) {
-            Result r = lookupLrclib(artist, name, clean, t.album, durSec);
-            if (r != null) {
-                if (wantKoSub) extractDualKoreanLines(r);
-                if (r.synced) {
-                    if (hasTranslations(r) || !wantKoSub || !needsKoreanTranslation(r)) return finish(r, t.duration, wantKoSub);
-                    bestSynced = r;
-                } else if (plainFallback == null) plainFallback = r;
-            }
+        if (asks(c, SRC_LRCLIB, skip)) {
+            Result r = prepared(lookupLrclib(artist, name, clean, t.album, t.duration / 1000L), wantKoSub);
+            if (r != null && r.synced) {
+                if (hasTranslations(r) || !wantKoSub || !needsKoreanTranslation(r)) return r;
+                best.synced = r;
+            } else if (best.plain == null) best.plain = r;
         }
 
         // 2) NetEase Cloud Music (YRC word-sync + LRC + native Korean tlyric)
-        if (isProviderEnabled(c, SRC_NETEASE) && !SRC_NETEASE.equals(skip)) {
-            Result r = lookupNetEase(artist, name, clean, t.duration, wantKoSub);
-            if (r != null) {
-                if (wantKoSub) extractDualKoreanLines(r);
-                if (r.synced) {
-                    if (hasTranslations(r) || bestSynced == null) {
-                        if (hasTranslations(r) || !wantKoSub || !needsKoreanTranslation(r)) return finish(r, t.duration, wantKoSub);
-                        bestSynced = r;
-                    }
-                } else if (plainFallback == null) plainFallback = r;
-            }
+        if (asks(c, SRC_NETEASE, skip)) {
+            Result r = prepared(lookupNetEase(artist, name, clean, t.duration, wantKoSub), wantKoSub);
+            if (r != null && r.synced) {
+                if (hasTranslations(r) || best.synced == null) {
+                    if (hasTranslations(r) || !wantKoSub || !needsKoreanTranslation(r)) return r;
+                    best.synced = r;
+                }
+            } else if (best.plain == null) best.plain = r;
         }
 
         // 3) QQ Music (LRC + native Korean trans track)
-        if (isProviderEnabled(c, SRC_QQ) && !SRC_QQ.equals(skip)) {
-            Result r = lookupQqMusic(artist, name, clean, t.duration, wantKoSub);
-            if (r != null) {
-                if (wantKoSub) extractDualKoreanLines(r);
-                if (r.synced) {
-                    if (hasTranslations(r)) return finish(r, t.duration, wantKoSub);
-                    if (bestSynced == null) bestSynced = r;
-                } else if (plainFallback == null) plainFallback = r;
-            }
-        }
-
-        if (bestSynced != null) return finish(bestSynced, t.duration, wantKoSub);
-
-        // 4) Kugou Lyrics
-        if (isProviderEnabled(c, SRC_KUGOU) && !SRC_KUGOU.equals(skip)) {
-            Result r = lookupKugou(artist, clean, t.duration);
-            if (r != null) {
-                if (wantKoSub) extractDualKoreanLines(r);
-                if (r.synced) return finish(r, t.duration, wantKoSub);
-                if (plainFallback == null) plainFallback = r;
-            }
-        }
-
-        // 5) SimpMusic Lyrics
-        if (isProviderEnabled(c, SRC_SIMPMUSIC) && !SRC_SIMPMUSIC.equals(skip)) {
-            Result r = lookupSimpMusic(artist, name, clean, t.duration);
-            if (r != null) {
-                if (wantKoSub) extractDualKoreanLines(r);
-                if (r.synced) return finish(r, t.duration, wantKoSub);
-                if (plainFallback == null) plainFallback = r;
-            }
-        }
-
-        // 5b) Unison (community) and the YouTube Music lyrics tab of the playing video
-        for (String xid : new String[]{SRC_UNISON, SRC_YTM}) {
-            if (!isProviderEnabled(c, xid) || xid.equals(skip)) continue;
-            Result r = lookupExtra(t, xid, artist, clean);
-            if (r != null) {
-                if (wantKoSub) extractDualKoreanLines(r);
-                if (r.synced) return finish(r, t.duration, wantKoSub);
-                if (plainFallback == null) plainFallback = r;
-            }
-        }
-
-        // 6) Musixmatch (the user's own API key)
-        if (isProviderEnabled(c, SRC_MUSIXMATCH) && !SRC_MUSIXMATCH.equals(skip)) {
-            Result r = lookupMusixmatch(c, artist, clean, t.duration);
-            if (r != null) {
-                if (wantKoSub) extractDualKoreanLines(r);
-                if (r.synced) return finish(r, t.duration, wantKoSub);
-                if (plainFallback == null) plainFallback = r;
-            }
-        }
-
-        if (plainFallback != null) return finish(plainFallback, t.duration, wantKoSub);
-
-        // 7a) Genius (plain text, large catalogue)
-        if (isProviderEnabled(c, SRC_GENIUS) && !SRC_GENIUS.equals(skip)) {
-            Result r = lookupExtra(t, SRC_GENIUS, artist, clean);
-            if (r != null) return finish(r, t.duration, wantKoSub);
-        }
-
-        // 7) lyrics.ovh (plain text fallback)
-        if (isProviderEnabled(c, SRC_LYRICSOVH) && !SRC_LYRICSOVH.equals(skip)) {
-            Result r = lookupLyricsOvh(artist, clean);
-            if (r != null) return finish(r, t.duration, wantKoSub);
+        if (asks(c, SRC_QQ, skip)) {
+            Result r = prepared(lookupQqMusic(artist, name, clean, t.duration, wantKoSub), wantKoSub);
+            if (r != null && r.synced) {
+                if (hasTranslations(r)) return r;
+                if (best.synced == null) best.synced = r;
+            } else if (best.plain == null) best.plain = r;
         }
         return null;
+    }
+
+    /** 4) Kugou, 5) SimpMusic, 5b) Unison and the YouTube Music lyrics tab, 6) Musixmatch (own key): the first synced result. */
+    private static Result lookupFallbacks(Context c, Player.Track track, boolean wantKoSub, String skip, Candidates best) {
+        String artist = primaryArtist(track.artist);
+        String name = track.name == null ? "" : track.name.trim();
+        String clean = cleanTitle(name);
+        for (String provider : new String[]{SRC_KUGOU, SRC_SIMPMUSIC, SRC_UNISON, SRC_YTM, SRC_MUSIXMATCH}) {
+            if (!asks(c, provider, skip)) continue;
+            Result result;
+            switch (provider) {
+                case SRC_KUGOU: result = lookupKugou(artist, clean, track.duration); break;
+                case SRC_SIMPMUSIC: result = lookupSimpMusic(artist, name, clean, track.duration); break;
+                case SRC_MUSIXMATCH: result = lookupMusixmatch(c, artist, clean, track.duration); break;
+                default: result = lookupExtra(track, provider, artist, clean); break;
+            }
+            result = prepared(result, wantKoSub);
+            if (result != null && result.synced) return result;
+            if (best.plain == null) best.plain = result;
+        }
+        return null;
+    }
+
+    private static Result prepared(Result r, boolean wantKoSub) {
+        if (r != null && wantKoSub) extractDualKoreanLines(r);
+        return r;
     }
 
     private static Result finish(Result r, long trackDurationMs, boolean wantKoSub) {
@@ -751,56 +754,56 @@ final class Lyrics {
 
     // ---- Provider 1: LRCLIB ----
     private static Result lookupLrclib(String artist, String name, String clean, String album, long dur) {
-        String q = "artist_name=" + Spotify.enc(artist) + "&track_name=" + Spotify.enc(name);
+        String query = "artist_name=" + Spotify.enc(artist) + "&track_name=" + Spotify.enc(name);
         Result plain = null;
         try {
-            JSONObject o = getObj(LRCLIB + "get-cached?" + q + "&album_name=" + Spotify.enc(album == null ? "" : album) + "&duration=" + dur, 5000);
+            JSONObject o = getObj(LRCLIB + "get-cached?" + query + "&album_name=" + Spotify.enc(album == null ? "" : album) + "&duration=" + dur, 5000);
             if (o != null && (dur <= 0 || Math.abs((long) o.optDouble("duration", dur) - dur) <= 4)) {
                 Result r = parse(o.optString("syncedLyrics", ""), o.optString("plainLyrics", ""));
                 if (r != null) { r.source = "LRCLIB"; if (r.synced) return r; plain = r; }
             }
         } catch (Exception ignored) {}
-        Result r = searchLrclib(q, artist, name, dur);
-        if (r != null) { r.source = "LRCLIB"; if (r.synced) return r; if (plain == null) plain = r; }
+        Result result = searchLrclib(query, artist, name, dur);
+        if (result != null) { result.source = "LRCLIB"; if (result.synced) return result; if (plain == null) plain = result; }
         if (!clean.equals(name)) {
-            r = searchLrclib("artist_name=" + Spotify.enc(artist) + "&track_name=" + Spotify.enc(clean), artist, clean, dur);
-            if (r != null) { r.source = "LRCLIB"; if (r.synced) return r; if (plain == null) plain = r; }
+            result = searchLrclib("artist_name=" + Spotify.enc(artist) + "&track_name=" + Spotify.enc(clean), artist, clean, dur);
+            if (result != null) { result.source = "LRCLIB"; if (result.synced) return result; if (plain == null) plain = result; }
         }
-        r = searchLrclib("q=" + Spotify.enc((artist + " " + clean).trim()), artist, clean, dur);
-        if (r != null) { r.source = "LRCLIB"; if (r.synced) return r; if (plain == null) plain = r; }
+        result = searchLrclib("q=" + Spotify.enc((artist + " " + clean).trim()), artist, clean, dur);
+        if (result != null) { result.source = "LRCLIB"; if (result.synced) return result; if (plain == null) plain = result; }
         try {
-            JSONObject o = getObj(LRCLIB + "get?" + q + "&duration=" + dur, 7000);
+            JSONObject o = getObj(LRCLIB + "get?" + query + "&duration=" + dur, 7000);
             if (o != null && (dur <= 0 || Math.abs((long) o.optDouble("duration", dur) - dur) <= 4)) {
-                r = parse(o.optString("syncedLyrics", ""), o.optString("plainLyrics", ""));
-                if (r != null) { r.source = "LRCLIB"; if (r.synced) return r; if (plain == null) plain = r; }
+                result = parse(o.optString("syncedLyrics", ""), o.optString("plainLyrics", ""));
+                if (result != null) { result.source = "LRCLIB"; if (result.synced) return result; if (plain == null) plain = result; }
             }
         } catch (Exception ignored) {}
         return plain;
     }
 
-    private static Result searchLrclib(String q, String wantArtist, String wantTitle, long dur) {
+    private static Result searchLrclib(String query, String wantArtist, String wantTitle, long dur) {
         try {
-            String body = getText(LRCLIB + "search?" + q, 5500);
+            String body = getText(LRCLIB + "search?" + query, 5500);
             if (body == null) return null;
-            JSONArray a = new JSONArray(body);
+            JSONArray array = new JSONArray(body);
             JSONObject best = null;
             long bestScore = Long.MAX_VALUE;
             String nTitle = norm(cleanTitle(wantTitle));
             String nArtist = norm(wantArtist);
-            for (int i = 0; i < a.length(); i++) {
-                JSONObject o = a.getJSONObject(i);
-                String cTitle = o.optString("trackName", "");
-                String cArtist = o.optString("artistName", "");
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject json = array.getJSONObject(i);
+                String cTitle = json.optString("trackName", "");
+                String cArtist = json.optString("artistName", "");
                 if (isVersionMismatch(wantTitle, cTitle)) continue;
-                long d = Math.abs((long) o.optDouble("duration", 0) - dur);
+                long d = Math.abs((long) json.optDouble("duration", 0) - dur);
                 if (dur > 0 && d > 4) continue;
-                boolean synced = !o.isNull("syncedLyrics") && !o.optString("syncedLyrics", "").isEmpty();
-                boolean plain = !o.isNull("plainLyrics") && !o.optString("plainLyrics", "").isEmpty();
+                boolean synced = !json.isNull("syncedLyrics") && !json.optString("syncedLyrics", "").isEmpty();
+                boolean plain = !json.isNull("plainLyrics") && !json.optString("plainLyrics", "").isEmpty();
                 if (!synced && !plain) continue;
                 long score = d * 25 + (synced ? 0 : 200);
                 if (!nTitle.isEmpty() && !norm(cleanTitle(cTitle)).contains(nTitle) && !nTitle.contains(norm(cleanTitle(cTitle)))) score += 120;
                 if (!nArtist.isEmpty() && !norm(cArtist).contains(nArtist) && !nArtist.contains(norm(cArtist))) score += 120;
-                if (score < bestScore) { bestScore = score; best = o; }
+                if (score < bestScore) { bestScore = score; best = json; }
             }
             return best == null ? null : parse(best.optString("syncedLyrics", ""), best.optString("plainLyrics", ""));
         } catch (Exception e) { return null; }
@@ -813,23 +816,12 @@ final class Lyrics {
             if (kw.isEmpty()) return null;
             JSONObject s = getObj("https://music.163.com/api/search/get/web?s=" + Spotify.enc(kw) + "&type=1&limit=10", 5500);
             if (s == null) return null;
-            JSONObject res = s.optJSONObject("result");
-            JSONArray songs = res == null ? null : res.optJSONArray("songs");
+            JSONObject response = s.optJSONObject("result");
+            JSONArray songs = response == null ? null : response.optJSONArray("songs");
             if (songs == null || songs.length() == 0) return null;
             long bestId = -1, bestScore = Long.MAX_VALUE;
             String nTitle = norm(clean);
-            for (int i = 0; i < songs.length(); i++) {
-                JSONObject item = songs.optJSONObject(i);
-                if (item == null) continue;
-                String cname = item.optString("name", "");
-                if (isVersionMismatch(origTitle, cname)) continue;
-                long d = item.optLong("duration", 0);
-                long diff = (durMs > 0 && d > 0) ? Math.abs(d - durMs) : 0;
-                if (durMs > 0 && d > 0 && diff > 4500) continue;
-                long score = diff + i * 150L;
-                if (!nTitle.isEmpty() && !norm(cleanTitle(cname)).contains(nTitle) && !nTitle.contains(norm(cleanTitle(cname)))) score += 3000;
-                if (score < bestScore) { bestScore = score; bestId = item.optLong("id", -1); }
-            }
+            bestId = bestNetEaseSong(songs, origTitle, durMs, nTitle, bestScore, bestId);
             if (bestId <= 0) return null;
             JSONObject lyr = getObj("https://music.163.com/api/song/lyric?id=" + bestId + "&lv=1&yv=1&tv=1", 5500);
             if (lyr == null) return null;
@@ -846,17 +838,37 @@ final class Lyrics {
                     if (r != null) { r.source = "NetEase"; out = r; }
                 }
             }
-            if (out != null && wantKoSub) {
-                JSONObject tlyr = lyr.optJSONObject("tlyric");
-                String tStr = tlyr == null ? "" : tlyr.optString("lyric", "");
-                if (hasHangul(tStr)) {
-                    Result tr = parse(tStr, "");
-                    if (tr != null && tr.synced) mergeTranslationByTime(out, tr);
-                }
-            }
+            addNetEaseTranslation(out, wantKoSub, lyr);
             return out;
         } catch (Exception ignored) {}
         return null;
+    }
+
+    private static long bestNetEaseSong(JSONArray songs, String origTitle, long durMs, String nTitle, long bestScore, long bestId) {
+        for (int i = 0; i < songs.length(); i++) {
+            JSONObject item = songs.optJSONObject(i);
+            if (item == null) continue;
+            String cname = item.optString("name", "");
+            if (isVersionMismatch(origTitle, cname)) continue;
+            long d = item.optLong("duration", 0);
+            long diff = (durMs > 0 && d > 0) ? Math.abs(d - durMs) : 0;
+            if (durMs > 0 && d > 0 && diff > 4500) continue;
+            long score = diff + i * 150L;
+            if (!nTitle.isEmpty() && !norm(cleanTitle(cname)).contains(nTitle) && !nTitle.contains(norm(cleanTitle(cname)))) score += 3000;
+            if (score < bestScore) { bestScore = score; bestId = item.optLong("id", -1); }
+        }
+        return bestId;
+    }
+
+    private static void addNetEaseTranslation(Lyrics.Result out, boolean wantKoSub, JSONObject lyr) {
+        if (out != null && wantKoSub) {
+            JSONObject tlyr = lyr.optJSONObject("tlyric");
+            String tStr = tlyr == null ? "" : tlyr.optString("lyric", "");
+            if (hasHangul(tStr)) {
+                Result tr = parse(tStr, "");
+                if (tr != null && tr.synced) mergeTranslationByTime(out, tr);
+            }
+        }
     }
 
     // ---- Provider 3: QQ Music (LRC + native Korean trans track) ----
@@ -872,18 +884,7 @@ final class Lyrics {
             String bestMid = null;
             long bestScore = Long.MAX_VALUE;
             String nTitle = norm(clean);
-            for (int i = 0; i < list.length(); i++) {
-                JSONObject item = list.optJSONObject(i);
-                if (item == null) continue;
-                String cname = item.optString("songname", "");
-                if (isVersionMismatch(origTitle, cname)) continue;
-                long dMs = item.optLong("interval", 0) * 1000L;
-                long diff = (durMs > 0 && dMs > 0) ? Math.abs(dMs - durMs) : 0;
-                if (durMs > 0 && dMs > 0 && diff > 4500) continue;
-                long score = diff + i * 150L;
-                if (!nTitle.isEmpty() && !norm(cleanTitle(cname)).contains(nTitle) && !nTitle.contains(norm(cleanTitle(cname)))) score += 3000;
-                if (score < bestScore) { bestScore = score; bestMid = item.optString("songmid", null); }
-            }
+            bestMid = bestQqSong(list, origTitle, durMs, nTitle, bestScore, bestMid);
             if (bestMid == null || bestMid.isEmpty()) return null;
             String lyrUrl = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=" + Spotify.enc(bestMid) + "&format=json&nobase64=0";
             JSONObject lyr = getObjWithHeader(lyrUrl, "Referer", "https://y.qq.com/", 5500);
@@ -894,19 +895,39 @@ final class Lyrics {
             Result out = parse(lrcStr, "");
             if (out == null) return null;
             out.source = "QQ Music";
-            if (wantKoSub) {
-                String tb64 = lyr.optString("trans", "");
-                if (!tb64.isEmpty()) {
-                    String tStr = new String(Base64.decode(tb64, Base64.DEFAULT), StandardCharsets.UTF_8);
-                    if (hasHangul(tStr)) {
-                        Result tr = parse(tStr, "");
-                        if (tr != null && tr.synced) mergeTranslationByTime(out, tr);
-                    }
-                }
-            }
+            addQqTranslation(wantKoSub, lyr, out);
             return out;
         } catch (Exception ignored) {}
         return null;
+    }
+
+    private static String bestQqSong(JSONArray list, String origTitle, long durMs, String nTitle, long bestScore, String bestMid) {
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject item = list.optJSONObject(i);
+            if (item == null) continue;
+            String cname = item.optString("songname", "");
+            if (isVersionMismatch(origTitle, cname)) continue;
+            long dMs = item.optLong("interval", 0) * 1000L;
+            long diff = (durMs > 0 && dMs > 0) ? Math.abs(dMs - durMs) : 0;
+            if (durMs > 0 && dMs > 0 && diff > 4500) continue;
+            long score = diff + i * 150L;
+            if (!nTitle.isEmpty() && !norm(cleanTitle(cname)).contains(nTitle) && !nTitle.contains(norm(cleanTitle(cname)))) score += 3000;
+            if (score < bestScore) { bestScore = score; bestMid = item.optString("songmid", null); }
+        }
+        return bestMid;
+    }
+
+    private static void addQqTranslation(boolean wantKoSub, JSONObject lyr, Lyrics.Result out) {
+        if (wantKoSub) {
+            String tb64 = lyr.optString("trans", "");
+            if (!tb64.isEmpty()) {
+                String tStr = new String(Base64.decode(tb64, Base64.DEFAULT), StandardCharsets.UTF_8);
+                if (hasHangul(tStr)) {
+                    Result tr = parse(tStr, "");
+                    if (tr != null && tr.synced) mergeTranslationByTime(out, tr);
+                }
+            }
+        }
     }
 
     // ---- Provider 4: Kugou Lyrics (strict duration check) ----
@@ -952,27 +973,27 @@ final class Lyrics {
             if (kw.isEmpty()) return null;
             String body = getText("https://api-lyrics.simpmusic.org/v1/search?q=" + Spotify.enc(kw), 5500);
             if (body == null) return null;
-            JSONArray arr = body.trim().startsWith("[") ? new JSONArray(body) : new JSONObject(body).optJSONArray("data");
-            if (arr == null || arr.length() == 0) return null;
+            JSONArray array = body.trim().startsWith("[") ? new JSONArray(body) : new JSONObject(body).optJSONArray("data");
+            if (array == null || array.length() == 0) return null;
             JSONObject best = null;
             long bestScore = Long.MAX_VALUE;
             long durSec = durMs / 1000L;
             String nTitle = norm(clean);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o == null) continue;
-                String ct = o.optString("songTitle", o.optString("title", ""));
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject json = array.optJSONObject(i);
+                if (json == null) continue;
+                String ct = json.optString("songTitle", json.optString("title", ""));
                 if (isVersionMismatch(origTitle, ct)) continue;
-                long d = o.optLong("durationSeconds", o.optLong("duration", 0));
+                long d = json.optLong("durationSeconds", json.optLong("duration", 0));
                 if (d > 10000) d /= 1000L;
                 long diff = (durSec > 0 && d > 0) ? Math.abs(d - durSec) : 0;
                 if (durSec > 0 && d > 0 && diff > 4) continue;
-                String sync = o.optString("syncedLyrics", "");
-                String plain = o.optString("plainLyrics", "");
+                String sync = json.optString("syncedLyrics", "");
+                String plain = json.optString("plainLyrics", "");
                 if (sync.isEmpty() && plain.isEmpty()) continue;
                 long score = diff * 25 + (sync.isEmpty() ? 200 : 0);
                 if (!nTitle.isEmpty() && !norm(cleanTitle(ct)).contains(nTitle) && !nTitle.contains(norm(cleanTitle(ct)))) score += 150;
-                if (score < bestScore) { bestScore = score; best = o; }
+                if (score < bestScore) { bestScore = score; best = json; }
             }
             if (best == null) return null;
             Result r = parse(best.optString("syncedLyrics", ""), best.optString("plainLyrics", ""));
@@ -1007,10 +1028,10 @@ final class Lyrics {
         return false;
     }
 
-    static boolean needsKoreanTranslation(Result r) {
-        if (r == null || r.lines.isEmpty()) return false;
+    static boolean needsKoreanTranslation(Result result) {
+        if (result == null || result.lines.isEmpty()) return false;
         int letters = 0, hangul = 0;
-        for (Line l : r.lines) {
+        for (Line l : result.lines) {
             if (l.text == null) continue;
             for (int i = 0; i < l.text.length(); i++) {
                 char ch = l.text.charAt(i);
@@ -1032,14 +1053,14 @@ final class Lyrics {
      * Detects dual-language LRC where a non-Korean lyric line and its human-authored Korean translation
      * share the same timestamp (<= 150ms apart), merging the Korean line into {@code line.trans}.
      */
-    static void extractDualKoreanLines(Result r) {
-        if (r == null || !r.synced || r.lines.size() < 2) return;
-        List<Line> merged = new ArrayList<>(r.lines.size());
+    static void extractDualKoreanLines(Result result) {
+        if (result == null || !result.synced || result.lines.size() < 2) return;
+        List<Line> merged = new ArrayList<>(result.lines.size());
         int i = 0;
-        while (i < r.lines.size()) {
-            Line a = r.lines.get(i);
-            if (i + 1 < r.lines.size()) {
-                Line b = r.lines.get(i + 1);
+        while (i < result.lines.size()) {
+            Line a = result.lines.get(i);
+            if (i + 1 < result.lines.size()) {
+                Line b = result.lines.get(i + 1);
                 if (Math.abs(b.time - a.time) <= 150L) {
                     boolean aKo = hasHangul(a.text);
                     boolean bKo = hasHangul(b.text);
@@ -1059,8 +1080,8 @@ final class Lyrics {
             merged.add(a);
             i++;
         }
-        r.lines.clear();
-        r.lines.addAll(merged);
+        result.lines.clear();
+        result.lines.addAll(merged);
     }
 
     private static void mergeTranslationByTime(Result target, Result trans) {
@@ -1164,6 +1185,14 @@ final class Lyrics {
      */
     static Result resolveWithNamuPriority(NamuMatch nm, Result other, boolean wantKoSub) {
         if (nm == null || !nm.hasLyrics()) return other;
+        Lyrics.Result combined = mergeNamuPairs(nm, other, wantKoSub);
+        if (combined != null) return combined;
+        Lyrics.Result plainCombined = mergeNamuPlain(nm, other);
+        if (plainCombined != null) return plainCombined;
+        return other;
+    }
+
+    private static Lyrics.Result mergeNamuPairs(Lyrics.NamuMatch nm, Lyrics.Result other, boolean wantKoSub) {
         if (nm.pairs.size() >= 3) {
             if (other != null && other.synced && !other.lines.isEmpty()) {
                 int minNeed = Math.max(2, Math.min(other.lines.size(), nm.pairs.size()) / 4);
@@ -1187,10 +1216,14 @@ final class Lyrics {
             }
             return res;
         }
-        if (nm.plain.size() >= 4) {
+        return null;
+    }
+
+    private static Lyrics.Result mergeNamuPlain(Lyrics.NamuMatch match, Lyrics.Result other) {
+        if (match.plain.size() >= 4) {
             if (other != null && other.synced && !other.lines.isEmpty()) {
-                int minNeed = Math.max(2, Math.min(other.lines.size(), nm.plain.size()) / 4);
-                if (countPlainOverlap(other, nm.plain) >= minNeed) {
+                int minNeed = Math.max(2, Math.min(other.lines.size(), match.plain.size()) / 4);
+                if (countPlainOverlap(other, match.plain) >= minNeed) {
                     other.source = (other.source == null || other.source.isEmpty())
                             ? "Namuwiki" : ("Namuwiki · " + other.source);
                     return other;
@@ -1200,18 +1233,18 @@ final class Lyrics {
             Result res = new Result();
             res.synced = false;
             res.source = "Namuwiki";
-            for (String ln : nm.plain) res.lines.add(new Line(-1, ln));
+            for (String ln : match.plain) res.lines.add(new Line(-1, ln));
             return res;
         }
-        return other;
+        return null;
     }
 
-    private static int countPlainOverlap(Result r, List<String> plain) {
-        if (r == null || plain == null || plain.isEmpty()) return 0;
+    private static int countPlainOverlap(Result result, List<String> plain) {
+        if (result == null || plain == null || plain.isEmpty()) return 0;
         String[] normPlain = new String[plain.size()];
         for (int i = 0; i < plain.size(); i++) normPlain[i] = norm(plain.get(i));
         int matched = 0;
-        for (Line l : r.lines) {
+        for (Line l : result.lines) {
             String nl = norm(l.text);
             if (nl.length() < 2) continue;
             for (String np : normPlain) {
@@ -1231,26 +1264,6 @@ final class Lyrics {
                 || head.contains("challenge-platform") || head.contains("attention required")) return true;
         return !hasHangul(html);
     }
-
-    /** Extracts the best collapsible "[ 가사 보기 ]" block from a Namuwiki song article (preferring full over TV Ver.). */
-    private static String extractNamuLyricsBlock(String body) {
-        Matcher dm = HTML_DETAILS_LYRICS.matcher(body);
-        String best = null;
-        int bestLen = 0;
-        while (dm.find()) {
-            String block = dm.group(1);
-            if (block == null) continue;
-            // Prefer the longest lyrics foldout (skips short TV Ver. / chorus snippets)
-            if (block.length() > bestLen) {
-                best = block;
-                bestLen = block.length();
-            }
-        }
-        return best;
-    }
-
-    /** Extracts plain lyrics lines from a Namuwiki song article's lyrics box (supports Korean-only songs too). */
-    static List<String> parseNamuwikiPlainLines(String html) { return parseNamuwikiPlainLines(html, null); }
 
     static List<String> parseNamuwikiPlainLines(String html, String title) {
         List<String> out = new ArrayList<>();
@@ -1338,6 +1351,16 @@ final class Lyrics {
 
         // 2) Legacy 2-column / 3-column lyric tables (orig cell + Korean translation cell)
         Matcher trm = HTML_TR.matcher(body);
+        readLyricTable(trm, pairs);
+        if (pairs.size() >= 2) return pairs;
+
+        // (9.5.31) the old 3rd fallback — pairing any English line with the next Korean line anywhere after the
+        // word "가사", or across the WHOLE page when it wasn't found — produced the unrelated "recommendation"-like
+        // text. Lyrics now come only from the lyrics foldout or lyric tables.
+        return pairs;
+    }
+
+    private static void readLyricTable(Matcher trm, List<String[]> pairs) {
         while (trm.find()) {
             String row = trm.group(1);
             List<String> cells = new ArrayList<>();
@@ -1364,12 +1387,6 @@ final class Lyrics {
                 }
             }
         }
-        if (pairs.size() >= 2) return pairs;
-
-        // (9.5.31) the old 3rd fallback — pairing any English line with the next Korean line anywhere after the
-        // word "가사", or across the WHOLE page when it wasn't found — produced the unrelated "recommendation"-like
-        // text. Lyrics now come only from the lyrics foldout or lyric tables.
-        return pairs;
     }
 
     private static final Pattern HTML_TITLE = Pattern.compile("(?is)<title[^>]*>(.*?)</title>");
@@ -1539,13 +1556,13 @@ final class Lyrics {
     }
 
     /** Matches extracted Namuwiki (original, Korean) pairs to synced Result lines and returns match count. */
-    static int applyNamuwikiPairs(Result r, List<String[]> pairs) {
-        if (r == null || pairs == null || pairs.isEmpty()) return 0;
+    static int applyNamuwikiPairs(Result result, List<String[]> pairs) {
+        if (result == null || pairs == null || pairs.isEmpty()) return 0;
         String[] normPairs = new String[pairs.size()];
         for (int i = 0; i < pairs.size(); i++) normPairs[i] = norm(pairs.get(i)[0]);
         int matched = 0;
         int cursor = 0;
-        for (Line l : r.lines) {
+        for (Line l : result.lines) {
             if (l.text == null || l.text.isEmpty() || hasHangul(l.text)) continue;
             String nl = norm(l.text);
             if (nl.length() < 2) continue;
@@ -1758,17 +1775,17 @@ final class Lyrics {
      * Main thread, B1A2: saved lyrics (or the user's own local lyrics) straight from storage, so the pane / strip
      * show them without a loading state. Null when nothing is saved for this song.
      */
-    static Result savedNow(Player.Track t) {
-        if (t == null || t.id == null || Img.appContext == null || !keepEnabled(Img.appContext)) return null;
-        synchronized (CACHE) { Result c = CACHE.get(t.id); if (c != null) return c; }
-        if (PENDING.containsKey(t.id)) return null;
+    static Result savedNow(Player.Track track) {
+        if (track == null || track.id == null || Img.appContext == null || !keepEnabled(Img.appContext)) return null;
+        synchronized (CACHE) { Result c = CACHE.get(track.id); if (c != null) return c; }
+        if (PENDING.containsKey(track.id)) return null;
         Result r = null;
-        try { r = readLocalResult(Img.appContext, t); } catch (Throwable ignored) {}
+        try { r = readLocalResult(Img.appContext, track); } catch (Throwable ignored) {}
         if (r == null) {
-            r = readDisk(t.id);
+            r = readDisk(track.id);
             if (r != null && !wantNativeKorean(Img.appContext) && r.transEngine == null) for (Line l : r.lines) l.trans = null;
         }
-        if (r != null) synchronized (CACHE) { CACHE.put(t.id, r); MISSING.remove(t.id); }
+        if (r != null) synchronized (CACHE) { CACHE.put(track.id, r); MISSING.remove(track.id); }
         return r;
     }
 
@@ -1777,14 +1794,14 @@ final class Lyrics {
             File f = null;
             for (File cand : files(id)) if (cand.exists()) { f = cand; break; }
             if (f == null) return null;
-            JSONObject o = new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
-            if (!id.equals(o.optString("id"))) return null;
-            Result r = new Result();
-            r.synced = o.optBoolean("synced", false);
-            r.source = o.optString("src", "");
-            String te = o.optString("te", "");
-            r.transEngine = te.isEmpty() ? null : te;
-            JSONArray la = o.optJSONArray("lines");
+            JSONObject json = new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            if (!id.equals(json.optString("id"))) return null;
+            Result result = new Result();
+            result.synced = json.optBoolean("synced", false);
+            result.source = json.optString("src", "");
+            String te = json.optString("te", "");
+            result.transEngine = te.isEmpty() ? null : te;
+            JSONArray la = json.optJSONArray("lines");
             if (la == null) return null;
             for (int i = 0; i < la.length(); i++) {
                 JSONObject lo = la.getJSONObject(i);
@@ -1801,18 +1818,18 @@ final class Lyrics {
                 Line ln = new Line(lo.optLong("t"), lo.optLong("e"), lo.optString("x"), (tr == null || tr.isEmpty()) ? null : tr, words);
                 String ro = lo.optString("ro", "");
                 if (!ro.isEmpty()) ln.roman = ro;
-                r.lines.add(ln);
+                result.lines.add(ln);
             }
-            return r.lines.isEmpty() ? null : r;
+            return result.lines.isEmpty() ? null : result;
         } catch (Exception e) { return null; }
     }
 
-    private static void writeDisk(String id, Result r) {
+    private static void writeDisk(String id, Result result) {
         try {
             File f = file(id);
             if (f == null) return;
             JSONArray la = new JSONArray();
-            for (Line l : r.lines) {
+            for (Line l : result.lines) {
                 JSONObject lo = new JSONObject().put("t", l.time).put("e", l.endTime).put("x", l.text);
                 if (l.trans != null && !l.trans.isEmpty()) lo.put("tr", l.trans);
                 if (l.roman != null && !l.roman.isEmpty()) lo.put("ro", l.roman);
@@ -1823,8 +1840,8 @@ final class Lyrics {
                 }
                 la.put(lo);
             }
-            JSONObject o = new JSONObject().put("id", id).put("synced", r.synced).put("src", r.source).put("lines", la);
-            if (r.transEngine != null) o.put("te", r.transEngine);
+            JSONObject o = new JSONObject().put("id", id).put("synced", result.synced).put("src", result.source).put("lines", la);
+            if (result.transEngine != null) o.put("te", result.transEngine);
             java.nio.file.Files.write(f.toPath(), o.toString().getBytes(StandardCharsets.UTF_8));
         } catch (Exception ignored) {}
     }
@@ -1844,12 +1861,12 @@ final class Lyrics {
         return Math.max(2000L, Math.min(6800L, est));
     }
 
-    static Result finalizeEndTimes(Result r, long trackDurationMs) {
-        if (r == null || !r.synced || r.lines.isEmpty()) return r;
+    static Result finalizeEndTimes(Result result, long trackDurationMs) {
+        if (result == null || !result.synced || result.lines.isEmpty()) return result;
         // Pass 1: collapse explicit blank/interlude timestamp lines (e.g. "[01:24.00] ") into the previous line's endTime!
-        List<Line> cleaned = new ArrayList<>(r.lines.size());
-        for (int i = 0; i < r.lines.size(); i++) {
-            Line cur = r.lines.get(i);
+        List<Line> cleaned = new ArrayList<>(result.lines.size());
+        for (int i = 0; i < result.lines.size(); i++) {
+            Line cur = result.lines.get(i);
             String txt = cur.text == null ? "" : cur.text.trim();
             boolean isBlankMarker = txt.isEmpty() || "♪".equals(txt) || "🎵".equals(txt) || "...".equals(txt) || "…".equals(txt);
             if (isBlankMarker && !cleaned.isEmpty()) {
@@ -1863,14 +1880,19 @@ final class Lyrics {
             cleaned.add(cur);
         }
         if (!cleaned.isEmpty()) {
-            r.lines.clear();
-            r.lines.addAll(cleaned);
+            result.lines.clear();
+            result.lines.addAll(cleaned);
         }
 
         // Pass 2: assign vocal endTimes; cap across long instrumental interludes so live fill finishes cleanly on tempo!
-        for (int i = 0; i < r.lines.size(); i++) {
-            Line cur = r.lines.get(i);
-            long next = (i + 1 < r.lines.size()) ? r.lines.get(i + 1).time : -1L;
+        assignEndTimes(result, trackDurationMs);
+        return result;
+    }
+
+    private static void assignEndTimes(Lyrics.Result result, long trackDurationMs) {
+        for (int i = 0; i < result.lines.size(); i++) {
+            Line cur = result.lines.get(i);
+            long next = (i + 1 < result.lines.size()) ? result.lines.get(i + 1).time : -1L;
             if (cur.words != null && !cur.words.isEmpty()) {
                 Word last = cur.words.get(cur.words.size() - 1);
                 long wEnd = last.start + last.duration;
@@ -1898,12 +1920,11 @@ final class Lyrics {
                 cur.endTime = Math.max(cur.time + 1800L, tail);
             }
         }
-        return r;
     }
 
     static Result parseYrc(String yrc) {
         if (yrc == null || yrc.isEmpty()) return null;
-        Result r = new Result();
+        Result result = new Result();
         for (String raw : yrc.split("\n")) {
             String trimmed = raw.trim();
             if (trimmed.isEmpty() || trimmed.startsWith("{")) continue;
@@ -1924,16 +1945,16 @@ final class Lyrics {
                 full.append(wt);
             }
             String text = full.toString().trim();
-            if (!text.isEmpty()) r.lines.add(new Line(start, start + Math.max(1L, dur), text, words.isEmpty() ? null : words));
+            if (!text.isEmpty()) result.lines.add(new Line(start, start + Math.max(1L, dur), text, words.isEmpty() ? null : words));
         }
-        r.lines.sort((a, b) -> Long.compare(a.time, b.time));
-        r.synced = !r.lines.isEmpty();
-        return r.synced ? r : null;
+        result.lines.sort((a, b) -> Long.compare(a.time, b.time));
+        result.synced = !result.lines.isEmpty();
+        return result.synced ? result : null;
     }
 
     /** Parses standard LRC (including [offset:±ms] tag!), Enhanced LRC, and plain text fallback. */
     static Result parse(String synced, String plain) {
-        Result r = new Result();
+        Result result = new Result();
         if (synced != null && !synced.isEmpty() && !"null".equals(synced)) {
             long offsetMs = 0L;
             Matcher om = OFFSET_TAG.matcher(synced);
@@ -1953,18 +1974,18 @@ final class Lyrics {
                 String body = raw.substring(end).trim();
                 List<Word> words = parseEnhancedWords(body, offsetMs);
                 String text = words != null ? joinWords(words) : body;
-                for (long tm : times) r.lines.add(new Line(tm, 0, text, words));
+                for (long tm : times) result.lines.add(new Line(tm, 0, text, words));
             }
-            r.lines.sort((a, b) -> Long.compare(a.time, b.time));
-            r.synced = !r.lines.isEmpty();
+            result.lines.sort((a, b) -> Long.compare(a.time, b.time));
+            result.synced = !result.lines.isEmpty();
         }
-        if (r.lines.isEmpty() && plain != null && !plain.isEmpty() && !"null".equals(plain)) {
+        if (result.lines.isEmpty() && plain != null && !plain.isEmpty() && !"null".equals(plain)) {
             for (String s : plain.split("\n")) {
                 String t = s.trim();
-                if (!t.isEmpty()) r.lines.add(new Line(-1, t));
+                if (!t.isEmpty()) result.lines.add(new Line(-1, t));
             }
         }
-        return r.lines.isEmpty() ? null : r;
+        return result.lines.isEmpty() ? null : result;
     }
 
     private static long parseTagMs(String min, String sec, String frac) {
@@ -2062,8 +2083,8 @@ final class Lyrics {
         return false;
     }
 
-    static String readLocalRaw(Context ctx, Player.Track t) {
-        for (String k : localTrackKeys(t)) {
+    static String readLocalRaw(Context ctx, Player.Track track) {
+        for (String k : localTrackKeys(track)) {
             File f = localLyricsFile(ctx, k);
             if (f == null || !f.exists()) continue;
             try {
@@ -2075,8 +2096,8 @@ final class Lyrics {
         return "";
     }
 
-    static Result readLocalResult(Context ctx, Player.Track t) {
-        for (String k : localTrackKeys(t)) {
+    static Result readLocalResult(Context ctx, Player.Track track) {
+        for (String k : localTrackKeys(track)) {
             File f = localLyricsFile(ctx, k);
             if (f == null || !f.exists()) continue;
             try {
@@ -2084,34 +2105,34 @@ final class Lyrics {
                 String raw = o.optString("raw", "");
                 String src = o.optString("src", "로컬 가사");
                 Result r = parseCustomText(raw, src);
-                if (r != null && !r.lines.isEmpty()) return finalizeEndTimes(r, t == null ? 0L : t.duration);
+                if (r != null && !r.lines.isEmpty()) return finalizeEndTimes(r, track == null ? 0L : track.duration);
             } catch (Throwable ignored) {}
         }
         return null;
     }
 
-    static boolean saveLocalLyrics(Context ctx, Player.Track t, String rawText, String sourceLabel) {
+    static boolean saveLocalLyrics(Context ctx, Player.Track track, String rawText, String sourceLabel) {
         if (ctx == null) ctx = Img.appContext;
-        if (ctx == null || t == null) return false;
+        if (ctx == null || track == null) return false;
         String cleanRaw = rawText == null ? "" : rawText.replace("\r\n", "\n").trim();
         Result parsed = parseCustomText(cleanRaw, sourceLabel);
         if (parsed == null || parsed.lines.isEmpty()) return false;
-        List<String> keys = localTrackKeys(t);
+        List<String> keys = localTrackKeys(track);
         if (keys.isEmpty()) return false;
         String src = (sourceLabel == null || sourceLabel.trim().isEmpty()) ? "로컬 가사" : sourceLabel.trim();
         try {
             File f = localLyricsFile(ctx, keys.get(0));
             if (f == null) return false;
-            JSONObject o = new JSONObject()
+            JSONObject json = new JSONObject()
                     .put("raw", cleanRaw)
                     .put("src", src)
-                    .put("title", t.name == null ? "" : t.name)
-                    .put("artist", t.artist == null ? "" : t.artist)
+                    .put("title", track.name == null ? "" : track.name)
+                    .put("artist", track.artist == null ? "" : track.artist)
                     .put("updatedAt", System.currentTimeMillis());
-            java.nio.file.Files.write(f.toPath(), o.toString().getBytes(StandardCharsets.UTF_8));
+            java.nio.file.Files.write(f.toPath(), json.toString().getBytes(StandardCharsets.UTF_8));
             synchronized (CACHE) {
-                MISSING.remove(t.id);
-                CACHE.put(t.id, finalizeEndTimes(parsed, t.duration));
+                MISSING.remove(track.id);
+                CACHE.put(track.id, finalizeEndTimes(parsed, track.duration));
                 generation++;
             }
             settingsChanged();
@@ -2121,17 +2142,17 @@ final class Lyrics {
         }
     }
 
-    static boolean deleteLocalLyrics(Context ctx, Player.Track t) {
+    static boolean deleteLocalLyrics(Context ctx, Player.Track track) {
         if (ctx == null) ctx = Img.appContext;
-        if (ctx == null || t == null) return false;
+        if (ctx == null || track == null) return false;
         boolean removed = false;
-        for (String k : localTrackKeys(t)) {
+        for (String k : localTrackKeys(track)) {
             File f = localLyricsFile(ctx, k);
             if (f != null && f.exists() && f.delete()) removed = true;
         }
         synchronized (CACHE) {
-            CACHE.remove(t.id);
-            MISSING.remove(t.id);
+            CACHE.remove(track.id);
+            MISSING.remove(track.id);
             generation++;
         }
         settingsChanged();
@@ -2142,48 +2163,57 @@ final class Lyrics {
     static Result parseCustomText(String raw, String sourceLabel) {
         if (raw == null || raw.trim().isEmpty()) return null;
         String normRaw = raw.replace("\r\n", "\n");
-        Result r = new Result();
-        r.source = (sourceLabel == null || sourceLabel.trim().isEmpty()) ? "로컬 가사" : sourceLabel.trim();
+        Result result = new Result();
+        result.source = (sourceLabel == null || sourceLabel.trim().isEmpty()) ? "로컬 가사" : sourceLabel.trim();
 
         boolean hasTimestamp = false;
         for (String line : normRaw.split("\n")) {
             if (TAG.matcher(line).find()) { hasTimestamp = true; break; }
         }
         if (hasTimestamp) {
-            long offsetMs = 0L;
-            Matcher om = OFFSET_TAG.matcher(normRaw);
-            if (om.find()) {
-                try { offsetMs = Long.parseLong(om.group(1)); } catch (Exception ignored) {}
-            }
-            for (String row : normRaw.split("\n")) {
-                Matcher m = TAG.matcher(row);
-                List<Long> times = new ArrayList<>();
-                int end = 0;
-                while (m.find()) {
-                    times.add(Math.max(0L, parseTagMs(m.group(1), m.group(2), m.group(3)) - offsetMs));
-                    end = m.end();
-                }
-                if (times.isEmpty()) continue;
-                String body = row.substring(end).trim();
-                if (body.isEmpty()) continue;
-                String orig = body;
-                String trans = null;
-                int sep = body.indexOf(" || ");
-                if (sep > 0) {
-                    orig = body.substring(0, sep).trim();
-                    trans = body.substring(sep + 4).trim();
-                    if (trans.isEmpty()) trans = null;
-                }
-                List<Word> words = trans == null ? parseEnhancedWords(orig, offsetMs) : null;
-                String txt = words != null ? joinWords(words) : orig;
-                for (long tm : times) r.lines.add(new Line(tm, 0, txt, trans, words));
-            }
-            r.lines.sort((a, b) -> Long.compare(a.time, b.time));
-            r.synced = !r.lines.isEmpty();
-            if (r.synced) extractDualKoreanLines(r);
+            parseTimedRows(normRaw, result);
         }
-        if (r.lines.isEmpty()) {
-            r.synced = false;
+        parsePlainRows(result, normRaw);
+        return result.lines.isEmpty() ? null : result;
+    }
+
+    private static void parseTimedRows(String normRaw, Lyrics.Result result) {
+        long offsetMs = 0L;
+        Matcher om = OFFSET_TAG.matcher(normRaw);
+        if (om.find()) {
+            try { offsetMs = Long.parseLong(om.group(1)); } catch (Exception ignored) {}
+        }
+        for (String row : normRaw.split("\n")) {
+            Matcher m = TAG.matcher(row);
+            List<Long> times = new ArrayList<>();
+            int end = 0;
+            while (m.find()) {
+                times.add(Math.max(0L, parseTagMs(m.group(1), m.group(2), m.group(3)) - offsetMs));
+                end = m.end();
+            }
+            if (times.isEmpty()) continue;
+            String body = row.substring(end).trim();
+            if (body.isEmpty()) continue;
+            String orig = body;
+            String trans = null;
+            int sep = body.indexOf(" || ");
+            if (sep > 0) {
+                orig = body.substring(0, sep).trim();
+                trans = body.substring(sep + 4).trim();
+                if (trans.isEmpty()) trans = null;
+            }
+            List<Word> words = trans == null ? parseEnhancedWords(orig, offsetMs) : null;
+            String txt = words != null ? joinWords(words) : orig;
+            for (long tm : times) result.lines.add(new Line(tm, 0, txt, trans, words));
+        }
+        result.lines.sort((a, b) -> Long.compare(a.time, b.time));
+        result.synced = !result.lines.isEmpty();
+        if (result.synced) extractDualKoreanLines(result);
+    }
+
+    private static void parsePlainRows(Lyrics.Result result, String normRaw) {
+        if (result.lines.isEmpty()) {
+            result.synced = false;
             for (String row : normRaw.split("\n")) {
                 String s = row.trim();
                 if (s.isEmpty()) continue;
@@ -2191,21 +2221,20 @@ final class Lyrics {
                 if (sep > 0) {
                     String o = s.substring(0, sep).trim();
                     String tr = s.substring(sep + 4).trim();
-                    if (!o.isEmpty()) r.lines.add(new Line(-1, 0, o, tr.isEmpty() ? null : tr, null));
+                    if (!o.isEmpty()) result.lines.add(new Line(-1, 0, o, tr.isEmpty() ? null : tr, null));
                 } else {
-                    r.lines.add(new Line(-1, s));
+                    result.lines.add(new Line(-1, s));
                 }
             }
         }
-        return r.lines.isEmpty() ? null : r;
     }
 
-    static String serializeEditable(Result r) {
-        if (r == null || r.lines.isEmpty()) return "";
+    static String serializeEditable(Result result) {
+        if (result == null || result.lines.isEmpty()) return "";
         StringBuilder sb = new StringBuilder();
-        for (Line l : r.lines) {
+        for (Line l : result.lines) {
             if (l.text == null || l.text.trim().isEmpty()) continue;
-            if (r.synced && l.time >= 0) {
+            if (result.synced && l.time >= 0) {
                 long ms = l.time;
                 long min = ms / 60000L;
                 long sec = (ms % 60000L) / 1000L;
@@ -2305,17 +2334,17 @@ final class Lyrics {
         });
     }
 
-    static String formatNamuMatch(NamuMatch nm) {
-        if (nm == null || !nm.hasLyrics()) return "";
+    static String formatNamuMatch(NamuMatch match) {
+        if (match == null || !match.hasLyrics()) return "";
         StringBuilder sb = new StringBuilder();
-        if (nm.pairs.size() >= 3) {
-            for (String[] p : nm.pairs) {
+        if (match.pairs.size() >= 3) {
+            for (String[] p : match.pairs) {
                 sb.append(p[0]);
                 if (p[1] != null && !p[1].isEmpty()) sb.append(" || ").append(p[1]);
                 sb.append('\n');
             }
         } else {
-            for (String line : nm.plain) sb.append(line).append('\n');
+            for (String line : match.plain) sb.append(line).append('\n');
         }
         return sb.toString().trim();
     }
@@ -2329,70 +2358,88 @@ final class Lyrics {
         final String aStr = artist == null ? "" : artist.trim();
         final String urlStr = customUrl == null ? "" : customUrl.trim();
         POOL.execute(() -> {
-            TemplateResult out;
-            try {
-                if ("current".equals(pid)) {
-                    Result cur = curTrack == null ? null : CACHE.get(curTrack.id);
-                    if (cur == null && curTrack != null) cur = readDisk(curTrack.id);
-                    String txt = serializeEditable(cur);
-                    if (txt.isEmpty()) out = new TemplateResult(false, "", "현재 가사", 0, false, false, "empty");
-                    else out = new TemplateResult(true, txt, cur.source == null || cur.source.isEmpty() ? "현재 가사" : cur.source,
-                            cur.lines.size(), cur.synced, hasTranslations(cur), "");
-                } else if (SRC_NAMU.equals(pid)) {
-                    NamuMatch nm = null;
-                    if (!urlStr.isEmpty()) {
-                        if (!isAllowedCustomNamuUrl(urlStr)) {
-                            throw new IllegalArgumentException("Only https://namu.wiki URLs allowed");
-                        }
-                        String html = getTextWithHeader(urlStr, null, null, 6500, true);
-                        if (html == null || isNamuChallengePage(html)) {
-                            throw new IllegalStateException("Namuwiki challenge or empty");
-                        }
-                        String songTitle = cleanTitle(tStr.isEmpty() ? "" : tStr);
-                        List<String[]> pairs = parseNamuwikiHtml(html, songTitle);
-                        List<String> plain = parseNamuwikiPlainLines(html, songTitle);
-                        nm = new NamuMatch(pairs, plain);
-                    } else {
-                        String songName = tStr.isEmpty() && curTrack != null ? curTrack.name : tStr;
-                        String artName = aStr.isEmpty() && curTrack != null ? primaryArtist(curTrack.artist) : primaryArtist(aStr);
-                        nm = fetchNamuwiki(artName, songName, cleanTitle(songName));
-                    }
-                    if (nm != null && nm.hasLyrics()) {
-                        String rawTxt = formatNamuMatch(nm);
-                        int lc = nm.pairs.size() >= 3 ? nm.pairs.size() : nm.plain.size();
-                        out = new TemplateResult(true, rawTxt, "나무위키", lc, false, nm.pairs.size() >= 3, "");
-                    } else {
-                        out = new TemplateResult(false, "", "나무위키", 0, false, false, "not_found");
-                    }
-                } else {
-                    String artName = primaryArtist(aStr.isEmpty() && curTrack != null ? curTrack.artist : aStr);
-                    String songName = tStr.isEmpty() && curTrack != null ? curTrack.name : tStr;
-                    String clean = cleanTitle(songName);
-                    long durMs = curTrack != null ? curTrack.duration : 0L;
-                    Result r = null;
-                    switch (pid) {
-                        case SRC_LRCLIB: r = lookupLrclib(artName, songName, clean, curTrack == null ? "" : curTrack.album, durMs / 1000L); break;
-                        case SRC_NETEASE: r = lookupNetEase(artName, songName, clean, durMs, true); break;
-                        case SRC_QQ: r = lookupQqMusic(artName, songName, clean, durMs, true); break;
-                        case SRC_KUGOU: r = lookupKugou(artName, clean, durMs); break;
-                        case SRC_SIMPMUSIC: r = lookupSimpMusic(artName, songName, clean, durMs); break;
-                        default: break;
-                    }
-                    if (r != null) {
-                        extractDualKoreanLines(r);
-                        r = finalizeEndTimes(r, durMs);
-                        String txt = serializeEditable(r);
-                        out = new TemplateResult(true, txt, r.source.isEmpty() ? providerName(pid) : r.source,
-                                r.lines.size(), r.synced, hasTranslations(r), "");
-                    } else {
-                        out = new TemplateResult(false, "", providerName(pid), 0, false, false, "not_found");
-                    }
-                }
-            } catch (Throwable t) {
-                out = new TemplateResult(false, "", providerName(pid), 0, false, false, t.getMessage());
-            }
-            final TemplateResult fin = out;
-            if (cb != null) Spotify.MAIN.post(() -> cb.accept(fin));
+            loadTemplate(pid, curTrack, urlStr, tStr, aStr, cb);
         });
+    }
+
+    private static void loadTemplate(String peerId, Player.Track curTrack, String urlStr, String tStr, String aStr, Consumer<Lyrics.TemplateResult> cb) {
+        TemplateResult out;
+        try {
+            if ("current".equals(peerId)) {
+                out = buildTemplate(curTrack);
+            } else if (SRC_NAMU.equals(peerId)) {
+                NamuMatch nm = null;
+                nm = templateFromNamuUrl(urlStr, tStr, nm, curTrack, aStr);
+                if (nm != null && nm.hasLyrics()) {
+                    String rawTxt = formatNamuMatch(nm);
+                    int lc = nm.pairs.size() >= 3 ? nm.pairs.size() : nm.plain.size();
+                    out = new TemplateResult(true, rawTxt, "나무위키", lc, false, nm.pairs.size() >= 3, "");
+                } else {
+                    out = new TemplateResult(false, "", "나무위키", 0, false, false, "not_found");
+                }
+            } else {
+                String artName = primaryArtist(aStr.isEmpty() && curTrack != null ? curTrack.artist : aStr);
+                String songName = tStr.isEmpty() && curTrack != null ? curTrack.name : tStr;
+                String clean = cleanTitle(songName);
+                long durMs = curTrack != null ? curTrack.duration : 0L;
+                Result result = templateFrom(peerId, artName, songName, clean, curTrack, durMs);
+                if (result != null) {
+                    extractDualKoreanLines(result);
+                    result = finalizeEndTimes(result, durMs);
+                    String txt = serializeEditable(result);
+                    out = new TemplateResult(true, txt, result.source.isEmpty() ? providerName(peerId) : result.source,
+                            result.lines.size(), result.synced, hasTranslations(result), "");
+                } else {
+                    out = new TemplateResult(false, "", providerName(peerId), 0, false, false, "not_found");
+                }
+            }
+        } catch (Throwable t) {
+            out = new TemplateResult(false, "", providerName(peerId), 0, false, false, t.getMessage());
+        }
+        final TemplateResult fin = out;
+        if (cb != null) Spotify.MAIN.post(() -> cb.accept(fin));
+    }
+
+    private static Result templateFrom(String pid, String artName, String songName, String clean, Player.Track curTrack, long durMs) {
+        switch (pid) {
+            case SRC_LRCLIB: return lookupLrclib(artName, songName, clean, curTrack == null ? "" : curTrack.album, durMs / 1000L);
+            case SRC_NETEASE: return lookupNetEase(artName, songName, clean, durMs, true);
+            case SRC_QQ: return lookupQqMusic(artName, songName, clean, durMs, true);
+            case SRC_KUGOU: return lookupKugou(artName, clean, durMs);
+            case SRC_SIMPMUSIC: return lookupSimpMusic(artName, songName, clean, durMs);
+            default: return null;
+        }
+    }
+
+    private static Lyrics.TemplateResult buildTemplate(Player.Track curTrack) {
+        Lyrics.TemplateResult out;
+        Result cur = curTrack == null ? null : CACHE.get(curTrack.id);
+        if (cur == null && curTrack != null) cur = readDisk(curTrack.id);
+        String txt = serializeEditable(cur);
+        if (txt.isEmpty()) out = new TemplateResult(false, "", "현재 가사", 0, false, false, "empty");
+        else out = new TemplateResult(true, txt, cur.source == null || cur.source.isEmpty() ? "현재 가사" : cur.source,
+                cur.lines.size(), cur.synced, hasTranslations(cur), "");
+        return out;
+    }
+
+    private static Lyrics.NamuMatch templateFromNamuUrl(String urlStr, String tStr, Lyrics.NamuMatch match, Player.Track curTrack, String aStr) throws Exception {
+        if (!urlStr.isEmpty()) {
+            if (!isAllowedCustomNamuUrl(urlStr)) {
+                throw new IllegalArgumentException("Only https://namu.wiki URLs allowed");
+            }
+            String html = getTextWithHeader(urlStr, null, null, 6500, true);
+            if (html == null || isNamuChallengePage(html)) {
+                throw new IllegalStateException("Namuwiki challenge or empty");
+            }
+            String songTitle = cleanTitle(tStr.isEmpty() ? "" : tStr);
+            List<String[]> pairs = parseNamuwikiHtml(html, songTitle);
+            List<String> plain = parseNamuwikiPlainLines(html, songTitle);
+            match = new NamuMatch(pairs, plain);
+        } else {
+            String songName = tStr.isEmpty() && curTrack != null ? curTrack.name : tStr;
+            String artName = aStr.isEmpty() && curTrack != null ? primaryArtist(curTrack.artist) : primaryArtist(aStr);
+            match = fetchNamuwiki(artName, songName, cleanTitle(songName));
+        }
+        return match;
     }
 }

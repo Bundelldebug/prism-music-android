@@ -412,16 +412,16 @@ final class OverrideService {
             byte[] tagBytes = hmac(master, "tag".getBytes(StandardCharsets.UTF_8));
             StringBuilder tag = new StringBuilder(16);
             for (int i = 0; i < 8; i++) tag.append(String.format(Locale.US, "%02x", tagBytes[i] & 0xff));
-            DerivedKey dk = new DerivedKey(k, tag.toString(),
+            DerivedKey key = new DerivedKey(k, tag.toString(),
                     hmac(master, "enc".getBytes(StandardCharsets.UTF_8)),
                     hmac(master, "mac".getBytes(StandardCharsets.UTF_8)),
                     hmac(master, "beacon-enc".getBytes(StandardCharsets.UTF_8)),
                     hmac(master, "beacon-mac".getBytes(StandardCharsets.UTF_8)));
             synchronized (KEY_CACHE) {
                 if (KEY_CACHE.size() > 32) KEY_CACHE.clear();
-                KEY_CACHE.put(cacheKey, dk);
+                KEY_CACHE.put(cacheKey, key);
             }
-            return dk;
+            return key;
         } catch (Throwable ignored) {
             return null;
         }
@@ -457,17 +457,17 @@ final class OverrideService {
     }
 
     /** Wraps the sensitive beacon fields (name, IPs, track) in AES-256-CBC + HMAC; only the tag stays in clear. */
-    static String encryptBeacon(DerivedKey dk, JSONObject inner) throws Exception {
+    static String encryptBeacon(DerivedKey key, JSONObject inner) throws Exception {
         inner.put("ts", System.currentTimeMillis()).put("nonce", hexNonce(8));
         byte[] iv = new byte[16];
         RNG.nextBytes(iv);
         Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
-        c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(dk.beaconEncKey, "AES"), new IvParameterSpec(iv));
+        c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key.beaconEncKey, "AES"), new IvParameterSpec(iv));
         byte[] ct = c.doFinal(inner.toString().getBytes(StandardCharsets.UTF_8));
         String ivB64 = android.util.Base64.encodeToString(iv, android.util.Base64.NO_WRAP);
         String ctB64 = android.util.Base64.encodeToString(ct, android.util.Base64.NO_WRAP);
-        byte[] mac = hmac(dk.beaconMacKey, ("b2|" + dk.tag + "|" + ivB64 + "|" + ctB64).getBytes(StandardCharsets.UTF_8));
-        return new JSONObject().put("t", "b").put("v", 2).put("tag", dk.tag).put("iv", ivB64).put("ct", ctB64)
+        byte[] mac = hmac(key.beaconMacKey, ("b2|" + key.tag + "|" + ivB64 + "|" + ctB64).getBytes(StandardCharsets.UTF_8));
+        return new JSONObject().put("t", "b").put("v", 2).put("tag", key.tag).put("iv", ivB64).put("ct", ctB64)
                 .put("mac", android.util.Base64.encodeToString(mac, android.util.Base64.NO_WRAP)).toString();
     }
 
@@ -477,16 +477,16 @@ final class OverrideService {
             JSONObject env = new JSONObject(raw);
             if (env.optInt("v", 0) != 2) return null;
             String tag = env.optString("tag"), ivB64 = env.optString("iv"), ctB64 = env.optString("ct"), macB64 = env.optString("mac");
-            DerivedKey dk = keyMap.get(tag);
-            if (dk == null || ivB64.isEmpty() || ctB64.isEmpty() || macB64.isEmpty()) return null;
-            byte[] expected = hmac(dk.beaconMacKey, ("b2|" + tag + "|" + ivB64 + "|" + ctB64).getBytes(StandardCharsets.UTF_8));
+            DerivedKey key = keyMap.get(tag);
+            if (key == null || ivB64.isEmpty() || ctB64.isEmpty() || macB64.isEmpty()) return null;
+            byte[] expected = hmac(key.beaconMacKey, ("b2|" + tag + "|" + ivB64 + "|" + ctB64).getBytes(StandardCharsets.UTF_8));
             if (!MessageDigest.isEqual(expected, android.util.Base64.decode(macB64, android.util.Base64.DEFAULT))) return null;
             Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
-            c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(dk.beaconEncKey, "AES"),
+            c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key.beaconEncKey, "AES"),
                     new IvParameterSpec(android.util.Base64.decode(ivB64, android.util.Base64.DEFAULT)));
             JSONObject inner = new JSONObject(new String(c.doFinal(android.util.Base64.decode(ctB64, android.util.Base64.DEFAULT)), StandardCharsets.UTF_8));
             if (!acceptBeaconReplay(inner.optLong("ts", 0L), inner.optString("nonce"))) return null;
-            if (outKey != null && outKey.length > 0) outKey[0] = dk;
+            if (outKey != null && outKey.length > 0) outKey[0] = key;
             return inner;
         } catch (Throwable t) {
             return null;
@@ -567,23 +567,23 @@ final class OverrideService {
         return recordNonce(NONCE_TIMESTAMPS, ts, nonce);
     }
 
-    static String encryptEnvelope(DerivedKey dk, JSONObject payload) throws Exception {
+    static String encryptEnvelope(DerivedKey key, JSONObject payload) throws Exception {
         byte[] plain = payload.toString().getBytes(StandardCharsets.UTF_8);
         byte[] iv = new byte[16];
         RNG.nextBytes(iv);
         Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
-        c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(dk.encKey, "AES"), new IvParameterSpec(iv));
+        c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key.encKey, "AES"), new IvParameterSpec(iv));
         byte[] ct = c.doFinal(plain);
 
         String ivB64 = android.util.Base64.encodeToString(iv, android.util.Base64.NO_WRAP);
         String ctB64 = android.util.Base64.encodeToString(ct, android.util.Base64.NO_WRAP);
         Mac hmac = Mac.getInstance("HmacSHA256");
-        hmac.init(new SecretKeySpec(dk.macKey, "HmacSHA256"));
-        byte[] mac = hmac.doFinal((dk.tag + "|" + ivB64 + "|" + ctB64).getBytes(StandardCharsets.UTF_8));
+        hmac.init(new SecretKeySpec(key.macKey, "HmacSHA256"));
+        byte[] mac = hmac.doFinal((key.tag + "|" + ivB64 + "|" + ctB64).getBytes(StandardCharsets.UTF_8));
         String macB64 = android.util.Base64.encodeToString(mac, android.util.Base64.NO_WRAP);
 
         return new JSONObject()
-                .put("tag", dk.tag)
+                .put("tag", key.tag)
                 .put("iv", ivB64)
                 .put("ct", ctB64)
                 .put("mac", macB64)
@@ -605,11 +605,11 @@ final class OverrideService {
         String macB64 = env.optString("mac");
         if (tag.isEmpty() || ivB64.isEmpty() || ctB64.isEmpty() || macB64.isEmpty()) return null;
 
-        DerivedKey dk = keyMap.get(tag);
-        if (dk == null) return null;
+        DerivedKey key = keyMap.get(tag);
+        if (key == null) return null;
 
         Mac hmac = Mac.getInstance("HmacSHA256");
-        hmac.init(new SecretKeySpec(dk.macKey, "HmacSHA256"));
+        hmac.init(new SecretKeySpec(key.macKey, "HmacSHA256"));
         byte[] expected = hmac.doFinal((tag + "|" + ivB64 + "|" + ctB64).getBytes(StandardCharsets.UTF_8));
         byte[] got = android.util.Base64.decode(macB64, android.util.Base64.DEFAULT);
         if (!MessageDigest.isEqual(expected, got)) return null;
@@ -617,11 +617,11 @@ final class OverrideService {
         byte[] iv = android.util.Base64.decode(ivB64, android.util.Base64.DEFAULT);
         byte[] ct = android.util.Base64.decode(ctB64, android.util.Base64.DEFAULT);
         Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
-        c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(dk.encKey, "AES"), new IvParameterSpec(iv));
+        c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key.encKey, "AES"), new IvParameterSpec(iv));
         byte[] plain = c.doFinal(ct);
         JSONObject inner = new JSONObject(new String(plain, StandardCharsets.UTF_8));
         if (!acceptReplay(inner.optLong("ts", 0L), inner.optString("nonce"))) return null;
-        if (outKey != null && outKey.length > 0) outKey[0] = dk;
+        if (outKey != null && outKey.length > 0) outKey[0] = key;
         return inner;
     }
 
@@ -659,18 +659,18 @@ final class OverrideService {
      * (a Spotify/YTM account the other device is not signed into) made the receiver drop the message.
      */
     private static DerivedKey pickKeyLocked(String acctTag, String host) {
-        DerivedKey dk = acctTag != null ? KEYS_BY_TAG.get(acctTag) : null;
-        if (dk == null && host != null) {
+        DerivedKey key = acctTag != null ? KEYS_BY_TAG.get(acctTag) : null;
+        if (key == null && host != null) {
             for (Peer p : PEERS.values()) {
                 if ((host.equals(p.host) || p.hosts.contains(host)) && p.acctTag != null && KEYS_BY_TAG.containsKey(p.acctTag)) {
-                    dk = KEYS_BY_TAG.get(p.acctTag);
+                    key = KEYS_BY_TAG.get(p.acctTag);
                     break;
                 }
             }
         }
-        if (dk == null) dk = sharedKeyLocked();
-        if (dk == null && !KEYS_BY_TAG.isEmpty()) dk = KEYS_BY_TAG.values().iterator().next();
-        return dk;
+        if (key == null) key = sharedKeyLocked();
+        if (key == null && !KEYS_BY_TAG.isEmpty()) key = KEYS_BY_TAG.values().iterator().next();
+        return key;
     }
 
     private static boolean isSharedKeyTagLocked(String tag) {
@@ -718,9 +718,9 @@ final class OverrideService {
     }
 
     /** Allows only private RFC1918 LAN, Tailscale CGNAT (100.64.0.0/10), or link-local (169.254/16) IPs advertised by peers. */
-    static boolean isAllowedPeerAdvertisedIp(String ip) {
-        if (ip == null || ip.isEmpty() || isPrivateLanIpv4(ip)) return ip != null && isPrivateLanIpv4(ip);
-        String[] parts = ip.split("\\.");
+    static boolean isAllowedPeerAdvertisedIp(String address) {
+        if (address == null || address.isEmpty() || isPrivateLanIpv4(address)) return address != null && isPrivateLanIpv4(address);
+        String[] parts = address.split("\\.");
         if (parts.length != 4) return false;
         try {
             int a = Integer.parseInt(parts[0]);
@@ -734,14 +734,14 @@ final class OverrideService {
         return false;
     }
 
-    private static boolean isPrivateLanIpv4(String ip) {
-        if (ip == null || ip.isEmpty()) return false;
-        if (ip.startsWith("192.168.") || ip.startsWith("10.")) return true;
-        if (ip.startsWith("172.")) {
-            int dot = ip.indexOf('.', 4);
+    private static boolean isPrivateLanIpv4(String address) {
+        if (address == null || address.isEmpty()) return false;
+        if (address.startsWith("192.168.") || address.startsWith("10.")) return true;
+        if (address.startsWith("172.")) {
+            int dot = address.indexOf('.', 4);
             if (dot > 4) {
                 try {
-                    int b = Integer.parseInt(ip.substring(4, dot));
+                    int b = Integer.parseInt(address.substring(4, dot));
                     return b >= 16 && b <= 31;
                 } catch (Throwable ignored) {}
             }
@@ -789,38 +789,12 @@ final class OverrideService {
         boolean sigChanged;
         synchronized (LOCK) {
             enabled = en;
-            KEYS_BY_TAG.clear();
-            List<String> tags = new ArrayList<>();
-            for (String k : keys) {
-                DerivedKey dk = deriveKey(k, pk);
-                if (dk != null) {
-                    KEYS_BY_TAG.put(dk.tag, dk);
-                    tags.add(dk.tag);
-                }
-                DerivedKey legacy = deriveKeyIter(k, pk, PBKDF2_LEGACY_ITERATIONS);
-                if (legacy != null && !KEYS_BY_TAG.containsKey(legacy.tag)) {
-                    KEYS_BY_TAG.put(legacy.tag, legacy);
-                }
-            }
-            Collections.sort(tags);
+            List<String> tags = rebuildKeysLocked(keys, pk);
             String sig = (en ? "1|" : "0|") + tags.toString();
             sigChanged = !sig.equals(lastConfigSig);
             lastConfigSig = sig;
             shouldRun = enabled && !KEYS_BY_TAG.isEmpty();
-            if (!shouldRun) {
-                cleared = !PEERS.isEmpty();
-                PEERS.clear();
-            } else {
-                DerivedKey fbShared = sharedKeyLocked();
-                String fallbackTag = fbShared != null ? fbShared.tag : primaryBleTagLocked();
-                for (Peer ep : PEERS.values()) {
-                    if (ep.acctTag == null || !KEYS_BY_TAG.containsKey(ep.acctTag)) {
-                        ep.acctTag = fallbackTag;
-                        cleared = true;
-                    }
-                }
-                if (loadKnownPeersLocked(app)) cleared = true;
-            }
+            cleared = stopLocked(shouldRun, cleared, app);
         }
         if (cleared) notifyPeers();
         if (!sigChanged && running == shouldRun) return;
@@ -828,6 +802,43 @@ final class OverrideService {
             if (shouldRun) startListeners(app);
             else stop();
         });
+    }
+
+    /** Replaces KEYS_BY_TAG and returns the sorted tags of the current keys (legacy ones are only accepted, not listed). */
+    private static List<String> rebuildKeysLocked(List<String> keys, String pk) {
+        KEYS_BY_TAG.clear();
+        List<String> tags = new ArrayList<>();
+        for (String k : keys) {
+            DerivedKey dk = deriveKey(k, pk);
+            if (dk != null) {
+                KEYS_BY_TAG.put(dk.tag, dk);
+                tags.add(dk.tag);
+            }
+            DerivedKey legacy = deriveKeyIter(k, pk, PBKDF2_LEGACY_ITERATIONS);
+            if (legacy != null && !KEYS_BY_TAG.containsKey(legacy.tag)) {
+                KEYS_BY_TAG.put(legacy.tag, legacy);
+            }
+        }
+        Collections.sort(tags);
+        return tags;
+    }
+
+    private static boolean stopLocked(boolean shouldRun, boolean cleared, Context app) {
+        if (!shouldRun) {
+            cleared = !PEERS.isEmpty();
+            PEERS.clear();
+        } else {
+            DerivedKey fbShared = sharedKeyLocked();
+            String fallbackTag = fbShared != null ? fbShared.tag : primaryBleTagLocked();
+            for (Peer ep : PEERS.values()) {
+                if (ep.acctTag == null || !KEYS_BY_TAG.containsKey(ep.acctTag)) {
+                    ep.acctTag = fallbackTag;
+                    cleared = true;
+                }
+            }
+            if (loadKnownPeersLocked(app)) cleared = true;
+        }
+        return cleared;
     }
 
     static void updateSnapshot(JSONObject snap) {
@@ -919,42 +930,47 @@ final class OverrideService {
             String raw = MainActivity.prefs(c).getString(PREF_KNOWN_PEERS, "[]");
             JSONArray arr = new JSONArray(raw);
             long expiry = System.currentTimeMillis() - PEER_EXPIRE_MS;
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o == null) continue;
-                String pid = o.optString("id");
-                String tag = o.optString("acctTag");
-                int pPort = o.optInt("port", DEFAULT_TCP_PORT);
-                long seen = o.optLong("lastSeenMs", 0L);
-                if (pid.isEmpty() || pid.equals(deviceId) || tag.isEmpty() || !KEYS_BY_TAG.containsKey(tag) || pPort <= 0 || seen < expiry) continue;
-                if (PEERS.containsKey(pid)) continue;
-                Peer p = new Peer();
-                p.id = pid;
-                p.name = o.optString("name", "Prism");
-                p.platform = o.optString("platform", "windows");
-                p.formFactor = o.optString("formFactor", "");
-                p.host = o.optString("host", "");
-                p.bleAddress = o.optString("bleAddress", "");
-                p.port = pPort;
-                p.acctTag = tag;
-                p.version = o.optString("version", "");
-                p.lastSeenMs = seen;
-                p.online = false;
-                p.playing = false;
-                p.streamable = false;
-                JSONArray hs = o.optJSONArray("hosts");
-                if (hs != null) {
-                    for (int j = 0; j < hs.length(); j++) {
-                        String h = cleanIpv4(hs.optString(j));
-                        if (isAllowedPeerAdvertisedIp(h) && !p.hosts.contains(h)) p.hosts.add(h);
-                    }
-                }
-                if (!p.host.isEmpty() && !p.hosts.contains(p.host)) p.hosts.add(0, p.host);
-                while (p.hosts.size() > MAX_PEER_HOSTS) p.hosts.remove(p.hosts.size() - 1);
-                PEERS.put(pid, p);
-                added = true;
-            }
+            added = restorePeer(arr, expiry, added);
         } catch (Throwable ignored) {}
+        return added;
+    }
+
+    private static boolean restorePeer(JSONArray array, long expiry, boolean added) {
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject json = array.optJSONObject(i);
+            if (json == null) continue;
+            String peerId = json.optString("id");
+            String tag = json.optString("acctTag");
+            int pPort = json.optInt("port", DEFAULT_TCP_PORT);
+            long seen = json.optLong("lastSeenMs", 0L);
+            if (peerId.isEmpty() || peerId.equals(deviceId) || tag.isEmpty() || !KEYS_BY_TAG.containsKey(tag) || pPort <= 0 || seen < expiry) continue;
+            if (PEERS.containsKey(peerId)) continue;
+            Peer peer = new Peer();
+            peer.id = peerId;
+            peer.name = json.optString("name", "Prism");
+            peer.platform = json.optString("platform", "windows");
+            peer.formFactor = json.optString("formFactor", "");
+            peer.host = json.optString("host", "");
+            peer.bleAddress = json.optString("bleAddress", "");
+            peer.port = pPort;
+            peer.acctTag = tag;
+            peer.version = json.optString("version", "");
+            peer.lastSeenMs = seen;
+            peer.online = false;
+            peer.playing = false;
+            peer.streamable = false;
+            JSONArray hs = json.optJSONArray("hosts");
+            if (hs != null) {
+                for (int j = 0; j < hs.length(); j++) {
+                    String h = cleanIpv4(hs.optString(j));
+                    if (isAllowedPeerAdvertisedIp(h) && !peer.hosts.contains(h)) peer.hosts.add(h);
+                }
+            }
+            if (!peer.host.isEmpty() && !peer.hosts.contains(peer.host)) peer.hosts.add(0, peer.host);
+            while (peer.hosts.size() > MAX_PEER_HOSTS) peer.hosts.remove(peer.hosts.size() - 1);
+            PEERS.put(peerId, peer);
+            added = true;
+        }
         return added;
     }
 
@@ -967,26 +983,26 @@ final class OverrideService {
                 List<Peer> copy = new ArrayList<>(PEERS.values());
                 Collections.sort(copy, (a, b) -> Long.compare(b.lastSeenMs, a.lastSeenMs));
                 long expiry = System.currentTimeMillis() - PEER_EXPIRE_MS;
-                JSONArray arr = new JSONArray();
-                for (Peer p : copy) {
-                    if (arr.length() >= 12) break;
-                    if (p.id == null || p.id.isEmpty() || p.lastSeenMs < expiry) continue;
+                JSONArray array = new JSONArray();
+                for (Peer peer : copy) {
+                    if (array.length() >= 12) break;
+                    if (peer.id == null || peer.id.isEmpty() || peer.lastSeenMs < expiry) continue;
                     JSONArray hs = new JSONArray();
-                    for (String h : p.hosts) if (h != null && !h.isEmpty()) hs.put(h);
-                    arr.put(new JSONObject()
-                            .put("id", p.id)
-                            .put("name", p.name == null ? "Prism" : p.name)
-                            .put("platform", p.platform == null ? "windows" : p.platform)
-                            .put("formFactor", p.formFactor == null ? "" : p.formFactor)
-                            .put("host", p.host == null ? "" : p.host)
-                            .put("bleAddress", p.bleAddress == null ? "" : p.bleAddress)
+                    for (String h : peer.hosts) if (h != null && !h.isEmpty()) hs.put(h);
+                    array.put(new JSONObject()
+                            .put("id", peer.id)
+                            .put("name", peer.name == null ? "Prism" : peer.name)
+                            .put("platform", peer.platform == null ? "windows" : peer.platform)
+                            .put("formFactor", peer.formFactor == null ? "" : peer.formFactor)
+                            .put("host", peer.host == null ? "" : peer.host)
+                            .put("bleAddress", peer.bleAddress == null ? "" : peer.bleAddress)
                             .put("hosts", hs)
-                            .put("port", p.port)
-                            .put("acctTag", p.acctTag == null ? "" : p.acctTag)
-                            .put("version", p.version == null ? "" : p.version)
-                            .put("lastSeenMs", p.lastSeenMs));
+                            .put("port", peer.port)
+                            .put("acctTag", peer.acctTag == null ? "" : peer.acctTag)
+                            .put("version", peer.version == null ? "" : peer.version)
+                            .put("lastSeenMs", peer.lastSeenMs));
                 }
-                jsonOut = arr.toString();
+                jsonOut = array.toString();
             } catch (Throwable ignored) { return; }
         }
         OVERRIDE_IO.execute(() -> {
@@ -1027,20 +1043,20 @@ final class OverrideService {
         synchronized (LOCK) {
             Iterator<Map.Entry<String, Peer>> it = PEERS.entrySet().iterator();
             while (it.hasNext()) {
-                Peer p = it.next().getValue();
-                if (p.lastSeenMs < expiryCutoff) {
+                Peer peer = it.next().getValue();
+                if (peer.lastSeenMs < expiryCutoff) {
                     it.remove();
                     changed = true;
-                } else if (p.online && p.lastSeenMs < cutoff && (p.lastBleMs == 0L || p.lastBleMs < now - BLE_OFFLINE_CUTOFF_MS)) {
-                    p.online = false;
-                    p.playing = false;
-                    p.streamable = false;
-                    p.trackId = "";
-                    p.trackTitle = "";
-                    p.trackArtist = "";
-                    p.trackArt = "";
-                    p.posMs = 0L;
-                    p.durMs = 0L;
+                } else if (peer.online && peer.lastSeenMs < cutoff && (peer.lastBleMs == 0L || peer.lastBleMs < now - BLE_OFFLINE_CUTOFF_MS)) {
+                    peer.online = false;
+                    peer.playing = false;
+                    peer.streamable = false;
+                    peer.trackId = "";
+                    peer.trackTitle = "";
+                    peer.trackArtist = "";
+                    peer.trackArt = "";
+                    peer.posMs = 0L;
+                    peer.durMs = 0L;
                     changed = true;
                 }
             }
@@ -1075,6 +1091,25 @@ final class OverrideService {
         }
         if ("robolectric".equals(Build.FINGERPRINT)) return;
 
+        openTcpServer(c);
+
+        if (startTcpLoop()) return;
+
+        startUdpLoop();
+
+        scheduler = SCHED;
+        registerScreenOnReceiver(c);
+        scheduleNextTick(400L);
+        try {
+            String firstTag;
+            synchronized (LOCK) { firstTag = primaryBleTagLocked(); }
+            BleOverride.registerPassiveWake(c);
+            BleOverride.startServerAndAdvertise(c, firstTag, deviceId, activePlaying, detectFormFactor(c));
+            scanBleForPeers(c);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void openTcpServer(Context c) {
         try {
             WifiManager wm = (WifiManager) c.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             if (wm != null && multicastLock == null) {
@@ -1083,7 +1118,9 @@ final class OverrideService {
                 multicastLock.acquire();
             }
         } catch (Throwable ignored) {}
+    }
 
+    private static boolean startTcpLoop() {
         try {
             try {
                 tcpServer = new ServerSocket(DEFAULT_TCP_PORT);
@@ -1098,9 +1135,12 @@ final class OverrideService {
         } catch (Throwable t) {
             diag("tcp listen failed: " + errText(t));
             stop();
-            return;
+            return true;
         }
+        return false;
+    }
 
+    private static void startUdpLoop() {
         try {
             udpSocket = new MulticastSocket(null);
             udpSocket.setReuseAddress(true);
@@ -1118,17 +1158,6 @@ final class OverrideService {
             Thread u = new Thread(OverrideService::udpListenLoop, "prism-override-udp");
             u.setDaemon(true);
             u.start();
-        } catch (Throwable ignored) {}
-
-        scheduler = SCHED;
-        registerScreenOnReceiver(c);
-        scheduleNextTick(400L);
-        try {
-            String firstTag;
-            synchronized (LOCK) { firstTag = primaryBleTagLocked(); }
-            BleOverride.registerPassiveWake(c);
-            BleOverride.startServerAndAdvertise(c, firstTag, deviceId, activePlaying, detectFormFactor(c));
-            scanBleForPeers(c);
         } catch (Throwable ignored) {}
     }
 
@@ -1315,49 +1344,54 @@ final class OverrideService {
 
     private static void bleHello(String bleAddr, String tag) {
         try {
-            DerivedKey dk;
-            String nm, src;
-            boolean pl;
+            DerivedKey key;
+            String name, src;
+            boolean isPlaying;
             int port;
             synchronized (LOCK) {
                 if (!enabled) return;
-                dk = KEYS_BY_TAG.get(tag);
-                nm = deviceName; src = activeSource; pl = activePlaying; port = tcpPort;
+                key = KEYS_BY_TAG.get(tag);
+                name = deviceName; src = activeSource; isPlaying = activePlaying; port = tcpPort;
             }
-            if (dk == null) return;
+            if (key == null) return;
             JSONArray ipsArr = new JSONArray();
             for (String ip : localIpv4List()) ipsArr.put(ip);
-            JSONObject body = new JSONObject()
-                    .put("cmd", "hello")
-                    .put("senderId", deviceId)
-                    .put("senderName", nm)
-                    .put("senderPlatform", localPlatform(appCtx))
-                    .put("ff", detectFormFactor(appCtx))
-                    .put("senderPort", port)
-                    .put("src", src)
-                    .put("playing", pl)
-                    .put("ips", ipsArr)
-                    .put("knownHosts", shareableHosts())
-                    .put("ver", MainActivity.version())
-                    .put("ts", System.currentTimeMillis())
-                    .put("nonce", hexNonce(12));
-            String raw = BleOverride.sendGattEnvelopeBlocking(appCtx, bleAddr, encryptEnvelope(dk, body));
+            JSONObject body = helloBody(name, port, src, isPlaying, ipsArr);
+            String raw = BleOverride.sendGattEnvelopeBlocking(appCtx, bleAddr, encryptEnvelope(key, body));
             if (raw == null) return;
             JSONObject dec = decryptEnvelope(raw, new DerivedKey[1]);
             if (dec == null || !dec.optBoolean("ok", false)) return;
             learnHosts(dec.optJSONArray("knownHosts"));
-            String pid = dec.optString("deviceId");
-            upsertPeer(pid, dec.optString("deviceName", "Prism"), dec.optString("platform", "android"),
-                    dec.optString("ff", ""), "", dec.optInt("port", DEFAULT_TCP_PORT), dk.tag,
+            String peerId = dec.optString("deviceId");
+            upsertPeer(peerId, dec.optString("deviceName", "Prism"), dec.optString("platform", "android"),
+                    dec.optString("ff", ""), "", dec.optInt("port", DEFAULT_TCP_PORT), key.tag,
                     dec.optString("src", ""), dec.optBoolean("playing", false), dec.optString("ver", ""),
                     dec.optJSONArray("ips"), dec);
             synchronized (LOCK) {
-                Peer p = PEERS.get(pid);
+                Peer p = PEERS.get(peerId);
                 if (p != null) { p.bleAddress = bleAddr; p.lastBleMs = System.currentTimeMillis(); }
             }
             saveKnownPeersAsync();
             notifyPeers();
         } catch (Throwable ignored) {}
+    }
+
+    private static JSONObject helloBody(String name, int port, String src, boolean isPlaying, JSONArray ipsArr) throws org.json.JSONException {
+        JSONObject body = new JSONObject()
+                .put("cmd", "hello")
+                .put("senderId", deviceId)
+                .put("senderName", name)
+                .put("senderPlatform", localPlatform(appCtx))
+                .put("ff", detectFormFactor(appCtx))
+                .put("senderPort", port)
+                .put("src", src)
+                .put("playing", isPlaying)
+                .put("ips", ipsArr)
+                .put("knownHosts", shareableHosts())
+                .put("ver", MainActivity.version())
+                .put("ts", System.currentTimeMillis())
+                .put("nonce", hexNonce(12));
+        return body;
     }
 
     static void stop() {
@@ -1454,13 +1488,13 @@ final class OverrideService {
         return out;
     }
 
-    private static void learnHosts(JSONArray arr) {
-        if (arr == null || arr.length() == 0) return;
+    private static void learnHosts(JSONArray array) {
+        if (array == null || array.length() == 0) return;
         List<String> mine = localIpv4List();
         boolean added = false;
         synchronized (LOCK) {
-            for (int i = 0; i < arr.length() && i < 48; i++) {
-                String h = arr.optString(i, "").trim();
+            for (int i = 0; i < array.length() && i < 48; i++) {
+                String h = array.optString(i, "").trim();
                 String hp = hostPart(h);
                 if (h.isEmpty() || h.length() > 64 || !isAllowedPeerAdvertisedIp(hp) || mine.contains(hp) || GOSSIP_HOSTS.contains(h)) continue;
                 GOSSIP_HOSTS.add(h);
@@ -1483,10 +1517,10 @@ final class OverrideService {
     private static long lastSweepMs = 0L;
     static final long SWEEP_FG_MS = 90_000L, SWEEP_BG_MS = 600_000L;
 
-    static List<String> lanSweepTargets(String ip, int prefix) {
+    static List<String> lanSweepTargets(String address, int prefix) {
         List<String> out = new ArrayList<>();
-        if (ip == null || !isPrivateLanIpv4(ip)) return out;
-        String[] p = ip.split("\\.");
+        if (address == null || !isPrivateLanIpv4(address)) return out;
+        String[] p = address.split("\\.");
         if (p.length != 4) return out;
         int a, b, c, d;
         try { a = Integer.parseInt(p[0]); b = Integer.parseInt(p[1]); c = Integer.parseInt(p[2]); d = Integer.parseInt(p[3]); }
@@ -1526,32 +1560,40 @@ final class OverrideService {
                 final List<String> found = Collections.synchronizedList(new ArrayList<>());
                 pool = Executors.newFixedThreadPool(32, r -> { Thread t = new Thread(r, "prism-ov-sweep"); t.setDaemon(true); return t; });
                 final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(targets.size());
-                for (String host : targets) {
-                    pool.execute(() -> {
-                        try (Socket s = new Socket()) {
-                            try { net.bindSocket(s); } catch (Throwable ignored) {}
-                            s.connect(new InetSocketAddress(host, DEFAULT_TCP_PORT), 350);
-                            found.add(host);
-                        } catch (Throwable ignored) {
-                        } finally { latch.countDown(); }
-                    });
-                }
+                knockOnHosts(targets, pool, net, found, latch);
                 try { latch.await(6, TimeUnit.SECONDS); } catch (Throwable ignored) {}
-                if (found.isEmpty()) return;
-                boolean added = false;
-                synchronized (LOCK) {
-                    for (String h : found) {
-                        if (GOSSIP_HOSTS.add(h)) added = true;
-                        while (GOSSIP_HOSTS.size() > 32) GOSSIP_HOSTS.remove(GOSSIP_HOSTS.iterator().next());
-                    }
-                }
-                if (added) probeDirectHostsNow();
+                if (!found.isEmpty() && addGossipHosts(found)) probeDirectHostsNow();
             } catch (Throwable ignored) {
             } finally {
                 if (pool != null) pool.shutdownNow();
                 SWEEPING.set(false);
             }
         });
+    }
+
+    private static boolean addGossipHosts(List<String> found) {
+        boolean added = false;
+        synchronized (LOCK) {
+            for (String h : found) {
+                if (GOSSIP_HOSTS.add(h)) added = true;
+                while (GOSSIP_HOSTS.size() > 32) GOSSIP_HOSTS.remove(GOSSIP_HOSTS.iterator().next());
+            }
+        }
+        return added;
+    }
+
+    private static void knockOnHosts(List<String> targets, java.util.concurrent.ExecutorService pool, android.net.Network net,
+            List<String> found, java.util.concurrent.CountDownLatch latch) {
+        for (String host : targets) {
+            pool.execute(() -> {
+                try (Socket s = new Socket()) {
+                    try { net.bindSocket(s); } catch (Throwable ignored) {}
+                    s.connect(new InetSocketAddress(host, DEFAULT_TCP_PORT), 350);
+                    found.add(host);
+                } catch (Throwable ignored) {
+                } finally { latch.countDown(); }
+            });
+        }
     }
 
     /**
@@ -1664,9 +1706,9 @@ final class OverrideService {
         OVERRIDE_IO.execute(() -> {
             try {
                 byte[] msg;
-                List<DerivedKey> dks;
-                synchronized (LOCK) { dks = new ArrayList<>(KEYS_BY_TAG.values()); }
-                for (DerivedKey dk : dks) {
+                List<DerivedKey> keys;
+                synchronized (LOCK) { keys = new ArrayList<>(KEYS_BY_TAG.values()); }
+                for (DerivedKey dk : keys) {
                     msg = buildProbe(dk).getBytes(StandardCharsets.UTF_8);
                     broadcastUdp(msg);
                 }
@@ -1698,14 +1740,14 @@ final class OverrideService {
         lastDirectProbeMs = System.currentTimeMillis();
         List<String> targets = collectDirectProbeHosts();
         if (targets.isEmpty() || !PROBING.compareAndSet(false, true)) return;
-        List<DerivedKey> dks;
-        String nm, src;
-        boolean pl;
+        List<DerivedKey> keys;
+        String name, src;
+        boolean isPlaying;
         int port;
         synchronized (LOCK) {
             if (!enabled || KEYS_BY_TAG.isEmpty()) { PROBING.set(false); return; }
-            dks = new ArrayList<>(KEYS_BY_TAG.values());
-            nm = deviceName; src = activeSource; pl = activePlaying; port = tcpPort;
+            keys = new ArrayList<>(KEYS_BY_TAG.values());
+            name = deviceName; src = activeSource; isPlaying = activePlaying; port = tcpPort;
         }
         List<String> myIps = localIpv4List();
         final Set<String> ownIps = ownIpv4Set();
@@ -1720,106 +1762,130 @@ final class OverrideService {
         final java.util.concurrent.atomic.AtomicInteger left = new java.util.concurrent.atomic.AtomicInteger(targets.size());
         final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(targets.size());
         for (String rawTarget : targets) {
-            final String targetStr = rawTarget;
-            PROBE_IO.execute(() -> {
-                try {
-                    String host = targetStr;
-                    int tPort = DEFAULT_TCP_PORT;
-                    int col = targetStr.lastIndexOf(':');
-                    if (col > 0 && col < targetStr.length() - 1) {
-                        try {
-                            tPort = Integer.parseInt(targetStr.substring(col + 1));
-                            host = targetStr.substring(0, col);
-                        } catch (Throwable ignored) {}
-                    }
-                    if (!ownIps.contains(host) && !host.startsWith("127.")) {
-                        for (DerivedKey dk : dks) {
-                            boolean connected = false;
-                            try {
-                                JSONObject body = new JSONObject()
-                                        .put("cmd", "hello")
-                                        .put("senderId", deviceId)
-                                        .put("senderName", nm)
-                                        .put("senderPlatform", localPlatform(appCtx))
-                                        .put("ff", myFf)
-                                        .put("senderPort", port)
-                                        .put("src", src)
-                                        .put("playing", pl)
-                                        .put("ips", ipsArr)
-                                        .put("knownHosts", shareHosts)
-                                        .put("ver", MainActivity.version())
-                                        .put("ts", System.currentTimeMillis())
-                                        .put("nonce", hexNonce(12));
-                                synchronized (LOCK) { appendTrackSummary(body, lastSnapshot); }
-                                String env = encryptEnvelope(dk, body);
-                                try (Socket s = new Socket()) {
-                                    android.net.Network wifiNet = isPrivateLanIpv4(host) ? findWifiNetwork(appCtx) : null;
-                                    if (wifiNet != null) { try { wifiNet.bindSocket(s); } catch (Throwable ignored) {} }
-                                    try {
-                                        s.connect(new InetSocketAddress(host, tPort), 1200);
-                                    } catch (Throwable unreachable) {
-                                        diag("hello " + host + ":" + tPort + " no connection: " + errText(unreachable));
-                                        break; // nothing listens there: the other keys would only wait again
-                                    }
-                                    connected = true;
-                                    s.setSoTimeout(2000);
-                                    writeFrame(s.getOutputStream(), env);
-                                    String rawResp = readFrame(s.getInputStream());
-                                    JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
-                                    diag("hello " + host + " key " + dk.tag.substring(0, Math.min(6, dk.tag.length())) + ": "
-                                            + (rawResp == null ? "no answer (other passkey/account?)" : dec == null ? "answer unreadable (" + whyUnreadable(rawResp) + ")"
-                                            : "ok " + dec.optString("deviceName") + " [" + dec.optString("deviceId").substring(0, Math.min(8, dec.optString("deviceId").length())) + "]"));
-                                    if (dec != null && !deviceId.isEmpty() && deviceId.equals(dec.optString("deviceId"))) break; // that is us
-                                    if (dec != null && dec.optBoolean("ok", false)) {
-                                        learnHosts(dec.optJSONArray("knownHosts"));
-                                        rememberHost(targetStr);
-                                        upsertPeer(
-                                                dec.optString("deviceId"),
-                                                dec.optString("deviceName", "Prism"),
-                                                dec.optString("platform", "windows"),
-                                                dec.optString("ff", ""),
-                                                host,
-                                                dec.optInt("port", tPort),
-                                                dk.tag,
-                                                dec.optString("src", ""),
-                                                dec.optBoolean("playing", false),
-                                                dec.optString("ver", ""),
-                                                dec.optJSONArray("ips"),
-                                                dec
-                                        );
-                                    }
-                                }
-                            } catch (Throwable ignored) {}
-                            if (!connected) break;
-                        }
-                    }
-                } finally {
-                    latch.countDown();
-                    if (left.decrementAndGet() == 0) PROBING.set(false);
-                }
-            });
+            probeTarget(rawTarget, ownIps, keys, name, myFf, port, src, isPlaying, ipsArr, shareHosts, latch, left);
         }
         try { latch.await(2200, TimeUnit.MILLISECONDS); } catch (Throwable ignored) {}
+    }
+
+    private static void probeTarget(String rawTarget, Set<String> ownIps, List<OverrideService.DerivedKey> keys, String name, String myFf,
+            int port, String src, boolean isPlaying, JSONArray ipsArr, JSONArray shareHosts, java.util.concurrent.CountDownLatch latch,
+            java.util.concurrent.atomic.AtomicInteger left) {
+        final String targetStr = rawTarget;
+        PROBE_IO.execute(() -> {
+            try {
+                probeHost(targetStr, ownIps, keys, name, myFf, port, src, isPlaying, ipsArr, shareHosts);
+            } finally {
+                latch.countDown();
+                if (left.decrementAndGet() == 0) PROBING.set(false);
+            }
+        });
+    }
+
+    private static void probeHost(String targetStr, Set<String> ownIps, List<OverrideService.DerivedKey> dks, String name, String myFf,
+            int port, String src, boolean isPlaying, JSONArray ipsArr, JSONArray shareHosts) {
+        String host = targetStr;
+        int tPort = DEFAULT_TCP_PORT;
+        int col = targetStr.lastIndexOf(':');
+        if (col > 0 && col < targetStr.length() - 1) {
+            try {
+                tPort = Integer.parseInt(targetStr.substring(col + 1));
+                host = targetStr.substring(0, col);
+            } catch (Throwable ignored) {}
+        }
+        if (!ownIps.contains(host) && !host.startsWith("127.")) {
+            for (DerivedKey key : dks) {
+                boolean connected = false;
+                try {
+                    JSONObject body = probeBody(name, myFf, port, src, isPlaying, ipsArr, shareHosts);
+                    synchronized (LOCK) { appendTrackSummary(body, lastSnapshot); }
+                    String env = encryptEnvelope(key, body);
+                    try (Socket s = new Socket()) {
+                        android.net.Network wifiNet = isPrivateLanIpv4(host) ? findWifiNetwork(appCtx) : null;
+                        if (wifiNet != null) { try { wifiNet.bindSocket(s); } catch (Throwable ignored) {} }
+                        try {
+                            s.connect(new InetSocketAddress(host, tPort), 1200);
+                        } catch (Throwable unreachable) {
+                            diag("hello " + host + ":" + tPort + " no connection: " + errText(unreachable));
+                            break; // nothing listens there: the other keys would only wait again
+                        }
+                        connected = true;
+                        s.setSoTimeout(2000);
+                        writeFrame(s.getOutputStream(), env);
+                        String rawResp = readFrame(s.getInputStream());
+                        JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
+                        diagHello(host, key, rawResp, dec);
+                        if (dec != null && !deviceId.isEmpty() && deviceId.equals(dec.optString("deviceId"))) break; // that is us
+                        learnFromHello(dec, targetStr, host, tPort, key);
+                    }
+                } catch (Throwable ignored) {}
+                if (!connected) break;
+            }
+        }
+    }
+
+    private static void diagHello(String host, DerivedKey dk, String rawResp, JSONObject dec) {
+        diag("hello " + host + " key " + dk.tag.substring(0, Math.min(6, dk.tag.length())) + ": "
+                + (rawResp == null ? "no answer (other passkey/account?)" : dec == null ? "answer unreadable (" + whyUnreadable(rawResp) + ")"
+                : "ok " + dec.optString("deviceName") + " [" + dec.optString("deviceId").substring(0, Math.min(8, dec.optString("deviceId").length())) + "]"));
+    }
+
+    private static JSONObject probeBody(String name, String myFf, int port, String src, boolean isPlaying, JSONArray ipsArr, JSONArray shareHosts) throws org.json.JSONException {
+        JSONObject body = new JSONObject()
+                .put("cmd", "hello")
+                .put("senderId", deviceId)
+                .put("senderName", name)
+                .put("senderPlatform", localPlatform(appCtx))
+                .put("ff", myFf)
+                .put("senderPort", port)
+                .put("src", src)
+                .put("playing", isPlaying)
+                .put("ips", ipsArr)
+                .put("knownHosts", shareHosts)
+                .put("ver", MainActivity.version())
+                .put("ts", System.currentTimeMillis())
+                .put("nonce", hexNonce(12));
+        return body;
+    }
+
+    private static void learnFromHello(JSONObject dec, String targetStr, String host, int tPort, OverrideService.DerivedKey key) {
+        if (dec != null && dec.optBoolean("ok", false)) {
+            learnHosts(dec.optJSONArray("knownHosts"));
+            rememberHost(targetStr);
+            upsertPeer(
+                    dec.optString("deviceId"),
+                    dec.optString("deviceName", "Prism"),
+                    dec.optString("platform", "windows"),
+                    dec.optString("ff", ""),
+                    host,
+                    dec.optInt("port", tPort),
+                    key.tag,
+                    dec.optString("src", ""),
+                    dec.optBoolean("playing", false),
+                    dec.optString("ver", ""),
+                    dec.optJSONArray("ips"),
+                    dec
+            );
+        }
     }
 
     private static void sendBeacon() {
         if (!running || tcpPort <= 0) return;
         try {
-            List<DerivedKey> dks;
+            List<DerivedKey> keys;
             String nm, src;
-            boolean pl;
+            boolean isPlaying;
             JSONObject snapCopy;
             synchronized (LOCK) {
                 if (!enabled || KEYS_BY_TAG.isEmpty()) return;
-                dks = new ArrayList<>(KEYS_BY_TAG.values());
+                keys = new ArrayList<>(KEYS_BY_TAG.values());
                 nm = deviceName;
                 src = activeSource;
-                pl = activePlaying;
+                isPlaying = activePlaying;
                 snapCopy = lastSnapshot;
             }
             JSONArray ips = new JSONArray();
             for (String ip : localIpv4List()) ips.put(ip);
-            for (DerivedKey dk : dks) {
+            for (DerivedKey key : keys) {
                 JSONObject inner = new JSONObject()
                         .put("id", deviceId)
                         .put("name", nm)
@@ -1828,11 +1894,11 @@ final class OverrideService {
                         .put("port", tcpPort)
                         .put("ips", ips)
                         .put("src", src)
-                        .put("playing", pl)
+                        .put("playing", isPlaying)
                         .put("ver", MainActivity.version());
                 appendTrackSummary(inner, snapCopy);
                 if (inner.toString().length() > 900) inner.remove("art");
-                byte[] bytes = encryptBeacon(dk, inner).getBytes(StandardCharsets.UTF_8);
+                byte[] bytes = encryptBeacon(key, inner).getBytes(StandardCharsets.UTF_8);
                 if (bytes.length <= 1400) broadcastUdp(bytes);
             }
         } catch (Throwable ignored) {}
@@ -1844,42 +1910,51 @@ final class OverrideService {
             InetAddress bcast = InetAddress.getByName("255.255.255.255");
             android.net.Network wifiNet = findWifiNetwork(appCtx);
             Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
-            while (nis != null && nis.hasMoreElements()) {
-                NetworkInterface ni = nis.nextElement();
-                if (!ni.isUp() || ni.isLoopback()) continue;
-                for (InterfaceAddress ia : ni.getInterfaceAddresses()) {
-                    InetAddress addr = ia.getAddress();
-                    if (!(addr instanceof java.net.Inet4Address)) continue;
-                    // Bind TX socket to physical Wi-Fi network (bypasses external VPN tun0) + interface IP
-                    try (DatagramSocket tx = new DatagramSocket(new InetSocketAddress(addr, 0))) {
-                        tx.setBroadcast(true);
-                        if (wifiNet != null && isPrivateLanIpv4(addr.getHostAddress())) {
-                            try { wifiNet.bindSocket(tx); } catch (Throwable ignored) {}
-                        }
-                        InetAddress bc = ia.getBroadcast();
-                        if (bc != null) {
-                            try { tx.send(new DatagramPacket(bytes, bytes.length, bc, DISCOVERY_PORT)); } catch (Throwable ignored) {}
-                        }
-                        try { tx.send(new DatagramPacket(bytes, bytes.length, bcast, DISCOVERY_PORT)); } catch (Throwable ignored) {}
-                        try { tx.send(new DatagramPacket(bytes, bytes.length, mcast, DISCOVERY_PORT)); } catch (Throwable ignored) {}
-                    } catch (Throwable ignored) {}
-                }
-            }
+            broadcastOnInterfaces(nis, wifiNet, bytes, bcast, mcast);
             List<String> direct = collectDirectProbeHosts();
             // B1A6: the likeliest few (the list is ordered); every stale address used to get a packet per key
             if (direct.size() > 8) direct = direct.subList(0, 8);
-            if (!direct.isEmpty()) {
-                for (String rawH : direct) {
-                    String host = rawH.contains(":") ? rawH.substring(0, rawH.lastIndexOf(':')) : rawH;
-                    try (DatagramSocket utx = new DatagramSocket()) {
-                        if (wifiNet != null && isPrivateLanIpv4(host)) {
-                            try { wifiNet.bindSocket(utx); } catch (Throwable ignored) {}
-                        }
-                        utx.send(new DatagramPacket(bytes, bytes.length, InetAddress.getByName(host), DISCOVERY_PORT));
-                    } catch (Throwable ignored) {}
-                }
-            }
+            sendToKnownHosts(direct, wifiNet, bytes);
         } catch (Throwable ignored) {}
+    }
+
+    private static void broadcastOnInterfaces(Enumeration<NetworkInterface> nis, android.net.Network wifiNet, byte[] bytes,
+            InetAddress bcast, InetAddress mcast) throws java.net.SocketException {
+        while (nis != null && nis.hasMoreElements()) {
+            NetworkInterface ni = nis.nextElement();
+            if (!ni.isUp() || ni.isLoopback()) continue;
+            for (InterfaceAddress ia : ni.getInterfaceAddresses()) {
+                InetAddress addr = ia.getAddress();
+                if (!(addr instanceof java.net.Inet4Address)) continue;
+                // Bind TX socket to physical Wi-Fi network (bypasses external VPN tun0) + interface IP
+                try (DatagramSocket tx = new DatagramSocket(new InetSocketAddress(addr, 0))) {
+                    tx.setBroadcast(true);
+                    if (wifiNet != null && isPrivateLanIpv4(addr.getHostAddress())) {
+                        try { wifiNet.bindSocket(tx); } catch (Throwable ignored) {}
+                    }
+                    InetAddress bc = ia.getBroadcast();
+                    if (bc != null) {
+                        try { tx.send(new DatagramPacket(bytes, bytes.length, bc, DISCOVERY_PORT)); } catch (Throwable ignored) {}
+                    }
+                    try { tx.send(new DatagramPacket(bytes, bytes.length, bcast, DISCOVERY_PORT)); } catch (Throwable ignored) {}
+                    try { tx.send(new DatagramPacket(bytes, bytes.length, mcast, DISCOVERY_PORT)); } catch (Throwable ignored) {}
+                } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static void sendToKnownHosts(List<String> direct, android.net.Network wifiNet, byte[] bytes) {
+        if (!direct.isEmpty()) {
+            for (String rawH : direct) {
+                String host = rawH.contains(":") ? rawH.substring(0, rawH.lastIndexOf(':')) : rawH;
+                try (DatagramSocket utx = new DatagramSocket()) {
+                    if (wifiNet != null && isPrivateLanIpv4(host)) {
+                        try { wifiNet.bindSocket(utx); } catch (Throwable ignored) {}
+                    }
+                    utx.send(new DatagramPacket(bytes, bytes.length, InetAddress.getByName(host), DISCOVERY_PORT));
+                } catch (Throwable ignored) {}
+            }
+        }
     }
 
     private static String cleanIpv4(String raw) {
@@ -1889,12 +1964,11 @@ final class OverrideService {
         return s.contains(":") ? "" : s;
     }
 
-    private static void upsertPeer(String pid, String nm, String plat, String ff, String primaryHost, int pPort,
-                                   String matchTag, String src, boolean pl, String ver, JSONArray ipsArr, JSONObject meta) {
+    private static void upsertPeer(String peerId, String nm, String plat, String ff, String primaryHost, int pPort,
+                                   String matchTag, String src, boolean isPlaying, String ver, JSONArray ipsArr, JSONObject meta) {
         primaryHost = cleanIpv4(primaryHost);
-        if (pid == null || pid.isEmpty() || pid.equals(deviceId) || pPort <= 0 || pPort > 65535) return;
-        String resolvedName = DeviceNames.resolve(appCtx, nm, "");
-        if (resolvedName.isEmpty()) resolvedName = nm == null ? "Prism" : nm;
+        if (peerId == null || peerId.isEmpty() || peerId.equals(deviceId) || pPort <= 0 || pPort > 65535) return;
+        String resolvedName = peerName(nm);
         String tid = meta == null ? "" : meta.optString("tid", "");
         String tTitle = meta == null ? "" : meta.optString("title", "");
         String tArtist = meta == null ? "" : meta.optString("artist", "");
@@ -1908,11 +1982,9 @@ final class OverrideService {
         boolean persist = false;
         final Set<String> ownIps = ownIpv4Set();
         synchronized (LOCK) {
-            Peer existing = PEERS.get(pid);
+            Peer existing = PEERS.get(peerId);
             if (existing == null) {
-                existing = new Peer();
-                existing.id = pid;
-                PEERS.put(pid, existing);
+                existing = addPeerLocked(peerId);
                 diag("new device " + nm + " (" + plat + ") at " + (primaryHost.isEmpty() ? "bluetooth" : primaryHost));
                 changed = true;
                 persist = true;
@@ -1920,117 +1992,159 @@ final class OverrideService {
             if (!existing.online || !resolvedName.equals(existing.name) || (!primaryHost.isEmpty() && !primaryHost.equals(existing.host)) || pPort != existing.port) {
                 persist = true;
             }
-            // Preserve account-specific (sp:/ytm:) tag over prism:shared so A1B7 & A1C1 peers stay 100% compatible
-            String effectiveTag = matchTag;
-            if (isSharedKeyTagLocked(matchTag) && existing.acctTag != null && !existing.acctTag.isEmpty()
-                    && KEYS_BY_TAG.containsKey(existing.acctTag) && !isSharedKeyTagLocked(existing.acctTag)) {
-                effectiveTag = existing.acctTag;
-            }
+            String effectiveTag = accountTagLocked(existing, matchTag);
             if (!existing.online || !resolvedName.equals(existing.name) || !primaryHost.equals(existing.host) || pPort != existing.port
                     || !effectiveTag.equals(existing.acctTag)
-                    || !src.equals(existing.source) || pl != existing.playing
+                    || !src.equals(existing.source) || isPlaying != existing.playing
                     || streamable != existing.streamable
                     || !tid.equals(existing.trackId) || !tArt.equals(existing.trackArt)
                     || (ff != null && !ff.isEmpty() && !ff.equals(existing.formFactor))) changed = true;
-            existing.online = true;
-            existing.name = resolvedName;
-            existing.platform = plat;
-            if (ff != null && !ff.isEmpty()) existing.formFactor = ff;
-            if (!primaryHost.isEmpty() || existing.host == null) existing.host = primaryHost;
-            existing.port = pPort;
-            existing.acctTag = effectiveTag;
-            existing.source = src;
-            existing.playing = pl;
-            existing.streamable = streamable;
-            existing.trackId = tid;
-            existing.trackTitle = tTitle;
-            existing.trackArtist = tArtist;
-            existing.trackArt = tArt;
-            existing.posMs = posMs;
-            existing.durMs = durMs;
-            existing.version = ver;
-            existing.lastSeenMs = System.currentTimeMillis();
-            if (primaryHost != null && !primaryHost.isEmpty()) {
-                if (!existing.hosts.contains(primaryHost)) {
-                    existing.hosts.add(0, primaryHost);
-                    persist = true;
-                } else if (!primaryHost.equals(existing.hosts.get(0))) {
-                    existing.hosts.remove(primaryHost);
-                    existing.hosts.add(0, primaryHost);
-                }
-            }
-            if (ipsArr != null) {
-                // B1A6: the addresses the peer holds NOW come right after the one it spoke from; older ones go to
-                // the back and fall off past MAX_PEER_HOSTS (the list used to grow for weeks)
-                int at = existing.hosts.isEmpty() ? 0 : 1;
-                for (int i = 0; i < ipsArr.length(); i++) {
-                    String ip = cleanIpv4(ipsArr.optString(i));
-                    if (!isAllowedPeerAdvertisedIp(ip) || ip.equals(primaryHost)) continue;
-                    int was = existing.hosts.indexOf(ip);
-                    if (was == at) { at++; continue; }
-                    if (was >= 0) existing.hosts.remove(was);
-                    else persist = true;
-                    existing.hosts.add(Math.min(at, existing.hosts.size()), ip);
-                    at++;
-                }
-            }
-            existing.hosts.removeAll(ownIps);
-            while (existing.hosts.size() > MAX_PEER_HOSTS) { existing.hosts.remove(existing.hosts.size() - 1); persist = true; }
-            if (existing.host != null && !existing.host.isEmpty() && !existing.hosts.contains(existing.host))
-                existing.host = existing.hosts.isEmpty() ? "" : existing.hosts.get(0);
+            persist = updatePeer(existing, resolvedName, plat, ff, primaryHost, pPort, effectiveTag, src, isPlaying, streamable, tid, tTitle, tArtist, tArt, posMs, durMs, ver, persist, ipsArr, ownIps);
         }
         rememberHost(primaryHost);
         if (persist) saveKnownPeersAsync();
         if (changed) notifyPeers();
     }
 
+    private static String peerName(String reported) {
+        String resolved = DeviceNames.resolve(appCtx, reported, "");
+        if (resolved.isEmpty()) return reported == null ? "Prism" : reported;
+        return resolved;
+    }
+
+    private static Peer addPeerLocked(String pid) {
+        Peer peer = new Peer();
+        peer.id = pid;
+        PEERS.put(pid, peer);
+        return peer;
+    }
+
+    /** Preserve account-specific (sp:/ytm:) tag over prism:shared so A1B7 & A1C1 peers stay 100% compatible. */
+    private static String accountTagLocked(Peer existing, String matchTag) {
+        if (isSharedKeyTagLocked(matchTag) && existing.acctTag != null && !existing.acctTag.isEmpty()
+                && KEYS_BY_TAG.containsKey(existing.acctTag) && !isSharedKeyTagLocked(existing.acctTag)) {
+            return existing.acctTag;
+        }
+        return matchTag;
+    }
+
+    private static boolean updatePeer(OverrideService.Peer existing, String resolvedName, String plat, String ff, String primaryHost,
+            int pPort, String effectiveTag, String src, boolean isPlaying, boolean streamable, String tid, String tTitle, String tArtist,
+            String tArt, long posMs, long durMs, String ver, boolean persist, JSONArray ipsArr, Set<String> ownIps) {
+        existing.online = true;
+        existing.name = resolvedName;
+        existing.platform = plat;
+        if (ff != null && !ff.isEmpty()) existing.formFactor = ff;
+        if (!primaryHost.isEmpty() || existing.host == null) existing.host = primaryHost;
+        existing.port = pPort;
+        existing.acctTag = effectiveTag;
+        existing.source = src;
+        existing.playing = isPlaying;
+        existing.streamable = streamable;
+        existing.trackId = tid;
+        existing.trackTitle = tTitle;
+        existing.trackArtist = tArtist;
+        existing.trackArt = tArt;
+        existing.posMs = posMs;
+        existing.durMs = durMs;
+        existing.version = ver;
+        existing.lastSeenMs = System.currentTimeMillis();
+        persist = moveHostToFront(primaryHost, existing, persist);
+        persist = addReportedHosts(ipsArr, existing, primaryHost, persist);
+        existing.hosts.removeAll(ownIps);
+        while (existing.hosts.size() > MAX_PEER_HOSTS) { existing.hosts.remove(existing.hosts.size() - 1); persist = true; }
+        if (existing.host != null && !existing.host.isEmpty() && !existing.hosts.contains(existing.host))
+            existing.host = existing.hosts.isEmpty() ? "" : existing.hosts.get(0);
+        return persist;
+    }
+
+    private static boolean moveHostToFront(String primaryHost, OverrideService.Peer existing, boolean persist) {
+        if (primaryHost != null && !primaryHost.isEmpty()) {
+            if (!existing.hosts.contains(primaryHost)) {
+                existing.hosts.add(0, primaryHost);
+                persist = true;
+            } else if (!primaryHost.equals(existing.hosts.get(0))) {
+                existing.hosts.remove(primaryHost);
+                existing.hosts.add(0, primaryHost);
+            }
+        }
+        return persist;
+    }
+
+    private static boolean addReportedHosts(JSONArray ipsArr, OverrideService.Peer existing, String primaryHost, boolean persist) {
+        if (ipsArr != null) {
+            // B1A6: the addresses the peer holds NOW come right after the one it spoke from; older ones go to
+            // the back and fall off past MAX_PEER_HOSTS (the list used to grow for weeks)
+            int at = existing.hosts.isEmpty() ? 0 : 1;
+            for (int i = 0; i < ipsArr.length(); i++) {
+                String ip = cleanIpv4(ipsArr.optString(i));
+                if (!isAllowedPeerAdvertisedIp(ip) || ip.equals(primaryHost)) continue;
+                int was = existing.hosts.indexOf(ip);
+                if (was == at) { at++; continue; }
+                if (was >= 0) existing.hosts.remove(was);
+                else persist = true;
+                existing.hosts.add(Math.min(at, existing.hosts.size()), ip);
+                at++;
+            }
+        }
+        return persist;
+    }
+
     private static void udpListenLoop() {
         byte[] buf = new byte[2048];
         while (running && udpSocket != null) {
             try {
-                DatagramPacket pkt = new DatagramPacket(buf, buf.length);
-                udpSocket.receive(pkt);
-                String s = new String(pkt.getData(), 0, pkt.getLength(), StandardCharsets.UTF_8);
-                JSONObject msg = new JSONObject(s);
-                String t = msg.optString("t");
-                if ("p".equals(t)) {
-                    Map<String, DerivedKey> km;
-                    synchronized (LOCK) { if (!enabled) continue; km = new HashMap<>(KEYS_BY_TAG); }
-                    long nowMs = System.currentTimeMillis();
-                    if (verifyProbe(msg, km) && nowMs - lastProbeReplyMs > 1500L) {
-                        lastProbeReplyMs = nowMs;
-                        OVERRIDE_IO.execute(OverrideService::sendBeacon);
-                    }
-                    continue;
-                }
-                if (!"b".equals(t)) continue;
-                Map<String, DerivedKey> km2;
-                synchronized (LOCK) { if (!enabled) continue; km2 = new HashMap<>(KEYS_BY_TAG); }
-                DerivedKey[] used = new DerivedKey[1];
-                JSONObject inner = decryptBeacon(s, km2, used);
-                if (inner == null || used[0] == null) continue;
-                String pid = inner.optString("id");
-                if (pid.isEmpty() || pid.equals(deviceId)) continue;
-                int pPort = inner.optInt("port", 0);
-                if (pPort <= 0 || pPort > 65535) continue;
-                String matchTag = used[0].tag;
-                upsertPeer(
-                        pid,
-                        inner.optString("name", "Prism"),
-                        inner.optString("plat", "windows"),
-                        inner.optString("ff", ""),
-                        pkt.getAddress().getHostAddress(),
-                        pPort,
-                        matchTag,
-                        inner.optString("src", ""),
-                        inner.optBoolean("playing", false),
-                        inner.optString("ver", ""),
-                        inner.optJSONArray("ips"),
-                        inner
-                );
+                readDatagram(buf);
             } catch (Throwable ignored) {
                 if (!running) break;
             }
+        }
+    }
+
+    private static void readDatagram(byte[] buf) throws Exception {
+        DatagramPacket pkt = new DatagramPacket(buf, buf.length);
+        udpSocket.receive(pkt);
+        String s = new String(pkt.getData(), 0, pkt.getLength(), StandardCharsets.UTF_8);
+        JSONObject msg = new JSONObject(s);
+        String t = msg.optString("t");
+        if ("p".equals(t)) {
+            answerProbe(msg);
+            return;
+        }
+        if (!"b".equals(t)) return;
+        Map<String, DerivedKey> km2;
+        synchronized (LOCK) { if (!enabled) return; km2 = new HashMap<>(KEYS_BY_TAG); }
+        DerivedKey[] used = new DerivedKey[1];
+        JSONObject inner = decryptBeacon(s, km2, used);
+        if (inner == null || used[0] == null) return;
+        String peerId = inner.optString("id");
+        if (peerId.isEmpty() || peerId.equals(deviceId)) return;
+        int pPort = inner.optInt("port", 0);
+        if (pPort <= 0 || pPort > 65535) return;
+        String matchTag = used[0].tag;
+        upsertPeer(
+                peerId,
+                inner.optString("name", "Prism"),
+                inner.optString("plat", "windows"),
+                inner.optString("ff", ""),
+                pkt.getAddress().getHostAddress(),
+                pPort,
+                matchTag,
+                inner.optString("src", ""),
+                inner.optBoolean("playing", false),
+                inner.optString("ver", ""),
+                inner.optJSONArray("ips"),
+                inner
+        );
+    }
+
+    private static void answerProbe(JSONObject msg) throws Exception {
+        Map<String, DerivedKey> km;
+        synchronized (LOCK) { if (!enabled) return; km = new HashMap<>(KEYS_BY_TAG); }
+        long nowMs = System.currentTimeMillis();
+        if (verifyProbe(msg, km) && nowMs - lastProbeReplyMs > 1500L) {
+            lastProbeReplyMs = nowMs;
+            OVERRIDE_IO.execute(OverrideService::sendBeacon);
         }
     }
 
@@ -2099,115 +2213,146 @@ final class OverrideService {
                         .put("ts", System.currentTimeMillis()).put("nonce", hexNonce(12))
                         .put("deviceId", deviceId).put("deviceName", deviceName));
             }
-            JSONObject resp = new JSONObject()
-                    .put("ok", true)
-                    .put("ts", System.currentTimeMillis())
-                    .put("nonce", hexNonce(12))
-                    .put("deviceName", deviceName)
-                    .put("deviceId", deviceId)
-                    .put("platform", localPlatform(appCtx));
-
+            JSONObject resp = okAnswer();
             Listener l;
             synchronized (LOCK) { l = listener; }
 
             String safeHost = cleanIpv4(remoteAddr);
             msg.put("rxMs", System.currentTimeMillis());
-            if ("override".equals(cmd)) {
-                String src = msg.optString("source");
-                if (!"spotify".equals(src) && !"ytm".equals(src) && !"tidal".equals(src) && !"local".equals(src)) return null;
-                msg.put("senderHost", safeHost);
-                msg.put("acctTag", used[0].tag);
-                if (MainActivity.isForeground && l != null) {
-                    Spotify.MAIN.post(() -> l.onIncomingOverride(msg));
-                } else {
-                    synchronized (LOCK) { pendingIncomingOverride = msg; }
-                    if (appCtx != null) {
-                        Spotify.MAIN.post(() -> Player.handleIncomingOverrideBackground(appCtx, msg));
-                        if (bgOpenEnabled(appCtx)) launchAppForIncomingOverride(appCtx, msg);
-                    }
-                }
-            } else if ("local_open".equals(cmd)) {
-                copyInto(resp, LocalShare.handleLocalOpen(appCtx, msg));
-            } else if ("local_chunk".equals(cmd)) {
-                copyInto(resp, LocalShare.handleLocalChunk(appCtx, msg));
-            } else if ("local_art".equals(cmd)) {
-                copyInto(resp, LocalShare.handleLocalArt(appCtx, msg));
-            } else if ("pull_override".equals(cmd)) {
-                msg.put("senderHost", safeHost);
-                msg.put("acctTag", used[0].tag);
-                // "inline": the puller takes the song from this very reply, so nothing has to connect back to it
-                boolean inline = msg.optBoolean("inline", false);
-                if (inline) {
-                    JSONObject snap = liveSnapshot();
-                    if (snap != null) {
-                        copyInto(resp, snap);
-                        final String puller = msg.optString("senderName", "Prism");
-                        Spotify.MAIN.post(() -> Player.onPulledAway(puller));
-                    } else {
-                        resp.put("ok", false).put("error", "Nothing playing");
-                    }
-                }
-                if (!safeHost.isEmpty()) {
-                    upsertPeer(
-                            msg.optString("senderId"),
-                            msg.optString("senderName", "Prism"),
-                            msg.optString("senderPlatform", "windows"),
-                            msg.optString("ff", ""),
-                            safeHost,
-                            msg.optInt("senderPort", DEFAULT_TCP_PORT),
-                            used[0].tag,
-                            msg.optString("src", ""),
-                            false,
-                            msg.optString("ver", ""),
-                            msg.optJSONArray("ips"),
-                            msg
-                    );
-                }
-                if (!inline) {
-                    if (l != null) Spotify.MAIN.post(() -> l.onPullRequest(msg));
-                    else if (appCtx != null) Spotify.MAIN.post(() -> Player.handlePullRequest(appCtx, msg));
-                }
-            } else if ("hello".equals(cmd)) {
-                JSONArray myIps = new JSONArray();
-                for (String ip : localIpv4List()) myIps.put(ip);
-                resp.put("port", tcpPort).put("ips", myIps)
-                        .put("ff", detectFormFactor(appCtx))
-                        .put("src", activeSource).put("playing", activePlaying)
-                        .put("ver", MainActivity.version())
-                        .put("knownHosts", shareableHosts());
-                learnHosts(msg.optJSONArray("knownHosts"));
-                synchronized (LOCK) { appendTrackSummary(resp, lastSnapshot); }
-                if (!safeHost.isEmpty()) {
-                    upsertPeer(
-                            msg.optString("senderId"),
-                            msg.optString("senderName", "Prism"),
-                            msg.optString("senderPlatform", "windows"),
-                            msg.optString("ff", ""),
-                            safeHost,
-                            msg.optInt("senderPort", DEFAULT_TCP_PORT),
-                            used[0].tag,
-                            msg.optString("src", ""),
-                            msg.optBoolean("playing", false),
-                            msg.optString("ver", ""),
-                            msg.optJSONArray("ips"),
-                            msg
-                    );
-                }
-            } else if ("control".equals(cmd)) {
-                String act = msg.optString("action");
-                if ("reclaim".equals(act)) {
-                    JSONObject snap = liveSnapshot();
-                    if (snap != null) copyInto(resp, snap);
-                }
-                msg.put("acctTag", used[0].tag);
-                if (l != null) Spotify.MAIN.post(() -> l.onRemoteControl(msg));
-                else if (appCtx != null) Spotify.MAIN.post(() -> Player.handleRemoteControlBackground(appCtx, msg));
-            } else {
-                resp.put("ok", false).put("error", "Unknown command");
-            }
+            if (!runCommand(cmd, msg, safeHost, used, resp, l)) return null;
             return encryptEnvelope(used[0], resp);
         } catch (Throwable ignored) {
             return null;
+        }
+    }
+
+    private static JSONObject okAnswer() throws Exception {
+        return new JSONObject()
+                .put("ok", true)
+                .put("ts", System.currentTimeMillis())
+                .put("nonce", hexNonce(12))
+                .put("deviceName", deviceName)
+                .put("deviceId", deviceId)
+                .put("platform", localPlatform(appCtx));
+    }
+
+    /** Carries out one verified command and fills the answer; false = do not answer. */
+    private static boolean runCommand(String cmd, JSONObject msg, String safeHost, DerivedKey[] used, JSONObject resp, Listener l) throws Exception {
+        if ("override".equals(cmd)) {
+            return receiveOverride(msg, safeHost, used[0], l);
+        } else if ("local_open".equals(cmd)) {
+            copyInto(resp, LocalShare.handleLocalOpen(appCtx, msg));
+        } else if ("local_chunk".equals(cmd)) {
+            copyInto(resp, LocalShare.handleLocalChunk(appCtx, msg));
+        } else if ("local_art".equals(cmd)) {
+            copyInto(resp, LocalShare.handleLocalArt(appCtx, msg));
+        } else if ("pull_override".equals(cmd)) {
+            handleOverrideCommand(msg, safeHost, used, resp, l);
+        } else if ("hello".equals(cmd)) {
+            answerHello(msg, safeHost, used, resp);
+        } else if ("control".equals(cmd)) {
+            receiveControl(msg, used[0], resp, l);
+        } else {
+            resp.put("ok", false).put("error", "Unknown command");
+        }
+        return true;
+    }
+
+    private static boolean receiveOverride(JSONObject msg, String safeHost, DerivedKey used, Listener l) throws Exception {
+        String src = msg.optString("source");
+        if (!"spotify".equals(src) && !"ytm".equals(src) && !"tidal".equals(src) && !"local".equals(src)) return false;
+        msg.put("senderHost", safeHost);
+        msg.put("acctTag", used.tag);
+        if (MainActivity.isForeground && l != null) {
+            Spotify.MAIN.post(() -> l.onIncomingOverride(msg));
+        } else {
+            synchronized (LOCK) { pendingIncomingOverride = msg; }
+            if (appCtx != null) {
+                Spotify.MAIN.post(() -> Player.handleIncomingOverrideBackground(appCtx, msg));
+                if (bgOpenEnabled(appCtx)) launchAppForIncomingOverride(appCtx, msg);
+            }
+        }
+        return true;
+    }
+
+    private static void answerHello(JSONObject msg, String safeHost, DerivedKey[] used, JSONObject resp) throws Exception {
+        JSONArray myIps = new JSONArray();
+        for (String ip : localIpv4List()) myIps.put(ip);
+        resp.put("port", tcpPort).put("ips", myIps)
+                .put("ff", detectFormFactor(appCtx))
+                .put("src", activeSource).put("playing", activePlaying)
+                .put("ver", MainActivity.version())
+                .put("knownHosts", shareableHosts());
+        learnHosts(msg.optJSONArray("knownHosts"));
+        synchronized (LOCK) { appendTrackSummary(resp, lastSnapshot); }
+        rememberSender(safeHost, msg, used);
+    }
+
+    private static void receiveControl(JSONObject msg, DerivedKey used, JSONObject resp, Listener l) throws Exception {
+        String act = msg.optString("action");
+        if ("reclaim".equals(act)) {
+            JSONObject snap = liveSnapshot();
+            if (snap != null) copyInto(resp, snap);
+        }
+        msg.put("acctTag", used.tag);
+        if (l != null) Spotify.MAIN.post(() -> l.onRemoteControl(msg));
+        else if (appCtx != null) Spotify.MAIN.post(() -> Player.handleRemoteControlBackground(appCtx, msg));
+    }
+
+    private static void handleOverrideCommand(JSONObject msg, String safeHost, OverrideService.DerivedKey[] used, JSONObject resp,
+            OverrideService.Listener l) throws Exception {
+        msg.put("senderHost", safeHost);
+        msg.put("acctTag", used[0].tag);
+        // "inline": the puller takes the song from this very reply, so nothing has to connect back to it
+        boolean inline = msg.optBoolean("inline", false);
+        if (inline) {
+            JSONObject snap = liveSnapshot();
+            if (snap != null) {
+                copyInto(resp, snap);
+                final String puller = msg.optString("senderName", "Prism");
+                Spotify.MAIN.post(() -> Player.onPulledAway(puller));
+            } else {
+                resp.put("ok", false).put("error", "Nothing playing");
+            }
+        }
+        if (!safeHost.isEmpty()) {
+            upsertPeer(
+                    msg.optString("senderId"),
+                    msg.optString("senderName", "Prism"),
+                    msg.optString("senderPlatform", "windows"),
+                    msg.optString("ff", ""),
+                    safeHost,
+                    msg.optInt("senderPort", DEFAULT_TCP_PORT),
+                    used[0].tag,
+                    msg.optString("src", ""),
+                    false,
+                    msg.optString("ver", ""),
+                    msg.optJSONArray("ips"),
+                    msg
+            );
+        }
+        if (!inline) {
+            if (l != null) Spotify.MAIN.post(() -> l.onPullRequest(msg));
+            else if (appCtx != null) Spotify.MAIN.post(() -> Player.handlePullRequest(appCtx, msg));
+        }
+    }
+
+    private static void rememberSender(String safeHost, JSONObject msg, OverrideService.DerivedKey[] used) {
+        if (!safeHost.isEmpty()) {
+            upsertPeer(
+                    msg.optString("senderId"),
+                    msg.optString("senderName", "Prism"),
+                    msg.optString("senderPlatform", "windows"),
+                    msg.optString("ff", ""),
+                    safeHost,
+                    msg.optInt("senderPort", DEFAULT_TCP_PORT),
+                    used[0].tag,
+                    msg.optString("src", ""),
+                    msg.optBoolean("playing", false),
+                    msg.optString("ver", ""),
+                    msg.optJSONArray("ips"),
+                    msg
+            );
         }
     }
 
@@ -2290,39 +2435,23 @@ final class OverrideService {
 
     /** Synchronous encrypted TCP request/reply for high-throughput Local Music Share chunks & art. */
     static JSONObject sendPayloadBlocking(String host, int port, String acctTag, JSONObject payload, int timeoutMs) throws Exception {
-        DerivedKey dk;
-        synchronized (LOCK) {
-            if (!enabled) throw new IllegalStateException("Override disabled");
-            dk = pickKeyLocked(acctTag, host);
-            if (dk == null) throw new IllegalStateException("Key mismatch");
-        }
-        JSONObject body = new JSONObject(payload.toString());
-        body.put("v", 1);
-        body.put("ts", System.currentTimeMillis());
-        body.put("nonce", hexNonce(12));
-        body.put("senderId", deviceId);
-        body.put("senderName", deviceName);
-        body.put("senderPlatform", localPlatform(appCtx));
-        if (tcpPort > 0) body.put("senderPort", tcpPort);
+        DerivedKey key = sendKey(acctTag, host);
+        JSONObject body = stampedBody(payload);
 
-        String env = encryptEnvelope(dk, body);
+        String env = encryptEnvelope(key, body);
         List<String> tryHosts = new ArrayList<>();
         if (host != null && !host.isEmpty()) tryHosts.add(host);
         synchronized (LOCK) {
             for (Peer p : PEERS.values()) {
                 if (host != null && (host.equals(p.host) || p.hosts.contains(host))) {
-                    for (String h : p.hosts) if (h != null && !h.isEmpty() && !tryHosts.contains(h)) tryHosts.add(h);
+                    addHosts(p, tryHosts);
                 }
             }
         }
         tryHosts.removeAll(ownIpv4Set());
         int[] portsToTry = (port == DEFAULT_TCP_PORT) ? new int[]{port} : new int[]{port, DEFAULT_TCP_PORT};
         List<InetSocketAddress> candidates = new ArrayList<>();
-        for (int tp : portsToTry) {
-            for (String h : tryHosts) {
-                if (tp > 0 && tp <= 65535) candidates.add(InetSocketAddress.createUnresolved(h, tp));
-            }
-        }
+        addCandidates(portsToTry, tryHosts, candidates);
         Throwable lastErr = null;
         while (!candidates.isEmpty()) {
             Link link = race(candidates);
@@ -2346,152 +2475,230 @@ final class OverrideService {
         throw lastErr != null ? (lastErr instanceof Exception ? (Exception) lastErr : new Exception(lastErr)) : new IllegalStateException("Unreachable");
     }
 
-    static void sendPayload(String host, int port, String acctTag, JSONObject payload, SendCb cb) {
-        sendPayload(null, host, port, acctTag, payload, cb);
+    private static DerivedKey sendKey(String acctTag, String host) {
+        synchronized (LOCK) {
+            if (!enabled) throw new IllegalStateException("Override disabled");
+            DerivedKey dk = pickKeyLocked(acctTag, host);
+            if (dk == null) throw new IllegalStateException("Key mismatch");
+            return dk;
+        }
+    }
+
+    private static JSONObject stampedBody(JSONObject payload) throws Exception {
+        JSONObject body = new JSONObject(payload.toString());
+        body.put("v", 1);
+        body.put("ts", System.currentTimeMillis());
+        body.put("nonce", hexNonce(12));
+        body.put("senderId", deviceId);
+        body.put("senderName", deviceName);
+        body.put("senderPlatform", localPlatform(appCtx));
+        if (tcpPort > 0) body.put("senderPort", tcpPort);
+        return body;
+    }
+
+    private static void addHosts(Peer p, List<String> tryHosts) {
+        for (String h : p.hosts) if (h != null && !h.isEmpty() && !tryHosts.contains(h)) tryHosts.add(h);
+    }
+
+    private static void addCandidates(int[] portsToTry, List<String> tryHosts, List<InetSocketAddress> candidates) {
+        for (int tp : portsToTry) {
+            for (String h : tryHosts) {
+                if (tp > 0 && tp <= 65535) candidates.add(InetSocketAddress.createUnresolved(h, tp));
+            }
+        }
     }
 
     static void sendPayload(String targetPeerId, String host, int port, String acctTag, JSONObject payload, SendCb cb) {
         SEND_IO.execute(() -> {
             try {
-                String targetId = targetPeerId;
-                DerivedKey dk;
-                synchronized (LOCK) {
-                    if (!enabled) throw new IllegalStateException("Override disabled");
-                    dk = pickKeyLocked(acctTag, host);
-                    if (dk == null) throw new IllegalStateException("Key mismatch");
-                }
-                JSONObject body = new JSONObject(payload.toString());
-                body.put("v", 1);
-                body.put("ts", System.currentTimeMillis());
-                body.put("nonce", hexNonce(12));
-                body.put("senderId", deviceId);
-                body.put("senderName", deviceName);
-                body.put("senderPlatform", localPlatform(appCtx));
-                if (tcpPort > 0) body.put("senderPort", tcpPort);
-
-                List<String> tryHosts = new ArrayList<>();
-                String peerBleAddr = "";
-                if (host != null && !host.isEmpty()) tryHosts.add(host);
-                synchronized (LOCK) {
-                    if (targetPeerId != null && !targetPeerId.isEmpty()) {
-                        Peer exact = PEERS.get(targetPeerId);
-                        if (exact != null) {
-                            for (String h : exact.hosts) if (h != null && !h.isEmpty() && !tryHosts.contains(h)) tryHosts.add(h);
-                            if (exact.bleAddress != null && !exact.bleAddress.isEmpty()) peerBleAddr = exact.bleAddress;
-                        }
-                    } else if (host == null || host.isEmpty()) {
-                        Peer best = null;
-                        for (Peer p : PEERS.values()) {
-                            if (p.bleAddress == null || p.bleAddress.isEmpty()) continue;
-                            if (acctTag != null && !acctTag.isEmpty() && !acctTag.equals(p.acctTag)) continue;
-                            if (best == null || p.lastBleMs > best.lastBleMs) best = p;
-                        }
-                        if (best != null) {
-                            peerBleAddr = best.bleAddress;
-                            targetId = best.id;
-                            for (String h : best.hosts) if (h != null && !h.isEmpty() && !tryHosts.contains(h)) tryHosts.add(h);
-                        }
-                    } else {
-                        for (Peer p : PEERS.values()) {
-                            if (host != null && (host.equals(p.host) || p.hosts.contains(host))) {
-                                for (String h : p.hosts) if (h != null && !h.isEmpty() && !tryHosts.contains(h)) tryHosts.add(h);
-                                if (p.bleAddress != null && !p.bleAddress.isEmpty()) peerBleAddr = p.bleAddress;
-                            }
-                        }
-                    }
-                }
-                tryHosts.removeAll(ownIpv4Set());
-                // B1A6: name the device this is for; another device that now holds one of its old addresses refuses it
-                if (targetId != null && !targetId.isEmpty()) body.put("to", targetId);
-                String env = encryptEnvelope(dk, body);
-                Throwable lastErr = null;
-                int[] portsToTry = (port == DEFAULT_TCP_PORT) ? new int[]{port} : new int[]{port, DEFAULT_TCP_PORT};
-                List<InetSocketAddress> candidates = new ArrayList<>();
-                for (int tp : portsToTry) {
-                    for (String h : tryHosts) {
-                        if (tp > 0 && tp <= 65535) candidates.add(InetSocketAddress.createUnresolved(h, tp));
-                    }
-                }
-                DerivedKey shared;
-                synchronized (LOCK) { shared = sharedKeyLocked(); }
-                boolean sharedTried = shared == null || shared == dk;
-                diag("send " + payload.optString("cmd") + " to " + (targetId == null ? "?" : targetId.substring(0, Math.min(8, targetId.length())))
-                        + " via " + tryHosts + (peerBleAddr.isEmpty() ? "" : " +ble"));
-                while (!candidates.isEmpty()) {
-                    Link link = race(candidates);
-                    if (link == null) { diag("send: no address accepted a connection"); break; }
-                    diag("send: connected " + link.host);
-                    boolean delivered = false;
-                    boolean retryShared = false;
-                    try (Socket s = link.socket) {
-                        s.setSoTimeout(8000);
-                        writeFrame(s.getOutputStream(), env);
-                        delivered = true;
-                        String rawResp = readFrame(s.getInputStream());
-                        JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
-                        String answeredBy = dec == null ? "" : dec.optString("deviceId", "");
-                        boolean wrongDevice = dec != null && ((!answeredBy.isEmpty() && deviceId.equals(answeredBy))
-                                || "wrong_device".equals(dec.optString("error"))
-                                || (targetId != null && !targetId.isEmpty() && !answeredBy.isEmpty() && !answeredBy.equals(targetId)));
-                        if (wrongDevice) {
-                            forgetPeerHost(targetId, link.host);
-                            lastErr = new IllegalStateException("Wrong device at " + link.host);
-                        } else if (dec != null) {
-                            try { dec.put("_resolvedHost", link.host); } catch (Throwable ignored) {}
-                            boolean ok = dec.optBoolean("ok", false);
-                            String err = ok ? null : dec.optString("error", "Failed");
-                            if (ok) rememberHost(link.host);
-                            diag("send: " + link.host + " answered " + (ok ? "ok" : err));
-                            if (cb != null) Spotify.MAIN.post(() -> cb.done(ok, dec, err));
-                            return;
-                        } else {
-                            lastErr = new IllegalStateException("Verify failed");
-                            retryShared = !sharedTried;
-                        }
-                        delivered = false; // something else listens there: try the remaining addresses
-                    } catch (java.net.SocketTimeoutException slow) {
-                        // the command may well have arrived: sending it again would only be rejected as a replay
-                        if (delivered) throw slow;
-                        lastErr = slow;
-                    } catch (Throwable connErr) {
-                        lastErr = connErr;
-                        // the peer closed without answering: it most likely does not hold the key we used
-                        retryShared = delivered && !sharedTried;
-                    }
-                    if (retryShared) {
-                        sharedTried = true;
-                        dk = shared;
-                        body.put("nonce", hexNonce(12));
-                        body.put("ts", System.currentTimeMillis());
-                        env = encryptEnvelope(dk, body);
-                        candidates.add(0, InetSocketAddress.createUnresolved(link.host, link.socket.getPort()));
-                        continue;
-                    }
-                    diag("send: " + link.host + " failed: " + errText(lastErr));
-                    final String bad = link.host;
-                    candidates.removeIf(a -> a.getHostString().equals(bad));
-                }
-                // Cross-network / killed-peer fallback: emit BLE wake burst and try direct BLE GATT send
-                if (appCtx != null) {
-                    BleOverride.emitWakeBurst(appCtx, acctTag, deviceId, detectFormFactor(appCtx));
-                    if (!peerBleAddr.isEmpty()) {
-                        String bleRespRaw = BleOverride.sendGattEnvelopeBlocking(appCtx, peerBleAddr, env);
-                        if (bleRespRaw != null) {
-                            JSONObject bleDec = decryptEnvelope(bleRespRaw, new DerivedKey[1]);
-                            if (bleDec != null && bleDec.optBoolean("ok", false)) {
-                                if (cb != null) Spotify.MAIN.post(() -> cb.done(true, bleDec, null));
-                                return;
-                            }
-                        }
-                    }
-                }
-                throw lastErr != null ? lastErr : new IllegalStateException("Unreachable");
+                deliver(targetPeerId, acctTag, host, payload, port, cb);
             } catch (Throwable t) {
                 diag("send failed: " + errText(t));
                 String msg = t.getMessage() == null ? "Failed" : t.getMessage();
                 if (cb != null) Spotify.MAIN.post(() -> cb.done(false, null, msg));
             }
         });
+    }
+
+    private static void deliver(String targetPeerId, String acctTag, String host, JSONObject payload, int port, OverrideService.SendCb cb) throws Throwable {
+        DerivedKey key = sendKey(acctTag, host);
+        JSONObject body = stampedBody(payload);
+        Route route = routeTo(targetPeerId, acctTag, host);
+        String targetId = route.targetId;
+        // B1A6: name the device this is for; another device that now holds one of its old addresses refuses it
+        if (targetId != null && !targetId.isEmpty()) body.put("to", targetId);
+        Delivery delivery = new Delivery(targetId, key, body, cb);
+        int[] portsToTry = (port == DEFAULT_TCP_PORT) ? new int[]{port} : new int[]{port, DEFAULT_TCP_PORT};
+        List<InetSocketAddress> candidates = new ArrayList<>();
+        addCandidates(portsToTry, route.hosts, candidates);
+        delivery.findSharedKey();
+        diag("send " + payload.optString("cmd") + " to " + (targetId == null ? "?" : targetId.substring(0, Math.min(8, targetId.length())))
+                + " via " + route.hosts + (route.bleAddress.isEmpty() ? "" : " +ble"));
+        if (delivery.run(candidates)) return;
+        // Cross-network / killed-peer fallback: emit BLE wake burst and try direct BLE GATT send
+        if (wakeByBle(acctTag, route.bleAddress, delivery.env, cb)) return;
+        throw delivery.lastErr != null ? delivery.lastErr : new IllegalStateException("Unreachable");
+    }
+
+    /** Where a message goes: the device it is for, its network addresses and its Bluetooth address. */
+    private static final class Route {
+        String targetId;
+        String bleAddress = "";
+        final List<String> hosts = new ArrayList<>();
+        Route(String targetId) { this.targetId = targetId; }
+    }
+
+    private static Route routeTo(String targetPeerId, String acctTag, String host) {
+        Route route = new Route(targetPeerId);
+        List<String> tryHosts = route.hosts;
+        if (host != null && !host.isEmpty()) tryHosts.add(host);
+        synchronized (LOCK) {
+            if (targetPeerId != null && !targetPeerId.isEmpty()) {
+                Peer exact = PEERS.get(targetPeerId);
+                if (exact != null) {
+                    addHosts(exact, tryHosts);
+                    if (exact.bleAddress != null && !exact.bleAddress.isEmpty()) route.bleAddress = exact.bleAddress;
+                }
+            } else if (host == null || host.isEmpty()) {
+                Peer best = null;
+                for (Peer p : PEERS.values()) {
+                    if (p.bleAddress == null || p.bleAddress.isEmpty()) continue;
+                    if (acctTag != null && !acctTag.isEmpty() && !acctTag.equals(p.acctTag)) continue;
+                    if (best == null || p.lastBleMs > best.lastBleMs) best = p;
+                }
+                if (best != null) {
+                    route.bleAddress = best.bleAddress;
+                    route.targetId = best.id;
+                    addHosts(best, tryHosts);
+                }
+            } else {
+                for (Peer p : PEERS.values()) {
+                    if (host != null && (host.equals(p.host) || p.hosts.contains(host))) {
+                        addHosts(p, tryHosts);
+                        if (p.bleAddress != null && !p.bleAddress.isEmpty()) route.bleAddress = p.bleAddress;
+                    }
+                }
+            }
+        }
+        tryHosts.removeAll(ownIpv4Set());
+        return route;
+    }
+
+    /** Sends one message over TCP, address by address, switching once to the shared key when the first key is refused. */
+    private static final class Delivery {
+        final String targetId;
+        final JSONObject body;
+        final SendCb cb;
+        DerivedKey key, shared;
+        String env;
+        boolean sharedTried;
+        Throwable lastErr;
+        private boolean answered, retryShared;
+
+        Delivery(String targetId, DerivedKey key, JSONObject body, SendCb cb) throws Exception {
+            this.targetId = targetId;
+            this.key = key;
+            this.body = body;
+            this.cb = cb;
+            env = encryptEnvelope(key, body);
+        }
+
+        void findSharedKey() {
+            synchronized (LOCK) { shared = sharedKeyLocked(); }
+            sharedTried = shared == null || shared == key;
+        }
+
+        /** True when a device answered (the callback has its answer). */
+        boolean run(List<InetSocketAddress> candidates) throws Throwable {
+            while (!candidates.isEmpty()) {
+                Link link = race(candidates);
+                if (link == null) { diag("send: no address accepted a connection"); break; }
+                diag("send: connected " + link.host);
+                attempt(link);
+                if (answered) return true;
+                if (retryShared) {
+                    switchToSharedKey();
+                    candidates.add(0, InetSocketAddress.createUnresolved(link.host, link.socket.getPort()));
+                    continue;
+                }
+                diag("send: " + link.host + " failed: " + errText(lastErr));
+                final String bad = link.host;
+                candidates.removeIf(a -> a.getHostString().equals(bad));
+            }
+            return false;
+        }
+
+        private void attempt(Link link) throws Throwable {
+            boolean delivered = false;
+            retryShared = false;
+            try (Socket s = link.socket) {
+                s.setSoTimeout(8000);
+                writeFrame(s.getOutputStream(), env);
+                delivered = true;
+                String rawResp = readFrame(s.getInputStream());
+                JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
+                if (fromWrongDevice(dec)) {
+                    forgetPeerHost(targetId, link.host);
+                    lastErr = new IllegalStateException("Wrong device at " + link.host);
+                } else if (dec != null) {
+                    report(dec, link.host);
+                    answered = true;
+                } else {
+                    lastErr = new IllegalStateException("Verify failed");
+                    retryShared = !sharedTried;
+                }
+                delivered = false; // something else listens there: try the remaining addresses
+            } catch (java.net.SocketTimeoutException slow) {
+                // the command may well have arrived: sending it again would only be rejected as a replay
+                if (delivered) throw slow;
+                lastErr = slow;
+            } catch (Throwable connErr) {
+                lastErr = connErr;
+                // the peer closed without answering: it most likely does not hold the key we used
+                retryShared = delivered && !sharedTried;
+            }
+        }
+
+        private boolean fromWrongDevice(JSONObject dec) {
+            String answeredBy = dec == null ? "" : dec.optString("deviceId", "");
+            return dec != null && ((!answeredBy.isEmpty() && deviceId.equals(answeredBy))
+                    || "wrong_device".equals(dec.optString("error"))
+                    || (targetId != null && !targetId.isEmpty() && !answeredBy.isEmpty() && !answeredBy.equals(targetId)));
+        }
+
+        private void report(JSONObject dec, String host) {
+            try { dec.put("_resolvedHost", host); } catch (Throwable ignored) {}
+            boolean ok = dec.optBoolean("ok", false);
+            String err = ok ? null : dec.optString("error", "Failed");
+            if (ok) rememberHost(host);
+            diag("send: " + host + " answered " + (ok ? "ok" : err));
+            if (cb != null) Spotify.MAIN.post(() -> cb.done(ok, dec, err));
+        }
+
+        private void switchToSharedKey() throws Exception {
+            sharedTried = true;
+            key = shared;
+            body.put("nonce", hexNonce(12));
+            body.put("ts", System.currentTimeMillis());
+            env = encryptEnvelope(key, body);
+        }
+    }
+
+    private static boolean wakeByBle(String acctTag, String peerBleAddr, String env, OverrideService.SendCb cb) throws Exception {
+        if (appCtx != null) {
+            BleOverride.emitWakeBurst(appCtx, acctTag, deviceId, detectFormFactor(appCtx));
+            if (!peerBleAddr.isEmpty()) {
+                String bleRespRaw = BleOverride.sendGattEnvelopeBlocking(appCtx, peerBleAddr, env);
+                if (bleRespRaw != null) {
+                    JSONObject bleDec = decryptEnvelope(bleRespRaw, new DerivedKey[1]);
+                    if (bleDec != null && bleDec.optBoolean("ok", false)) {
+                        if (cb != null) Spotify.MAIN.post(() -> cb.done(true, bleDec, null));
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     static void requestPullOverride(Peer target, SendCb cb) {
@@ -2517,15 +2724,15 @@ final class OverrideService {
     private static void launchAppForIncomingOverride(Context c, JSONObject msg) {
         if (c == null || msg == null || "robolectric".equals(Build.FINGERPRINT)) return;
         try {
-            String tok = hexNonce(16);
+            String token = hexNonce(16);
             synchronized (OverrideService.class) {
                 pendingIncomingOverride = msg;
-                pendingLaunchToken = tok;
+                pendingLaunchToken = token;
             }
             Intent launch = new Intent(c, MainActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                     .putExtra("override_incoming_anim", true)
-                    .putExtra("override_launch_token", tok);
+                    .putExtra("override_launch_token", token);
             c.startActivity(launch);
         } catch (Throwable ignored) {}
     }

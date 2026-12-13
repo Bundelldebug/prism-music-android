@@ -290,73 +290,88 @@ final class BleOverride {
             try {
                 BluetoothManager bm = (BluetoothManager) app.getSystemService(Context.BLUETOOTH_SERVICE);
                 if (bm != null) {
-                    gattServer = bm.openGattServer(app, new BluetoothGattServerCallback() {
-                        @Override public void onConnectionStateChange(BluetoothDevice device, int status, int newState) {
-                            if (device != null && newState == BluetoothProfile.STATE_DISCONNECTED) {
-                                ASSEMBLERS.remove(device.getAddress());
-                                MTUS.remove(device.getAddress());
-                                OUTBOX.remove(device.getAddress());
-                            }
-                        }
-
-                        @Override public void onMtuChanged(BluetoothDevice device, int mtu) {
-                            if (device != null) MTUS.put(device.getAddress(), mtu);
-                        }
-
-                        @Override public void onNotificationSent(BluetoothDevice device, int status) {
-                            if (device != null) sendNextNotify(device);
-                        }
-
-                        @Override public void onCharacteristicWriteRequest(BluetoothDevice device, int requestId,
-                                BluetoothGattCharacteristic ch, boolean preparedWrite, boolean responseNeeded, int offset, byte[] value) {
-                            if (device == null || ch == null || !CHAR_WRITE_UUID.equals(ch.getUuid())) {
-                                if (responseNeeded && gattServer != null) gattServer.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, 0, null);
-                                return;
-                            }
-                            if (responseNeeded && gattServer != null) {
-                                gattServer.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null);
-                            }
-                            ChunkAssembler asm = ASSEMBLERS.computeIfAbsent(device.getAddress(), k -> new ChunkAssembler());
-                            String completed = asm.feed(value);
-                            if (completed != null) {
-                                String respEnv = OverrideService.handleExternalEnvelope(completed, device.getAddress());
-                                if (respEnv != null && gattServer != null) {
-                                    Integer mtu = MTUS.get(device.getAddress());
-                                    int room = (mtu == null ? 23 : mtu) - 3 - 6;
-                                    // one notification at a time: the next goes out from onNotificationSent
-                                    OUTBOX.put(device.getAddress(), new java.util.concurrent.ConcurrentLinkedQueue<>(
-                                            splitChunks(respEnv.getBytes(StandardCharsets.UTF_8), room)));
-                                    sendNextNotify(device);
-                                }
-                            }
-                        }
-
-                        @Override public void onDescriptorWriteRequest(BluetoothDevice device, int requestId,
-                                BluetoothGattDescriptor descriptor, boolean preparedWrite, boolean responseNeeded, int offset, byte[] value) {
-                            if (responseNeeded && gattServer != null) {
-                                gattServer.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null);
-                            }
-                        }
-                    });
-                    if (gattServer != null) {
-                        BluetoothGattService svc = new BluetoothGattService(SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY);
-                        BluetoothGattCharacteristic wr = new BluetoothGattCharacteristic(CHAR_WRITE_UUID,
-                                BluetoothGattCharacteristic.PROPERTY_WRITE | BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
-                                BluetoothGattCharacteristic.PERMISSION_WRITE);
-                        BluetoothGattCharacteristic nt = new BluetoothGattCharacteristic(CHAR_NOTIFY_UUID,
-                                BluetoothGattCharacteristic.PROPERTY_NOTIFY | BluetoothGattCharacteristic.PROPERTY_READ,
-                                BluetoothGattCharacteristic.PERMISSION_READ);
-                        nt.addDescriptor(new BluetoothGattDescriptor(CCCD_UUID,
-                                BluetoothGattDescriptor.PERMISSION_READ | BluetoothGattDescriptor.PERMISSION_WRITE));
-                        svc.addCharacteristic(wr);
-                        svc.addCharacteristic(nt);
-                        gattServer.addService(svc);
-                    }
+                    openServer(bm, app);
+                    addOverrideService();
                 }
             } catch (Throwable ignored) {}
         }
 
         advertiseOnce(app, primaryTagHex, deviceId, playing, false, formFactor);
+    }
+
+    private static void openServer(BluetoothManager bm, Context app) {
+        gattServer = bm.openGattServer(app, new ServerCallback());
+    }
+
+    /** Receives the chunks of other devices and sends the answer back as notifications. */
+    private static final class ServerCallback extends BluetoothGattServerCallback {
+        @Override public void onConnectionStateChange(BluetoothDevice device, int status, int newState) {
+            if (device != null && newState == BluetoothProfile.STATE_DISCONNECTED) {
+                ASSEMBLERS.remove(device.getAddress());
+                MTUS.remove(device.getAddress());
+                OUTBOX.remove(device.getAddress());
+            }
+        }
+
+        @Override public void onMtuChanged(BluetoothDevice device, int mtu) {
+            if (device != null) MTUS.put(device.getAddress(), mtu);
+        }
+
+        @Override public void onNotificationSent(BluetoothDevice device, int status) {
+            if (device != null) sendNextNotify(device);
+        }
+
+        @Override public void onCharacteristicWriteRequest(BluetoothDevice device, int requestId,
+                BluetoothGattCharacteristic ch, boolean preparedWrite, boolean responseNeeded, int offset, byte[] value) {
+            if (device == null || ch == null || !CHAR_WRITE_UUID.equals(ch.getUuid())) {
+                if (responseNeeded && gattServer != null) gattServer.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, 0, null);
+                return;
+            }
+            if (responseNeeded && gattServer != null) {
+                gattServer.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null);
+            }
+            receiveChunk(device, value);
+        }
+
+        private void receiveChunk(BluetoothDevice device, byte[] value) {
+            ChunkAssembler asm = ASSEMBLERS.computeIfAbsent(device.getAddress(), k -> new ChunkAssembler());
+            String completed = asm.feed(value);
+            if (completed != null) {
+                String respEnv = OverrideService.handleExternalEnvelope(completed, device.getAddress());
+                if (respEnv != null && gattServer != null) {
+                    Integer mtu = MTUS.get(device.getAddress());
+                    int room = (mtu == null ? 23 : mtu) - 3 - 6;
+                    // one notification at a time: the next goes out from onNotificationSent
+                    OUTBOX.put(device.getAddress(), new java.util.concurrent.ConcurrentLinkedQueue<>(
+                            splitChunks(respEnv.getBytes(StandardCharsets.UTF_8), room)));
+                    sendNextNotify(device);
+                }
+            }
+        }
+
+        @Override public void onDescriptorWriteRequest(BluetoothDevice device, int requestId,
+                BluetoothGattDescriptor descriptor, boolean preparedWrite, boolean responseNeeded, int offset, byte[] value) {
+            if (responseNeeded && gattServer != null) {
+                gattServer.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null);
+            }
+        }
+    }
+
+    private static void addOverrideService() {
+        if (gattServer != null) {
+            BluetoothGattService svc = new BluetoothGattService(SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY);
+            BluetoothGattCharacteristic wr = new BluetoothGattCharacteristic(CHAR_WRITE_UUID,
+                    BluetoothGattCharacteristic.PROPERTY_WRITE | BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
+                    BluetoothGattCharacteristic.PERMISSION_WRITE);
+            BluetoothGattCharacteristic nt = new BluetoothGattCharacteristic(CHAR_NOTIFY_UUID,
+                    BluetoothGattCharacteristic.PROPERTY_NOTIFY | BluetoothGattCharacteristic.PROPERTY_READ,
+                    BluetoothGattCharacteristic.PERMISSION_READ);
+            nt.addDescriptor(new BluetoothGattDescriptor(CCCD_UUID,
+                    BluetoothGattDescriptor.PERMISSION_READ | BluetoothGattDescriptor.PERMISSION_WRITE));
+            svc.addCharacteristic(wr);
+            svc.addCharacteristic(nt);
+            gattServer.addService(svc);
+        }
     }
 
     // last "always on" advertisement, restored after a short wake burst replaces it
@@ -419,8 +434,6 @@ final class BleOverride {
         }
     }
 
-    static synchronized boolean advertising() { return activeAdvCb != null; }
-
     static void emitWakeBurst(Context c, String tagHex, String deviceId, String formFactor) {
         advertiseOnce(c, tagHex, deviceId, false, true, formFactor);
     }
@@ -463,79 +476,99 @@ final class BleOverride {
         final BluetoothGatt[] gattRef = new BluetoothGatt[1];
         try {
             BluetoothDevice dev = ad.getRemoteDevice(bleAddress);
-            byte[] payload = rawEnvJson.getBytes(StandardCharsets.UTF_8);
-            gattRef[0] = dev.connectGatt(c.getApplicationContext(), false, new BluetoothGattCallback() {
-                int mtuPayload = 14;
-                List<byte[]> chunks;
-                int sendIdx = 0;
-
-                @Override public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
-                    if (newState == BluetoothProfile.STATE_CONNECTED) {
-                        g.requestMtu(247);
-                    } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                        latch.countDown();
-                    }
-                }
-
-                @Override public void onMtuChanged(BluetoothGatt g, int mtu, int status) {
-                    if (status == BluetoothGatt.GATT_SUCCESS && mtu > 30) mtuPayload = Math.min(232, mtu - 3 - 6);
-                    else mtuPayload = 14;
-                    g.discoverServices();
-                }
-
-                @Override public void onServicesDiscovered(BluetoothGatt g, int status) {
-                    BluetoothGattService svc = status == BluetoothGatt.GATT_SUCCESS ? g.getService(SERVICE_UUID) : null;
-                    BluetoothGattCharacteristic wr = svc == null ? null : svc.getCharacteristic(CHAR_WRITE_UUID);
-                    BluetoothGattCharacteristic nt = svc == null ? null : svc.getCharacteristic(CHAR_NOTIFY_UUID);
-                    if (wr == null) { latch.countDown(); return; }
-                    chunks = splitChunks(payload, mtuPayload);
-                    writer = wr;
-                    if (nt != null) {
-                        g.setCharacteristicNotification(nt, true);
-                        BluetoothGattDescriptor cccd = nt.getDescriptor(CCCD_UUID);
-                        if (cccd != null) {
-                            cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
-                            // Android runs one GATT operation at a time: send the data only after this write lands
-                            if (g.writeDescriptor(cccd)) return;
-                        }
-                    }
-                    sendNext(g, wr);
-                }
-
-                BluetoothGattCharacteristic writer;
-
-                @Override public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) {
-                    if (writer != null && sendIdx == 0) sendNext(g, writer);
-                }
-
-                private void sendNext(BluetoothGatt g, BluetoothGattCharacteristic wr) {
-                    if (sendIdx >= chunks.size()) return;
-                    wr.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
-                    wr.setValue(chunks.get(sendIdx++));
-                    g.writeCharacteristic(wr);
-                }
-
-                @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic ch, int status) {
-                    if (status != BluetoothGatt.GATT_SUCCESS) { latch.countDown(); return; }
-                    if (sendIdx < chunks.size()) sendNext(g, ch);
-                }
-
-                @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic ch) {
-                    if (CHAR_NOTIFY_UUID.equals(ch.getUuid())) {
-                        String done = rxAsm.feed(ch.getValue());
-                        if (done != null) {
-                            respHolder[0] = done;
-                            latch.countDown();
-                        }
-                    }
-                }
-            }, BluetoothDevice.TRANSPORT_LE);
+            connectAndSend(rawEnvJson, gattRef, dev, c, latch, rxAsm, respHolder);
             latch.await(9000, TimeUnit.MILLISECONDS);
         } catch (Throwable ignored) {
         } finally {
             try { if (gattRef[0] != null) { gattRef[0].disconnect(); gattRef[0].close(); } } catch (Throwable ignored) {}
         }
         return respHolder[0];
+    }
+
+    private static void connectAndSend(String rawEnvJson, BluetoothGatt[] gattRef, BluetoothDevice dev, Context c, CountDownLatch latch,
+            BleOverride.ChunkAssembler rxAsm, String[] respHolder) {
+        byte[] payload = rawEnvJson.getBytes(StandardCharsets.UTF_8);
+        gattRef[0] = dev.connectGatt(c.getApplicationContext(), false, new SendCallback(payload, latch, rxAsm, respHolder),
+                BluetoothDevice.TRANSPORT_LE);
+    }
+
+    /** Writes the payload chunk by chunk and collects the answer. */
+    private static final class SendCallback extends BluetoothGattCallback {
+        final byte[] payload;
+        final CountDownLatch latch;
+        final ChunkAssembler rxAsm;
+        final String[] respHolder;
+        int mtuPayload = 14;
+        List<byte[]> chunks;
+        int sendIdx = 0;
+
+        SendCallback(byte[] payload, CountDownLatch latch, ChunkAssembler rxAsm, String[] respHolder) {
+            this.payload = payload;
+            this.latch = latch;
+            this.rxAsm = rxAsm;
+            this.respHolder = respHolder;
+        }
+
+        @Override public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
+            if (newState == BluetoothProfile.STATE_CONNECTED) {
+                g.requestMtu(247);
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                latch.countDown();
+            }
+        }
+
+        @Override public void onMtuChanged(BluetoothGatt g, int mtu, int status) {
+            if (status == BluetoothGatt.GATT_SUCCESS && mtu > 30) mtuPayload = Math.min(232, mtu - 3 - 6);
+            else mtuPayload = 14;
+            g.discoverServices();
+        }
+
+        @Override public void onServicesDiscovered(BluetoothGatt g, int status) {
+            BluetoothGattService svc = status == BluetoothGatt.GATT_SUCCESS ? g.getService(SERVICE_UUID) : null;
+            BluetoothGattCharacteristic wr = svc == null ? null : svc.getCharacteristic(CHAR_WRITE_UUID);
+            BluetoothGattCharacteristic nt = svc == null ? null : svc.getCharacteristic(CHAR_NOTIFY_UUID);
+            if (wr == null) { latch.countDown(); return; }
+            chunks = splitChunks(payload, mtuPayload);
+            writer = wr;
+            if (nt != null) {
+                g.setCharacteristicNotification(nt, true);
+                BluetoothGattDescriptor cccd = nt.getDescriptor(CCCD_UUID);
+                if (cccd != null) {
+                    cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+                    // Android runs one GATT operation at a time: send the data only after this write lands
+                    if (g.writeDescriptor(cccd)) return;
+                }
+            }
+            sendNext(g, wr);
+        }
+
+        BluetoothGattCharacteristic writer;
+
+        @Override public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) {
+            if (writer != null && sendIdx == 0) sendNext(g, writer);
+        }
+
+        private void sendNext(BluetoothGatt g, BluetoothGattCharacteristic wr) {
+            if (sendIdx >= chunks.size()) return;
+            wr.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+            wr.setValue(chunks.get(sendIdx++));
+            g.writeCharacteristic(wr);
+        }
+
+        @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic ch, int status) {
+            if (status != BluetoothGatt.GATT_SUCCESS) { latch.countDown(); return; }
+            if (sendIdx < chunks.size()) sendNext(g, ch);
+        }
+
+        @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic ch) {
+            if (CHAR_NOTIFY_UUID.equals(ch.getUuid())) {
+                String done = rxAsm.feed(ch.getValue());
+                if (done != null) {
+                    respHolder[0] = done;
+                    latch.countDown();
+                }
+            }
+        }
     }
 
     static synchronized void stop() {

@@ -202,6 +202,25 @@ final class Header extends View {
         int w = getWidth(), h = getHeight();
         int blurH = Math.min(h, barBottom() + Ui.dp(28));
         // progressive blur strip
+        drawProgressiveBlur(c, w, blurH);
+        if (contentAlpha <= 0.01f) return;
+        int textColor = Ui.text();
+        // G style (One UI 8.5/9.0): top icons are borderless at scroll 0 and float inside frosted pills once scrolled
+        float gScrollSurface = (Ui.gStyle && !vertical) ? Ui.clamp(blurAlpha * 1.45f, 0f, 1f) : 1f;
+        float backSurface = backOnRight ? 1f : gScrollSurface;
+        // back button: on foldable right-rail sits inside the safe area directly below the top-right pill
+        float bp = backP.value;
+        float titleX = backOnRight
+                ? Ui.dpf(Ui.gStyle ? 22 : 16)
+                : Ui.lerp(Ui.dpf(Ui.gStyle ? 22 : 16), backRect.right + Ui.dpf(Ui.gStyle ? 6 : 12), Ui.clamp(bp, 0f, 1f));
+        drawBack(bp, backSurface, c, textColor);
+        // small title (20sp Bold in G style collapsed header / sub-page bar)
+        drawTitle(textColor, bp, w, titleX, c);
+        // pill action buttons: in G style, borderless icons at top -> floating frosted pill on scroll
+        drawActionPill(gScrollSurface, c, textColor);
+    }
+
+    private void drawProgressiveBlur(Canvas c, int w, int blurH) {
         if (blurAlpha > 0.01f && c.isHardwareAccelerated() && backdrop.recorded && Ui.glass) {
             int sc = c.saveLayer(0, 0, w, blurH, null);
             blurNode.setPosition(0, 0, w, blurH);
@@ -235,16 +254,9 @@ final class Header extends View {
                     null, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, blurH, wash);
         }
-        if (contentAlpha <= 0.01f) return;
-        int fg = Ui.text();
-        // G style (One UI 8.5/9.0): top icons are borderless at scroll 0 and float inside frosted pills once scrolled
-        float gScrollSurface = (Ui.gStyle && !vertical) ? Ui.clamp(blurAlpha * 1.45f, 0f, 1f) : 1f;
-        float backSurface = backOnRight ? 1f : gScrollSurface;
-        // back button: on foldable right-rail sits inside the safe area directly below the top-right pill
-        float bp = backP.value;
-        float titleX = backOnRight
-                ? Ui.dpf(Ui.gStyle ? 22 : 16)
-                : Ui.lerp(Ui.dpf(Ui.gStyle ? 22 : 16), backRect.right + Ui.dpf(Ui.gStyle ? 6 : 12), Ui.clamp(bp, 0f, 1f));
+    }
+
+    private void drawBack(float bp, float backSurface, Canvas c, int textColor) {
         if (bp > 0.01f) {
             float s = Ui.lerp(0.35f, 1f, bp), ba = Ui.clamp(bp, 0f, 1f) * contentAlpha;
             float gs = Ui.gStyle ? Ui.lerp(0.92f, 1f, backSurface) : 1f;
@@ -259,15 +271,17 @@ final class Header extends View {
                 backGlass.shadowAlpha = Ui.gStyle ? 0.14f : 0.07f;
                 backGlass.draw(c, this, backdrop);
             }
-            Icons.draw(c, Icons.BACK, br.centerX() - Ui.dpf(1), br.centerY(), Ui.dpf(Ui.gStyle ? 24 : 22) * s, Ui.alpha(fg, ba));
+            Icons.draw(c, Icons.BACK, br.centerX() - Ui.dpf(1), br.centerY(), Ui.dpf(Ui.gStyle ? 24 : 22) * s, Ui.alpha(textColor, ba));
             if (pressed == 99) {
                 fill.setColor(Ui.alpha(Ui.pressed(), press.value));
                 c.drawOval(br, fill);
             }
         }
-        // small title (20sp Bold in G style collapsed header / sub-page bar)
+    }
+
+    private void drawTitle(int textColor, float bp, int w, float titleX, Canvas c) {
         if (titleAlpha > 0.01f && title.length() > 0) {
-            titlePaint.setColor(Ui.alpha(fg, titleAlpha * contentAlpha));
+            titlePaint.setColor(Ui.alpha(textColor, titleAlpha * contentAlpha));
             int rw = getRootView().getWidth() > 0 ? getRootView().getWidth() : Ui.screenW;
             int rh = getRootView().getHeight() > 0 ? getRootView().getHeight() : Ui.screenH;
             boolean onTablet = Dock.tabletFor(rw, rh);
@@ -288,7 +302,9 @@ final class Header extends View {
             float baseline = rowCy + titlePaint.getTextSize() * 0.36f;
             c.drawText(t, 0, t.length(), titleX, baseline - Ui.dpf(3) * (1f - titleAlpha), titlePaint);
         }
-        // pill action buttons: in G style, borderless icons at top -> floating frosted pill on scroll
+    }
+
+    private void drawActionPill(float gScrollSurface, Canvas c, int textColor) {
         float k = morph.value;
         RectF from = fromPill.isEmpty() ? pointAt(pill.isEmpty() ? fromPill : pill) : fromPill;
         RectF to = pill.isEmpty() ? pointAt(fromPill) : pill;
@@ -309,9 +325,9 @@ final class Header extends View {
             pillGlass.pressAmt = pressed >= 0 && pressed != 99 ? press.value : 0f;
             if (pillGlass.alpha > 0.02f) pillGlass.draw(c, this, backdrop);
             // outgoing icons shrink away during the first half, incoming ones pop in during the second
-            if (k < 0.5f && prevIcons.length > 0) drawIcons(c, prevIcons, drawn, 1f - k * 2f, fg);
+            if (k < 0.5f && prevIcons.length > 0) drawIcons(c, prevIcons, drawn, 1f - k * 2f, textColor);
             float inA = prevIcons.length == 0 && fromPill.isEmpty() ? Ui.clamp(k, 0f, 1f) : Ui.clamp(k * 2f - 1f, 0f, 1f);
-            drawIcons(c, icons, drawn, inA, fg);
+            drawIcons(c, icons, drawn, inA, textColor);
         }
     }
 
@@ -333,7 +349,7 @@ final class Header extends View {
         contentAlpha = keep;
     }
 
-    private void drawIcons(Canvas c, int[] set, RectF box, float a, int fg) {
+    private void drawIcons(Canvas c, int[] set, RectF box, float a, int textColor) {
         if (a <= 0.01f) return;
         int n = set.length;
         boolean vert = box.height() > box.width() * 1.2f;
@@ -349,7 +365,7 @@ final class Header extends View {
                     float r = Math.min(pill.width(), pill.height()) / 2f - Ui.dpf(3);
                     c.drawCircle(cx, cy, r, fill);
                 }
-                Icons.draw(c, set[i], cx, cy, Ui.dpf(set[i] == Icons.PROFILE ? 27 : 25) * s, Ui.alpha(fg, contentAlpha * a));
+                Icons.draw(c, set[i], cx, cy, Ui.dpf(set[i] == Icons.PROFILE ? 27 : 25) * s, Ui.alpha(textColor, contentAlpha * a));
             }
         }
     }

@@ -60,7 +60,6 @@ final class Expressive {
         private float flow = 1f;
         private ValueAnimator sweep;
         private final Paint light = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path clip = new Path();
 
         Fill(float sel, float restDp, float pressedDp) {
             this.sel = sel;
@@ -200,10 +199,10 @@ final class Expressive {
     }
 
     /** Small four-point gradient spark that leads a section title. */
-    static void decorateTitle(TextView t) {
+    static void decorateTitle(TextView label) {
         if (!Ui.eStyle) return;
         final int size = Ui.dp(15);
-        final int hue = GFx.hue(Math.abs(String.valueOf(t.getText()).hashCode()));
+        final int hue = GFx.hue(Math.abs(String.valueOf(label.getText()).hashCode()));
         Drawable d = new Drawable() {
             private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Path star = new Path();
@@ -225,9 +224,9 @@ final class Expressive {
             @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
         };
         d.setBounds(0, 0, size, size);
-        t.setCompoundDrawablesRelative(d, null, null, null);
-        t.setCompoundDrawablePadding(Ui.dp(8));
-        t.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        label.setCompoundDrawablesRelative(d, null, null, null);
+        label.setCompoundDrawablePadding(Ui.dp(8));
+        label.setGravity(android.view.Gravity.CENTER_VERTICAL);
     }
 
     // ---------------------------------------------------------------- segmented list

@@ -66,7 +66,6 @@ final class AiStyle {
         }
     }
     private static BlurMaskFilter soft;
-    private static float softR;
 
     static {
         strokePaint.setStyle(Paint.Style.STROKE);
@@ -151,7 +150,6 @@ final class AiStyle {
         out.close();
     }
 
-    private static final Path loaderPath = new Path();
 
     private static final RectF loaderArc = new RectF();
 
@@ -194,8 +192,6 @@ final class AiStyle {
             last = 0;
             invalidateSelf();
         }
-
-        boolean playing() { return playing; }
 
         @Override public void draw(Canvas c) {
             long now = SystemClock.uptimeMillis();
@@ -489,6 +485,20 @@ final class AiStyle {
             float pw = Math.min(w - Ui.dpf(48), Ui.dpf(420)) * streak, ph = Ui.lerp(Ui.dpf(2.5f), Ui.dpf(62), open);
             float cy = h * 0.46f;
             r.set(w / 2f - pw / 2f, cy - ph / 2f, w / 2f + pw / 2f, cy + ph / 2f);
+            drawStreak(streak, c, cy, pw, ph, open);
+            float type = seg(t, 1.25f, 1.80f);
+            drawGreeting(open, t, cy, c, type, w);
+            c.restoreToCount(sc);
+            if (testTime >= 0) return;
+            if (t >= LENGTH) {
+                if (!done) {
+                    done = true;
+                    post(this::remove);
+                }
+            } else postInvalidateOnAnimation();
+        }
+
+        private void drawStreak(float streak, Canvas c, float cy, float pw, float ph, float open) {
             if (streak > 0.01f) {
                 spot(c, S_BLUE, r.centerX(), cy, pw * 0.7f, ph * 0.9f + Ui.dpf(26), 0.42f * streak * (1f - 0.5f * open));
                 if (open < 0.25f) {
@@ -502,7 +512,9 @@ final class AiStyle {
                     c.drawRoundRect(r, ph / 2f, ph / 2f, p);
                 }
             }
-            float type = seg(t, 1.25f, 1.80f);
+        }
+
+        private void drawGreeting(float open, float t, float cy, Canvas c, float type, float w) {
             if (open > 0.6f) {
                 tp.setTypeface(Ui.regular);
                 tp.setTextSize(Ui.sp(16));
@@ -522,14 +534,6 @@ final class AiStyle {
                 c.restore();
                 sparkle(c, w / 2f, r.top - Ui.dpf(46), Ui.dpf(18) * seg(t, 1.2f, 1.6f), t * 2.4f, 1f);
             }
-            c.restoreToCount(sc);
-            if (testTime >= 0) return;
-            if (t >= LENGTH) {
-                if (!done) {
-                    done = true;
-                    post(this::remove);
-                }
-            } else postInvalidateOnAnimation();
         }
     }
 }

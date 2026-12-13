@@ -28,12 +28,12 @@ import android.widget.TextView;
 final class DesktopToolbar extends FrameLayout {
     private final MainActivity m;
     private final LinearLayout row;
-    private final Icons.IconView btnOpenSidebar, btnBack, btnRefresh;
-    private final TextView titleView;
-    private final LinearLayout searchPill;
-    final EditText searchInput;
-    private final TextView btnClear;
-    private final LinearLayout actionsPill;
+    private Icons.IconView btnOpenSidebar, btnBack, btnRefresh;
+    private TextView titleView;
+    private LinearLayout searchPill;
+    EditText searchInput;
+    private TextView btnClear;
+    private LinearLayout actionsPill;
     private Icons.IconView sourceBtn, profileBtn;
     private int currentSourceIcon = Icons.PRISM;
     private boolean suppressQuery;
@@ -50,6 +50,22 @@ final class DesktopToolbar extends FrameLayout {
         addView(row, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(58), Gravity.BOTTOM));
 
         // Left cluster: [Sidebar] [Back] [Refresh] [Page Title]
+        addNavigation(m);
+
+        // Right cluster: [Inline Search Pill] [Source | Profile Actions Pill]
+        addSearchPill(m);
+
+        addSearchInput(m);
+
+        addClearButton(m);
+
+        addActionsPill(m);
+
+        rebuildActionButtons();
+        refreshStyle();
+    }
+
+    private void addNavigation(MainActivity m) {
         btnOpenSidebar = makeCircleBtn(Icons.SIDEBAR, v -> m.openSidebar(true));
         btnOpenSidebar.setVisibility(GONE);
         LinearLayout.LayoutParams lpSb = new LinearLayout.LayoutParams(Ui.dp(36), Ui.dp(36));
@@ -69,8 +85,9 @@ final class DesktopToolbar extends FrameLayout {
         titleView = Ui.text(m, "", 17f, Ui.heavy, Ui.text());
         titleView.setLetterSpacing(-0.02f);
         row.addView(titleView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    }
 
-        // Right cluster: [Inline Search Pill] [Source | Profile Actions Pill]
+    private void addSearchPill(MainActivity m) {
         searchPill = new LinearLayout(m);
         searchPill.setOrientation(LinearLayout.HORIZONTAL);
         searchPill.setGravity(Gravity.CENTER_VERTICAL);
@@ -84,7 +101,9 @@ final class DesktopToolbar extends FrameLayout {
         LinearLayout.LayoutParams lpSi = new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20));
         lpSi.rightMargin = Ui.dp(6);
         searchPill.addView(sIcon, lpSi);
+    }
 
+    private void addSearchInput(MainActivity m) {
         searchInput = new EditText(m);
         searchInput.setBackground(null);
         searchInput.setSingleLine(true);
@@ -113,7 +132,9 @@ final class DesktopToolbar extends FrameLayout {
             return false;
         });
         searchPill.addView(searchInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+    }
 
+    private void addClearButton(MainActivity m) {
         btnClear = new TextView(m);
         btnClear.setText("×");
         btnClear.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
@@ -124,15 +145,14 @@ final class DesktopToolbar extends FrameLayout {
             m.onExitSearch();
         });
         searchPill.addView(btnClear, new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22)));
+    }
 
+    private void addActionsPill(MainActivity m) {
         actionsPill = new LinearLayout(m);
         actionsPill.setOrientation(LinearLayout.HORIZONTAL);
         actionsPill.setGravity(Gravity.CENTER_VERTICAL);
         actionsPill.setPadding(Ui.dp(5), 0, Ui.dp(5), 0);
         row.addView(actionsPill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(36)));
-
-        rebuildActionButtons();
-        refreshStyle();
     }
 
     private Icons.IconView makeCircleBtn(int icon, OnClickListener click) {

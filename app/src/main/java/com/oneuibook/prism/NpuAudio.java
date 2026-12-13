@@ -455,16 +455,19 @@ final class NpuAudio {
         float g16k = clampDb(6.4f * airK * airMul + flt16 + ditherAir);
         float g20k = clampDb(5.2f * airK * airMul + flt20);
 
-        // Bluetooth SBC/AAC/SSC & TWS drivers commonly peak in 4.8–10 kHz: gently de-ess sibilance ("S/SH/CH")
-        if (btSmooth) {
-            g2800 = clampDb(g2800 * 0.78f);
-            g4800 = clampDb(g4800 * 0.32f - 1.35f * str);
-            g8000 = clampDb(g8000 * 0.38f - 0.90f * str);
-            g12k = clampDb(g12k * 0.58f);
-            g16k = clampDb(g16k * 0.60f);
-            g20k = clampDb(g20k * 0.58f);
-        }
-        return new float[]{g45, g90, g180, g360, g700, g1400, g2800, g4800, g8000, g12k, g16k, g20k};
+        float[] gains = {g45, g90, g180, g360, g700, g1400, g2800, g4800, g8000, g12k, g16k, g20k};
+        if (btSmooth) softenSibilance(gains, str);
+        return gains;
+    }
+
+    /** Bluetooth SBC/AAC/SSC & TWS drivers commonly peak in 4.8–10 kHz: gently de-ess sibilance ("S/SH/CH"). */
+    private static void softenSibilance(float[] gains, float str) {
+        gains[6] = clampDb(gains[6] * 0.78f);                    // 2.8 kHz
+        gains[7] = clampDb(gains[7] * 0.32f - 1.35f * str);      // 4.8 kHz
+        gains[8] = clampDb(gains[8] * 0.38f - 0.90f * str);      // 8 kHz
+        gains[9] = clampDb(gains[9] * 0.58f);                    // 12 kHz
+        gains[10] = clampDb(gains[10] * 0.60f);                  // 16 kHz
+        gains[11] = clampDb(gains[11] * 0.58f);                  // 20 kHz
     }
 
     private static float clampDb(float db) { return Math.max(-6f, Math.min(7.5f, db)); }
@@ -511,24 +514,46 @@ final class NpuAudio {
         boolean ok = false;
         StringBuilder eng = new StringBuilder();
 
+        ok = applyNative(ok, targetSession, gains, dynK, btSmooth, limOn, eng, basK, immediateWeb, airK, vocK, spcK);
+
+        publishState(ok, targetSession, eng);
+    }
+
+    private static boolean applyNative(boolean ok, int targetSession, float[] gains, float dynK, boolean btSmooth, boolean limOn,
+            StringBuilder english, float basK, boolean immediateWeb, float airK, float vocK, float spcK) {
         // Path A: 12-band DynamicsProcessing (full object commit for Samsung HAL live updates)
+        ok = applyDynamics(targetSession, gains, dynK, btSmooth, limOn, ok, english);
+
+        // Path B: Universal native fallback (Equalizer + BassBoost + LoudnessEnhancer)
+        if (!ok) {
+            ok = applyFallbackFx(targetSession, gains, basK, dynK, english);
+        }
+
+        // Only engage SpotifyWeb Web Audio post-processing when native Android DSP is unavailable, avoiding double treble stacking!
+        long now = android.os.SystemClock.uptimeMillis();
+        pushToWeb(immediateWeb, now, ok, btSmooth, airK, vocK, basK, dynK);
+
+        // Virtualizer stereo soundstage width (works alongside both Path A and Path B)
+        ok = applyVirtualizer(spcK, targetSession, english, ok);
+        return ok;
+    }
+
+    private static void pushToWeb(boolean immediateWeb, long now, boolean ok, boolean btSmooth, float airK, float vocK, float basK, float dynK) {
+        if (immediateWeb || now - lastWebApplyMs >= 45) {
+            lastWebApplyMs = now;
+            boolean needWeb = !Player.local() && !ok;
+            float webAir = (btSmooth ? 3.2f : 5.4f) * airK;
+            float webVoc = (btSmooth ? 2.8f : 4.2f) * vocK;
+            SpotifyWeb.setNpuEnhancer(needWeb, webAir, webVoc, 5.8f * basK, dynK);
+        }
+    }
+
+    private static boolean applyDynamics(int targetSession, float[] gains, float dynK, boolean btSmooth, boolean limOn, boolean ok,
+            StringBuilder english) {
         if (!usingFallbackFx) {
             try {
                 final float[] mbcCut = {180f, 1600f, 7500f, 20000f};
-                if (dp == null) {
-                    DynamicsProcessing.Config cfg = new DynamicsProcessing.Config.Builder(
-                            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2,
-                            true, EQ_CUTOFFS.length,
-                            true, mbcCut.length,
-                            false, 0,
-                            true).build();
-                    try {
-                        dp = new DynamicsProcessing(100, targetSession, cfg);
-                    } catch (Throwable prioErr) {
-                        dp = new DynamicsProcessing(0, targetSession, cfg);
-                    }
-                    dpSession = targetSession;
-                }
+                createDynamics(mbcCut, targetSession);
                 DynamicsProcessing.Eq preEq = new DynamicsProcessing.Eq(true, true, EQ_CUTOFFS.length);
                 for (int i = 0; i < EQ_CUTOFFS.length; i++) {
                     preEq.setBand(i, new DynamicsProcessing.EqBand(true, EQ_CUTOFFS[i], gains[i]));
@@ -550,37 +575,46 @@ final class NpuAudio {
                 DynamicsProcessing.Limiter lim = new DynamicsProcessing.Limiter(limOn, true, 0, 1f, 45f, 10f, -0.4f, 0f);
                 dp.setLimiterAllChannelsTo(lim);
                 int rc = dp.setEnabled(true);
-                if (rc == AudioEffect.SUCCESS && dp.getEnabled()) {
-                    ok = true;
-                    eng.append("DynamicsProcessing 12-Band");
-                } else {
-                    try { dp.setEnabled(false); dp.release(); } catch (Throwable ignored) {}
-                    dp = null;
-                    usingFallbackFx = true;
-                }
+                ok = noteDynamicsEnabled(rc, ok, english);
             } catch (Throwable t) {
                 try { if (dp != null) { dp.setEnabled(false); dp.release(); } } catch (Throwable ignored) {}
                 dp = null;
                 usingFallbackFx = true;
             }
         }
+        return ok;
+    }
 
-        // Path B: Universal native fallback (Equalizer + BassBoost + LoudnessEnhancer)
-        if (!ok) {
-            ok = applyFallbackFx(targetSession, gains, basK, dynK, eng);
+    private static void createDynamics(float[] mbcCut, int targetSession) {
+        if (dp == null) {
+            DynamicsProcessing.Config cfg = new DynamicsProcessing.Config.Builder(
+                    DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2,
+                    true, EQ_CUTOFFS.length,
+                    true, mbcCut.length,
+                    false, 0,
+                    true).build();
+            try {
+                dp = new DynamicsProcessing(100, targetSession, cfg);
+            } catch (Throwable prioErr) {
+                dp = new DynamicsProcessing(0, targetSession, cfg);
+            }
+            dpSession = targetSession;
         }
+    }
 
-        // Only engage SpotifyWeb Web Audio post-processing when native Android DSP is unavailable, avoiding double treble stacking!
-        long now = android.os.SystemClock.uptimeMillis();
-        if (immediateWeb || now - lastWebApplyMs >= 45) {
-            lastWebApplyMs = now;
-            boolean needWeb = !Player.local() && !ok;
-            float webAir = (btSmooth ? 3.2f : 5.4f) * airK;
-            float webVoc = (btSmooth ? 2.8f : 4.2f) * vocK;
-            SpotifyWeb.setNpuEnhancer(needWeb, webAir, webVoc, 5.8f * basK, dynK);
+    private static boolean noteDynamicsEnabled(int rc, boolean ok, StringBuilder english) {
+        if (rc == AudioEffect.SUCCESS && dp.getEnabled()) {
+            ok = true;
+            english.append("DynamicsProcessing 12-Band");
+        } else {
+            try { dp.setEnabled(false); dp.release(); } catch (Throwable ignored) {}
+            dp = null;
+            usingFallbackFx = true;
         }
+        return ok;
+    }
 
-        // Virtualizer stereo soundstage width (works alongside both Path A and Path B)
+    private static boolean applyVirtualizer(float spcK, int targetSession, StringBuilder english, boolean ok) {
         try {
             if (spcK > 0.02f) {
                 if (virt == null) virt = new Virtualizer(100, targetSession);
@@ -588,15 +622,18 @@ final class NpuAudio {
                     virt.setStrength((short) Math.round(Ui.clamp(spcK, 0f, 1f) * 1000f));
                 }
                 if (virt.setEnabled(true) == AudioEffect.SUCCESS) {
-                    if (eng.length() > 0) eng.append(" + ");
-                    eng.append("Spatial");
+                    if (english.length() > 0) english.append(" + ");
+                    english.append("Spatial");
                     ok = true;
                 }
             } else if (virt != null) {
                 virt.setEnabled(false);
             }
         } catch (Throwable ignored) {}
+        return ok;
+    }
 
+    private static void publishState(boolean ok, int targetSession, StringBuilder eng) {
         if (ok) {
             dpSession = targetSession;
             activeEngine = eng + " · " + npuLabel();
@@ -605,9 +642,20 @@ final class NpuAudio {
         }
     }
 
-    private static boolean applyFallbackFx(int session, float[] gains12, float basK, float dynK, StringBuilder eng) {
+    private static boolean applyFallbackFx(int session, float[] gains12, float basK, float dynK, StringBuilder english) {
         boolean any = false;
         // 1) Multi-band Equalizer mapped from our 12-band curve
+        any = applyEqualizer(session, gains12, english, any);
+
+        // 2) Sub-bass enhancer
+        any = applyBassBoost(basK, session, english, any);
+
+        // 3) Dynamic range / loudness lift
+        any = applyLoudness(dynK, session, english, any);
+        return any;
+    }
+
+    private static boolean applyEqualizer(int session, float[] gains12, StringBuilder english, boolean any) {
         try {
             if (eqFx == null) eqFx = new Equalizer(100, session);
             short bands = eqFx.getNumberOfBands();
@@ -620,12 +668,14 @@ final class NpuAudio {
                 eqFx.setBandLevel(b, mb);
             }
             if (eqFx.setEnabled(true) == AudioEffect.SUCCESS) {
-                eng.append("EQ");
+                english.append("EQ");
                 any = true;
             }
         } catch (Throwable ignored) {}
+        return any;
+    }
 
-        // 2) Sub-bass enhancer
+    private static boolean applyBassBoost(float basK, int session, StringBuilder english, boolean any) {
         try {
             if (basK > 0.02f) {
                 if (bassFx == null) bassFx = new BassBoost(100, session);
@@ -633,23 +683,25 @@ final class NpuAudio {
                     bassFx.setStrength((short) Math.round(Ui.clamp(basK, 0f, 1f) * 850f));
                 }
                 if (bassFx.setEnabled(true) == AudioEffect.SUCCESS) {
-                    if (eng.length() > 0) eng.append("+");
-                    eng.append("Bass");
+                    if (english.length() > 0) english.append("+");
+                    english.append("Bass");
                     any = true;
                 }
             } else if (bassFx != null) {
                 bassFx.setEnabled(false);
             }
         } catch (Throwable ignored) {}
+        return any;
+    }
 
-        // 3) Dynamic range / loudness lift
+    private static boolean applyLoudness(float dynK, int session, StringBuilder english, boolean any) {
         try {
             if (dynK > 0.02f) {
                 if (loudFx == null) loudFx = new LoudnessEnhancer(session);
                 loudFx.setTargetGain(Math.round(dynK * 380f)); // up to +3.8 dB crisp dynamic lift
                 if (loudFx.setEnabled(true) == AudioEffect.SUCCESS) {
-                    if (eng.length() > 0) eng.append("+");
-                    eng.append("Dyn");
+                    if (english.length() > 0) english.append("+");
+                    english.append("Dyn");
                     any = true;
                 }
             } else if (loudFx != null) {
@@ -755,6 +807,38 @@ final class NpuAudio {
             float zeroY = padT + gh * (maxDb / (maxDb - minDb));
 
             // Horizontal reference lines (+9, +4, 0, -4 dB)
+            drawGrid(padT, gh, maxDb, minDb, c, padL, w, padR, gw, h);
+
+            boolean bypassing = bypassHold;
+            boolean on = enabled(getContext()) && !bypassing;
+            float[] gains = on ? computeBandGains(getContext()) : new float[EQ_CUTOFFS.length];
+            int n = gains.length;
+            float[] xs = new float[n], ys = new float[n];
+            float peakDb = 0f;
+            for (int i = 0; i < n; i++) {
+                if (gains[i] > peakDb) peakDb = gains[i];
+                xs[i] = padL + gw * (i / (float) (n - 1));
+                float db = Ui.clamp(gains[i], minDb, maxDb);
+                ys[i] = padT + gh * ((maxDb - db) / (maxDb - minDb));
+            }
+
+            int col = drawCurve(xs, ys, zeroY, n, bypassing, on, gw, gh, padT, c);
+
+            // Band anchor dots so every slider drag gives crisp visual feedback
+            if (on) {
+                dotP.setColor(col);
+                for (int i = 0; i < n; i++) c.drawCircle(xs[i], ys[i], Ui.dpf(2.4f), dotP);
+            }
+
+            // Live readout badge at top-right
+            badgeP.setColor(col);
+            String readout = bypassing ? "BYPASS · 0.0 dB"
+                    : (on ? String.format(Locale.US, "PEAK +%.1f dB · %s", peakDb, harmonics(getContext()).toUpperCase(Locale.US))
+                    : "OFF · 0.0 dB");
+            c.drawText(readout, w - padR, Ui.dpf(15), badgeP);
+        }
+
+        private void drawGrid(float padT, float gh, float maxDb, float minDb, Canvas c, float padL, float w, float padR, float gw, float h) {
             gridP.setColor(Ui.dark ? 0x1EFFFFFF : 0x14000000);
             zeroP.setColor(Ui.dark ? 0x44FFFFFF : 0x33000000);
             lblP.setColor(Ui.text3());
@@ -772,20 +856,9 @@ final class NpuAudio {
                 c.drawLine(x, padT, x, padT + gh, gridP);
                 c.drawText(labels[i], x, h - Ui.dpf(6), lblP);
             }
+        }
 
-            boolean bypassing = bypassHold;
-            boolean on = enabled(getContext()) && !bypassing;
-            float[] gains = on ? computeBandGains(getContext()) : new float[EQ_CUTOFFS.length];
-            int n = gains.length;
-            float[] xs = new float[n], ys = new float[n];
-            float peakDb = 0f;
-            for (int i = 0; i < n; i++) {
-                if (gains[i] > peakDb) peakDb = gains[i];
-                xs[i] = padL + gw * (i / (float) (n - 1));
-                float db = Ui.clamp(gains[i], minDb, maxDb);
-                ys[i] = padT + gh * ((maxDb - db) / (maxDb - minDb));
-            }
-
+        private int drawCurve(float[] xs, float[] ys, float zeroY, int n, boolean bypassing, boolean on, float gw, float gh, float padT, Canvas c) {
             curve.reset();
             area.reset();
             curve.moveTo(xs[0], ys[0]);
@@ -812,19 +885,7 @@ final class NpuAudio {
             lineP.setPathEffect(bypassing ? dashFx : null);
             c.drawPath(curve, lineP);
             lineP.setPathEffect(null);
-
-            // Band anchor dots so every slider drag gives crisp visual feedback
-            if (on) {
-                dotP.setColor(col);
-                for (int i = 0; i < n; i++) c.drawCircle(xs[i], ys[i], Ui.dpf(2.4f), dotP);
-            }
-
-            // Live readout badge at top-right
-            badgeP.setColor(col);
-            String readout = bypassing ? "BYPASS · 0.0 dB"
-                    : (on ? String.format(Locale.US, "PEAK +%.1f dB · %s", peakDb, harmonics(getContext()).toUpperCase(Locale.US))
-                    : "OFF · 0.0 dB");
-            c.drawText(readout, w - padR, Ui.dpf(15), badgeP);
+            return col;
         }
     }
 
@@ -866,6 +927,14 @@ final class NpuAudio {
             r.set(ox, oy, ox + s, oy + s);
 
             Bitmap bmp = (spec != null && spec.drawableRes != 0) ? chipBitmap(getContext(), spec.drawableRes) : null;
+            if (drawChipPhoto(bmp, rad, c)) return;
+            p.setStyle(Paint.Style.FILL);
+            p.setAlpha(255);
+            int c1 = 0xFF1F2229, c2 = 0xFF2E323D, accent = 0xFF94A3B8;
+            drawChipCard(c1, c2, accent, c, rad, s, ox, oy);
+        }
+
+        private boolean drawChipPhoto(Bitmap bmp, float rad, Canvas c) {
             if (bmp != null) {
                 p.setStyle(Paint.Style.FILL);
                 p.setShader(null);
@@ -880,11 +949,12 @@ final class NpuAudio {
                 borderP.setStrokeWidth(Math.max(1f, Ui.dpf(0.6f)));
                 borderP.setColor(Ui.dark ? 0x26FFFFFF : 0x1A000000);
                 c.drawRoundRect(r, rad, rad, borderP);
-                return;
+                return true;
             }
-            p.setStyle(Paint.Style.FILL);
-            p.setAlpha(255);
-            int c1 = 0xFF1F2229, c2 = 0xFF2E323D, accent = 0xFF94A3B8;
+            return false;
+        }
+
+        private void drawChipCard(int c1, int c2, int accent, Canvas c, float rad, float s, float ox, float oy) {
             if (spec != null) {
                 switch (spec.vendor) {
                     case VENDOR_QUALCOMM: c1 = 0xFF2C0E17; c2 = 0xFF7A1228; accent = 0xFFFF6B81; break;

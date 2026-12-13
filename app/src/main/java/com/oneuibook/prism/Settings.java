@@ -145,20 +145,20 @@ final class Settings {
 
         private void editClientId() {
             MainActivity m = main;
-            EditText e = new EditText(m);
-            e.setSingleLine(true);
-            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-            e.setText(Spotify.clientId());
-            e.setHint("0123456789abcdef…");
-            FrameLayout f = new FrameLayout(m);
-            f.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
-            f.addView(e);
+            EditText field = new EditText(m);
+            field.setSingleLine(true);
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            field.setText(Spotify.clientId());
+            field.setHint("0123456789abcdef…");
+            FrameLayout frame = new FrameLayout(m);
+            frame.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
+            frame.addView(field);
             new AlertDialog.Builder(m)
                     .setTitle("Spotify Client ID")
                     .setMessage(R.string.client_id_help)
-                    .setView(f)
+                    .setView(frame)
                     .setPositiveButton(R.string.save, (d, w) -> {
-                        String v = e.getText().toString().trim().replaceAll("[^A-Za-z0-9]", "");
+                        String v = field.getText().toString().trim().replaceAll("[^A-Za-z0-9]", "");
                         MainActivity.prefs(m).edit().putString("client_id", v).apply();
                         rebuild();
                     })
@@ -187,6 +187,22 @@ final class Settings {
         @Override void build() {
             MainActivity m = main;
             Widgets.Group st = new Widgets.Group(m, m.getString(R.string.set_status));
+            addYtmAccountRow(m, st);
+            content.addView(st, Widgets.MW);
+
+            // Built-in YouTube Music Regional VPN (US / Japan) + Accurate IP Check
+            addVpnGroup(m);
+
+            Widgets.Group pb = new Widgets.Group(m, m.getString(R.string.set_playback));
+            toggleRow(pb, Icons.YTM, m.getString(R.string.ytm_direct), YtmDirect.PREF, true, null);
+            toggleRow(pb, Icons.YTM, m.getString(R.string.ytm_adblock), YouTubeMusic.PREF_ADBLOCK, true, YouTubeMusic::syncAdBlock);
+            content.addView(pb, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.ytm_direct_note)));
+            content.addView(Widgets.caption(m, m.getString(R.string.ytm_adblock_note)));
+            content.addView(Widgets.caption(m, m.getString(R.string.ytm_guest_note)));
+        }
+
+        private void addYtmAccountRow(MainActivity m, Widgets.Group st) {
             if (YouTubeMusic.signedIn(m)) {
                 st.row(Icons.YTM, 0xFFFF2D55, YouTubeMusic.accountLabel(m), m.getString(R.string.connected), false, null);
                 st.row(Icons.LOGOUT, Ui.ACCENT, m.getString(R.string.logout), null, false, v -> {
@@ -198,9 +214,9 @@ final class Settings {
                 st.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.ytm_sign_in), null, true, v ->
                         YouTubeMusic.showSignInDialog(m, () -> { m.reloadAll(); rebuild(); }));
             }
-            content.addView(st, Widgets.MW);
+        }
 
-            // Built-in YouTube Music Regional VPN (US / Japan) + Accurate IP Check
+        private void addVpnGroup(MainActivity m) {
             Widgets.Group vpn = new Widgets.Group(m, m.getString(R.string.ytm_vpn_group));
             String curReg = YtmVpn.region(m);
             vpn.row(Icons.GLOBE, Ui.ACCENT, m.getString(R.string.ytm_vpn_status), YtmVpn.summaryText(m), false, null);
@@ -209,6 +225,27 @@ final class Settings {
                     {YtmVpn.REGION_US, m.getString(R.string.ytm_vpn_us)},
                     {YtmVpn.REGION_JP, m.getString(R.string.ytm_vpn_jp)}
             };
+            addRegionOption(regOpts, vpn, curReg, m);
+            vpn.row(Icons.REPEAT, Ui.ACCENT, m.getString(R.string.ytm_vpn_check_ip), null, false, v -> {
+                Toast.makeText(m, R.string.loading, Toast.LENGTH_SHORT).show();
+                YtmVpn.checkEgressRegion(m, true, ri -> {
+                    if (isAttachedToWindow()) rebuild();
+                    if (ri != null && !ri.country.isEmpty()) {
+                        Toast.makeText(m, m.getString(R.string.ytm_kr_block_loc, ri.country, ri.ip.isEmpty() ? "-" : ri.ip), Toast.LENGTH_SHORT).show();
+                    }
+                });
+            });
+            String customReg = YtmVpn.REGION_JP.equals(curReg) ? YtmVpn.REGION_JP : YtmVpn.REGION_US;
+            String curCustom = YtmVpn.customProxy(m, customReg);
+            vpn.row(Icons.KEY, Ui.ACCENT, m.getString(R.string.ytm_vpn_custom_proxy) + " (" + customReg.toUpperCase(java.util.Locale.US) + ")",
+                    curCustom.isEmpty() ? m.getString(R.string.not_set) : curCustom, true, v -> editCustomProxy(customReg));
+            vpn.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.ytm_vpn_open_external), null, true, v ->
+                    YtmVpn.openExternalVpn(m, () -> { if (isAttachedToWindow()) rebuild(); m.reloadContent(); }));
+            content.addView(vpn, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.ytm_vpn_note)));
+        }
+
+        private void addRegionOption(String[][] regOpts, Widgets.Group vpn, String curReg, MainActivity m) {
             for (String[] o : regOpts) {
                 final String target = o[0];
                 vpn.option(o[1], target.equals(curReg), v -> {
@@ -227,48 +264,23 @@ final class Settings {
                     rebuild();
                 });
             }
-            vpn.row(Icons.REPEAT, Ui.ACCENT, m.getString(R.string.ytm_vpn_check_ip), null, false, v -> {
-                Toast.makeText(m, R.string.loading, Toast.LENGTH_SHORT).show();
-                YtmVpn.checkEgressRegion(m, true, ri -> {
-                    if (isAttachedToWindow()) rebuild();
-                    if (ri != null && !ri.country.isEmpty()) {
-                        Toast.makeText(m, m.getString(R.string.ytm_kr_block_loc, ri.country, ri.ip.isEmpty() ? "-" : ri.ip), Toast.LENGTH_SHORT).show();
-                    }
-                });
-            });
-            String customReg = YtmVpn.REGION_JP.equals(curReg) ? YtmVpn.REGION_JP : YtmVpn.REGION_US;
-            String curCustom = YtmVpn.customProxy(m, customReg);
-            vpn.row(Icons.KEY, Ui.ACCENT, m.getString(R.string.ytm_vpn_custom_proxy) + " (" + customReg.toUpperCase(java.util.Locale.US) + ")",
-                    curCustom.isEmpty() ? m.getString(R.string.not_set) : curCustom, true, v -> editCustomProxy(customReg));
-            vpn.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.ytm_vpn_open_external), null, true, v ->
-                    YtmVpn.openExternalVpn(m, () -> { if (isAttachedToWindow()) rebuild(); m.reloadContent(); }));
-            content.addView(vpn, Widgets.MW);
-            content.addView(Widgets.caption(m, m.getString(R.string.ytm_vpn_note)));
-
-            Widgets.Group pb = new Widgets.Group(m, m.getString(R.string.set_playback));
-            toggleRow(pb, Icons.YTM, m.getString(R.string.ytm_direct), YtmDirect.PREF, true, null);
-            toggleRow(pb, Icons.YTM, m.getString(R.string.ytm_adblock), YouTubeMusic.PREF_ADBLOCK, true, YouTubeMusic::syncAdBlock);
-            content.addView(pb, Widgets.MW);
-            content.addView(Widgets.caption(m, m.getString(R.string.ytm_direct_note)));
-            content.addView(Widgets.caption(m, m.getString(R.string.ytm_adblock_note)));
-            content.addView(Widgets.caption(m, m.getString(R.string.ytm_guest_note)));
         }
 
         private void editCustomProxy(String reg) {
             MainActivity m = main;
-            EditText e = new EditText(m);
-            e.setSingleLine(true);
-            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-            e.setText(YtmVpn.customProxy(m, reg));
-            e.setHint(R.string.ytm_vpn_custom_hint);
-            FrameLayout f = new FrameLayout(m);
-            f.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
-            f.addView(e);
+            EditText field = new EditText(m);
+            field.setSingleLine(true);
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            field.setText(YtmVpn.customProxy(m, reg));
+            field.setHint(R.string.ytm_vpn_custom_hint);
+            FrameLayout frame = new FrameLayout(m);
+            frame.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
+            frame.addView(field);
             new AlertDialog.Builder(m)
                     .setTitle(m.getString(R.string.ytm_vpn_custom_proxy) + " (" + reg.toUpperCase(java.util.Locale.US) + ")")
-                    .setView(f)
+                    .setView(frame)
                     .setPositiveButton(R.string.save, (d, w) -> {
-                        YtmVpn.setCustomProxy(m, reg, e.getText().toString().trim());
+                        YtmVpn.setCustomProxy(m, reg, field.getText().toString().trim());
                         if (reg.equals(YtmVpn.region(m))) YtmVpn.setRegion(m, reg, ok -> { if (isAttachedToWindow()) rebuild(); });
                         rebuild();
                     })
@@ -287,6 +299,14 @@ final class Settings {
             boolean webOn = Tidal.webSignedIn();
 
             // 1) Current status & playback quality only
+            addTidalStatus(m, apiOn, webOn);
+
+            // 2) Ordered account connection & developer setup flow (all in-app)
+            addTidalSetup(m, webOn, apiOn);
+            content.addView(Widgets.caption(m, m.getString(R.string.tidal_setup_steps, Tidal.REDIRECT)));
+        }
+
+        private void addTidalStatus(MainActivity m, boolean apiOn, boolean webOn) {
             Widgets.Group st = new Widgets.Group(m, m.getString(R.string.set_status));
             String statusSub = apiOn
                     ? (Tidal.country + " · " + m.getString(webOn ? R.string.tidal_web_connected : R.string.tidal_web_connect_hint))
@@ -320,9 +340,25 @@ final class Settings {
             }
             content.addView(st, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(webOn ? R.string.tidal_quality_web_note : R.string.tidal_quality_note)));
+        }
 
-            // 2) Ordered account connection & developer setup flow (all in-app)
+        private void addTidalSetup(MainActivity m, boolean webOn, boolean apiOn) {
             Widgets.Group dev = new Widgets.Group(m, m.getString(R.string.tidal_connect_group));
+            addTidalSteps(dev, m, webOn);
+            String id = Tidal.clientId();
+            String masked = id.length() <= 8 ? id : (id.substring(0, 4) + "…" + id.substring(id.length() - 4));
+            dev.row(Icons.KEY, Ui.ACCENT, m.getString(R.string.tidal_step_client_id),
+                    id.isEmpty() ? m.getString(R.string.not_set) : masked, true, v -> editClientId());
+            dev.row(Icons.LINK, Ui.ACCENT,
+                    apiOn ? m.getString(R.string.reconnect) : m.getString(R.string.tidal_step_api_connect),
+                    apiOn ? Tidal.accountLabel(m) : null, true, v -> {
+                        if (!Tidal.configured()) { editClientId(); return; }
+                        Tidal.login(m, this::rebuild);
+                    });
+            content.addView(dev, Widgets.MW);
+        }
+
+        private void addTidalSteps(Widgets.Group dev, MainActivity m, boolean webOn) {
             dev.row(Icons.GLOBE, Ui.ACCENT,
                     m.getString(R.string.tidal_step_web_login),
                     m.getString(webOn ? R.string.tidal_web_connected : R.string.tidal_web_connect_hint),
@@ -350,18 +386,6 @@ final class Settings {
             });
             dev.row(Icons.GLOBE, Ui.ACCENT, m.getString(R.string.tidal_step_dashboard), "developer.tidal.com", true,
                     v -> Tidal.showDeveloperDashboardDialog(m));
-            String id = Tidal.clientId();
-            String masked = id.length() <= 8 ? id : (id.substring(0, 4) + "…" + id.substring(id.length() - 4));
-            dev.row(Icons.KEY, Ui.ACCENT, m.getString(R.string.tidal_step_client_id),
-                    id.isEmpty() ? m.getString(R.string.not_set) : masked, true, v -> editClientId());
-            dev.row(Icons.LINK, Ui.ACCENT,
-                    apiOn ? m.getString(R.string.reconnect) : m.getString(R.string.tidal_step_api_connect),
-                    apiOn ? Tidal.accountLabel(m) : null, true, v -> {
-                        if (!Tidal.configured()) { editClientId(); return; }
-                        Tidal.login(m, this::rebuild);
-                    });
-            content.addView(dev, Widgets.MW);
-            content.addView(Widgets.caption(m, m.getString(R.string.tidal_setup_steps, Tidal.REDIRECT)));
         }
 
         private void pickQuality() {
@@ -387,20 +411,20 @@ final class Settings {
 
         private void editClientId() {
             MainActivity m = main;
-            EditText e = new EditText(m);
-            e.setSingleLine(true);
-            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-            e.setText(Tidal.clientId());
-            e.setHint("TIDAL Client ID");
-            FrameLayout f = new FrameLayout(m);
-            f.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
-            f.addView(e);
+            EditText field = new EditText(m);
+            field.setSingleLine(true);
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            field.setText(Tidal.clientId());
+            field.setHint("TIDAL Client ID");
+            FrameLayout frame = new FrameLayout(m);
+            frame.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
+            frame.addView(field);
             new AlertDialog.Builder(m)
                     .setTitle("TIDAL Client ID")
                     .setMessage(R.string.tidal_client_id_help)
-                    .setView(f)
+                    .setView(frame)
                     .setPositiveButton(R.string.save, (d, w) -> {
-                        Tidal.setClientId(m, e.getText().toString());
+                        Tidal.setClientId(m, field.getText().toString());
                         rebuild();
                     })
                     .setNegativeButton(R.string.cancel, null)
@@ -437,6 +461,21 @@ final class Settings {
         @Override void build() {
             MainActivity m = main;
             String cur = MainActivity.prefs(m).getString("theme", "system");
+            addThemeGroup(m, cur);
+            // app style: A (glass), G (One UI 9.5 frosted pills), or E (Google AI Energy)
+            addStyleGroup(m);
+            // app launcher icon switcher (new Rainbow Prism default vs Classic Prism)
+            addIconGroup(m);
+            content.addView(Widgets.caption(m, m.getString(R.string.app_icon_note)));
+            addFoldableGroup(m);
+            addTabletGroup(m);
+            addCoverGroup(m);
+            Widgets.Group lv = new Widgets.Group(m, null);
+            View lr = lv.row(Icons.APPEARANCE, Ui.ACCENT, m.getString(R.string.glass_level), glassLabel(m, Ui.glassT), false, null);
+            addGlassGroup(m, lr, lv);
+        }
+
+        private void addThemeGroup(MainActivity m, String cur) {
             Widgets.Group g = new Widgets.Group(m, m.getString(R.string.set_theme));
             String[][] opts = {{"system", m.getString(R.string.theme_system)}, {"light", m.getString(R.string.theme_light)}, {"dark", m.getString(R.string.theme_dark)}};
             for (String[] o : opts) g.option(o[1], o[0].equals(cur), v -> {
@@ -444,7 +483,9 @@ final class Settings {
                 m.recreate();
             });
             content.addView(g, Widgets.MW);
-            // app style: A (glass), G (One UI 9.5 frosted pills), or E (Google AI Energy)
+        }
+
+        private void addStyleGroup(MainActivity m) {
             Widgets.Group sg = new Widgets.Group(m, m.getString(R.string.player_style));
             String curSt = MainActivity.prefs(m).getString("player_style", "prism");
             String[][] sts = {{"prism", m.getString(R.string.player_style_prism)}, {"oneui", m.getString(R.string.player_style_oneui)}, {"google", m.getString(R.string.player_style_google)}};
@@ -472,11 +513,15 @@ final class Settings {
                 content.addView(cg, Widgets.MW);
                 content.addView(Widgets.caption(m, m.getString(R.string.accent_per_source_note)));
             }
-            // app launcher icon switcher (new Rainbow Prism default vs Classic Prism)
+        }
+
+        private void addIconGroup(MainActivity m) {
             Widgets.Group ig = new Widgets.Group(m, m.getString(R.string.set_app_icon));
             ig.card.addView(buildIconPicker(m), Widgets.MW);
             content.addView(ig, Widgets.MW);
-            content.addView(Widgets.caption(m, m.getString(R.string.app_icon_note)));
+        }
+
+        private void addFoldableGroup(MainActivity m) {
             if (isFoldable(m)) {
                 // unfolded inner screen: the foldable layout (right-hand tab rail) or the tablet one (top tabs + sidebar)
                 Widgets.Group uf = new Widgets.Group(m, m.getString(R.string.unfold_ui));
@@ -490,6 +535,9 @@ final class Settings {
                 content.addView(uf, Widgets.MW);
                 content.addView(Widgets.caption(m, m.getString(R.string.unfold_note)));
             }
+        }
+
+        private void addTabletGroup(MainActivity m) {
             if (Ui.isGoogleBook || Ui.screenW / Ui.density >= 600 || Ui.screenH / Ui.density >= 600) {
                 Widgets.Group dg = new Widgets.Group(m, m.getString(R.string.desktop_ui_group));
                 String curDm = MainActivity.prefs(m).getString("desktop_ui_mode", "auto");
@@ -512,6 +560,9 @@ final class Settings {
                 content.addView(dg, Widgets.MW);
                 content.addView(Widgets.caption(m, m.getString(R.string.desktop_ui_note)));
             }
+        }
+
+        private void addCoverGroup(MainActivity m) {
             Widgets.Group ui = new Widgets.Group(m, m.getString(R.string.set_interface));
             toggleRow(ui, Icons.CONTENT, m.getString(R.string.keep_expanded), "keep_expanded", false, () -> m.dock.setCollapsed(false));
             toggleRow(ui, Icons.SIDEBAR, m.getString(R.string.cover_right_rail), "cover_right_rail", false, () -> {
@@ -532,8 +583,9 @@ final class Settings {
             ui.card.addView(sl, Widgets.MW);
             content.addView(ui, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.raise_note)));
-            Widgets.Group lv = new Widgets.Group(m, null);
-            View lr = lv.row(Icons.APPEARANCE, Ui.ACCENT, m.getString(R.string.glass_level), glassLabel(m, Ui.glassT), false, null);
+        }
+
+        private void addGlassGroup(MainActivity m, View lr, Widgets.Group lv) {
             // 0 = opaque, middle = default, 1 = the old "high" transparency; snaps to the middle near it
             Widgets.GlassSlider gs = new Widgets.GlassSlider(m, Ui.glassT, 10);
             gs.change = v -> {
@@ -565,46 +617,50 @@ final class Settings {
             };
             int[] resIds = {R.mipmap.ic_launcher_classic, R.mipmap.ic_launcher_neon, R.mipmap.ic_launcher_bloom};
             for (int i = 0; i < icons.length; i++) {
-                final String key = icons[i][0];
-                final boolean sel = key.equals(cur);
-                LinearLayout card = new LinearLayout(m);
-                card.setOrientation(LinearLayout.VERTICAL);
-                card.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
-                card.setPadding(Ui.dp(8), Ui.dp(13), Ui.dp(8), Ui.dp(11));
-                android.graphics.drawable.GradientDrawable bg = Ui.round(sel ? Ui.alpha(Ui.ACCENT, 0.11f) : Ui.chip(), 18);
-                bg.setStroke(Ui.dp(sel ? 2f : 0.8f), sel ? Ui.ACCENT : Ui.separator());
-                card.setBackground(bg);
-
-                android.widget.ImageView iv = new android.widget.ImageView(m);
-                iv.setImageResource(resIds[i]);
-                iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-                iv.setOutlineProvider(new android.view.ViewOutlineProvider() {
-                    @Override public void getOutline(View v, android.graphics.Outline o) {
-                        o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dpf(16));
-                    }
-                });
-                iv.setClipToOutline(true);
-                iv.setElevation(Ui.dpf(4));
-                card.addView(iv, new LinearLayout.LayoutParams(Ui.dp(56), Ui.dp(56)));
-
-                TextView lbl = Ui.text(m, icons[i][1], 12.5f, sel ? Ui.semibold : Ui.medium, sel ? Ui.ACCENT : Ui.text());
-                lbl.setGravity(android.view.Gravity.CENTER);
-                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                llp.topMargin = Ui.dp(8);
-                card.addView(lbl, llp);
-
-                card.setOnClickListener(v -> {
-                    String saved = MainActivity.prefs(m).getString("app_icon", "classic");
-                    if (key.equals(saved)) return;
-                    applyAppIcon(m, key);
-                    rebuild();
-                });
-                Ui.press(card, 0.96f);
-                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (i < icons.length - 1) clp.rightMargin = Ui.dp(8);
-                row.addView(card, clp);
+                addIconChoice(icons, i, cur, m, resIds, row);
             }
             return row;
+        }
+
+        private void addIconChoice(String[][] icons, int i, String cur, MainActivity m, int[] resIds, LinearLayout row) {
+            final String key = icons[i][0];
+            final boolean selected = key.equals(cur);
+            LinearLayout card = new LinearLayout(m);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+            card.setPadding(Ui.dp(8), Ui.dp(13), Ui.dp(8), Ui.dp(11));
+            android.graphics.drawable.GradientDrawable bg = Ui.round(selected ? Ui.alpha(Ui.ACCENT, 0.11f) : Ui.chip(), 18);
+            bg.setStroke(Ui.dp(selected ? 2f : 0.8f), selected ? Ui.ACCENT : Ui.separator());
+            card.setBackground(bg);
+
+            android.widget.ImageView iv = new android.widget.ImageView(m);
+            iv.setImageResource(resIds[i]);
+            iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            iv.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override public void getOutline(View v, android.graphics.Outline o) {
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dpf(16));
+                }
+            });
+            iv.setClipToOutline(true);
+            iv.setElevation(Ui.dpf(4));
+            card.addView(iv, new LinearLayout.LayoutParams(Ui.dp(56), Ui.dp(56)));
+
+            TextView lbl = Ui.text(m, icons[i][1], 12.5f, selected ? Ui.semibold : Ui.medium, selected ? Ui.ACCENT : Ui.text());
+            lbl.setGravity(android.view.Gravity.CENTER);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            llp.topMargin = Ui.dp(8);
+            card.addView(lbl, llp);
+
+            card.setOnClickListener(v -> {
+                String saved = MainActivity.prefs(m).getString("app_icon", "classic");
+                if (key.equals(saved)) return;
+                applyAppIcon(m, key);
+                rebuild();
+            });
+            Ui.press(card, 0.96f);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < icons.length - 1) clp.rightMargin = Ui.dp(8);
+            row.addView(card, clp);
         }
 
         static void applyAppIcon(Context c, String key) {
@@ -650,56 +706,7 @@ final class Settings {
             grid.setPadding(Ui.dp(10), Ui.dp(12), Ui.dp(10), Ui.dp(10));
 
             // 3-way per-source segmented selector (Local / Spotify / YT Music) with live main color dots
-            LinearLayout srcRow = new LinearLayout(m);
-            srcRow.setOrientation(LinearLayout.HORIZONTAL);
-            srcRow.setPadding(Ui.dp(4), Ui.dp(2), Ui.dp(4), Ui.dp(12));
-            String[][] srcs = {
-                    {"local", m.getString(R.string.source_local)},
-                    {"spotify", "Spotify"},
-                    {"ytm", "YT Music"},
-                    {"tidal", "TIDAL"}
-            };
-            for (int s = 0; s < srcs.length; s++) {
-                final String sk = srcs[s][0];
-                final boolean sSel = sk.equals(editSource);
-                String sKey = GFx.mainColorKey(prefs, sk);
-                int[] sPair = GFx.pairFor(m, sKey);
-                int srcCol = sPair != null ? sPair[0] : ("google".equals(sKey) ? 0xFF3186FF : 0xFF8A8A8E);
-                int[] dotSwatches = sPair != null ? new int[]{sPair[0], sPair[1]}
-                        : ("google".equals(sKey) ? new int[]{0xFF3186FF, 0xFFFC413D, 0xFFFFC700, 0xFF00AF57}
-                        : new int[]{0xFF8A8A8E, 0xFF8A8A8E});
-                LinearLayout pill = new LinearLayout(m);
-                pill.setOrientation(LinearLayout.HORIZONTAL);
-                pill.setGravity(android.view.Gravity.CENTER);
-                pill.setPadding(Ui.dp(8), Ui.dp(8), Ui.dp(8), Ui.dp(8));
-                pill.setTag("ecolor_src:" + sk);
-                android.graphics.drawable.GradientDrawable bg = Ui.round(sSel ? Ui.alpha(srcCol, Ui.dark ? 0.24f : 0.14f) : Ui.chip(), 100);
-                if (sSel) bg.setStroke(Math.max(1, Ui.dp(1.4f)), srcCol);
-                pill.setBackground(bg);
-
-                View dot = new View(m);
-                android.graphics.drawable.GradientDrawable dotBg = new android.graphics.drawable.GradientDrawable(
-                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR, dotSwatches);
-                dotBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-                dot.setBackground(dotBg);
-                pill.addView(dot, new LinearLayout.LayoutParams(Ui.dp(9), Ui.dp(9)));
-
-                TextView stv = Ui.text(m, srcs[s][1], 12f, sSel ? Ui.bold : Ui.medium, sSel ? Ui.text() : Ui.text2());
-                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                tlp.leftMargin = Ui.dp(6);
-                pill.addView(stv, tlp);
-
-                pill.setOnClickListener(v -> {
-                    if (sk.equals(accentEditSource)) return;
-                    accentEditSource = sk;
-                    rebuild();
-                });
-                Ui.press(pill, 0.95f);
-                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (s > 0) plp.leftMargin = Ui.dp(6);
-                srcRow.addView(pill, plp);
-            }
-            grid.addView(srcRow, Widgets.MW);
+            addSourcePills(m, editSource, prefs, grid);
 
             LinearLayout row = null;
             for (int i = 0; i < GFx.MAIN_KEYS.length; i++) {
@@ -710,50 +717,117 @@ final class Settings {
                     if (i > 0) rlp.topMargin = Ui.dp(10);
                     grid.addView(row, rlp);
                 }
-                final String key = GFx.MAIN_KEYS[i];
-                final boolean sel = key.equals(cur);
-                int[] pair = GFx.pairFor(m, key);
-                int[] swatch = pair != null ? new int[]{pair[0], pair[0], pair[1]}
-                        : "google".equals(key) ? new int[]{0xFF3186FF, 0xFFFC413D, 0xFFFFC700, 0xFF00AF57}
-                        : new int[]{0xFF8A8A8E, 0xFF8A8A8E};
-                LinearLayout cell = new LinearLayout(m);
-                cell.setOrientation(LinearLayout.VERTICAL);
-                cell.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
-                cell.setPadding(Ui.dp(1), Ui.dp(4), Ui.dp(1), Ui.dp(4));
-                cell.setTag("ecolor:" + key);
-                FrameLayout ring = new FrameLayout(m);
-                if (sel) {
-                    android.graphics.drawable.GradientDrawable rg = Ui.round(0x00000000, 100);
-                    rg.setStroke(Ui.dp(2.2f), swatch[0]);
-                    ring.setBackground(rg);
-                }
-                FrameLayout dot = new FrameLayout(m);
-                android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable(
-                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR, swatch);
-                fill.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-                dot.setBackground(fill);
-                if (sel) {
-                    Icons.IconView ck = new Icons.IconView(m, Icons.CHECK, 18,
-                            GFx.isLight(swatch[0]) ? 0xFF2A2200 : 0xFFFFFFFF);
-                    dot.addView(ck, new FrameLayout.LayoutParams(Ui.dp(20), Ui.dp(20), android.view.Gravity.CENTER));
-                }
-                ring.addView(dot, new FrameLayout.LayoutParams(Ui.dp(36), Ui.dp(36), android.view.Gravity.CENTER));
-                cell.addView(ring, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
-                TextView lbl = Ui.text(m, m.getString(labels[i]), 11.5f, sel ? Ui.semibold : Ui.regular, sel ? Ui.text() : Ui.text2());
-                lbl.setGravity(android.view.Gravity.CENTER);
-                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                llp.topMargin = Ui.dp(4);
-                cell.addView(lbl, llp);
-                cell.setOnClickListener(v -> {
-                    if (key.equals(GFx.mainColorKey(MainActivity.prefs(m), editSource))) return;
-                    GFx.setMainColorForSource(m, editSource, key);
-                    if (editSource.equals(MainActivity.source(m))) m.refreshAppearance();
-                    else rebuild();
-                });
-                Ui.press(cell, 0.92f);
-                row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                fillColorCell(i, cur, m, labels, editSource, row);
             }
             return grid;
+        }
+
+        private void addSourcePills(MainActivity m, String editSource, android.content.SharedPreferences prefs, LinearLayout grid) {
+            LinearLayout srcRow = new LinearLayout(m);
+            srcRow.setOrientation(LinearLayout.HORIZONTAL);
+            srcRow.setPadding(Ui.dp(4), Ui.dp(2), Ui.dp(4), Ui.dp(12));
+            String[][] srcs = {
+                    {"local", m.getString(R.string.source_local)},
+                    {"spotify", "Spotify"},
+                    {"ytm", "YT Music"},
+                    {"tidal", "TIDAL"}
+            };
+            for (int s = 0; s < srcs.length; s++) {
+                addSourcePill(srcs, s, editSource, prefs, m, srcRow);
+            }
+            grid.addView(srcRow, Widgets.MW);
+        }
+
+        private void addSourcePill(String[][] srcs, int s, String editSource, android.content.SharedPreferences prefs, MainActivity m,
+                LinearLayout srcRow) {
+            final String sk = srcs[s][0];
+            final boolean sSel = sk.equals(editSource);
+            String sKey = GFx.mainColorKey(prefs, sk);
+            int[] sPair = GFx.pairFor(m, sKey);
+            int srcCol = sPair != null ? sPair[0] : ("google".equals(sKey) ? 0xFF3186FF : 0xFF8A8A8E);
+            int[] dotSwatches = sPair != null ? new int[]{sPair[0], sPair[1]}
+                    : ("google".equals(sKey) ? new int[]{0xFF3186FF, 0xFFFC413D, 0xFFFFC700, 0xFF00AF57}
+                    : new int[]{0xFF8A8A8E, 0xFF8A8A8E});
+            LinearLayout pill = new LinearLayout(m);
+            pill.setOrientation(LinearLayout.HORIZONTAL);
+            pill.setGravity(android.view.Gravity.CENTER);
+            pill.setPadding(Ui.dp(8), Ui.dp(8), Ui.dp(8), Ui.dp(8));
+            pill.setTag("ecolor_src:" + sk);
+            android.graphics.drawable.GradientDrawable bg = Ui.round(sSel ? Ui.alpha(srcCol, Ui.dark ? 0.24f : 0.14f) : Ui.chip(), 100);
+            if (sSel) bg.setStroke(Math.max(1, Ui.dp(1.4f)), srcCol);
+            pill.setBackground(bg);
+
+            View dot = new View(m);
+            android.graphics.drawable.GradientDrawable dotBg = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR, dotSwatches);
+            dotBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            dot.setBackground(dotBg);
+            pill.addView(dot, new LinearLayout.LayoutParams(Ui.dp(9), Ui.dp(9)));
+
+            TextView stv = Ui.text(m, srcs[s][1], 12f, sSel ? Ui.bold : Ui.medium, sSel ? Ui.text() : Ui.text2());
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.leftMargin = Ui.dp(6);
+            pill.addView(stv, tlp);
+
+            pill.setOnClickListener(v -> {
+                if (sk.equals(accentEditSource)) return;
+                accentEditSource = sk;
+                rebuild();
+            });
+            Ui.press(pill, 0.95f);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (s > 0) plp.leftMargin = Ui.dp(6);
+            srcRow.addView(pill, plp);
+        }
+
+        private void fillColorCell(int i, String cur, MainActivity m, int[] labels, String editSource, LinearLayout row) {
+            final String key = GFx.MAIN_KEYS[i];
+            final boolean selected = key.equals(cur);
+            int[] pair = GFx.pairFor(m, key);
+            int[] swatch = pair != null ? new int[]{pair[0], pair[0], pair[1]}
+                    : "google".equals(key) ? new int[]{0xFF3186FF, 0xFFFC413D, 0xFFFFC700, 0xFF00AF57}
+                    : new int[]{0xFF8A8A8E, 0xFF8A8A8E};
+            LinearLayout cell = new LinearLayout(m);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+            cell.setPadding(Ui.dp(1), Ui.dp(4), Ui.dp(1), Ui.dp(4));
+            cell.setTag("ecolor:" + key);
+            FrameLayout ring = new FrameLayout(m);
+            TextView lbl = addColorDot(selected, swatch, ring, m, cell, labels, i);
+            lbl.setGravity(android.view.Gravity.CENTER);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            llp.topMargin = Ui.dp(4);
+            cell.addView(lbl, llp);
+            cell.setOnClickListener(v -> {
+                if (key.equals(GFx.mainColorKey(MainActivity.prefs(m), editSource))) return;
+                GFx.setMainColorForSource(m, editSource, key);
+                if (editSource.equals(MainActivity.source(m))) m.refreshAppearance();
+                else rebuild();
+            });
+            Ui.press(cell, 0.92f);
+            row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+
+        private TextView addColorDot(boolean selected, int[] swatch, FrameLayout ring, MainActivity m, LinearLayout cell, int[] labels, int i) {
+            if (selected) {
+                android.graphics.drawable.GradientDrawable rg = Ui.round(0x00000000, 100);
+                rg.setStroke(Ui.dp(2.2f), swatch[0]);
+                ring.setBackground(rg);
+            }
+            FrameLayout dot = new FrameLayout(m);
+            android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR, swatch);
+            fill.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            dot.setBackground(fill);
+            if (selected) {
+                Icons.IconView ck = new Icons.IconView(m, Icons.CHECK, 18,
+                        GFx.isLight(swatch[0]) ? 0xFF2A2200 : 0xFFFFFFFF);
+                dot.addView(ck, new FrameLayout.LayoutParams(Ui.dp(20), Ui.dp(20), android.view.Gravity.CENTER));
+            }
+            ring.addView(dot, new FrameLayout.LayoutParams(Ui.dp(36), Ui.dp(36), android.view.Gravity.CENTER));
+            cell.addView(ring, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
+            TextView lbl = Ui.text(m, m.getString(labels[i]), 11.5f, selected ? Ui.semibold : Ui.regular, selected ? Ui.text() : Ui.text2());
+            return lbl;
         }
 
         private View buildAccentPicker(MainActivity m) {
@@ -766,47 +840,7 @@ final class Settings {
             grid.setPadding(Ui.dp(10), Ui.dp(12), Ui.dp(10), Ui.dp(10));
 
             // 3-way per-source segmented selector (Local / Spotify / YT Music) with live color dots
-            LinearLayout srcRow = new LinearLayout(m);
-            srcRow.setOrientation(LinearLayout.HORIZONTAL);
-            srcRow.setPadding(Ui.dp(4), Ui.dp(2), Ui.dp(4), Ui.dp(12));
-            String[][] srcs = {
-                    {"local", m.getString(R.string.source_local)},
-                    {"spotify", "Spotify"},
-                    {"ytm", "YT Music"},
-                    {"tidal", "TIDAL"}
-            };
-            for (int s = 0; s < srcs.length; s++) {
-                final String sk = srcs[s][0];
-                final boolean sSel = sk.equals(editSource);
-                int srcCol = Ui.resolveAccent(m, Ui.accentKey(prefs, sk));
-                LinearLayout pill = new LinearLayout(m);
-                pill.setOrientation(LinearLayout.HORIZONTAL);
-                pill.setGravity(android.view.Gravity.CENTER);
-                pill.setPadding(Ui.dp(8), Ui.dp(8), Ui.dp(8), Ui.dp(8));
-                android.graphics.drawable.GradientDrawable bg = Ui.round(sSel ? Ui.alpha(srcCol, Ui.dark ? 0.24f : 0.14f) : Ui.chip(), 100);
-                if (sSel) bg.setStroke(Math.max(1, Ui.dp(1.4f)), srcCol);
-                pill.setBackground(bg);
-
-                View dot = new View(m);
-                dot.setBackground(Ui.round(srcCol, 100));
-                pill.addView(dot, new LinearLayout.LayoutParams(Ui.dp(9), Ui.dp(9)));
-
-                TextView stv = Ui.text(m, srcs[s][1], 12f, sSel ? Ui.bold : Ui.medium, sSel ? Ui.text() : Ui.text2());
-                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                tlp.leftMargin = Ui.dp(6);
-                pill.addView(stv, tlp);
-
-                pill.setOnClickListener(v -> {
-                    if (sk.equals(accentEditSource)) return;
-                    accentEditSource = sk;
-                    rebuild();
-                });
-                Ui.press(pill, 0.95f);
-                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (s > 0) plp.leftMargin = Ui.dp(6);
-                srcRow.addView(pill, plp);
-            }
-            grid.addView(srcRow, Widgets.MW);
+            addAccentSourcePills(m, editSource, prefs, grid);
 
             int cols = 4;
             LinearLayout row = null;
@@ -818,46 +852,99 @@ final class Settings {
                     if (i > 0) rlp.topMargin = Ui.dp(10);
                     grid.addView(row, rlp);
                 }
-                final String key = Ui.ACCENT_KEYS[i];
-                final int color = Ui.resolveAccent(m, key);
-                final boolean sel = key.equals(curKey);
-                LinearLayout cell = new LinearLayout(m);
-                cell.setOrientation(LinearLayout.VERTICAL);
-                cell.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
-                cell.setPadding(Ui.dp(2), Ui.dp(4), Ui.dp(2), Ui.dp(4));
-                cell.setTag("accent:" + key);
-
-                FrameLayout ring = new FrameLayout(m);
-                if (sel) {
-                    android.graphics.drawable.GradientDrawable rg = Ui.round(0x00000000, 100);
-                    rg.setStroke(Ui.dp(2.2f), color);
-                    ring.setBackground(rg);
-                }
-                FrameLayout dot = new FrameLayout(m);
-                dot.setBackground(Ui.round(color, 100));
-                if (sel) {
-                    Icons.IconView ck = new Icons.IconView(m, Icons.CHECK, 18, 0xFFFFFFFF);
-                    dot.addView(ck, new FrameLayout.LayoutParams(Ui.dp(20), Ui.dp(20), android.view.Gravity.CENTER));
-                }
-                ring.addView(dot, new FrameLayout.LayoutParams(Ui.dp(36), Ui.dp(36), android.view.Gravity.CENTER));
-                cell.addView(ring, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
-
-                TextView lbl = Ui.text(m, m.getString(Ui.ACCENT_LABELS[i]), 11.5f, sel ? Ui.semibold : Ui.regular, sel ? Ui.text() : Ui.text2());
-                lbl.setGravity(android.view.Gravity.CENTER);
-                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                llp.topMargin = Ui.dp(4);
-                cell.addView(lbl, llp);
-
-                cell.setOnClickListener(v -> {
-                    if (key.equals(Ui.accentKey(MainActivity.prefs(m), editSource))) return;
-                    Ui.setAccentForSource(m, editSource, key);
-                    if (editSource.equals(MainActivity.source(m))) m.refreshAppearance();
-                    else rebuild();
-                });
-                Ui.press(cell, 0.92f);
-                row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                addAccentCell(i, m, curKey, editSource, row);
             }
             return grid;
+        }
+
+        private void addAccentSourcePills(MainActivity m, String editSource, android.content.SharedPreferences prefs, LinearLayout grid) {
+            LinearLayout srcRow = new LinearLayout(m);
+            srcRow.setOrientation(LinearLayout.HORIZONTAL);
+            srcRow.setPadding(Ui.dp(4), Ui.dp(2), Ui.dp(4), Ui.dp(12));
+            String[][] srcs = {
+                    {"local", m.getString(R.string.source_local)},
+                    {"spotify", "Spotify"},
+                    {"ytm", "YT Music"},
+                    {"tidal", "TIDAL"}
+            };
+            for (int s = 0; s < srcs.length; s++) {
+                addAccentSourcePill(srcs, s, editSource, m, prefs, srcRow);
+            }
+            grid.addView(srcRow, Widgets.MW);
+        }
+
+        private void addAccentSourcePill(String[][] srcs, int s, String editSource, MainActivity m,
+                android.content.SharedPreferences prefs, LinearLayout srcRow) {
+            final String sk = srcs[s][0];
+            final boolean sSel = sk.equals(editSource);
+            int srcCol = Ui.resolveAccent(m, Ui.accentKey(prefs, sk));
+            LinearLayout pill = new LinearLayout(m);
+            pill.setOrientation(LinearLayout.HORIZONTAL);
+            pill.setGravity(android.view.Gravity.CENTER);
+            pill.setPadding(Ui.dp(8), Ui.dp(8), Ui.dp(8), Ui.dp(8));
+            android.graphics.drawable.GradientDrawable bg = Ui.round(sSel ? Ui.alpha(srcCol, Ui.dark ? 0.24f : 0.14f) : Ui.chip(), 100);
+            if (sSel) bg.setStroke(Math.max(1, Ui.dp(1.4f)), srcCol);
+            pill.setBackground(bg);
+
+            View dot = new View(m);
+            dot.setBackground(Ui.round(srcCol, 100));
+            pill.addView(dot, new LinearLayout.LayoutParams(Ui.dp(9), Ui.dp(9)));
+
+            TextView stv = Ui.text(m, srcs[s][1], 12f, sSel ? Ui.bold : Ui.medium, sSel ? Ui.text() : Ui.text2());
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.leftMargin = Ui.dp(6);
+            pill.addView(stv, tlp);
+
+            pill.setOnClickListener(v -> {
+                if (sk.equals(accentEditSource)) return;
+                accentEditSource = sk;
+                rebuild();
+            });
+            Ui.press(pill, 0.95f);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (s > 0) plp.leftMargin = Ui.dp(6);
+            srcRow.addView(pill, plp);
+        }
+
+        private void addAccentCell(int i, MainActivity m, String curKey, String editSource, LinearLayout row) {
+            final String key = Ui.ACCENT_KEYS[i];
+            final int color = Ui.resolveAccent(m, key);
+            final boolean selected = key.equals(curKey);
+            LinearLayout cell = new LinearLayout(m);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+            cell.setPadding(Ui.dp(2), Ui.dp(4), Ui.dp(2), Ui.dp(4));
+            cell.setTag("accent:" + key);
+
+            FrameLayout ring = new FrameLayout(m);
+            if (selected) {
+                android.graphics.drawable.GradientDrawable rg = Ui.round(0x00000000, 100);
+                rg.setStroke(Ui.dp(2.2f), color);
+                ring.setBackground(rg);
+            }
+            FrameLayout dot = new FrameLayout(m);
+            dot.setBackground(Ui.round(color, 100));
+            if (selected) {
+                Icons.IconView ck = new Icons.IconView(m, Icons.CHECK, 18, 0xFFFFFFFF);
+                dot.addView(ck, new FrameLayout.LayoutParams(Ui.dp(20), Ui.dp(20), android.view.Gravity.CENTER));
+            }
+            ring.addView(dot, new FrameLayout.LayoutParams(Ui.dp(36), Ui.dp(36), android.view.Gravity.CENTER));
+            cell.addView(ring, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
+
+            TextView lbl = Ui.text(m, m.getString(Ui.ACCENT_LABELS[i]), 11.5f, selected ? Ui.semibold : Ui.regular, selected ? Ui.text() : Ui.text2());
+            lbl.setGravity(android.view.Gravity.CENTER);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            llp.topMargin = Ui.dp(4);
+            cell.addView(lbl, llp);
+
+            cell.setOnClickListener(v -> {
+                if (key.equals(Ui.accentKey(MainActivity.prefs(m), editSource))) return;
+                Ui.setAccentForSource(m, editSource, key);
+                if (editSource.equals(MainActivity.source(m))) m.refreshAppearance();
+                else rebuild();
+            });
+            Ui.press(cell, 0.92f);
+            row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
     }
 
@@ -867,10 +954,10 @@ final class Settings {
 
         @Override void build() {
             MainActivity m = main;
-            Widgets.Group g = new Widgets.Group(m, m.getString(R.string.set_home_sections));
-            toggleRow(g, Icons.RECAP, m.getString(R.string.home_recap), "home_recap", true, m::reloadContent);
-            toggleRow(g, Icons.ARTIST, m.getString(R.string.home_artists), "home_artists", true, m::reloadContent);
-            content.addView(g, Widgets.MW);
+            Widgets.Group group = new Widgets.Group(m, m.getString(R.string.set_home_sections));
+            toggleRow(group, Icons.RECAP, m.getString(R.string.home_recap), "home_recap", true, m::reloadContent);
+            toggleRow(group, Icons.ARTIST, m.getString(R.string.home_artists), "home_artists", true, m::reloadContent);
+            content.addView(group, Widgets.MW);
 
             // device music: albums tagged "Name Disc 1", "Name Disc 2"… shown as one album
             Widgets.Group dg = new Widgets.Group(m, m.getString(R.string.source_local));
@@ -929,19 +1016,30 @@ final class Settings {
             content.addView(g, Widgets.MW);
             View sp = Widgets.spinner(m, 80);
             content.addView(sp);
-            if (!Spotify.loggedIn()) { content.removeView(sp); g.row(0, 0, m.getString(R.string.login_needed), null, false, null); }
+            loadAccount(sp, g, m);
+            addPlayerRows(m);
+            addOverrideGroup(m);
+            addAodGroup(m);
+            addAudioGroups(m);
+        }
+
+        private void loadAccount(View sp, Widgets.Group group, MainActivity m) {
+            if (!Spotify.loggedIn()) { content.removeView(sp); group.row(0, 0, m.getString(R.string.login_needed), null, false, null); }
             else Player.devices(new Spotify.Cb() {
                 @Override public void ok(JSONObject o) {
                     content.removeView(sp);
                     JSONArray ds = o.optJSONArray("devices");
-                    if (ds == null || ds.length() == 0) g.row(0, 0, m.getString(R.string.no_devices), null, false, null);
+                    if (ds == null || ds.length() == 0) group.row(0, 0, m.getString(R.string.no_devices), null, false, null);
                     else for (int i = 0; i < ds.length(); i++) {
                         JSONObject d = ds.optJSONObject(i);
-                        g.option(d.optString("name") + "  ·  " + d.optString("type"), d.optBoolean("is_active"), v -> { Player.transfer(d.optString("id")); m.pop(); });
+                        group.option(d.optString("name") + "  ·  " + d.optString("type"), d.optBoolean("is_active"), v -> { Player.transfer(d.optString("id")); m.pop(); });
                     }
                 }
-                @Override public void err(int c, String e) { content.removeView(sp); g.row(0, 0, m.getString(R.string.load_failed), null, false, null); }
+                @Override public void err(int c, String e) { content.removeView(sp); group.row(0, 0, m.getString(R.string.load_failed), null, false, null); }
             });
+        }
+
+        private void addPlayerRows(MainActivity m) {
             Widgets.Group a = new Widgets.Group(m, null);
             a.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.open_spotify_app), null, true, v -> Player.openInSpotify("spotify:"));
             content.addView(a, Widgets.MW);
@@ -954,6 +1052,9 @@ final class Settings {
             fx.row(Icons.WAVE, Ui.ACCENT, m.getString(R.string.eq_title), m.getString(Eq.on(m) ? R.string.eq_state_on : R.string.eq_state_off), true, v -> m.push(new EqPage(m)));
             content.addView(fx, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.media_notif_source_icon_note)));
+        }
+
+        private void addOverrideGroup(MainActivity m) {
             Widgets.Group ovG = new Widgets.Group(m, m.getString(R.string.override_group));
             toggleRow(ovG, Icons.OVERRIDE, m.getString(R.string.override_title), OverrideService.PREF_ENABLED, false, () -> {
                 if (OverrideService.enabled(m) && !OverrideService.hasValidPasskey(m)) promptOverridePasskey(m, true);
@@ -986,6 +1087,9 @@ final class Settings {
             content.addView(ovG, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.override_bg_open_sub)));
             content.addView(Widgets.caption(m, m.getString(R.string.override_note)));
+        }
+
+        private void addAodGroup(MainActivity m) {
             Widgets.Group aodG = new Widgets.Group(m, m.getString(R.string.aod_title));
             aodG.row(Icons.AOD, Ui.ACCENT, m.getString(R.string.aod_open), null, true, v -> m.openAod());
             toggleRow(aodG, Icons.AOD, m.getString(R.string.aod_auto_screen_off), AodOverlay.PREF_AUTO_SCREEN_OFF, false, m::syncAutoAodReceiver);
@@ -993,6 +1097,9 @@ final class Settings {
             toggleRow(aodG, Icons.APPEARANCE, m.getString(R.string.aod_dim), "aod_dim", true, null);
             content.addView(aodG, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.aod_note)));
+        }
+
+        private void addAudioGroups(MainActivity m) {
             content.addView(Widgets.caption(m, m.getString(R.string.devices_note)));
             Widgets.Group bp = new Widgets.Group(m, m.getString(R.string.bp_group));
             View bpRow = toggleRow(bp, Icons.DEVICE, m.getString(R.string.bp_title), BitPerfect.PREF, false, () -> {
@@ -1011,35 +1118,44 @@ final class Settings {
         }
 
         private void promptOverridePasskey(MainActivity m, boolean prefill) {
-            EditText e = new EditText(m);
-            e.setSingleLine(true);
-            e.setTypeface(android.graphics.Typeface.MONOSPACE);
-            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-            e.setHint(R.string.override_passkey_hint);
+            EditText field = new EditText(m);
+            field.setSingleLine(true);
+            field.setTypeface(android.graphics.Typeface.MONOSPACE);
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            field.setHint(R.string.override_passkey_hint);
             String cur = OverrideService.passkey(m);
-            e.setText(cur.isEmpty() && prefill ? OverrideService.generateRandomPasskey() : cur);
+            field.setText(cur.isEmpty() && prefill ? OverrideService.generateRandomPasskey() : cur);
             LinearLayout col = new LinearLayout(m);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
-            col.addView(e);
+            col.addView(field);
             LinearLayout row = new LinearLayout(m);
+            Button copy = addPasskeyButtons(m, field, row);
+            row.addView(copy);
+            col.addView(row);
+            showPasskeyDialog(m, col, field);
+        }
+
+        private Button addPasskeyButtons(MainActivity m, EditText field, LinearLayout row) {
             Button gen = new Button(m);
             gen.setText(R.string.override_passkey_generate);
-            gen.setOnClickListener(v -> e.setText(OverrideService.generateRandomPasskey()));
+            gen.setOnClickListener(v -> field.setText(OverrideService.generateRandomPasskey()));
             Button copy = new Button(m);
             copy.setText(R.string.override_passkey_copy);
             copy.setOnClickListener(v -> {
                 android.content.ClipboardManager cm = (android.content.ClipboardManager) m.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("prism-passkey", e.getText().toString().trim()));
+                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("prism-passkey", field.getText().toString().trim()));
             });
             row.addView(gen);
-            row.addView(copy);
-            col.addView(row);
+            return copy;
+        }
+
+        private void showPasskeyDialog(MainActivity m, LinearLayout col, EditText field) {
             new AlertDialog.Builder(m)
                     .setTitle(R.string.override_passkey_title)
                     .setView(col)
                     .setPositiveButton(R.string.save, (d, w) -> {
-                        String v = e.getText().toString().trim();
+                        String v = field.getText().toString().trim();
                         if (v.length() < OverrideService.MIN_PASSKEY_LEN) {
                             android.widget.Toast.makeText(m, R.string.override_passkey_short, android.widget.Toast.LENGTH_LONG).show();
                             return;
@@ -1062,21 +1178,21 @@ final class Settings {
         }
 
         private void promptOwnName(MainActivity m) {
-            EditText e = new EditText(m);
-            e.setSingleLine(true);
-            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
-            e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
-            e.setText(MainActivity.prefs(m).getString(OverrideService.PREF_OWN_NAME, ""));
-            e.setHint(DeviceNames.localDeviceNameAuto(m));
-            FrameLayout f = new FrameLayout(m);
-            f.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
-            f.addView(e);
+            EditText field = new EditText(m);
+            field.setSingleLine(true);
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+            field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
+            field.setText(MainActivity.prefs(m).getString(OverrideService.PREF_OWN_NAME, ""));
+            field.setHint(DeviceNames.localDeviceNameAuto(m));
+            FrameLayout frame = new FrameLayout(m);
+            frame.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
+            frame.addView(field);
             new AlertDialog.Builder(m)
                     .setTitle(R.string.override_own_name)
                     .setMessage(R.string.override_own_name_hint)
-                    .setView(f)
+                    .setView(frame)
                     .setPositiveButton(R.string.save, (d, w) -> {
-                        MainActivity.prefs(m).edit().putString(OverrideService.PREF_OWN_NAME, e.getText().toString().trim()).apply();
+                        MainActivity.prefs(m).edit().putString(OverrideService.PREF_OWN_NAME, field.getText().toString().trim()).apply();
                         OverrideService.syncConfig(m);
                         OverrideService.probe();
                         rebuild();
@@ -1114,11 +1230,11 @@ final class Settings {
             tv.setTextSize(10.5f);
             tv.setPadding(Ui.dp(18), Ui.dp(8), Ui.dp(18), Ui.dp(8));
             tv.setText(OverrideService.diagText());
-            android.widget.ScrollView sv = new android.widget.ScrollView(m);
-            sv.addView(tv);
+            android.widget.ScrollView scroll = new android.widget.ScrollView(m);
+            scroll.addView(tv);
             android.app.AlertDialog d = new android.app.AlertDialog.Builder(m)
                     .setTitle(R.string.override_diag)
-                    .setView(sv)
+                    .setView(scroll)
                     .setPositiveButton(R.string.override_diag_copy, null)
                     .setNeutralButton(R.string.override_diag_probe, null)
                     .setNegativeButton(android.R.string.cancel, null)
@@ -1138,19 +1254,19 @@ final class Settings {
         }
 
                 private void promptOverrideHosts(MainActivity m) {
-            EditText e = new EditText(m);
-            e.setSingleLine(true);
-            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-            e.setText(OverrideService.getCustomHosts(m));
-            e.setHint(R.string.override_custom_hosts_hint);
-            FrameLayout f = new FrameLayout(m);
-            f.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
-            f.addView(e);
+            EditText field = new EditText(m);
+            field.setSingleLine(true);
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            field.setText(OverrideService.getCustomHosts(m));
+            field.setHint(R.string.override_custom_hosts_hint);
+            FrameLayout frame = new FrameLayout(m);
+            frame.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
+            frame.addView(field);
             new AlertDialog.Builder(m)
                     .setTitle(R.string.override_custom_hosts)
-                    .setView(f)
+                    .setView(frame)
                     .setPositiveButton(R.string.save, (d, w) -> {
-                        OverrideService.setCustomHosts(m, e.getText().toString().trim());
+                        OverrideService.setCustomHosts(m, field.getText().toString().trim());
                         OverrideService.probe();
                         rebuild();
                     })
@@ -1176,6 +1292,13 @@ final class Settings {
             content.addView(spg, Widgets.MW);
 
             // 2) Flagship SoC NPU Enhancement Hero + Master LiquidToggle
+            addAssistHero(m, supported);
+
+            // 3) Grouped sub-pages below NPU 음질 향상 for crisp readability & scannability
+            addAssistPages(m, supported, active);
+        }
+
+        private void addAssistHero(MainActivity m, boolean supported) {
             Widgets.Group mg = new Widgets.Group(m, m.getString(R.string.npu_group));
             LinearLayout hero = new LinearLayout(m);
             hero.setOrientation(LinearLayout.HORIZONTAL);
@@ -1208,8 +1331,9 @@ final class Settings {
             toggleRow(mg, Icons.APPEARANCE, m.getString(R.string.bpa_hires_glow), NpuAudio.PREF_HIRES_GLOW, true, Player::notifyAll0);
             mg.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.bpa_supported_socs), m.getString(R.string.bpa_supported_socs_sub, NpuAudio.SUPPORTED_CHIPS.length), true, v -> m.push(new SupportedChipsetsPage(m)));
             content.addView(mg, Widgets.MW);
+        }
 
-            // 3) Grouped sub-pages below NPU 음질 향상 for crisp readability & scannability
+        private void addAssistPages(MainActivity m, boolean supported, boolean active) {
             Widgets.Group subG = new Widgets.Group(m, m.getString(R.string.bpa_categories));
             String dacSub = BitPerfect.enabled(m) ? m.getString(R.string.eq_state_on) : m.getString(R.string.eq_state_off);
             subG.row(Icons.DAC, Ui.ACCENT, m.getString(R.string.bpa_dac_section), dacSub, true, v -> m.push(new BitPerfectDacPage(m)));
@@ -1263,20 +1387,20 @@ final class Settings {
         }
 
         private static View pathStep(Context c, int icon, int color, String tag, String value) {
-            LinearLayout r = new LinearLayout(c);
-            r.setOrientation(LinearLayout.HORIZONTAL);
-            r.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            LinearLayout row = new LinearLayout(c);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
             FrameLayout dot = new FrameLayout(c);
             dot.setBackground(Ui.round(Ui.alpha(color, 0.16f), 100));
             dot.addView(new Icons.IconView(c, icon, 15, color), new FrameLayout.LayoutParams(Ui.dp(17), Ui.dp(17), android.view.Gravity.CENTER));
-            r.addView(dot, new LinearLayout.LayoutParams(Ui.dp(30), Ui.dp(30)));
+            row.addView(dot, new LinearLayout.LayoutParams(Ui.dp(30), Ui.dp(30)));
             LinearLayout txt = new LinearLayout(c);
             txt.setOrientation(LinearLayout.VERTICAL);
             txt.setPadding(Ui.dp(11), 0, 0, 0);
             txt.addView(Ui.text(c, tag, 11f, Ui.semibold, Ui.text2()), Widgets.MW);
             txt.addView(Ui.text(c, value, 14f, Ui.semibold, Ui.text()), Widgets.MW);
-            r.addView(txt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            return r;
+            row.addView(txt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            return row;
         }
 
         private static View pathConnector(Context c) {
@@ -1304,11 +1428,11 @@ final class Settings {
             row.setPadding(Ui.dp(14), Ui.dp(4), Ui.dp(14), Ui.dp(10));
             for (int i = 0; i < values.length; i++) {
                 final String val = values[i];
-                boolean sel = val.equals(current);
-                TextView pill = Ui.text(c, c.getString(labelRes[i]), 13f, sel ? Ui.bold : Ui.medium, sel ? 0xFFFFFFFF : Ui.text());
+                boolean selected = val.equals(current);
+                TextView pill = Ui.text(c, c.getString(labelRes[i]), 13f, selected ? Ui.bold : Ui.medium, selected ? 0xFFFFFFFF : Ui.text());
                 pill.setGravity(android.view.Gravity.CENTER);
                 pill.setPadding(Ui.dp(13), Ui.dp(8), Ui.dp(13), Ui.dp(8));
-                pill.setBackground(Expressive.chip(sel));
+                pill.setBackground(Expressive.chip(selected));
                 LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 if (i > 0) plp.leftMargin = Ui.dp(8);
                 if (enabled) {
@@ -1332,11 +1456,11 @@ final class Settings {
             int cur = BitPerfect.targetSampleRate(m);
             for (int i = 0; i < BitPerfect.SAMPLE_RATES.length; i++) {
                 final int rate = BitPerfect.SAMPLE_RATES[i];
-                boolean sel = rate == cur;
-                TextView pill = Ui.text(m, BitPerfect.formatRateLabel(m, rate), 13f, sel ? Ui.bold : Ui.medium, sel ? 0xFFFFFFFF : Ui.text());
+                boolean selected = rate == cur;
+                TextView pill = Ui.text(m, BitPerfect.formatRateLabel(m, rate), 13f, selected ? Ui.bold : Ui.medium, selected ? 0xFFFFFFFF : Ui.text());
                 pill.setGravity(android.view.Gravity.CENTER);
                 pill.setPadding(Ui.dp(13), Ui.dp(8), Ui.dp(13), Ui.dp(8));
-                pill.setBackground(Expressive.chip(sel));
+                pill.setBackground(Expressive.chip(selected));
                 LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 if (i > 0) plp.leftMargin = Ui.dp(8);
                 pill.setOnClickListener(v -> {
@@ -1351,8 +1475,8 @@ final class Settings {
             return hs;
         }
 
-        static void addTuningSlider(Widgets.Group g, MainActivity m, int titleRes, String key, int curPct, boolean interactive, NpuAudio.CurveView curve) {
-            View row = g.row(0, 0, m.getString(titleRes), curPct + "%", false, null);
+        static void addTuningSlider(Widgets.Group group, MainActivity m, int titleRes, String key, int curPct, boolean interactive, NpuAudio.CurveView curve) {
+            View row = group.row(0, 0, m.getString(titleRes), curPct + "%", false, null);
             Widgets.GlassSlider sl = new Widgets.GlassSlider(m, curPct / 100f, 20);
             if (!interactive) {
                 row.setAlpha(0.5f);
@@ -1367,7 +1491,7 @@ final class Settings {
                     if (curve != null) curve.invalidate();
                 };
             }
-            g.card.addView(sl, Widgets.MW);
+            group.card.addView(sl, Widgets.MW);
         }
     }
 
@@ -1463,6 +1587,13 @@ final class Settings {
             NpuAudio.CurveView curveView = new NpuAudio.CurveView(m);
             Widgets.Group cg = new Widgets.Group(m, m.getString(R.string.bpa_curve));
             cg.card.addView(curveView, Widgets.MW);
+            addBypassButton(supported, active, m, curveView, cg);
+            content.addView(cg, Widgets.MW);
+            addProfileGroup(m, supported, active);
+            addTuningGroup(m, supported, active, curveView);
+        }
+
+        private void addBypassButton(boolean supported, boolean active, MainActivity m, NpuAudio.CurveView curveView, Widgets.Group cg) {
             if (supported && active) {
                 TextView abBtn = Ui.text(m, m.getString(R.string.bpa_ab_hold), 13.5f, Ui.semibold, Ui.ACCENT);
                 abBtn.setClickable(true);
@@ -1494,7 +1625,9 @@ final class Settings {
                 });
                 cg.card.addView(abBtn, abLp);
             }
-            content.addView(cg, Widgets.MW);
+        }
+
+        private void addProfileGroup(MainActivity m, boolean supported, boolean active) {
 
             Widgets.Group pg = new Widgets.Group(m, m.getString(R.string.bpa_profile));
             pg.card.addView(BitPerfectAssistPage.pillSelectorRow(m, NpuAudio.PROFILES, NpuAudio.PROFILE_NAMES, NpuAudio.profile(m), supported, val -> {
@@ -1513,6 +1646,9 @@ final class Settings {
                 rebuild();
             }), Widgets.MW);
             content.addView(pg, Widgets.MW);
+        }
+
+        private void addTuningGroup(MainActivity m, boolean supported, boolean active, NpuAudio.CurveView curveView) {
 
             Widgets.Group tg = new Widgets.Group(m, m.getString(R.string.bpa_tuning));
             BitPerfectAssistPage.addTuningSlider(tg, m, R.string.bpa_strength, NpuAudio.PREF_STRENGTH, NpuAudio.strength(m), supported && active, curveView);
@@ -1557,59 +1693,68 @@ final class Settings {
             Widgets.Group g = new Widgets.Group(m, title);
             boolean first = true;
             for (java.util.List<NpuAudio.ChipSpec> fam : NpuAudio.chipFamilies(vendor)) {
-                NpuAudio.ChipSpec cs = fam.get(0);
-                boolean here = false;
-                for (NpuAudio.ChipSpec x : fam) if (current != null && current.id.equals(x.id)) { cs = x; here = true; }
-                if (!here) for (NpuAudio.ChipSpec x : fam) if (x.drawableRes != 0) { cs = x; break; }
-                if (!first && !Ui.eStyle) {
-                    View div = new View(m);
-                    div.setBackgroundColor(Ui.separator());
-                    LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(0.6f)));
-                    dlp.leftMargin = Ui.dp(76);
-                    g.card.addView(div, dlp);
-                }
-                first = false;
-                LinearLayout row = new LinearLayout(m);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-                row.setPadding(Ui.dp(14), Ui.dp(10), Ui.dp(16), Ui.dp(10));
-                boolean showArt = cs.drawableRes != 0 || !"S5E9975".equals(cs.id);
-                if (showArt) {
-                    row.addView(new NpuAudio.ChipArtView(m, cs, cs.id), new LinearLayout.LayoutParams(Ui.dp(50), Ui.dp(50)));
-                }
-                LinearLayout col = new LinearLayout(m);
-                col.setOrientation(LinearLayout.VERTICAL);
-                col.setPadding(showArt ? Ui.dp(12) : Ui.dp(2), 0, Ui.dp(8), 0);
-                String famName = cs.family().isEmpty() ? m.getString(R.string.bpa_family_unknown) : m.getString(R.string.bpa_family, cs.family());
-                col.addView(Ui.text(m, famName, 15f, Ui.semibold, Ui.text()), Widgets.MW);
-                // "디멘시티 9400 / 9400+ / 9500s": the vendor name once, then the variants
-                StringBuilder names = new StringBuilder();
-                String firstName = fam.get(0).displayName(m);
-                int cut = firstName.lastIndexOf(' ');
-                String prefix = cut > 0 ? firstName.substring(0, cut + 1) : "";
-                for (NpuAudio.ChipSpec x : fam) {
-                    String n = x.displayName(m);
-                    if (names.length() > 0) { names.append(" / "); if (!prefix.isEmpty() && n.startsWith(prefix)) n = n.substring(prefix.length()); }
-                    names.append(n);
-                }
-                TextView variants = Ui.text(m, names.toString(), 13.5f, Ui.medium, Ui.text());
-                LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                vlp.topMargin = Ui.dp(1);
-                col.addView(variants, vlp);
-                TextView sub = Ui.text(m, cs.npu, 12f, Ui.regular, Ui.text2());
-                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                slp.topMargin = Ui.dp(2);
-                col.addView(sub, slp);
-                row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                if (current != null && current.id.equals(cs.id)) {
-                    TextView tag = Ui.text(m, m.getString(R.string.bpa_current_device), 11.5f, Ui.semibold, Ui.ACCENT);
-                    tag.setPadding(Ui.dp(9), Ui.dp(4), Ui.dp(9), Ui.dp(4));
-                    tag.setBackground(Ui.round(Ui.alpha(Ui.ACCENT, 0.14f), 100));
-                    row.addView(tag, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                }
-                g.card.addView(row, Widgets.MW);
+                first = addChipFamily(fam, current, first, m, g);
             }
             content.addView(g, Widgets.MW);
+        }
+
+        private boolean addChipFamily(List<NpuAudio.ChipSpec> fam, NpuAudio.ChipSpec current, boolean first, MainActivity m, Widgets.Group group) {
+            NpuAudio.ChipSpec cs = fam.get(0);
+            boolean here = false;
+            for (NpuAudio.ChipSpec x : fam) if (current != null && current.id.equals(x.id)) { cs = x; here = true; }
+            if (!here) for (NpuAudio.ChipSpec x : fam) if (x.drawableRes != 0) { cs = x; break; }
+            if (!first && !Ui.eStyle) {
+                View div = new View(m);
+                div.setBackgroundColor(Ui.separator());
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(0.6f)));
+                dlp.leftMargin = Ui.dp(76);
+                group.card.addView(div, dlp);
+            }
+            first = false;
+            LinearLayout row = new LinearLayout(m);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setPadding(Ui.dp(14), Ui.dp(10), Ui.dp(16), Ui.dp(10));
+            boolean showArt = cs.drawableRes != 0 || !"S5E9975".equals(cs.id);
+            if (showArt) {
+                row.addView(new NpuAudio.ChipArtView(m, cs, cs.id), new LinearLayout.LayoutParams(Ui.dp(50), Ui.dp(50)));
+            }
+            addChipNames(m, showArt, cs, fam, row);
+            if (current != null && current.id.equals(cs.id)) {
+                TextView tag = Ui.text(m, m.getString(R.string.bpa_current_device), 11.5f, Ui.semibold, Ui.ACCENT);
+                tag.setPadding(Ui.dp(9), Ui.dp(4), Ui.dp(9), Ui.dp(4));
+                tag.setBackground(Ui.round(Ui.alpha(Ui.ACCENT, 0.14f), 100));
+                row.addView(tag, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+            group.card.addView(row, Widgets.MW);
+            return first;
+        }
+
+        private void addChipNames(MainActivity m, boolean showArt, NpuAudio.ChipSpec cs, List<NpuAudio.ChipSpec> fam, LinearLayout row) {
+            LinearLayout col = new LinearLayout(m);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(showArt ? Ui.dp(12) : Ui.dp(2), 0, Ui.dp(8), 0);
+            String famName = cs.family().isEmpty() ? m.getString(R.string.bpa_family_unknown) : m.getString(R.string.bpa_family, cs.family());
+            col.addView(Ui.text(m, famName, 15f, Ui.semibold, Ui.text()), Widgets.MW);
+            // "디멘시티 9400 / 9400+ / 9500s": the vendor name once, then the variants
+            StringBuilder names = new StringBuilder();
+            String firstName = fam.get(0).displayName(m);
+            int cut = firstName.lastIndexOf(' ');
+            String prefix = cut > 0 ? firstName.substring(0, cut + 1) : "";
+            for (NpuAudio.ChipSpec x : fam) {
+                String n = x.displayName(m);
+                if (names.length() > 0) { names.append(" / "); if (!prefix.isEmpty() && n.startsWith(prefix)) n = n.substring(prefix.length()); }
+                names.append(n);
+            }
+            TextView variants = Ui.text(m, names.toString(), 13.5f, Ui.medium, Ui.text());
+            LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            vlp.topMargin = Ui.dp(1);
+            col.addView(variants, vlp);
+            TextView sub = Ui.text(m, cs.npu, 12f, Ui.regular, Ui.text2());
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp.topMargin = Ui.dp(2);
+            col.addView(sub, slp);
+            row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
     }
 
@@ -1619,9 +1764,9 @@ final class Settings {
 
         @Override void build() {
             MainActivity m = main;
-            Widgets.Group g = new Widgets.Group(m, null);
-            toggleRow(g, Icons.WAVE, m.getString(R.string.eq_use), Eq.PREF_ON, false, () -> { Eq.apply(m); rebuildSoon(); });
-            content.addView(g, Widgets.MW);
+            Widgets.Group group = new Widgets.Group(m, null);
+            toggleRow(group, Icons.WAVE, m.getString(R.string.eq_use), Eq.PREF_ON, false, () -> { Eq.apply(m); rebuildSoon(); });
+            content.addView(group, Widgets.MW);
             // the ten bands in a card
             Widgets.Group bg = new Widgets.Group(m, m.getString(R.string.eq_bands));
             Eq.Bands bands = new Eq.Bands(m);
@@ -1654,6 +1799,18 @@ final class Settings {
 
         @Override void build() {
             MainActivity m = main;
+            addLyricsOptions(m);
+
+            // 9.5.31: "Namuwiki first" became a general "ask this provider first"
+            addPriorityGroup(m);
+            addProviderGroup(m);
+
+            // machine translation (off by default)
+            addTranslationGroup(m);
+            addCacheGroup(m);
+        }
+
+        private void addLyricsOptions(MainActivity m) {
             Widgets.Group g = new Widgets.Group(m, null);
             toggleRow(g, Icons.LYRICS, m.getString(R.string.lyrics_online), "lyrics", true, Lyrics::settingsChanged);
             toggleRow(g, Icons.GLOBE, m.getString(R.string.lyrics_ko_trans), Lyrics.PREF_KO_TRANS, true, () -> Lyrics.clearCache(m));
@@ -1662,14 +1819,18 @@ final class Settings {
             content.addView(Widgets.caption(m, m.getString(R.string.lyrics_note)));
             content.addView(Widgets.caption(m, m.getString(R.string.lyrics_keep_note)));
             content.addView(Widgets.caption(m, m.getString(R.string.lyrics_ko_trans_note)));
+        }
 
-            // 9.5.31: "Namuwiki first" became a general "ask this provider first"
+        private void addPriorityGroup(MainActivity m) {
             Widgets.Group prg = new Widgets.Group(m, m.getString(R.string.lyrics_priority));
             String prio = Lyrics.priority(m);
             prg.row(Icons.STAR, Ui.ACCENT, m.getString(R.string.lyrics_priority),
                     Lyrics.PRIORITY_AUTO.equals(prio) ? m.getString(R.string.lyrics_priority_auto) : Lyrics.providerName(prio), true, v -> pickPriority());
             content.addView(prg, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.lyrics_priority_note)));
+        }
+
+        private void addProviderGroup(MainActivity m) {
 
             Widgets.Group pg = new Widgets.Group(m, m.getString(R.string.lyrics_providers));
             for (int i = 0; i < Lyrics.PROVIDER_IDS.length; i++) {
@@ -1684,8 +1845,9 @@ final class Settings {
             content.addView(pg, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.mxm_key_note)));
             content.addView(Widgets.caption(m, m.getString(R.string.lyrics_namuwiki_note)));
+        }
 
-            // machine translation (off by default)
+        private void addTranslationGroup(MainActivity m) {
             Widgets.Group mg = new Widgets.Group(m, m.getString(R.string.mt_group));
             String eng = LyricsTranslate.engine(m);
             mg.row(Icons.GLOBE, Ui.ACCENT, m.getString(R.string.mt_engine), LyricsTranslate.engineName(m, eng), true, v -> pickEngine());
@@ -1705,6 +1867,9 @@ final class Settings {
             if (LyricsTranslate.DEVICE.equals(eng) && !LyricsTranslate.deviceAvailable(m))
                 content.addView(Widgets.caption(m, m.getString(R.string.mt_device_unavailable)));
             content.addView(Widgets.caption(m, m.getString(R.string.mt_note)));
+        }
+
+        private void addCacheGroup(MainActivity m) {
 
             Widgets.Group cg = new Widgets.Group(m, null);
             cg.row(Icons.CLOSE, Ui.ACCENT, m.getString(R.string.lyrics_clear_cache), null, false, v -> {
@@ -1759,19 +1924,19 @@ final class Settings {
         /** API keys are stored encrypted (SecureVault) and never shown back in full. */
         private void editSecret(String title, String help, String key) {
             MainActivity m = main;
-            EditText e = new EditText(m);
-            e.setSingleLine(true);
-            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-            e.setHint(SecureVault.has(MainActivity.prefs(m), key) ? m.getString(R.string.key_set) : "");
-            FrameLayout f = new FrameLayout(m);
-            f.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
-            f.addView(e);
+            EditText field = new EditText(m);
+            field.setSingleLine(true);
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            field.setHint(SecureVault.has(MainActivity.prefs(m), key) ? m.getString(R.string.key_set) : "");
+            FrameLayout frame = new FrameLayout(m);
+            frame.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
+            frame.addView(field);
             new AlertDialog.Builder(m)
                     .setTitle(title)
                     .setMessage(help)
-                    .setView(f)
+                    .setView(frame)
                     .setPositiveButton(R.string.save, (d, w) -> {
-                        String v = e.getText().toString().trim();
+                        String v = field.getText().toString().trim();
                         if (v.isEmpty()) return;
                         SecureVault.put(MainActivity.prefs(m), key, v);
                         Lyrics.clearCache(m);
@@ -1793,16 +1958,16 @@ final class Settings {
 
         @Override void build() {
             MainActivity m = main;
-            Widgets.Group g = new Widgets.Group(m, m.getString(R.string.image_cache));
-            View r = g.row(Icons.STORAGE, Ui.ACCENT, m.getString(R.string.cache_size), size(Img.dir), false, null);
-            g.row(Icons.CLOSE, Ui.ACCENT, m.getString(R.string.clear_cache), null, false, v -> {
+            Widgets.Group group = new Widgets.Group(m, m.getString(R.string.image_cache));
+            View r = group.row(Icons.STORAGE, Ui.ACCENT, m.getString(R.string.cache_size), size(Img.dir), false, null);
+            group.row(Icons.CLOSE, Ui.ACCENT, m.getString(R.string.clear_cache), null, false, v -> {
                 File[] fs = Img.dir.listFiles();
                 if (fs != null) for (File f : fs) f.delete();
                 Object tv = r.getTag();
                 if (tv instanceof TextView) ((TextView) tv).setText(size(Img.dir));
                 Toast.makeText(m, R.string.cleared, Toast.LENGTH_SHORT).show();
             });
-            content.addView(g, Widgets.MW);
+            content.addView(group, Widgets.MW);
         }
 
         static String size(File dir) {
@@ -1819,14 +1984,14 @@ final class Settings {
 
         @Override void build() {
             MainActivity m = main;
-            Widgets.Group g = new Widgets.Group(m, null);
-            g.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.version), MainActivity.version(), false, null);
+            Widgets.Group group = new Widgets.Group(m, null);
+            group.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.version), MainActivity.version(), false, null);
             String platInfo = (Ui.isGoogleBook ? "Googlebook OS" : "Android " + android.os.Build.VERSION.RELEASE)
                     + " (API " + android.os.Build.VERSION.SDK_INT + ")";
-            g.row(Icons.DEVICE_PC, Ui.ACCENT, m.getString(R.string.about_platform), platInfo, false, null);
-            g.row(Icons.NOTE, Ui.ACCENT, m.getString(R.string.music_service), "Spotify · YouTube Music · " + m.getString(R.string.source_local), false, null);
-            g.row(Icons.LYRICS, Ui.ACCENT, m.getString(R.string.lyrics_source), "LRCLIB · NetEase · QQ · Kugou · SimpMusic · lyrics.ovh", false, null);
-            content.addView(g, Widgets.MW);
+            group.row(Icons.DEVICE_PC, Ui.ACCENT, m.getString(R.string.about_platform), platInfo, false, null);
+            group.row(Icons.NOTE, Ui.ACCENT, m.getString(R.string.music_service), "Spotify · YouTube Music · " + m.getString(R.string.source_local), false, null);
+            group.row(Icons.LYRICS, Ui.ACCENT, m.getString(R.string.lyrics_source), "LRCLIB · NetEase · QQ · Kugou · SimpMusic · lyrics.ovh", false, null);
+            content.addView(group, Widgets.MW);
             // updates from the GitHub releases
             Widgets.Group u = new Widgets.Group(m, m.getString(R.string.upd_group));
             View[] holder = new View[1];

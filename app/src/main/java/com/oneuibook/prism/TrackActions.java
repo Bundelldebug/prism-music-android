@@ -17,26 +17,26 @@ final class TrackActions {
 
     // ---------------------------------------------------------------- queue
     /** Puts {@code t} right after the playing song (next) or at the end of the queue, on whichever service plays. */
-    static void enqueue(Player.Track t, boolean next) {
-        if (t == null) return;
+    static void enqueue(Player.Track track, boolean next) {
+        if (track == null) return;
         if (Player.local()) {
             java.util.List<Player.Track> q = LocalMusic.queue;
             int at = next ? Math.min(q.size(), LocalMusic.index + 1) : q.size();
-            q.add(at, t);
-            LocalMusic.original.add(t);
+            q.add(at, track);
+            LocalMusic.original.add(track);
             Player.toast(next ? R.string.queued_next : R.string.added_to_queue);
             Player.notifyAll0();
             return;
         }
         if (Player.ytm()) {
-            YouTubeMusic.enqueue(t, next);
+            YouTubeMusic.enqueue(track, next);
             Player.toast(next ? R.string.queued_next : R.string.added_to_queue);
             Player.notifyAll0();
             return;
         }
-        if (t.uri != null && t.uri.startsWith("spotify:")) {
+        if (track.uri != null && track.uri.startsWith("spotify:")) {
             // Spotify's queue only appends; the next slot is the same as the end when nothing was queued by hand
-            Spotify.send("POST", "/me/player/queue?uri=" + Spotify.enc(t.uri), null, new Spotify.Cb() {
+            Spotify.send("POST", "/me/player/queue?uri=" + Spotify.enc(track.uri), null, new Spotify.Cb() {
                 @Override public void ok(JSONObject o) { Player.toast(R.string.added_to_queue); }
                 @Override public void err(int c, String m) { Player.toast(R.string.action_failed); }
             });
@@ -76,10 +76,10 @@ final class TrackActions {
     }
 
     // ---------------------------------------------------------------- download / cache
-    static void download(Player.Track t) {
-        if (t == null || !YouTubeMusic.isYtm(t)) { Player.toast(R.string.download_unsupported); return; }
+    static void download(Player.Track track) {
+        if (track == null || !YouTubeMusic.isYtm(track)) { Player.toast(R.string.download_unsupported); return; }
         final Context c = Img.appContext;
-        final String vid = YouTubeMusic.videoIdOf(t.uri);
+        final String vid = YouTubeMusic.videoIdOf(track.uri);
         if (YtmDirect.isDownloaded(c, vid)) { Player.toast(R.string.download_done); return; }
         Player.toast(R.string.download_started);
         YouTubeMusic.IO.execute(() -> {
@@ -162,15 +162,15 @@ final class TrackActions {
         line(b, c.getString(R.string.info_service), svc);
         if (YouTubeMusic.isYtm(t)) {
             String vid = YouTubeMusic.videoIdOf(t.uri);
-            YtmDirect.Stream s = YtmDirect.current;
-            boolean mine = s != null && vid.equals(s.videoId) && java.util.Objects.equals(Player.track, t);
+            YtmDirect.Stream stream = YtmDirect.current;
+            boolean mine = stream != null && vid.equals(stream.videoId) && java.util.Objects.equals(Player.track, t);
             String engine = YtmDirect.isDownloaded(c, vid) ? c.getString(R.string.info_engine_offline)
                     : mine && YtmDirect.active() ? c.getString(R.string.info_engine_direct) : c.getString(R.string.info_engine_web);
             line(b, c.getString(R.string.info_engine), engine);
             if (mine) {
-                line(b, c.getString(R.string.info_codec), s.codecLabel() + (s.sampleRate > 0 ? " · " + (s.sampleRate / 1000f) + "kHz" : ""));
-                if (s.loudnessDb != 0) line(b, c.getString(R.string.info_loudness), String.format(Locale.US, "%+.1f dB", s.loudnessDb));
-                if (s.viewCount != null && !s.viewCount.isEmpty()) line(b, c.getString(R.string.info_views), s.viewCount);
+                line(b, c.getString(R.string.info_codec), stream.codecLabel() + (stream.sampleRate > 0 ? " · " + (stream.sampleRate / 1000f) + "kHz" : ""));
+                if (stream.loudnessDb != 0) line(b, c.getString(R.string.info_loudness), String.format(Locale.US, "%+.1f dB", stream.loudnessDb));
+                if (stream.viewCount != null && !stream.viewCount.isEmpty()) line(b, c.getString(R.string.info_views), stream.viewCount);
             }
             line(b, "Video ID", vid);
         } else if (t.uri != null) {

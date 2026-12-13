@@ -76,14 +76,6 @@ final class Energy {
         return dr + dg + db < 48;
     }
 
-    /** Third colour where two swatches meet (1 + 1 = 3): additive, then pulled toward luminance. */
-    static int meet(int a, int b) {
-        int r = Math.min(255, (((a >> 16) & 255) + ((b >> 16) & 255)) * 2 / 3 + 30);
-        int g = Math.min(255, (((a >> 8) & 255) + ((b >> 8) & 255)) * 2 / 3 + 30);
-        int bl = Math.min(255, ((a & 255) + (b & 255)) * 2 / 3 + 30);
-        return 0xFF000000 | (r << 16) | (g << 8) | bl;
-    }
-
     /** Three energy colours for an accent: accent, its hue-shifted partner and the neighbouring brand hue. */
     static int[] colors(int accent) {
         if (Ui.eStyle && GFx.oneColour())
@@ -205,28 +197,6 @@ final class Energy {
         AiStyle.aurora(c, 0, w, bottom, (bottom - top) * 1.08f, Math.min(1.2f, intensity), t, Ui.dark);
     }
 
-    /** Accent-tinted wash (previous ambient), kept for surfaces that should follow the user's accent. */
-    static void drawAccentWash(Canvas c, int w, float top, float bottom, float intensity, float t, int accent) {
-        if (intensity <= 0.01f || bottom <= top) return;
-        int[] cols = colors(accent);
-        float h = bottom - top;
-        int tint = Ui.alpha(cols[1], Ui.dark ? 0.20f : 0.30f);
-        if (wash == null || washCol != tint || washH != Math.round(h)) {
-            washCol = tint;
-            washH = Math.round(h);
-            wash = new LinearGradient(0f, 0f, 0f, h, tint & 0x00FFFFFF, tint, Shader.TileMode.CLAMP);
-        }
-        m.setTranslate(0f, top);
-        wash.setLocalMatrix(m);
-        washPaint.setShader(wash);
-        washPaint.setAlpha(Math.round(255 * Ui.clamp(intensity, 0f, 1f)));
-        c.drawRect(0, top, w, bottom, washPaint);
-        washPaint.setShader(null);
-        washPaint.setAlpha(255);
-        tmp.set(0, bottom - h * 0.55f, w, bottom + h * 0.15f);
-        drawAura(c, tmp, intensity * 0.55f, t * 0.6f, accent);
-    }
-
     /**
      * Voice-style energy state: idle pulse, gather on touch, shift while working, recede when done.
      * {@link #value(float)} returns the current intensity multiplier.
@@ -242,8 +212,6 @@ final class Energy {
 
         void gather() { presence.to(1.35f); }
         void settle() { presence.to(1f); }
-        void recede() { presence.to(0f); }
-        void show() { presence.to(1f); }
 
         float value(float t) {
             float breathe = idle ? 0.91f + 0.09f * (float) Math.sin(t * (2f * Math.PI / 3.2f)) : 1f;

@@ -187,99 +187,117 @@ final class Player {
                     : (t.id == null ? "" : t.id.replaceFirst("^sp:", ""))));
             String uri = t.uri != null && !t.uri.isEmpty() ? t.uri
                     : (isY ? ("ytm:" + raw) : (isT ? ("tidal:track:" + raw) : (isL ? raw : ("spotify:track:" + raw))));
-            JSONObject obj = new JSONObject()
-                    .put("id", isY ? ("ytm:" + raw) : (isT ? ("tidal:" + raw) : raw))
-                    .put("rawId", raw)
-                    .put("uri", uri)
-                    .put("source", src)
-                    .put("title", t.name == null ? "" : t.name)
-                    .put("name", t.name == null ? "" : t.name)
-                    .put("artist", t.artist == null ? "" : t.artist)
-                    .put("album", t.album == null ? "" : t.album)
-                    .put("art", isL ? "" : (t.art == null ? (t.artSmall == null ? "" : t.artSmall) : t.art))
-                    .put("duration", t.duration);
-            if (isL) {
-                LocalShare.TrackRef existing = LocalShare.getRef(t);
-                if (existing != null) {
-                    obj.put("originDeviceId", existing.originDeviceId);
-                    obj.put("originTrackId", existing.originTrackId);
-                    if (existing.fileSize > 0) obj.put("fileSize", existing.fileSize);
-                } else {
-                    obj.put("originDeviceId", OverrideService.myDeviceId());
-                    obj.put("originTrackId", raw);
-                    long fsz = LocalShare.probeFileSize(LocalMusic.app, t);
-                    if (fsz > 0) obj.put("fileSize", fsz);
-                }
-            }
+            JSONObject obj = describeTrack(isY, raw, isT, uri, src, t, isL);
+            addLocalTrackFields(isL, t, obj, raw);
             return obj;
         } catch (Throwable ignored) {
             return null;
         }
     }
 
-    private static Track trackFromOverrideJson(JSONObject o, String fallbackSource, JSONObject shareMeta,
+    private static JSONObject describeTrack(boolean isY, String raw, boolean isT, String uri, String src, Player.Track track, boolean isL) throws org.json.JSONException {
+        JSONObject obj = new JSONObject()
+                .put("id", isY ? ("ytm:" + raw) : (isT ? ("tidal:" + raw) : raw))
+                .put("rawId", raw)
+                .put("uri", uri)
+                .put("source", src)
+                .put("title", track.name == null ? "" : track.name)
+                .put("name", track.name == null ? "" : track.name)
+                .put("artist", track.artist == null ? "" : track.artist)
+                .put("album", track.album == null ? "" : track.album)
+                .put("art", isL ? "" : (track.art == null ? (track.artSmall == null ? "" : track.artSmall) : track.art))
+                .put("duration", track.duration);
+        return obj;
+    }
+
+    private static void addLocalTrackFields(boolean isL, Player.Track track, JSONObject obj, String raw) throws org.json.JSONException {
+        if (isL) {
+            LocalShare.TrackRef existing = LocalShare.getRef(track);
+            if (existing != null) {
+                obj.put("originDeviceId", existing.originDeviceId);
+                obj.put("originTrackId", existing.originTrackId);
+                if (existing.fileSize > 0) obj.put("fileSize", existing.fileSize);
+            } else {
+                obj.put("originDeviceId", OverrideService.myDeviceId());
+                obj.put("originTrackId", raw);
+                long fsz = LocalShare.probeFileSize(LocalMusic.app, track);
+                if (fsz > 0) obj.put("fileSize", fsz);
+            }
+        }
+    }
+
+    private static Track trackFromOverrideJson(JSONObject json, String fallbackSource, JSONObject shareMeta,
             String senderHost, int senderPort, String senderTag, String senderId, String senderName) {
-        if (o == null) return null;
-        String src = o.optString("source", fallbackSource == null ? "" : fallbackSource);
+        if (json == null) return null;
+        String src = json.optString("source", fallbackSource == null ? "" : fallbackSource);
         boolean isY = "ytm".equals(src);
         boolean isT = "tidal".equals(src);
         boolean isL = "local".equals(src);
-        String raw = o.optString("rawId", "");
+        String raw = json.optString("rawId", "");
         if (raw.isEmpty()) {
-            String oid = o.optString("id", o.optString("uri", ""));
+            String oid = json.optString("id", json.optString("uri", ""));
             raw = isY ? YouTubeMusic.videoIdOf(oid)
                     : (isT ? Tidal.trackIdOf(oid)
                     : (isL ? oid : oid.replaceFirst("^spotify:track:", "").replaceFirst("^sp:", "")));
         }
         if (raw.isEmpty()) return null;
         if (isL) {
-            // Smart origin return: if this local track belongs to THIS device, play directly from local storage!
-            String origDev = o.optString("originDeviceId", "");
-            String origTid = o.optString("originTrackId", raw);
-            Track own = LocalShare.findOwnLocalTrack(origDev, origTid);
-            if (own != null) return own;
-            String tok = shareMeta != null ? shareMeta.optString("token", "") : "";
-            String host = (shareMeta != null && !shareMeta.optString("host", "").isEmpty()) ? shareMeta.optString("host", "") : senderHost;
-            int port = (shareMeta != null && shareMeta.optInt("port", 0) > 0) ? shareMeta.optInt("port", 0) : senderPort;
-            String pid = (shareMeta != null && !shareMeta.optString("peerId", "").isEmpty()) ? shareMeta.optString("peerId", "") : senderId;
-            String pname = (shareMeta != null && !shareMeta.optString("peerName", "").isEmpty()) ? shareMeta.optString("peerName", "") : senderName;
-            if (tok.isEmpty() || host == null || host.isEmpty()) return null;
-            Track r = new Track();
-            r.uri = LocalShare.sharedUri(pid, raw);
-            r.id = r.uri;
-            String nm = o.optString("name", o.optString("title", ""));
-            r.name = nm.isEmpty() ? "Track" : nm;
-            r.artist = o.optString("artist", "");
-            r.album = o.optString("album", "");
-            r.art = "";
-            r.artSmall = "";
-            r.duration = o.optLong("duration", 0L);
-            LocalShare.TrackRef ref = new LocalShare.TrackRef();
-            ref.peerId = pid == null ? "" : pid;
-            ref.peerName = pname == null || pname.isEmpty() ? "Prism" : pname;
-            ref.host = host;
-            ref.port = port > 0 ? port : OverrideService.DEFAULT_TCP_PORT;
-            ref.acctTag = senderTag == null ? "" : senderTag;
-            ref.shareToken = tok;
-            ref.remoteTrackId = raw;
-            ref.originDeviceId = origDev.isEmpty() ? ref.peerId : origDev;
-            ref.originTrackId = origTid;
-            long fsz = o.optLong("fileSize", -1L);
-            if (fsz > 0) ref.fileSize = fsz;
-            LocalShare.putRef(r.uri, ref);
-            return r;
+            return sharedLocalTrack(json, raw, shareMeta, senderHost, senderPort, senderId, senderName, senderTag);
         }
+        return streamedTrack(isY, raw, isT, json);
+    }
+
+    private static Player.Track sharedLocalTrack(JSONObject json, String raw, JSONObject shareMeta, String senderHost, int senderPort,
+            String senderId, String senderName, String senderTag) {
+        // Smart origin return: if this local track belongs to THIS device, play directly from local storage!
+        String origDev = json.optString("originDeviceId", "");
+        String origTid = json.optString("originTrackId", raw);
+        Track own = LocalShare.findOwnLocalTrack(origDev, origTid);
+        if (own != null) return own;
+        String tok = shareMeta != null ? shareMeta.optString("token", "") : "";
+        String host = (shareMeta != null && !shareMeta.optString("host", "").isEmpty()) ? shareMeta.optString("host", "") : senderHost;
+        int port = (shareMeta != null && shareMeta.optInt("port", 0) > 0) ? shareMeta.optInt("port", 0) : senderPort;
+        String pid = (shareMeta != null && !shareMeta.optString("peerId", "").isEmpty()) ? shareMeta.optString("peerId", "") : senderId;
+        String pname = (shareMeta != null && !shareMeta.optString("peerName", "").isEmpty()) ? shareMeta.optString("peerName", "") : senderName;
+        if (tok.isEmpty() || host == null || host.isEmpty()) return null;
+        Track r = new Track();
+        r.uri = LocalShare.sharedUri(pid, raw);
+        r.id = r.uri;
+        String nm = json.optString("name", json.optString("title", ""));
+        r.name = nm.isEmpty() ? "Track" : nm;
+        r.artist = json.optString("artist", "");
+        r.album = json.optString("album", "");
+        r.art = "";
+        r.artSmall = "";
+        r.duration = json.optLong("duration", 0L);
+        LocalShare.TrackRef ref = new LocalShare.TrackRef();
+        ref.peerId = pid == null ? "" : pid;
+        ref.peerName = pname == null || pname.isEmpty() ? "Prism" : pname;
+        ref.host = host;
+        ref.port = port > 0 ? port : OverrideService.DEFAULT_TCP_PORT;
+        ref.acctTag = senderTag == null ? "" : senderTag;
+        ref.shareToken = tok;
+        ref.remoteTrackId = raw;
+        ref.originDeviceId = origDev.isEmpty() ? ref.peerId : origDev;
+        ref.originTrackId = origTid;
+        long fsz = json.optLong("fileSize", -1L);
+        if (fsz > 0) ref.fileSize = fsz;
+        LocalShare.putRef(r.uri, ref);
+        return r;
+    }
+
+    private static Player.Track streamedTrack(boolean isY, String raw, boolean isT, JSONObject json) {
         Track r = new Track();
         r.id = isY ? ("ytm:" + raw) : (isT ? ("tidal:" + raw) : raw);
-        r.uri = o.optString("uri", "");
+        r.uri = json.optString("uri", "");
         if (r.uri.isEmpty()) r.uri = isY ? ("ytm:" + raw) : (isT ? ("tidal:track:" + raw) : ("spotify:track:" + raw));
-        String nm = o.optString("name", o.optString("title", ""));
+        String nm = json.optString("name", json.optString("title", ""));
         r.name = nm.isEmpty() ? "Track" : nm;
-        r.artist = o.optString("artist", "");
-        r.album = o.optString("album", "");
-        r.art = OverrideService.sanitizeRemoteArtUrl(o.optString("art", ""));
+        r.artist = json.optString("artist", "");
+        r.album = json.optString("album", "");
+        r.art = OverrideService.sanitizeRemoteArtUrl(json.optString("art", ""));
         r.artSmall = r.art;
-        r.duration = o.optLong("duration", 0L);
+        r.duration = json.optLong("duration", 0L);
         return r;
     }
 
@@ -298,10 +316,10 @@ final class Player {
     }
 
     /** Attaches Music Share metadata (ephemeral allowlist token + host info) when handing off Local tracks. */
-    private static JSONObject buildLocalShareMeta(List<Track> srcQ, Track cur) {
+    private static JSONObject buildLocalShareMeta(List<Track> srcQ, Track current) {
         try {
             // If we are currently streaming someone else's Local Music Share, forward their host details directly!
-            LocalShare.TrackRef existing = LocalShare.getRef(cur);
+            LocalShare.TrackRef existing = LocalShare.getRef(current);
             if (existing != null) {
                 return new JSONObject()
                         .put("token", existing.shareToken)
@@ -312,17 +330,17 @@ final class Player {
             }
             List<Track> winTracks = new ArrayList<>();
             if (srcQ != null && !srcQ.isEmpty()) {
-                int idx = srcQ.indexOf(cur);
-                if (idx < 0 && cur != null && cur.id != null) {
+                int idx = srcQ.indexOf(current);
+                if (idx < 0 && current != null && current.id != null) {
                     for (int i = 0; i < srcQ.size(); i++) {
-                        if (srcQ.get(i) != null && cur.id.equals(srcQ.get(i).id)) { idx = i; break; }
+                        if (srcQ.get(i) != null && current.id.equals(srcQ.get(i).id)) { idx = i; break; }
                     }
                 }
                 int start = Math.max(0, (idx < 0 ? 0 : idx) - 5);
                 int end = Math.min(srcQ.size(), start + 30);
                 for (int i = start; i < end; i++) winTracks.add(srcQ.get(i));
             }
-            if (winTracks.isEmpty() && cur != null) winTracks.add(cur);
+            if (winTracks.isEmpty() && current != null) winTracks.add(current);
             String tok = LocalShare.registerSession(winTracks);
             return new JSONObject()
                     .put("token", tok)
@@ -335,20 +353,20 @@ final class Player {
     }
 
     /** Builds a 30-track Override queue window centered on the currently playing track so index >= 30 never breaks. */
-    static int buildOverrideWindow(List<Track> srcQ, Track cur, JSONArray outArr) {
-        if (cur == null || outArr == null) return 0;
+    static int buildOverrideWindow(List<Track> srcQ, Track current, JSONArray outArr) {
+        if (current == null || outArr == null) return 0;
         int matchIdx = -1;
         if (srcQ != null) {
             for (int i = 0; i < srcQ.size(); i++) {
                 Track x = srcQ.get(i);
-                if (x == cur || (x != null && cur.id != null && !cur.id.isEmpty() && cur.id.equals(x.id))) {
+                if (x == current || (x != null && current.id != null && !current.id.isEmpty() && current.id.equals(x.id))) {
                     matchIdx = i;
                     break;
                 }
             }
         }
         if (matchIdx < 0) {
-            JSONObject to = trackToOverrideJson(cur);
+            JSONObject to = trackToOverrideJson(current);
             if (to != null) outArr.put(to);
             return 0;
         }
@@ -363,7 +381,7 @@ final class Player {
             }
         }
         if (outArr.length() == 0) {
-            JSONObject to = trackToOverrideJson(cur);
+            JSONObject to = trackToOverrideJson(current);
             if (to != null) outArr.put(to);
             return 0;
         }
@@ -495,10 +513,6 @@ final class Player {
         }
     }
 
-    static void sendOverride(OverrideService.Peer peer, MainActivity act) {
-        sendOverride(peer, act, null);
-    }
-
     static void sendOverride(OverrideService.Peer peer, MainActivity act, Runnable onSentUi) {
         if (peer == null || track == null) {
             toast(R.string.override_failed);
@@ -527,33 +541,38 @@ final class Player {
                 if (sm == null) { toast(R.string.override_failed); return; }
                 payload.put("share", sm);
             }
-            OverrideService.sendPayload(peer.id, peer.host, peer.port, peer.acctTag, payload, (ok, resp, err) -> {
-                if (!ok) {
-                    if (wasOffline && peer.id != null && !peer.id.isEmpty()) {
-                        pendingOvPeerId = peer.id;
-                        pendingOvTrackId = tidSnapshot;
-                        pendingOvUntilMs = System.currentTimeMillis() + 30_000L;
-                        OverrideService.probe();
-                        if (act != null) Toast.makeText(act, act.getString(R.string.override_offline_waiting, peerLabel), Toast.LENGTH_LONG).show();
-                        else toast(R.string.override_failed);
-                    } else {
-                        toast(R.string.override_failed);
-                    }
-                    return;
-                }
-                clearPendingOverride();
-                String targetName = resp != null ? resp.optString("deviceName", peer.name) : peer.name;
-                stopLocalForOverride();
-                if (onSentUi != null) {
-                    onSentUi.run();
-                } else {
-                    if (act != null && act.overrideFx != null) act.overrideFx.showSend(targetName, artUrl);
-                    finishOverrideSenderIdle(act);
-                }
-            });
+            deliverOverride(peer, payload, wasOffline, tidSnapshot, act, peerLabel, onSentUi, artUrl);
         } catch (Throwable ignored) {
             toast(R.string.override_failed);
         }
+    }
+
+    private static void deliverOverride(OverrideService.Peer peer, JSONObject payload, boolean wasOffline, String tidSnapshot,
+            MainActivity act, String peerLabel, Runnable onSentUi, String artUrl) {
+        OverrideService.sendPayload(peer.id, peer.host, peer.port, peer.acctTag, payload, (ok, resp, err) -> {
+            if (!ok) {
+                if (wasOffline && peer.id != null && !peer.id.isEmpty()) {
+                    pendingOvPeerId = peer.id;
+                    pendingOvTrackId = tidSnapshot;
+                    pendingOvUntilMs = System.currentTimeMillis() + 30_000L;
+                    OverrideService.probe();
+                    if (act != null) Toast.makeText(act, act.getString(R.string.override_offline_waiting, peerLabel), Toast.LENGTH_LONG).show();
+                    else toast(R.string.override_failed);
+                } else {
+                    toast(R.string.override_failed);
+                }
+                return;
+            }
+            clearPendingOverride();
+            String targetName = resp != null ? resp.optString("deviceName", peer.name) : peer.name;
+            stopLocalForOverride();
+            if (onSentUi != null) {
+                onSentUi.run();
+            } else {
+                if (act != null && act.overrideFx != null) act.overrideFx.showSend(targetName, artUrl);
+                finishOverrideSenderIdle(act);
+            }
+        });
     }
 
     static void sendOverrideControl(String action, long arg) {
@@ -607,30 +626,9 @@ final class Player {
         if (msg == null) return;
         // the same handoff reaches here from the socket, the launch intent and onResume: play it once
         String nonce = msg.optString("nonce", "");
-        if (!nonce.isEmpty()) {
-            Boolean shown = HANDLED_OVERRIDES.get(nonce);
-            if (shown != null) {
-                if (!shown && popUpAnim && act != null && act.np != null && track != null) {
-                    HANDLED_OVERRIDES.put(nonce, true);
-                    if (ytm() && YouTubeMusic.web != null) {
-                        YouTubeMusic.attachWeb(act, act.root);
-                    }
-                    String who = DeviceNames.resolve(act, msg.optString("senderName", "Prism"), "");
-                    if (who.isEmpty()) who = msg.optString("senderName", "Prism");
-                    act.np.openFromOverrideReceive(who, AudioInfo.connectDeviceIcon(who, msg.optString("senderPlatform", ""), msg.optString("ff", "")));
-                }
-                return;
-            }
-            HANDLED_OVERRIDES.put(nonce, popUpAnim && act != null && act.np != null);
-            if (HANDLED_OVERRIDES.size() > 32) HANDLED_OVERRIDES.remove(HANDLED_OVERRIDES.keySet().iterator().next());
-        }
+        if (isRepeatedOverride(nonce, popUpAnim, act, msg)) return;
         android.content.Context app = act != null ? act.getApplicationContext() : (ctx != null ? ctx.getApplicationContext() : LocalMusic.app);
-        if (app != null) {
-            LocalMusic.app = app;
-            YouTubeMusic.app = app;
-            if (Spotify.prefs == null) Spotify.init(MainActivity.prefs(app));
-            if (Tidal.prefs == null) Tidal.init(app, MainActivity.prefs(app));
-        }
+        if (app != null) adoptContext(app);
         String src = msg.optString("source");
         if (!"spotify".equals(src) && !"ytm".equals(src) && !"tidal".equals(src) && !"local".equals(src)) return;
         JSONObject shareMeta = msg.optJSONObject("share");
@@ -646,18 +644,78 @@ final class Player {
 
         List<Track> qList = new ArrayList<>();
         JSONArray qa = msg.optJSONArray("queue");
+        readIncomingQueue(qa, src, shareMeta, senderHost, senderPort, senderTag, senderId, rawSenderForRef, qList);
+        if (qList.isEmpty()) qList.add(incoming);
+        int idx = Math.max(0, Math.min(qList.size() - 1, msg.optInt("queueIndex", 0)));
+        Track chosen = qList.get(idx);
+        idx = putIncomingInPlace(isSameTrack(incoming, chosen), qList, incoming, idx);
+        final long seekMs = Math.max(0L, msg.optLong("positionMs", 0L));
+        String rawSender = msg.optString("senderName", "Prism");
+        String senderName = DeviceNames.resolve(app, rawSender, "");
+        if (senderName.isEmpty()) senderName = rawSender;
+        int senderIcon = AudioInfo.connectDeviceIcon(senderName, msg.optString("senderPlatform", ""), msg.optString("ff", ""));
+
+        playIncoming(src, qList, idx, msg, seekMs, app, senderName, senderId, act, incoming);
+        if (!msg.optBoolean("playing", true)) {
+            Spotify.MAIN.postDelayed(() -> { if (playing) toggle(); }, 450L);
+        }
+        showArrival(popUpAnim, act, senderName, senderIcon, incoming);
+    }
+
+    private static void showArrival(boolean popUpAnim, MainActivity act, String senderName, int senderIcon, Track incoming) {
+        if (popUpAnim && act != null && act.np != null) {
+            act.np.openFromOverrideReceive(senderName, senderIcon);
+        } else if (act != null && act.overrideFx != null) {
+            act.overrideFx.showReceive(senderName, incoming.art);
+        }
+    }
+
+    /** An override can start the app from the background: make sure the services know their context. */
+    private static void adoptContext(android.content.Context app) {
+        LocalMusic.app = app;
+        YouTubeMusic.app = app;
+        if (Spotify.prefs == null) Spotify.init(MainActivity.prefs(app));
+        if (Tidal.prefs == null) Tidal.init(app, MainActivity.prefs(app));
+    }
+
+    private static boolean isSameTrack(Track incoming, Track chosen) {
+        return chosen != null
+                && ((incoming.id != null && !incoming.id.isEmpty() && incoming.id.equals(chosen.id))
+                || (incoming.uri != null && !incoming.uri.isEmpty() && incoming.uri.equals(chosen.uri)));
+    }
+
+    private static void readIncomingQueue(JSONArray qa, String src, JSONObject shareMeta, String senderHost, int senderPort,
+            String senderTag, String senderId, String rawSenderForRef, List<Player.Track> qList) {
         if (qa != null) {
             for (int i = 0; i < qa.length(); i++) {
                 Track qt = trackFromOverrideJson(qa.optJSONObject(i), src, shareMeta, senderHost, senderPort, senderTag, senderId, rawSenderForRef);
                 if (qt != null) qList.add(qt);
             }
         }
-        if (qList.isEmpty()) qList.add(incoming);
-        int idx = Math.max(0, Math.min(qList.size() - 1, msg.optInt("queueIndex", 0)));
-        Track chosen = qList.get(idx);
-        boolean sameAsIncoming = chosen != null
-                && ((incoming.id != null && !incoming.id.isEmpty() && incoming.id.equals(chosen.id))
-                || (incoming.uri != null && !incoming.uri.isEmpty() && incoming.uri.equals(chosen.uri)));
+    }
+
+    private static boolean isRepeatedOverride(String nonce, boolean popUpAnim, MainActivity act, JSONObject msg) {
+        if (!nonce.isEmpty()) {
+            Boolean shown = HANDLED_OVERRIDES.get(nonce);
+            if (shown != null) {
+                if (!shown && popUpAnim && act != null && act.np != null && track != null) {
+                    HANDLED_OVERRIDES.put(nonce, true);
+                    if (ytm() && YouTubeMusic.web != null) {
+                        YouTubeMusic.attachWeb(act, act.root);
+                    }
+                    String who = DeviceNames.resolve(act, msg.optString("senderName", "Prism"), "");
+                    if (who.isEmpty()) who = msg.optString("senderName", "Prism");
+                    act.np.openFromOverrideReceive(who, AudioInfo.connectDeviceIcon(who, msg.optString("senderPlatform", ""), msg.optString("ff", "")));
+                }
+                return true;
+            }
+            HANDLED_OVERRIDES.put(nonce, popUpAnim && act != null && act.np != null);
+            if (HANDLED_OVERRIDES.size() > 32) HANDLED_OVERRIDES.remove(HANDLED_OVERRIDES.keySet().iterator().next());
+        }
+        return false;
+    }
+
+    private static int putIncomingInPlace(boolean sameAsIncoming, List<Player.Track> qList, Player.Track incoming, int idx) {
         if (!sameAsIncoming) {
             int found = -1;
             for (int i = 0; i < qList.size(); i++) {
@@ -675,12 +733,11 @@ final class Player {
                 idx = 0;
             }
         }
-        final long seekMs = Math.max(0L, msg.optLong("positionMs", 0L));
-        String rawSender = msg.optString("senderName", "Prism");
-        String senderName = DeviceNames.resolve(app, rawSender, "");
-        if (senderName.isEmpty()) senderName = rawSender;
-        int senderIcon = AudioInfo.connectDeviceIcon(senderName, msg.optString("senderPlatform", ""), msg.optString("ff", ""));
+        return idx;
+    }
 
+    private static void playIncoming(String src, List<Player.Track> qList, int idx, JSONObject msg, long seekMs,
+            android.content.Context app, String senderName, String senderId, MainActivity act, Player.Track incoming) {
         if ("ytm".equals(src)) {
             YouTubeMusic.wakeForBackground();
             YouTubeMusic.play(qList, idx, null, "YouTube Music", handoffPosition(msg, seekMs));
@@ -692,45 +749,42 @@ final class Player {
             LocalMusic.play(qList, idx, "lshare:" + senderId, shareTitle, handoffPosition(msg, seekMs));
             if (app != null) LocalMusic.PlaybackService.claimControl(app);
         } else {
-            if (app != null && (SpotifyWeb.web == null || SpotifyWeb.failed)) {
-                SpotifyWeb.start(act != null ? act : app, act != null ? act.root : null);
-            }
-            SpotifyWeb.wakeForBackground();
-            SpotifyWeb.forceActivate();
-            setActiveQueue(qList);
-            List<String> uris = new ArrayList<>();
-            int uriIdx = 0;
-            for (int i = 0; i < qList.size(); i++) {
-                Track qt = qList.get(i);
-                if (qt != null && qt.uri != null && !qt.uri.isEmpty()) {
-                    if (i == idx) uriIdx = uris.size();
-                    uris.add(qt.uri);
-                }
-            }
-            if (uris.isEmpty() && incoming.uri != null && !incoming.uri.isEmpty()) {
-                uris.add(incoming.uri);
-                uriIdx = 0;
-            }
-            if (!uris.isEmpty()) {
-                final List<String> finalUris = uris;
-                final int finalUriIdx = uriIdx;
-                overrideStartGuardUntil = SystemClock.elapsedRealtime() + 40_000L;
-                Runnable begin = () -> {
-                    playUris(finalUris, finalUriIdx, incoming, handoffPosition(msg, seekMs));
-                    if (app != null) LocalMusic.PlaybackService.claimControl(app);
-                };
-                SpotifyWeb.whenReady(14_000L, begin, begin);
-            }
-            if (app != null) LocalMusic.PlaybackService.claimControl(app);
+            playIncomingSpotify(app, act, qList, idx, incoming, msg, seekMs);
         }
-        if (!msg.optBoolean("playing", true)) {
-            Spotify.MAIN.postDelayed(() -> { if (playing) toggle(); }, 450L);
+    }
+
+    private static void playIncomingSpotify(android.content.Context app, MainActivity act, List<Player.Track> qList, int idx,
+            Player.Track incoming, JSONObject msg, long seekMs) {
+        if (app != null && (SpotifyWeb.web == null || SpotifyWeb.failed)) {
+            SpotifyWeb.start(act != null ? act : app, act != null ? act.root : null);
         }
-        if (popUpAnim && act != null && act.np != null) {
-            act.np.openFromOverrideReceive(senderName, senderIcon);
-        } else if (act != null && act.overrideFx != null) {
-            act.overrideFx.showReceive(senderName, incoming.art);
+        SpotifyWeb.wakeForBackground();
+        SpotifyWeb.forceActivate();
+        setActiveQueue(qList);
+        List<String> uris = new ArrayList<>();
+        int uriIdx = 0;
+        for (int i = 0; i < qList.size(); i++) {
+            Track qt = qList.get(i);
+            if (qt != null && qt.uri != null && !qt.uri.isEmpty()) {
+                if (i == idx) uriIdx = uris.size();
+                uris.add(qt.uri);
+            }
         }
+        if (uris.isEmpty() && incoming.uri != null && !incoming.uri.isEmpty()) {
+            uris.add(incoming.uri);
+            uriIdx = 0;
+        }
+        if (!uris.isEmpty()) {
+            final List<String> finalUris = uris;
+            final int finalUriIdx = uriIdx;
+            overrideStartGuardUntil = SystemClock.elapsedRealtime() + 40_000L;
+            Runnable begin = () -> {
+                playUris(finalUris, finalUriIdx, incoming, handoffPosition(msg, seekMs));
+                if (app != null) LocalMusic.PlaybackService.claimControl(app);
+            };
+            SpotifyWeb.whenReady(14_000L, begin, begin);
+        }
+        if (app != null) LocalMusic.PlaybackService.claimControl(app);
     }
 
     /** The sender's position plus the time that has passed here since the handoff arrived. */
@@ -831,23 +885,23 @@ final class Player {
         });
     }
 
-    static void apply(JSONObject o) {
+    static void apply(JSONObject json) {
         if (overrideHandedOff && track == null) return;
-        if (o == null || o.length() == 0) {
+        if (json == null || json.length() == 0) {
             hasDevice = false;
             if (playing) { progress = position(); playing = false; }
             notifyAll0();
             return;
         }
         hasDevice = true;
-        JSONObject item = o.optJSONObject("item");
+        JSONObject item = json.optJSONObject("item");
         Track t = Track.from(item);
         boolean changed = t != null && (track == null || !t.id.equals(track.id));
         boolean wasPlaying = playing;
         long prevPos = position();
         if (t != null) track = t;
-        playing = o.optBoolean("is_playing");
-        long serverProg = o.optLong("progress_ms", 0);
+        playing = json.optBoolean("is_playing");
+        long serverProg = json.optLong("progress_ms", 0);
         // Smooth out poll RTT jitter: if same track is continuously playing and within 1.2s of our local clock, keep local clock smooth
         if (!changed && wasPlaying && playing && Math.abs(serverProg - prevPos) <= 1200L) {
             progress = prevPos;
@@ -855,23 +909,27 @@ final class Player {
             progress = serverProg;
         }
         stamp = SystemClock.elapsedRealtime();
-        shuffle = o.optBoolean("shuffle_state");
-        String serverRepeat = o.optString("repeat_state", "off");
+        shuffle = json.optBoolean("shuffle_state");
+        String serverRepeat = json.optString("repeat_state", "off");
         onSpotifyRepeatObserved(serverRepeat);
-        JSONObject ctx = o.optJSONObject("context");
+        JSONObject ctx = json.optJSONObject("context");
         contextUri = ctx == null ? null : ctx.optString("uri", null);
-        JSONObject d = o.optJSONObject("device");
+        JSONObject d = json.optJSONObject("device");
+        readDevice(d);
+        if (changed) {
+            checkLiked();
+            for (Runnable r : new ArrayList<>(trackListeners)) r.run();
+        }
+        notifyAll0();
+    }
+
+    private static void readDevice(JSONObject d) {
         if (d != null) {
             deviceName = d.optString("name");
             deviceType = d.optString("type");
             deviceId = d.optString("id");
             volume = d.isNull("volume_percent") ? -1 : d.optInt("volume_percent", -1);
         }
-        if (changed) {
-            checkLiked();
-            for (Runnable r : new ArrayList<>(trackListeners)) r.run();
-        }
-        notifyAll0();
     }
 
     private static void optimistic() {
@@ -1118,37 +1176,47 @@ final class Player {
         }
         android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(android.content.Context.AUDIO_SERVICE);
         if (am != null) {
-            if (!outputWatch) {
-                outputWatch = true;
-                am.registerAudioDeviceCallback(new android.media.AudioDeviceCallback() {
-                    @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] d) {
-                        NpuAudio.apply(c.getApplicationContext(), true);
-                        notifyAll0();
-                    }
-                    @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] d) {
-                        NpuAudio.apply(c.getApplicationContext(), true);
-                        notifyAll0();
-                    }
-                }, Spotify.MAIN);
-            }
-            android.media.AudioDeviceInfo best = null;
-            int bestRank = 0;
-            for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
-                int r = outputRank(d.getType());
-                if (r > bestRank) { bestRank = r; best = d; }
-            }
-            if (best != null) {
-                CharSequence n = best.getProductName();
-                String s = n == null ? "" : n.toString().trim();
-                // wired jacks report the phone model as product name: call them by what they are
-                if (best.getType() == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
-                        || best.getType() == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES
-                        || s.isEmpty() || s.equalsIgnoreCase(android.os.Build.MODEL))
-                    s = c.getString(R.string.wired_earphones);
-                return s;
-            }
+            watchOutputs(am, c);
+            String external = externalOutputName(am, c);
+            if (external != null) return external;
         }
         return c.getString(Ui.screenW / Ui.density >= 600 ? R.string.this_device : R.string.this_phone);
+    }
+
+    private static void watchOutputs(android.media.AudioManager audio, android.content.Context c) {
+        if (!outputWatch) {
+            outputWatch = true;
+            audio.registerAudioDeviceCallback(new android.media.AudioDeviceCallback() {
+                @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] d) {
+                    NpuAudio.apply(c.getApplicationContext(), true);
+                    notifyAll0();
+                }
+                @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] d) {
+                    NpuAudio.apply(c.getApplicationContext(), true);
+                    notifyAll0();
+                }
+            }, Spotify.MAIN);
+        }
+    }
+
+    private static String externalOutputName(android.media.AudioManager audio, android.content.Context c) {
+        android.media.AudioDeviceInfo best = null;
+        int bestRank = 0;
+        for (android.media.AudioDeviceInfo d : audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+            int r = outputRank(d.getType());
+            if (r > bestRank) { bestRank = r; best = d; }
+        }
+        if (best != null) {
+            CharSequence n = best.getProductName();
+            String s = n == null ? "" : n.toString().trim();
+            // wired jacks report the phone model as product name: call them by what they are
+            if (best.getType() == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
+                    || best.getType() == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                    || s.isEmpty() || s.equalsIgnoreCase(android.os.Build.MODEL))
+                s = c.getString(R.string.wired_earphones);
+            return s;
+        }
+        return null;
     }
 
     /** Which connected output Android routes media to first (higher wins); 0 = the phone's own speaker. */
@@ -1207,19 +1275,6 @@ final class Player {
         if (!uris.isEmpty()) playUris(uris, offsetPos, preview);
     }
 
-    /**
-     * Plays the {@code i}-th entry of a /me/player/queue list. Preserves upcoming songs as fallbackUris.
-     */
-    static void playFromQueue(JSONArray q, int i) {
-        if (q == null || i < 0 || i >= q.length()) return;
-        List<Track> list = new ArrayList<>();
-        for (int k = 0; k < q.length(); k++) {
-            Track tr = Track.from(q.optJSONObject(k));
-            if (tr != null) list.add(tr);
-        }
-        if (i < list.size()) playFromActiveQueue(list, i);
-    }
-
     static void playUris(List<String> uris, int index, Track preview) {
         playUris(uris, index, preview, 0L);
     }
@@ -1267,6 +1322,12 @@ final class Player {
         }
         SpotifyWeb.wakeForBackground();
         SpotifyWeb.activate();
+        sendWhenReady(seq, wasPlaying, body, openUri, fallbackBody);
+        // defer secondary metadata call so it never competes with the first play request
+        if (changed) Spotify.MAIN.postDelayed(Player::checkLiked, 700);
+    }
+
+    private static void sendWhenReady(int seq, boolean wasPlaying, JSONObject body, String openUri, String fallbackBody) {
         SpotifyWeb.whenReady(() -> {
             if (seq != playSeq) return;
             String dev = SpotifyWeb.deviceId;
@@ -1285,8 +1346,6 @@ final class Player {
             commandPlay(seq, "PUT", "/me/player/play", body.toString(), openUri, fallbackBody, false, true);
             later();
         });
-        // defer secondary metadata call so it never competes with the first play request
-        if (changed) Spotify.MAIN.postDelayed(Player::checkLiked, 700);
     }
 
     // ---- repeat survives track/context changes ----
@@ -1305,9 +1364,9 @@ final class Player {
         if (local() || ytm() || tidal() || !Spotify.loggedIn()) return;
         String want = wantedRepeat();
         repeat = want;
-        String tid = track == null || track.id == null ? "" : track.id;
-        if (!tid.equals(repeatFixTrackId)) {
-            repeatFixTrackId = tid;
+        String trackId = track == null || track.id == null ? "" : track.id;
+        if (!trackId.equals(repeatFixTrackId)) {
+            repeatFixTrackId = trackId;
             repeatFixAttempts = 0;
         }
         if (observedRepeat != null && observedRepeat.equals(want)) {
@@ -1354,67 +1413,102 @@ final class Player {
     /** High-priority playback command on the dedicated PLAY_IO lane, with URI-list, single-track & device recovery fallbacks. */
     private static void commandPlay(int seq, String method, String path, String body, String openUri, String fallbackBody, boolean allowFastRetry, boolean allowSingleFallback) {
         if (!Spotify.loggedIn()) { toast(R.string.login_needed); return; }
-        Spotify.sendPlay(method, path, body, new Spotify.Cb() {
-            @Override public void ok(JSONObject o) {
-                if (seq == playSeq && !"off".equals(wantedRepeat())) {
-                    Spotify.MAIN.postDelayed(() -> {
-                        if (seq == playSeq && !local() && !ytm()) applyWantedRepeat();
-                    }, 250);
-                }
-                if (seq == playSeq && SystemClock.elapsedRealtime() < overrideStartGuardUntil && SpotifyWeb.ready()) {
-                    Spotify.MAIN.postDelayed(() -> {
-                        if (seq == playSeq && !local() && !ytm() && SpotifyWeb.ready()) {
-                            SpotifyWeb.forceActivate();
-                            if (!SpotifyWeb.active() || !playing) SpotifyWeb.resume();
-                        }
-                    }, 900);
-                }
+        sendPlayCommand(method, path, body, seq, allowFastRetry, openUri, fallbackBody, allowSingleFallback);
+    }
+
+    private static void sendPlayCommand(String method, String path, String body, int seq, boolean allowFastRetry, String openUri,
+            String fallbackBody, boolean allowSingleFallback) {
+        Spotify.sendPlay(method, path, body, new PlayResult(method, path, body, seq, allowFastRetry, openUri, fallbackBody, allowSingleFallback));
+    }
+
+    /** Follows one play command through: after-start touches when it worked, the chain of fallbacks when Spotify refused it. */
+    private static final class PlayResult implements Spotify.Cb {
+        final String method, path, body, openUri, fallbackBody;
+        final int seq;
+        final boolean allowFastRetry, allowSingleFallback;
+
+        PlayResult(String method, String path, String body, int seq, boolean allowFastRetry, String openUri, String fallbackBody, boolean allowSingleFallback) {
+            this.method = method;
+            this.path = path;
+            this.body = body;
+            this.seq = seq;
+            this.allowFastRetry = allowFastRetry;
+            this.openUri = openUri;
+            this.fallbackBody = fallbackBody;
+            this.allowSingleFallback = allowSingleFallback;
+        }
+
+        @Override public void ok(JSONObject json) {
+            if (seq == playSeq && !"off".equals(wantedRepeat())) {
+                Spotify.MAIN.postDelayed(() -> {
+                    if (seq == playSeq && !local() && !ytm()) applyWantedRepeat();
+                }, 250);
             }
-            @Override public void err(int code, String message) {
-                if (seq != playSeq) return;
-                if (code == 404) {
-                    if (allowFastRetry && SpotifyWeb.ready() && path.contains("device_id=")) {
-                        Spotify.MAIN.postDelayed(() -> {
-                            if (seq == playSeq) commandPlay(seq, method, path, body, openUri, fallbackBody, false, allowSingleFallback);
-                        }, 250);
-                    } else if (fallbackBody != null) {
-                        // A 404 on context_uri + offset.uri can mean the track isn't matched inside the context: retry with explicit URIs
-                        String retryPath = SpotifyWeb.ready() ? ("/me/player/play?device_id=" + Spotify.enc(SpotifyWeb.deviceId)) : "/me/player/play";
-                        commandPlay(seq, method, retryPath, fallbackBody, openUri, null, false, allowSingleFallback);
-                    } else {
-                        recoverNoDevice(method, path, body, openUri);
+            if (seq == playSeq && SystemClock.elapsedRealtime() < overrideStartGuardUntil && SpotifyWeb.ready()) {
+                Spotify.MAIN.postDelayed(() -> {
+                    if (seq == playSeq && !local() && !ytm() && SpotifyWeb.ready()) {
+                        SpotifyWeb.forceActivate();
+                        if (!SpotifyWeb.active() || !playing) SpotifyWeb.resume();
                     }
-                } else if (code == 403 && (!Spotify.isPremium() || String.valueOf(message).toLowerCase().contains("premium"))) {
-                    SpotifyWeb.restoreVolume();
-                    toast(R.string.premium_needed);
-                    refreshForce();
-                } else if (code == 401) {
-                    SpotifyWeb.restoreVolume();
-                    toast(R.string.login_needed);
-                    refreshForce();
-                } else if (fallbackBody != null) {
-                    // Context playback rejected (400/403/5xx): fall back seamlessly to the loaded track URI list!
-                    String retryPath = SpotifyWeb.ready() ? ("/me/player/play?device_id=" + Spotify.enc(SpotifyWeb.deviceId)) : "/me/player/play";
-                    commandPlay(seq, method, retryPath, fallbackBody, openUri, null, false, allowSingleFallback);
-                } else if (allowSingleFallback && openUri != null && (openUri.startsWith("spotify:track:") || openUri.startsWith("spotify:episode:"))) {
-                    // Fallback: if a multi-track uris payload was rejected, retry playing just the tapped track
-                    try {
-                        String singleBody = new JSONObject().put("uris", new JSONArray().put(openUri)).toString();
-                        String retryPath = SpotifyWeb.ready() ? ("/me/player/play?device_id=" + Spotify.enc(SpotifyWeb.deviceId)) : "/me/player/play";
-                        commandPlay(seq, method, retryPath, singleBody, openUri, null, false, false);
-                    } catch (Exception ignored) {
-                        SpotifyWeb.restoreVolume();
-                        refreshForce();
-                    }
-                } else {
-                    SpotifyWeb.restoreVolume();
-                    if (activity != null) {
-                        Toast.makeText(activity, activity.getString(R.string.playback_failed_code, code > 0 ? String.valueOf(code) : "net"), Toast.LENGTH_SHORT).show();
-                    }
-                    refreshForce();
-                }
+                }, 900);
             }
-        });
+        }
+        @Override public void err(int code, String message) {
+            if (seq != playSeq) return;
+            handleRefusedPlay(code, message);
+        }
+
+        private void handleRefusedPlay(int code, String message) {
+            if (code == 404) {
+                retryAfterNotFound();
+            } else if (code == 403 && (!Spotify.isPremium() || String.valueOf(message).toLowerCase().contains("premium"))) {
+                SpotifyWeb.restoreVolume();
+                toast(R.string.premium_needed);
+                refreshForce();
+            } else if (code == 401) {
+                SpotifyWeb.restoreVolume();
+                toast(R.string.login_needed);
+                refreshForce();
+            } else if (fallbackBody != null) {
+                // Context playback rejected (400/403/5xx): fall back seamlessly to the loaded track URI list!
+                String retryPath = SpotifyWeb.ready() ? ("/me/player/play?device_id=" + Spotify.enc(SpotifyWeb.deviceId)) : "/me/player/play";
+                commandPlay(seq, method, retryPath, fallbackBody, openUri, null, false, allowSingleFallback);
+            } else if (allowSingleFallback && openUri != null && (openUri.startsWith("spotify:track:") || openUri.startsWith("spotify:episode:"))) {
+                // Fallback: if a multi-track uris payload was rejected, retry playing just the tapped track
+                playSingleTrack();
+            } else {
+                SpotifyWeb.restoreVolume();
+                if (activity != null) {
+                    Toast.makeText(activity, activity.getString(R.string.playback_failed_code, code > 0 ? String.valueOf(code) : "net"), Toast.LENGTH_SHORT).show();
+                }
+                refreshForce();
+            }
+        }
+
+        private void retryAfterNotFound() {
+            if (allowFastRetry && SpotifyWeb.ready() && path.contains("device_id=")) {
+                Spotify.MAIN.postDelayed(() -> {
+                    if (seq == playSeq) commandPlay(seq, method, path, body, openUri, fallbackBody, false, allowSingleFallback);
+                }, 250);
+            } else if (fallbackBody != null) {
+                // A 404 on context_uri + offset.uri can mean the track isn't matched inside the context: retry with explicit URIs
+                String retryPath = SpotifyWeb.ready() ? ("/me/player/play?device_id=" + Spotify.enc(SpotifyWeb.deviceId)) : "/me/player/play";
+                commandPlay(seq, method, retryPath, fallbackBody, openUri, null, false, allowSingleFallback);
+            } else {
+                recoverNoDevice(method, path, body, openUri);
+            }
+        }
+
+        private void playSingleTrack() {
+            try {
+                String singleBody = new JSONObject().put("uris", new JSONArray().put(openUri)).toString();
+                String retryPath = SpotifyWeb.ready() ? ("/me/player/play?device_id=" + Spotify.enc(SpotifyWeb.deviceId)) : "/me/player/play";
+                commandPlay(seq, method, retryPath, singleBody, openUri, null, false, false);
+            } catch (Exception ignored) {
+                SpotifyWeb.restoreVolume();
+                refreshForce();
+            }
+        }
     }
 
     /** Sends a player command; recovers from "no active device" by transferring or launching Spotify. */
@@ -1458,89 +1552,127 @@ final class Player {
     }
 
     private static void recoverNoDevice(String method, String path, String body, String openUri) {
-        final String cleanPath = stripDeviceId(path);
-        Spotify.getPlay("/me/player/devices", new Spotify.Cb() {
-            @Override public void ok(JSONObject o) {
-                JSONArray ds = o.optJSONArray("devices");
-                JSONObject liveLocal = SpotifyWeb.ready() ? pickDeviceFromList(ds, SpotifyWeb.deviceId) : null;
-                if (liveLocal != null) {
-                    String id = liveLocal.optString("id");
-                    String sep = cleanPath.contains("?") ? "&" : "?";
-                    Spotify.sendPlay(method, cleanPath + sep + "device_id=" + Spotify.enc(id), body, new Spotify.Cb() {
-                        @Override public void ok(JSONObject r) { later(); }
-                        @Override public void err(int c, String m) {
-                            if (activity != null) Toast.makeText(activity, activity.getString(R.string.playback_failed_code, c > 0 ? String.valueOf(c) : "net"), Toast.LENGTH_SHORT).show();
-                            refresh();
-                        }
-                    });
-                    return;
-                }
-                boolean canRestartSdk = !SpotifyWeb.failed && (SpotifyWeb.web != null || (Spotify.loggedIn() && Spotify.hasScope("streaming")));
-                if (canRestartSdk) {
-                    toast(R.string.prism_player_starting);
-                    if (SpotifyWeb.deviceId != null || SpotifyWeb.web == null) {
-                        android.content.Context ctx = activity != null ? activity : LocalMusic.app;
-                        android.view.ViewGroup root = (activity instanceof MainActivity) ? ((MainActivity) activity).root : null;
-                        SpotifyWeb.restartForStaleDevice(ctx, root);
+        Spotify.getPlay("/me/player/devices", new NoDeviceRecovery(method, stripDeviceId(path), body));
+    }
+
+    private static void toastFailure(int code) {
+        if (activity != null) Toast.makeText(activity, activity.getString(R.string.playback_failed_code, code > 0 ? String.valueOf(code) : "net"), Toast.LENGTH_SHORT).show();
+    }
+
+    /** Spotify knows no active device: finds one (or starts our own again) and repeats the command there. */
+    private static final class NoDeviceRecovery implements Spotify.Cb {
+        final String method, cleanPath, body;
+
+        NoDeviceRecovery(String method, String cleanPath, String body) {
+            this.method = method;
+            this.cleanPath = cleanPath;
+            this.body = body;
+        }
+
+        @Override public void ok(JSONObject json) {
+            JSONArray ds = json.optJSONArray("devices");
+            JSONObject liveLocal = SpotifyWeb.ready() ? pickDeviceFromList(ds, SpotifyWeb.deviceId) : null;
+            if (useLiveLocalDevice(liveLocal)) return;
+            boolean canRestartSdk = !SpotifyWeb.failed && (SpotifyWeb.web != null || (Spotify.loggedIn() && Spotify.hasScope("streaming")));
+            if (canRestartSdk) {
+                restartSdkAndRetry(ds);
+                return;
+            }
+            JSONObject other = pickFallbackOtherDevice(ds);
+            if (other != null) {
+                sendToPickedDevice(method, cleanPath, body, other.optString("id"));
+            } else {
+                toast(SpotifyWeb.failed ? R.string.prism_player_failed : R.string.prism_player_starting);
+            }
+        }
+
+        private boolean useLiveLocalDevice(JSONObject liveLocal) {
+            if (liveLocal != null) {
+                String id = liveLocal.optString("id");
+                String sep = cleanPath.contains("?") ? "&" : "?";
+                Spotify.sendPlay(method, cleanPath + sep + "device_id=" + Spotify.enc(id), body, new Spotify.Cb() {
+                    @Override public void ok(JSONObject r) { later(); }
+                    @Override public void err(int c, String m) {
+                        toastFailure(c);
+                        refresh();
                     }
-                    SpotifyWeb.whenReady(() -> {
-                        String newId = SpotifyWeb.deviceId;
-                        if (newId == null || newId.isEmpty()) {
-                            JSONObject other = pickFallbackOtherDevice(ds);
-                            if (other != null) sendToPickedDevice(method, cleanPath, body, other.optString("id"));
-                            return;
-                        }
-                        String sep = cleanPath.contains("?") ? "&" : "?";
-                        String targetUrl = cleanPath + sep + "device_id=" + Spotify.enc(newId);
-                        Spotify.sendPlay(method, targetUrl, body, new Spotify.Cb() {
-                            @Override public void ok(JSONObject r) { later(); }
-                            @Override public void err(int c, String m) {
-                                if (c == 404) {
-                                    try {
-                                        String trBody = new JSONObject().put("device_ids", new JSONArray().put(newId)).put("play", false).toString();
-                                        Spotify.sendPlay("PUT", "/me/player", trBody, new Spotify.Cb() {
-                                            @Override public void ok(JSONObject x) {
-                                                Spotify.MAIN.postDelayed(() -> Spotify.sendPlay(method, targetUrl, body, new Spotify.Cb() {
-                                                    @Override public void ok(JSONObject r2) { later(); }
-                                                    @Override public void err(int c2, String m2) {
-                                                        if (activity != null) Toast.makeText(activity, activity.getString(R.string.playback_failed_code, c2 > 0 ? String.valueOf(c2) : "net"), Toast.LENGTH_SHORT).show();
-                                                        refresh();
-                                                    }
-                                                }), 350);
-                                            }
-                                            @Override public void err(int c2, String m2) {
-                                                if (activity != null) Toast.makeText(activity, activity.getString(R.string.playback_failed_code, c2 > 0 ? String.valueOf(c2) : "net"), Toast.LENGTH_SHORT).show();
-                                                refresh();
-                                            }
-                                        });
-                                        return;
-                                    } catch (Exception ignored) {}
-                                }
-                                if (activity != null) Toast.makeText(activity, activity.getString(R.string.playback_failed_code, c > 0 ? String.valueOf(c) : "net"), Toast.LENGTH_SHORT).show();
-                                refresh();
-                            }
-                        });
-                    }, () -> {
-                        JSONObject other = pickFallbackOtherDevice(ds);
-                        if (other != null) {
-                            sendToPickedDevice(method, cleanPath, body, other.optString("id"));
-                        } else if (activity != null) {
-                            toast(SpotifyWeb.failed ? R.string.prism_player_failed : R.string.playback_failed);
-                        }
-                    });
-                    return;
-                }
-                JSONObject other = pickFallbackOtherDevice(ds);
+                });
+                return true;
+            }
+            return false;
+        }
+
+        private void restartSdkAndRetry(JSONArray ds) {
+            toast(R.string.prism_player_starting);
+            if (SpotifyWeb.deviceId != null || SpotifyWeb.web == null) {
+                android.content.Context ctx = activity != null ? activity : LocalMusic.app;
+                android.view.ViewGroup root = (activity instanceof MainActivity) ? ((MainActivity) activity).root : null;
+                SpotifyWeb.restartForStaleDevice(ctx, root);
+            }
+            retryWhenReady(ds);
+            return;
+        }
+
+        private void retryWhenReady(JSONArray devices) {
+            SpotifyWeb.whenReady(() -> {
+                playOnNewDevice(devices);
+            }, () -> {
+                JSONObject other = pickFallbackOtherDevice(devices);
                 if (other != null) {
                     sendToPickedDevice(method, cleanPath, body, other.optString("id"));
-                } else {
-                    toast(SpotifyWeb.failed ? R.string.prism_player_failed : R.string.prism_player_starting);
+                } else if (activity != null) {
+                    toast(SpotifyWeb.failed ? R.string.prism_player_failed : R.string.playback_failed);
                 }
+            });
+        }
+
+        private void playOnNewDevice(JSONArray devices) {
+            String newId = SpotifyWeb.deviceId;
+            if (newId == null || newId.isEmpty()) {
+                JSONObject other = pickFallbackOtherDevice(devices);
+                if (other != null) sendToPickedDevice(method, cleanPath, body, other.optString("id"));
+                return;
             }
-            @Override public void err(int code, String message) {
-                if (activity != null) Toast.makeText(activity, activity.getString(R.string.playback_failed_code, code > 0 ? String.valueOf(code) : "net"), Toast.LENGTH_SHORT).show();
-            }
-        });
+            String sep = cleanPath.contains("?") ? "&" : "?";
+            String targetUrl = cleanPath + sep + "device_id=" + Spotify.enc(newId);
+            Spotify.sendPlay(method, targetUrl, body, new Spotify.Cb() {
+                @Override public void ok(JSONObject r) { later(); }
+                @Override public void err(int c, String m) {
+                    if (c == 404) {
+                        if (transferThenPlay(newId, targetUrl)) return;
+                    }
+                    toastFailure(c);
+                    refresh();
+                }
+            });
+        }
+        @Override public void err(int code, String message) {
+            toastFailure(code);
+        }
+
+        /** Makes the new device the active one first, then plays there. */
+        private boolean transferThenPlay(String newId, String targetUrl) {
+            try {
+                String trBody = new JSONObject().put("device_ids", new JSONArray().put(newId)).put("play", false).toString();
+                Spotify.sendPlay("PUT", "/me/player", trBody, new Spotify.Cb() {
+                    @Override public void ok(JSONObject x) {
+                        Spotify.MAIN.postDelayed(() -> Spotify.sendPlay(method, targetUrl, body, new Spotify.Cb() {
+                            @Override public void ok(JSONObject r2) { later(); }
+                            @Override public void err(int c2, String m2) {
+                                toastFailure(c2);
+                                refresh();
+                            }
+                        }), 350);
+                    }
+                    @Override public void err(int c2, String m2) {
+                        toastFailure(c2);
+                        refresh();
+                    }
+                });
+                return true;
+            } catch (Exception ignored) {}
+            return false;
+        }
     }
 
     private static void sendToPickedDevice(String method, String cleanPath, String body, String id) {
@@ -1628,11 +1760,11 @@ final class Player {
             String[] order = likedEndpointMode == 2 ? new String[]{p2} : (likedEndpointMode == 1 ? new String[]{p1} : new String[]{p1, p2});
             for (String p : order) {
                 try {
-                    JSONObject o = Spotify.call("GET", p, null);
-                    JSONArray a = o.optJSONArray("items");
-                    if (a != null && a.length() > 0) {
+                    JSONObject json = Spotify.call("GET", p, null);
+                    JSONArray array = json.optJSONArray("items");
+                    if (array != null && array.length() > 0) {
                         likedEndpointMode = p.startsWith("/me/library") ? 1 : 2;
-                        boolean val = a.optBoolean(0);
+                        boolean val = array.optBoolean(0);
                         LIKED_CACHE.put(id, val);
                         Spotify.MAIN.post(() -> {
                             if (track != null && id.equals(track.id)) {
@@ -1652,37 +1784,11 @@ final class Player {
     static void toggleLike() {
         if (track == null || local()) return;
         if (ytm()) {
-            // B1A1: YouTube Music likes go to the signed-in account (the song's thumbs-up)
-            final boolean now = !liked;
-            liked = now;
-            if (track.id != null) LIKED_CACHE.put(track.id, now);
-            notifyAll0();
-            final String id = track.id;
-            final String vid = YouTubeMusic.videoIdOf(track.uri);
-            YouTubeMusic.IO.execute(() -> {
-                boolean ok = YouTubeMusic.rate(vid, now ? "like" : "removelike");
-                if (!ok) Spotify.MAIN.post(() -> {
-                    if (track != null && java.util.Objects.equals(track.id, id)) { liked = !now; notifyAll0(); }
-                    LIKED_CACHE.put(id, !now);
-                    toast(R.string.ytm_rate_failed);
-                });
-            });
+            toggleYtmLike();
             return;
         }
         if (tidal()) {
-            final boolean now = !liked;
-            liked = now;
-            if (track.id != null) LIKED_CACHE.put(track.id, now);
-            notifyAll0();
-            final String id = track.id;
-            Tidal.toggleSaveTrack(id, now, ok -> {
-                if (!ok) {
-                    liked = !now;
-                    LIKED_CACHE.put(id, !now);
-                    notifyAll0();
-                    toast(R.string.action_failed);
-                }
-            });
+            toggleTidalLike();
             return;
         }
         final boolean now = !liked;
@@ -1690,6 +1796,46 @@ final class Player {
         if (track.id != null) LIKED_CACHE.put(track.id, now);
         notifyAll0();
         final String id = track.id;
+        sendSpotifyLike(now, id);
+    }
+
+    private static void toggleYtmLike() {
+        // B1A1: YouTube Music likes go to the signed-in account (the song's thumbs-up)
+        final boolean now = !liked;
+        liked = now;
+        if (track.id != null) LIKED_CACHE.put(track.id, now);
+        notifyAll0();
+        final String id = track.id;
+        final String videoId = YouTubeMusic.videoIdOf(track.uri);
+        YouTubeMusic.IO.execute(() -> {
+            boolean ok = YouTubeMusic.rate(videoId, now ? "like" : "removelike");
+            if (!ok) Spotify.MAIN.post(() -> {
+                if (track != null && java.util.Objects.equals(track.id, id)) { liked = !now; notifyAll0(); }
+                LIKED_CACHE.put(id, !now);
+                toast(R.string.ytm_rate_failed);
+            });
+        });
+        return;
+    }
+
+    private static void toggleTidalLike() {
+        final boolean now = !liked;
+        liked = now;
+        if (track.id != null) LIKED_CACHE.put(track.id, now);
+        notifyAll0();
+        final String id = track.id;
+        Tidal.toggleSaveTrack(id, now, ok -> {
+            if (!ok) {
+                liked = !now;
+                LIKED_CACHE.put(id, !now);
+                notifyAll0();
+                toast(R.string.action_failed);
+            }
+        });
+        return;
+    }
+
+    private static void sendSpotifyLike(boolean now, String id) {
         Spotify.IO.execute(() -> {
             String m = now ? "PUT" : "DELETE";
             try {

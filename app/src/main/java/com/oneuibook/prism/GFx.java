@@ -350,6 +350,13 @@ final class GFx {
 
         // Phase 1 & 2: interior radial flood (peaks around 0.42)
         float floodAlpha = phase < 0.42f ? (phase / 0.42f) : Math.max(0f, 1f - (phase - 0.42f) / 0.36f);
+        drawFlood(floodAlpha, c, r, radius, phase, bright, b);
+
+        // Phase 2 & 3: sweeping perimeter comet-arc aura (0.18 -> 1.0)
+        drawCometArc(phase, r, bright, b, c, radius);
+    }
+
+    private static void drawFlood(float floodAlpha, Canvas c, RectF r, float radius, float phase, int bright, int b) {
         if (floodAlpha > 0.01f) {
             c.save();
             bloomClip.reset();
@@ -365,8 +372,9 @@ final class GFx {
             bloom.setShader(null);
             c.restore();
         }
+    }
 
-        // Phase 2 & 3: sweeping perimeter comet-arc aura (0.18 -> 1.0)
+    private static void drawCometArc(float phase, RectF r, int bright, int b, Canvas c, float radius) {
         if (phase > 0.14f) {
             float k = Ui.clamp((phase - 0.14f) / 0.86f, 0f, 1f);
             float fade = k < 0.25f ? (k / 0.25f) : (1f - (k - 0.25f) / 0.75f);

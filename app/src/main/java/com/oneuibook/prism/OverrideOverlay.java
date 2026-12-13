@@ -22,9 +22,9 @@ import android.widget.TextView;
 final class OverrideOverlay extends FrameLayout {
     private final RingView rings;
     private final LinearLayout card;
-    private final Img.ArtView cover;
-    private final Icons.IconView badge;
-    private final TextView label;
+    private Img.ArtView cover;
+    private Icons.IconView badge;
+    private TextView label;
     private ValueAnimator anim;
     private boolean receiving;
 
@@ -39,6 +39,13 @@ final class OverrideOverlay extends FrameLayout {
 
         card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
+        addCard(c);
+
+        FrameLayout.LayoutParams clp = addBadgeAndLabel(c);
+        addView(card, clp);
+    }
+
+    private void addCard(Context c) {
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         card.setPadding(Ui.dp(26), Ui.dp(20), Ui.dp(26), Ui.dp(20));
         GradientDrawable bg = new GradientDrawable();
@@ -51,7 +58,9 @@ final class OverrideOverlay extends FrameLayout {
         cover = new Img.ArtView(c, 20);
         cover.placeholderIcon = Icons.NOTE;
         card.addView(cover, new LinearLayout.LayoutParams(Ui.dp(92), Ui.dp(92)));
+    }
 
+    private FrameLayout.LayoutParams addBadgeAndLabel(Context c) {
         FrameLayout badgeWrap = new FrameLayout(c);
         badgeWrap.setBackground(Expressive.filled(100));
         badge = new Icons.IconView(c, Icons.OVERRIDE, 18, 0xFFFFFFFF);
@@ -67,7 +76,7 @@ final class OverrideOverlay extends FrameLayout {
         card.addView(label, llp);
 
         LayoutParams clp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        addView(card, clp);
+        return clp;
     }
 
     void showSend(String peerName, String artUrl) {

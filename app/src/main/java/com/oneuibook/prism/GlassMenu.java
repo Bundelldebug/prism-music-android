@@ -45,9 +45,6 @@ final class GlassMenu extends FrameLayout {
 
     static GlassMenu show(MainActivity m, RectF anchor, List<Entry> entries) { return show(m, anchor, entries, false); }
 
-    /** Bottom glass sheet that grows out of the button that opened it. */
-    static GlassMenu sheet(MainActivity m, RectF anchor, String title, List<Entry> entries) { return sheet(m, anchor, title, entries, null); }
-
     /** Sources currently hidden because a sheet/menu morphed out of them; callers must not reset their alpha. */
     private static final java.util.Set<View> HIDDEN_SOURCES = new java.util.HashSet<>();
 
@@ -55,10 +52,42 @@ final class GlassMenu extends FrameLayout {
 
     /** As {@link #sheet}, but {@code source} (the tapped button) disappears into the sheet and reappears when it closes. */
     static GlassMenu sheet(MainActivity m, RectF anchor, String title, List<Entry> entries, View source) {
-        GlassMenu g = new GlassMenu(m, anchor, entries, true);
-        g.sheet = true;
-        g.source = source;
+        GlassMenu menu = new GlassMenu(m, anchor, entries, true);
+        menu.sheet = true;
+        menu.source = source;
         // the button itself is taken over by the drop: a copy of it sinks into the glass (see drawGlyph)
+        sinkSourceButton(source);
+        // long lists (e.g. 16 lyrics sources) scroll inside the sheet instead of running off the top of the screen
+        if (menu.list.getChildCount() > 0) {
+            android.widget.ScrollView sv = new android.widget.ScrollView(m);
+            sv.setVerticalScrollBarEnabled(false);
+            sv.setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);
+            LinearLayout in = new LinearLayout(m);
+            in.setOrientation(LinearLayout.VERTICAL);
+            while (menu.list.getChildCount() > 0) {
+                View ch = menu.list.getChildAt(0);
+                ViewGroup.LayoutParams lp = ch.getLayoutParams();
+                menu.list.removeViewAt(0);
+                in.addView(ch, lp);
+            }
+            sv.addView(in, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            menu.list.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            menu.sheetScroll = sv;
+        }
+        TextView label = Ui.text(m, title, 17, Ui.semibold, Ui.text());
+        label.setGravity(Gravity.CENTER);
+        menu.list.addView(label, 0, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(52)));
+        View grip = new View(m);
+        grip.setBackground(Ui.round(Ui.text3(), 3));
+        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(Ui.dp(36), Ui.dp(5));
+        gl.gravity = Gravity.CENTER_HORIZONTAL;
+        gl.topMargin = Ui.dp(4);
+        menu.list.addView(grip, 0, gl);
+        m.root.addView(menu, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return menu;
+    }
+
+    private static void sinkSourceButton(View source) {
         if (source != null) {
             HIDDEN_SOURCES.add(source);
             source.animate().cancel();
@@ -66,34 +95,6 @@ final class GlassMenu extends FrameLayout {
             source.setScaleX(1f);
             source.setScaleY(1f);
         }
-        // long lists (e.g. 16 lyrics sources) scroll inside the sheet instead of running off the top of the screen
-        if (g.list.getChildCount() > 0) {
-            android.widget.ScrollView sv = new android.widget.ScrollView(m);
-            sv.setVerticalScrollBarEnabled(false);
-            sv.setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);
-            LinearLayout in = new LinearLayout(m);
-            in.setOrientation(LinearLayout.VERTICAL);
-            while (g.list.getChildCount() > 0) {
-                View ch = g.list.getChildAt(0);
-                ViewGroup.LayoutParams lp = ch.getLayoutParams();
-                g.list.removeViewAt(0);
-                in.addView(ch, lp);
-            }
-            sv.addView(in, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            g.list.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            g.sheetScroll = sv;
-        }
-        TextView t = Ui.text(m, title, 17, Ui.semibold, Ui.text());
-        t.setGravity(Gravity.CENTER);
-        g.list.addView(t, 0, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(52)));
-        View grip = new View(m);
-        grip.setBackground(Ui.round(Ui.text3(), 3));
-        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(Ui.dp(36), Ui.dp(5));
-        gl.gravity = Gravity.CENTER_HORIZONTAL;
-        gl.topMargin = Ui.dp(4);
-        g.list.addView(grip, 0, gl);
-        m.root.addView(g, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        return g;
     }
 
     private boolean sheet;
@@ -109,22 +110,37 @@ final class GlassMenu extends FrameLayout {
      * Scrolls when it doesn't fit.
      */
     static GlassMenu rich(MainActivity m, RectF anchor, List<Entry> tiles, List<Entry> rows, View source) {
-        GlassMenu g = new GlassMenu(m, anchor, new java.util.ArrayList<>(), true);
-        g.rich = true;
-        g.source = source;
-        if (source != null) {
-            HIDDEN_SOURCES.add(source);
-            source.animate().cancel();
-            source.setAlpha(0f);
-        }
-        g.list.setPadding(0, 0, 0, 0);
-        int fg = Ui.text();
-        android.widget.ScrollView sv = new android.widget.ScrollView(m);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.setOverScrollMode(OVER_SCROLL_NEVER);
+        GlassMenu menu = new GlassMenu(m, anchor, new java.util.ArrayList<>(), true);
+        menu.rich = true;
+        menu.source = source;
+        sinkRichSource(source);
+        menu.list.setPadding(0, 0, 0, 0);
+        int textColor = Ui.text();
+        android.widget.ScrollView scroll = new android.widget.ScrollView(m);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(OVER_SCROLL_NEVER);
         LinearLayout in = new LinearLayout(m);
         in.setOrientation(LinearLayout.VERTICAL);
         in.setPadding(0, Ui.dp(10), 0, Ui.dp(8));
+        addTileRow(tiles, m, textColor, menu, in);
+        for (Entry e : rows) {
+            if (e.separatorBefore) {
+                View d = new View(m);
+                d.setBackgroundColor(Ui.alpha(textColor, Ui.dark ? 0.12f : 0.10f));
+                LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(0.7f)));
+                dl.leftMargin = dl.rightMargin = Ui.dp(18);
+                dl.topMargin = dl.bottomMargin = Ui.dp(5);
+                in.addView(d, dl);
+            }
+            fillRichRow(m, e, textColor, menu, in);
+        }
+        scroll.addView(in, new android.widget.ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        menu.list.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        m.root.addView(menu, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return menu;
+    }
+
+    private static void addTileRow(List<GlassMenu.Entry> tiles, MainActivity m, int textColor, GlassMenu menu, LinearLayout in) {
         if (tiles != null && !tiles.isEmpty()) {
             LinearLayout tr = new LinearLayout(m);
             tr.setPadding(Ui.dp(10), 0, Ui.dp(10), Ui.dp(6));
@@ -132,64 +148,61 @@ final class GlassMenu extends FrameLayout {
                 LinearLayout t = new LinearLayout(m);
                 t.setOrientation(LinearLayout.VERTICAL);
                 t.setGravity(Gravity.CENTER);
-                android.graphics.drawable.GradientDrawable bg = Ui.round(Ui.alpha(fg, Ui.dark ? 0.09f : 0.06f), 18);
+                android.graphics.drawable.GradientDrawable bg = Ui.round(Ui.alpha(textColor, Ui.dark ? 0.09f : 0.06f), 18);
                 t.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bg, Widgets.ripple()}));
-                Icons.IconView iv = new Icons.IconView(m, e.icon, 22, e.checked ? Ui.ACCENT : fg);
+                Icons.IconView iv = new Icons.IconView(m, e.icon, 22, e.checked ? Ui.ACCENT : textColor);
                 t.addView(iv, new LinearLayout.LayoutParams(Ui.dp(26), Ui.dp(26)));
-                TextView tt = Ui.text(m, e.title, 12.5f, Ui.medium, fg);
+                TextView tt = Ui.text(m, e.title, 12.5f, Ui.medium, textColor);
                 tt.setGravity(Gravity.CENTER);
                 tt.setSingleLine(true);
                 LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 tl.topMargin = Ui.dp(5);
                 t.addView(tt, tl);
-                t.setOnClickListener(v -> { g.dismiss(); if (e.run != null) g.postDelayed(e.run, 140); });
+                t.setOnClickListener(v -> { menu.dismiss(); if (e.run != null) menu.postDelayed(e.run, 140); });
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(70), 1f);
                 lp.leftMargin = lp.rightMargin = Ui.dp(4);
                 tr.addView(t, lp);
             }
             in.addView(tr, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-        for (Entry e : rows) {
-            if (e.separatorBefore) {
-                View d = new View(m);
-                d.setBackgroundColor(Ui.alpha(fg, Ui.dark ? 0.12f : 0.10f));
-                LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(0.7f)));
-                dl.leftMargin = dl.rightMargin = Ui.dp(18);
-                dl.topMargin = dl.bottomMargin = Ui.dp(5);
-                in.addView(d, dl);
-            }
-            LinearLayout r = new LinearLayout(m);
-            r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(Ui.dp(18), 0, Ui.dp(16), 0);
-            LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24));
-            il.rightMargin = Ui.dp(16);
-            r.addView(new Icons.IconView(m, e.icon, 21, fg), il);
-            LinearLayout texts = new LinearLayout(m);
-            texts.setOrientation(LinearLayout.VERTICAL);
-            TextView t = Ui.text(m, e.title, 15.5f, Ui.regular, fg);
-            t.setSingleLine(true);
-            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            texts.addView(t);
-            if (e.subtitle != null && !e.subtitle.isEmpty()) {
-                TextView st = Ui.text(m, e.subtitle, 12.5f, Ui.regular, Ui.text2());
-                st.setSingleLine(true);
-                st.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                texts.addView(st);
-            }
-            r.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            if (e.checked) {
-                LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20));
-                cl.leftMargin = Ui.dp(10);
-                r.addView(new Icons.IconView(m, Icons.CHECK, 17, Ui.ACCENT), cl);
-            }
-            r.setBackground(Widgets.ripple());
-            r.setOnClickListener(v -> { g.dismiss(); if (e.run != null) g.postDelayed(e.run, 140); });
-            in.addView(r, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(e.subtitle != null && !e.subtitle.isEmpty() ? 58 : 50)));
+    }
+
+    private static void fillRichRow(MainActivity m, GlassMenu.Entry e, int textColor, GlassMenu menu, LinearLayout in) {
+        LinearLayout row = new LinearLayout(m);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(18), 0, Ui.dp(16), 0);
+        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24));
+        il.rightMargin = Ui.dp(16);
+        row.addView(new Icons.IconView(m, e.icon, 21, textColor), il);
+        LinearLayout texts = new LinearLayout(m);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView label = Ui.text(m, e.title, 15.5f, Ui.regular, textColor);
+        label.setSingleLine(true);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(label);
+        if (e.subtitle != null && !e.subtitle.isEmpty()) {
+            TextView st = Ui.text(m, e.subtitle, 12.5f, Ui.regular, Ui.text2());
+            st.setSingleLine(true);
+            st.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            texts.addView(st);
         }
-        sv.addView(in, new android.widget.ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        g.list.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        m.root.addView(g, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        return g;
+        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (e.checked) {
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20));
+            cl.leftMargin = Ui.dp(10);
+            row.addView(new Icons.IconView(m, Icons.CHECK, 17, Ui.ACCENT), cl);
+        }
+        row.setBackground(Widgets.ripple());
+        row.setOnClickListener(v -> { menu.dismiss(); if (e.run != null) menu.postDelayed(e.run, 140); });
+        in.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(e.subtitle != null && !e.subtitle.isEmpty() ? 58 : 50)));
+    }
+
+    private static void sinkRichSource(View source) {
+        if (source != null) {
+            HIDDEN_SOURCES.add(source);
+            source.animate().cancel();
+            source.setAlpha(0f);
+        }
     }
 
 
@@ -210,45 +223,14 @@ final class GlassMenu extends FrameLayout {
         glass.blurDp = Ui.barBlur();
         glass.vibrance = 1.35f;
         glass.strokeColor = Ui.glassStroke();
-        int fg = Ui.text();
+        int textColor = Ui.text();
         boolean anyCheck = false;
         for (Entry e : entries) anyCheck |= e.checked || e.checkable;
 
         list = new LinearLayout(m);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(0, Ui.dp(6), 0, Ui.dp(6));
-        for (Entry e : entries) {
-            LinearLayout r = new LinearLayout(m);
-            r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(Ui.dp(anyCheck ? 12 : 18), 0, Ui.dp(18), 0);
-            if (anyCheck) {
-                Icons.IconView ck = new Icons.IconView(m, Icons.CHECK, 17, Ui.gStyle ? Ui.ACCENT : fg);
-                ck.setVisibility(e.checked ? VISIBLE : INVISIBLE);
-                LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22));
-                cl.rightMargin = Ui.dp(8);
-                r.addView(ck, cl);
-            }
-            TextView t = Ui.text(m, e.title, 16, Ui.regular, fg);
-            r.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            if (e.icon != 0) {
-                LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22));
-                il.leftMargin = Ui.dp(14);
-                r.addView(new Icons.IconView(m, e.icon, 19, fg), il);
-            }
-            r.setBackground(Widgets.ripple());
-            if (Ui.eStyle && e.checked) {
-                // the chosen row sits in its own tonal pill
-                android.graphics.drawable.GradientDrawable sel = Ui.round(Ui.primaryContainer(), 22);
-                r.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
-                        new android.graphics.drawable.InsetDrawable(sel, Ui.dp(6), Ui.dp(1), Ui.dp(6), Ui.dp(1)), Widgets.ripple()}));
-                r.setPadding(Ui.dp(anyCheck ? 12 : 18), 0, Ui.dp(18), 0);
-                t.setTextColor(Ui.onPrimaryContainer());
-                for (int k = 0; k < r.getChildCount(); k++)
-                    if (r.getChildAt(k) instanceof Icons.IconView) ((Icons.IconView) r.getChildAt(k)).setColor(Ui.onPrimaryContainer());
-            }
-            r.setOnClickListener(v -> { dismiss(); if (e.run != null) postDelayed(e.run, 140); });
-            list.addView(r, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(46)));
-        }
+        addPlainEntries(entries, m, anyCheck, textColor);
         list.setAlpha(0f);
         addView(list, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         p.stiffness = Ui.eStyle ? 360f : (Ui.gStyle ? 320f : 260f);
@@ -266,6 +248,41 @@ final class GlassMenu extends FrameLayout {
         // in G style the header pill stays visible while the One UI popup card scales cleanly from its corner
         fromHeader = !Ui.gStyle && RectF.intersects(anchor, headerPillInRoot(m));
         if (fromHeader) m.header.setPillHidden(true);
+    }
+
+    private void addPlainEntries(List<GlassMenu.Entry> entries, MainActivity m, boolean anyCheck, int textColor) {
+        for (Entry e : entries) {
+            LinearLayout r = new LinearLayout(m);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(Ui.dp(anyCheck ? 12 : 18), 0, Ui.dp(18), 0);
+            if (anyCheck) {
+                Icons.IconView ck = new Icons.IconView(m, Icons.CHECK, 17, Ui.gStyle ? Ui.ACCENT : textColor);
+                ck.setVisibility(e.checked ? VISIBLE : INVISIBLE);
+                LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22));
+                cl.rightMargin = Ui.dp(8);
+                r.addView(ck, cl);
+            }
+            TextView label = Ui.text(m, e.title, 16, Ui.regular, textColor);
+            r.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if (e.icon != 0) {
+                LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22));
+                il.leftMargin = Ui.dp(14);
+                r.addView(new Icons.IconView(m, e.icon, 19, textColor), il);
+            }
+            r.setBackground(Widgets.ripple());
+            if (Ui.eStyle && e.checked) {
+                // the chosen row sits in its own tonal pill
+                android.graphics.drawable.GradientDrawable sel = Ui.round(Ui.primaryContainer(), 22);
+                r.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                        new android.graphics.drawable.InsetDrawable(sel, Ui.dp(6), Ui.dp(1), Ui.dp(6), Ui.dp(1)), Widgets.ripple()}));
+                r.setPadding(Ui.dp(anyCheck ? 12 : 18), 0, Ui.dp(18), 0);
+                label.setTextColor(Ui.onPrimaryContainer());
+                for (int k = 0; k < r.getChildCount(); k++)
+                    if (r.getChildAt(k) instanceof Icons.IconView) ((Icons.IconView) r.getChildAt(k)).setColor(Ui.onPrimaryContainer());
+            }
+            r.setOnClickListener(v -> { dismiss(); if (e.run != null) postDelayed(e.run, 140); });
+            list.addView(r, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(46)));
+        }
     }
 
     private boolean fromHeader;
@@ -381,6 +398,11 @@ final class GlassMenu extends FrameLayout {
             invalidate();
             return;
         }
+        applyDropShape(v);
+        invalidate();
+    }
+
+    private void applyDropShape(float v) {
         float gather = Ui.clamp(v / 0.42f, 0f, 1f);
         float swell = Ui.clamp((v - 0.28f) / 0.72f, 0f, 1.2f);
         gather = gather * gather * (3f - 2f * gather);
@@ -403,7 +425,6 @@ final class GlassMenu extends FrameLayout {
         list.setPivotY(anchor.centerY() - target.top);
         list.setScaleX(s);
         list.setScaleY(s);
-        invalidate();
     }
 
     private float blobRadius;

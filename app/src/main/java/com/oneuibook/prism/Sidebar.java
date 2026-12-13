@@ -25,8 +25,8 @@ import java.util.List;
 final class Sidebar extends FrameLayout {
     private final MainActivity m;
     private final List<LinearLayout> tabRows = new ArrayList<>();
-    private final LinearLayout libBox;
-    private final Icons.IconView libChevron;
+    private LinearLayout libBox;
+    private Icons.IconView libChevron;
     private boolean libOpen = true;
 
     private final boolean desktop;
@@ -48,32 +48,39 @@ final class Sidebar extends FrameLayout {
         setClickable(true);   // touches never fall through to the page beneath
 
         LinearLayout outerHost;
-        if (desktop) {
-            setBackgroundColor(0x00000000);
-            int topSafe = Math.max(Ui.statusInset, Ui.captionInset);
-            FrameLayout card = new FrameLayout(m);
-            cardRoot = card;
-            int fillCol = Ui.gStyle
-                    ? (Ui.dark ? 0xE617171A : 0xF2FFFFFF)
-                    : (Ui.dark ? 0xD818181C : 0xCCF4F5FA);
-            GradientDrawable bg = Ui.round(fillCol, 18f);
-            bg.setStroke(Math.max(1, Ui.dp(0.9f)), Ui.dark ? 0x28FFFFFF : 0x18000000);
-            card.setBackground(bg);
-            card.setElevation(Ui.dpf(6));
-            card.setClipToOutline(true);
-            card.setOutlineProvider(new android.view.ViewOutlineProvider() {
-                @Override public void getOutline(View v, android.graphics.Outline o) {
-                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dpf(18f));
-                }
-            });
-            LayoutParams clp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            clp.setMargins(Ui.dp(8), topSafe + Ui.dp(8), 0, Math.max(Ui.dp(8), Ui.navInset + Ui.dp(8)));
-            addView(card, clp);
+        outerHost = applyDesktopLook(m);
 
-            outerHost = new LinearLayout(m);
-            outerHost.setOrientation(LinearLayout.VERTICAL);
-            outerHost.setPadding(Ui.dp(10), Ui.dp(12), Ui.dp(10), Ui.dp(10));
-            card.addView(outerHost, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ScrollView scroll = new ScrollView(m);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(OVER_SCROLL_NEVER);
+        addDesktopFooterSpace(m, outerHost, scroll);
+
+        LinearLayout col = new LinearLayout(m);
+        col.setOrientation(LinearLayout.VERTICAL);
+        if (desktop) {
+            col.setPadding(0, Ui.dp(2), 0, Ui.dp(8));
+        } else {
+            col.setPadding(Ui.dp(11), Ui.statusInset + Ui.dp(12), Ui.dp(11), m.bottomPadding());
+        }
+        scroll.addView(col, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        if (!desktop) {
+            addTitleAndSearch(m, col);
+        }
+
+        // Primary tabs (3 in desktop mode because Settings is pinned to bottom bar; 4 in tablet mode)
+        addPrimaryTabs(m, col);
+
+        // "Library" section with a chevron that folds it
+        addLibrarySection(m, col);
+
+        addDesktopFooter(m, col, outerHost);
+    }
+
+    private LinearLayout applyDesktopLook(MainActivity m) {
+        LinearLayout outerHost;
+        if (desktop) {
+            outerHost = addDesktopCard(m);
         } else {
             setBackgroundColor(Ui.gStyle ? Ui.groupedBg() : (Ui.dark ? 0xFF151517 : 0xFFF3F3F7));
             // Desktop-style hairline right divider separating sidebar from the main content stage
@@ -84,10 +91,50 @@ final class Sidebar extends FrameLayout {
             outerHost.setOrientation(LinearLayout.VERTICAL);
             addView(outerHost, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
+        return outerHost;
+    }
 
-        ScrollView sv = new ScrollView(m);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.setOverScrollMode(OVER_SCROLL_NEVER);
+    private void addDesktopFooter(MainActivity m, LinearLayout col, LinearLayout outerHost) {
+        if (desktop) {
+            // "Playlists" section (Unified Playlists) mirroring PC sidebar
+            addPlaylistSection(m, col);
+
+            // Pinned Bottom Profile / Source Anchor + Settings gear button
+            addBottomBar(m, outerHost);
+        }
+    }
+
+    private LinearLayout addDesktopCard(MainActivity m) {
+        LinearLayout outerHost;
+        setBackgroundColor(0x00000000);
+        int topSafe = Math.max(Ui.statusInset, Ui.captionInset);
+        FrameLayout card = new FrameLayout(m);
+        cardRoot = card;
+        int fillCol = Ui.gStyle
+                ? (Ui.dark ? 0xE617171A : 0xF2FFFFFF)
+                : (Ui.dark ? 0xD818181C : 0xCCF4F5FA);
+        GradientDrawable bg = Ui.round(fillCol, 18f);
+        bg.setStroke(Math.max(1, Ui.dp(0.9f)), Ui.dark ? 0x28FFFFFF : 0x18000000);
+        card.setBackground(bg);
+        card.setElevation(Ui.dpf(6));
+        card.setClipToOutline(true);
+        card.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v, android.graphics.Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dpf(18f));
+            }
+        });
+        LayoutParams clp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        clp.setMargins(Ui.dp(8), topSafe + Ui.dp(8), 0, Math.max(Ui.dp(8), Ui.navInset + Ui.dp(8)));
+        addView(card, clp);
+
+        outerHost = new LinearLayout(m);
+        outerHost.setOrientation(LinearLayout.VERTICAL);
+        outerHost.setPadding(Ui.dp(10), Ui.dp(12), Ui.dp(10), Ui.dp(10));
+        card.addView(outerHost, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return outerHost;
+    }
+
+    private void addDesktopFooterSpace(MainActivity m, LinearLayout outerHost, ScrollView sv) {
         if (desktop) {
             // Top brand row pinned above scroll area like PC #sidebar .sb-top
             LinearLayout top = new LinearLayout(m);
@@ -112,51 +159,47 @@ final class Sidebar extends FrameLayout {
         } else {
             outerHost.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
+    }
 
-        LinearLayout col = new LinearLayout(m);
-        col.setOrientation(LinearLayout.VERTICAL);
-        if (desktop) {
-            col.setPadding(0, Ui.dp(2), 0, Ui.dp(8));
-        } else {
-            col.setPadding(Ui.dp(11), Ui.statusInset + Ui.dp(12), Ui.dp(11), m.bottomPadding());
-        }
-        sv.addView(col, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    private void addTitleAndSearch(MainActivity m, LinearLayout col) {
+        // title row: app name + compact desktop sidebar toggle button
+        LinearLayout top = new LinearLayout(m);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(Ui.dp(8), 0, Ui.dp(2), Ui.dp(12));
+        top.addView(Ui.text(m, m.getString(R.string.app_name), 19, Ui.bold, Ui.text()), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Icons.IconView close = new Icons.IconView(m, Icons.SIDEBAR, 19, Ui.text());
+        GradientDrawable cb = Ui.round(Ui.card(), 100);
+        cb.setStroke(Math.max(1, Ui.dp(0.8f)), Ui.dark ? 0x2BFFFFFF : 0x1A000000);
+        close.setBackground(cb);
+        close.setElevation(Ui.dpf(1.5f));
+        close.setOnClickListener(v -> m.closeSidebar());
+        Ui.press(close, 0.9f);
+        top.addView(close, new LinearLayout.LayoutParams(Ui.dp(38), Ui.dp(38)));
+        col.addView(top, Widgets.MW);
 
-        if (!desktop) {
-            // title row: app name + compact desktop sidebar toggle button
-            LinearLayout top = new LinearLayout(m);
-            top.setGravity(Gravity.CENTER_VERTICAL);
-            top.setPadding(Ui.dp(8), 0, Ui.dp(2), Ui.dp(12));
-            top.addView(Ui.text(m, m.getString(R.string.app_name), 19, Ui.bold, Ui.text()), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            Icons.IconView close = new Icons.IconView(m, Icons.SIDEBAR, 19, Ui.text());
-            GradientDrawable cb = Ui.round(Ui.card(), 100);
-            cb.setStroke(Math.max(1, Ui.dp(0.8f)), Ui.dark ? 0x2BFFFFFF : 0x1A000000);
-            close.setBackground(cb);
-            close.setElevation(Ui.dpf(1.5f));
-            close.setOnClickListener(v -> m.closeSidebar());
-            Ui.press(close, 0.9f);
-            top.addView(close, new LinearLayout.LayoutParams(Ui.dp(38), Ui.dp(38)));
-            col.addView(top, Widgets.MW);
+        // search field: compact PC-style search pill (desktop puts inline search in DesktopToolbar)
+        addSearchField(m, col);
+    }
 
-            // search field: compact PC-style search pill (desktop puts inline search in DesktopToolbar)
-            LinearLayout search = new LinearLayout(m);
-            search.setGravity(Gravity.CENTER_VERTICAL);
-            search.setPadding(Ui.dp(12), 0, Ui.dp(12), 0);
-            GradientDrawable sbg = Ui.round(Ui.dark ? 0xFF262629 : 0xFFE6E6EC, 100);
-            sbg.setStroke(Math.max(1, Ui.dp(0.6f)), Ui.dark ? 0x1EFFFFFF : 0x10000000);
-            search.setBackground(sbg);
-            search.addView(new Icons.IconView(m, Icons.SEARCH, 16, Ui.text2()), new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20)));
-            TextView hint = Ui.text(m, m.getString(R.string.search), 14.5f, Ui.regular, Ui.text2());
-            hint.setPadding(Ui.dp(8), 0, 0, 0);
-            search.addView(hint);
-            search.setOnClickListener(v -> m.sidebarSearch());
-            Ui.press(search, 0.97f);
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(38));
-            slp.bottomMargin = Ui.dp(14);
-            col.addView(search, slp);
-        }
+    private void addSearchField(MainActivity m, LinearLayout col) {
+        LinearLayout search = new LinearLayout(m);
+        search.setGravity(Gravity.CENTER_VERTICAL);
+        search.setPadding(Ui.dp(12), 0, Ui.dp(12), 0);
+        GradientDrawable sbg = Ui.round(Ui.dark ? 0xFF262629 : 0xFFE6E6EC, 100);
+        sbg.setStroke(Math.max(1, Ui.dp(0.6f)), Ui.dark ? 0x1EFFFFFF : 0x10000000);
+        search.setBackground(sbg);
+        search.addView(new Icons.IconView(m, Icons.SEARCH, 16, Ui.text2()), new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20)));
+        TextView hint = Ui.text(m, m.getString(R.string.search), 14.5f, Ui.regular, Ui.text2());
+        hint.setPadding(Ui.dp(8), 0, 0, 0);
+        search.addView(hint);
+        search.setOnClickListener(v -> m.sidebarSearch());
+        Ui.press(search, 0.97f);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(38));
+        slp.bottomMargin = Ui.dp(14);
+        col.addView(search, slp);
+    }
 
-        // Primary tabs (3 in desktop mode because Settings is pinned to bottom bar; 4 in tablet mode)
+    private void addPrimaryTabs(MainActivity m, LinearLayout col) {
         int[] titles = {R.string.tab_home, R.string.tab_explore, R.string.tab_library, R.string.tab_settings};
         int tabCount = desktop ? 3 : 4;
         for (int i = 0; i < tabCount; i++) {
@@ -165,8 +208,9 @@ final class Sidebar extends FrameLayout {
             tabRows.add(r);
             col.addView(r, rowLp());
         }
+    }
 
-        // "Library" section with a chevron that folds it
+    private void addLibrarySection(MainActivity m, LinearLayout col) {
         LinearLayout head = new LinearLayout(m);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(Ui.dp(10), Ui.dp(desktop ? 15 : 22), Ui.dp(10), Ui.dp(5));
@@ -181,81 +225,85 @@ final class Sidebar extends FrameLayout {
         libBox.setOrientation(LinearLayout.VERTICAL);
         col.addView(libBox, Widgets.MW);
         buildLibrary();
+    }
 
-        if (desktop) {
-            // "Playlists" section (Unified Playlists) mirroring PC sidebar
-            LinearLayout pHead = new LinearLayout(m);
-            pHead.setGravity(Gravity.CENTER_VERTICAL);
-            pHead.setPadding(Ui.dp(10), Ui.dp(15), Ui.dp(10), Ui.dp(5));
-            pHead.addView(Ui.text(m, m.getString(R.string.lib_playlists), 11.5f, Ui.bold, Ui.text2()),
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            plChevron = new Icons.IconView(m, Icons.CHEVRON, 12, Ui.text2());
-            plChevron.setRotation(90);
-            pHead.addView(plChevron, new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
-            pHead.setOnClickListener(v -> togglePlaylists());
-            col.addView(pHead, Widgets.MW);
-            plBox = new LinearLayout(m);
-            plBox.setOrientation(LinearLayout.VERTICAL);
-            col.addView(plBox, Widgets.MW);
-            refreshPlaylists();
+    private void addPlaylistSection(MainActivity m, LinearLayout col) {
+        LinearLayout pHead = new LinearLayout(m);
+        pHead.setGravity(Gravity.CENTER_VERTICAL);
+        pHead.setPadding(Ui.dp(10), Ui.dp(15), Ui.dp(10), Ui.dp(5));
+        pHead.addView(Ui.text(m, m.getString(R.string.lib_playlists), 11.5f, Ui.bold, Ui.text2()),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        plChevron = new Icons.IconView(m, Icons.CHEVRON, 12, Ui.text2());
+        plChevron.setRotation(90);
+        pHead.addView(plChevron, new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
+        pHead.setOnClickListener(v -> togglePlaylists());
+        col.addView(pHead, Widgets.MW);
+        plBox = new LinearLayout(m);
+        plBox.setOrientation(LinearLayout.VERTICAL);
+        col.addView(plBox, Widgets.MW);
+        refreshPlaylists();
+    }
 
-            // Pinned Bottom Profile / Source Anchor + Settings gear button
-            View sep = new View(m);
-            sep.setBackgroundColor(Ui.separator());
-            LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(0.8f)));
-            sepLp.topMargin = Ui.dp(8);
-            sepLp.bottomMargin = Ui.dp(8);
-            outerHost.addView(sep, sepLp);
+    private void addBottomBar(MainActivity m, LinearLayout outerHost) {
+        View sep = new View(m);
+        sep.setBackgroundColor(Ui.separator());
+        LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(0.8f)));
+        sepLp.topMargin = Ui.dp(8);
+        sepLp.bottomMargin = Ui.dp(8);
+        outerHost.addView(sep, sepLp);
 
-            LinearLayout bottomBar = new LinearLayout(m);
-            bottomBar.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout bottomBar = new LinearLayout(m);
+        bottomBar.setGravity(Gravity.CENTER_VERTICAL);
+        addProfileButton(m, bottomBar);
 
-            LinearLayout profBtn = new LinearLayout(m);
-            profBtn.setGravity(Gravity.CENTER_VERTICAL);
-            profBtn.setPadding(Ui.dp(6), Ui.dp(5), Ui.dp(6), Ui.dp(5));
-            GradientDrawable pBg = Ui.round(0x00000000, 11f);
-            profBtn.setBackground(pBg);
-            attachHover(profBtn, pBg, 0x00000000, Ui.dark ? 0x14FFFFFF : 0x0B000000);
+        Icons.IconView gear = new Icons.IconView(m, Icons.SETTINGS, 16, Ui.text2());
+        GradientDrawable gBg = Ui.round(0x00000000, 9f);
+        gear.setBackground(gBg);
+        attachHover(gear, gBg, 0x00000000, Ui.dark ? 0x14FFFFFF : 0x0B000000);
+        gear.setOnClickListener(v -> m.sidebarTab(3));
+        LinearLayout.LayoutParams gearLp = new LinearLayout.LayoutParams(Ui.dp(32), Ui.dp(32));
+        gearLp.leftMargin = Ui.dp(4);
+        bottomBar.addView(gear, gearLp);
 
-            profileAvatar = new TextView(m);
-            profileAvatar.setGravity(Gravity.CENTER);
-            profileAvatar.setTextSize(11f);
-            profileAvatar.setTypeface(Ui.heavy);
-            profileAvatar.setTextColor(0xFFFFFFFF);
-            GradientDrawable avBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                    new int[]{Ui.ACCENT, Ui.alpha(Ui.ACCENT, 0.72f)});
-            avBg.setShape(GradientDrawable.OVAL);
-            profileAvatar.setBackground(avBg);
-            LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(28));
-            avLp.rightMargin = Ui.dp(9);
-            profBtn.addView(profileAvatar, avLp);
+        outerHost.addView(bottomBar, Widgets.MW);
+        refreshProfile();
+    }
 
-            LinearLayout meta = new LinearLayout(m);
-            meta.setOrientation(LinearLayout.VERTICAL);
-            profileName = Ui.text(m, "", 12.5f, Ui.bold, Ui.text());
-            profileSub = Ui.text(m, "", 10.5f, Ui.regular, Ui.text2());
-            meta.addView(profileName, Widgets.MW);
-            meta.addView(profileSub, Widgets.MW);
-            profBtn.addView(meta, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    private void addProfileButton(MainActivity m, LinearLayout bottomBar) {
 
-            profBtn.setOnClickListener(v -> {
-                float[] o = Glass.abs(profBtn);
-                m.onHeaderButton(m.sourceIcon(), new RectF(o[0], o[1], o[0] + profBtn.getWidth(), o[1] + profBtn.getHeight()));
-            });
-            bottomBar.addView(profBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout profBtn = new LinearLayout(m);
+        profBtn.setGravity(Gravity.CENTER_VERTICAL);
+        profBtn.setPadding(Ui.dp(6), Ui.dp(5), Ui.dp(6), Ui.dp(5));
+        GradientDrawable pBg = Ui.round(0x00000000, 11f);
+        profBtn.setBackground(pBg);
+        attachHover(profBtn, pBg, 0x00000000, Ui.dark ? 0x14FFFFFF : 0x0B000000);
 
-            Icons.IconView gear = new Icons.IconView(m, Icons.SETTINGS, 16, Ui.text2());
-            GradientDrawable gBg = Ui.round(0x00000000, 9f);
-            gear.setBackground(gBg);
-            attachHover(gear, gBg, 0x00000000, Ui.dark ? 0x14FFFFFF : 0x0B000000);
-            gear.setOnClickListener(v -> m.sidebarTab(3));
-            LinearLayout.LayoutParams gearLp = new LinearLayout.LayoutParams(Ui.dp(32), Ui.dp(32));
-            gearLp.leftMargin = Ui.dp(4);
-            bottomBar.addView(gear, gearLp);
+        profileAvatar = new TextView(m);
+        profileAvatar.setGravity(Gravity.CENTER);
+        profileAvatar.setTextSize(11f);
+        profileAvatar.setTypeface(Ui.heavy);
+        profileAvatar.setTextColor(0xFFFFFFFF);
+        GradientDrawable avBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{Ui.ACCENT, Ui.alpha(Ui.ACCENT, 0.72f)});
+        avBg.setShape(GradientDrawable.OVAL);
+        profileAvatar.setBackground(avBg);
+        LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(28));
+        avLp.rightMargin = Ui.dp(9);
+        profBtn.addView(profileAvatar, avLp);
 
-            outerHost.addView(bottomBar, Widgets.MW);
-            refreshProfile();
-        }
+        LinearLayout meta = new LinearLayout(m);
+        meta.setOrientation(LinearLayout.VERTICAL);
+        profileName = Ui.text(m, "", 12.5f, Ui.bold, Ui.text());
+        profileSub = Ui.text(m, "", 10.5f, Ui.regular, Ui.text2());
+        meta.addView(profileName, Widgets.MW);
+        meta.addView(profileSub, Widgets.MW);
+        profBtn.addView(meta, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        profBtn.setOnClickListener(v -> {
+            float[] o = Glass.abs(profBtn);
+            m.onHeaderButton(m.sourceIcon(), new RectF(o[0], o[1], o[0] + profBtn.getWidth(), o[1] + profBtn.getHeight()));
+        });
+        bottomBar.addView(profBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
     }
 
     void refreshProfile() {
@@ -395,15 +443,15 @@ final class Sidebar extends FrameLayout {
     /** Highlights the current tab with a capsule (accent-tinted in G style, grey in A style). */
     void setSelected(int tab) {
         for (int i = 0; i < tabRows.size(); i++) {
-            LinearLayout r = tabRows.get(i);
+            LinearLayout row = tabRows.get(i);
             boolean on = i == tab;
             int selCol = Ui.gStyle ? Ui.alpha(Ui.ACCENT, Ui.dark ? 0.25f : 0.15f) : (Ui.dark ? 0x26FFFFFF : 0x16000000);
             float rad = desktop ? 9f : 100f;
             GradientDrawable base = Ui.round(on ? selCol : 0x00000000, rad);
-            r.setBackground(new android.graphics.drawable.RippleDrawable(
+            row.setBackground(new android.graphics.drawable.RippleDrawable(
                     android.content.res.ColorStateList.valueOf(Ui.pressed()), base, Ui.round(0xFFFFFFFF, rad)));
-            if (desktop) attachHover(r, base, on ? selCol : 0x00000000, on ? selCol : (Ui.dark ? 0x12FFFFFF : 0x0B000000));
-            TextView t = (TextView) r.getChildAt(1);
+            if (desktop) attachHover(row, base, on ? selCol : 0x00000000, on ? selCol : (Ui.dark ? 0x12FFFFFF : 0x0B000000));
+            TextView t = (TextView) row.getChildAt(1);
             t.setTypeface(on ? Ui.bold : Ui.regular);
             t.setTextColor(on && Ui.gStyle ? Ui.ACCENT : Ui.text());
         }

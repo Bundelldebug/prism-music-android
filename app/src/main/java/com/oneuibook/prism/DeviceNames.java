@@ -278,6 +278,22 @@ final class DeviceNames {
             }
         }
 
+        String family = gamingOrLaptopFamily(upper, ko);
+        if (family != null) return family;
+
+        // Friendly manufacturer/family cleanup for laptops reporting raw internal strings (e.g. "Galaxy Book6 Ultra - PVAL")
+        s = s.replaceAll("\\s+-\\s+(PVAL|EVT|DVT|PVT|MP).*$", "").trim();
+        String brand = laptopBrandName(upper, ko, s, mfr);
+        if (brand != null) return brand;
+
+        // If caller supplied a raw model code not yet listed and we know manufacturer, avoid ugly duplicate prefixes
+        if (CODE_ONLY.matcher(s).matches() && !mfr.isEmpty() && !s.toLowerCase(Locale.US).startsWith(mfr)) {
+            return Character.toUpperCase(mfr.charAt(0)) + mfr.substring(1) + " " + s;
+        }
+        return s;
+    }
+
+    private static String gamingOrLaptopFamily(String upper, boolean ko) {
         Matcher lm = LG_GRAM.matcher(upper);
         if (lm.find()) {
             String sz = lm.group(1);
@@ -307,9 +323,10 @@ final class DeviceNames {
             if (code.startsWith("PH")) return "Acer Predator Helios";
             return "Acer Nitro";
         }
+        return null;
+    }
 
-        // Friendly manufacturer/family cleanup for laptops reporting raw internal strings (e.g. "Galaxy Book6 Ultra - PVAL")
-        s = s.replaceAll("\\s+-\\s+(PVAL|EVT|DVT|PVT|MP).*$", "").trim();
+    private static String laptopBrandName(String upper, boolean ko, String s, String mfr) {
         if (upper.contains("GALAXY BOOK")) {
             return ko ? s.replaceFirst("(?i)^Samsung\\s+", "").replaceFirst("(?i)Galaxy Book", "갤럭시 북").replaceFirst("(?i)\\bUltra\\b", "울트라").replaceFirst("(?i)\\bPro\\b", "프로") : s;
         }
@@ -327,12 +344,7 @@ final class DeviceNames {
                 && (upper.contains("STEALTH") || upper.contains("RAIDER") || upper.contains("TITAN") || upper.contains("VECTOR") || upper.contains("KATANA") || upper.contains("PRESTIGE") || upper.contains("SUMMIT") || upper.contains("MODERN") || upper.contains("CLAW"))) {
             return s;
         }
-
-        // If caller supplied a raw model code not yet listed and we know manufacturer, avoid ugly duplicate prefixes
-        if (CODE_ONLY.matcher(s).matches() && !mfr.isEmpty() && !s.toLowerCase(Locale.US).startsWith(mfr)) {
-            return Character.toUpperCase(mfr.charAt(0)) + mfr.substring(1) + " " + s;
-        }
-        return s;
+        return null;
     }
 
     private static volatile String cachedLocalName;

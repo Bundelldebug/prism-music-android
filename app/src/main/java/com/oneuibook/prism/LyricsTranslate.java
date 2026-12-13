@@ -72,13 +72,13 @@ final class LyricsTranslate {
     }
 
     /** Translates r's lines in place (into {@code Line.trans}); true if anything was translated. Worker thread. */
-    static boolean translate(Context c, Lyrics.Result r) {
+    static boolean translate(Context c, Lyrics.Result result) {
         if (c == null) c = Img.appContext;
-        if (c == null || r == null || r.lines.isEmpty()) return false;
+        if (c == null || result == null || result.lines.isEmpty()) return false;
         String e = engine(c), target = targetLang(c);
         // unique lines that aren't already in the target language
         Map<String, String> todo = new LinkedHashMap<>();
-        for (Lyrics.Line l : r.lines) {
+        for (Lyrics.Line l : result.lines) {
             String t = l.text == null ? "" : l.text.trim();
             if (t.length() < 2 || alreadyIn(t, target) || !hasLetters(t)) continue;
             todo.put(t, null);
@@ -98,12 +98,12 @@ final class LyricsTranslate {
         if (out == null || out.size() != src.size()) return false;
         for (int i = 0; i < src.size(); i++) todo.put(src.get(i), out.get(i));
         boolean any = false;
-        for (Lyrics.Line l : r.lines) {
+        for (Lyrics.Line l : result.lines) {
             String t = l.text == null ? "" : l.text.trim();
             String tr = todo.get(t);
             if (tr != null && !tr.trim().isEmpty() && !tr.trim().equalsIgnoreCase(t)) { l.trans = tr.trim(); any = true; }
         }
-        if (any) r.transEngine = engineName(c, e);
+        if (any) result.transEngine = engineName(c, e);
         return any;
     }
 
@@ -139,21 +139,6 @@ final class LyricsTranslate {
         if (hangul > latin && hangul > han) return "ko";
         if (han > latin) return "zh";
         return "en";
-    }
-
-    // ---------------------------------------------------------------- on-device (Android 12+)
-    /** Does this phone have an on-device translator for source → target? (null: unknown / no service) */
-    static boolean deviceSupports(Context c, String source, String target) {
-        try {
-            TranslationManager tm = c.getSystemService(TranslationManager.class);
-            if (tm == null) return false;
-            Set<TranslationCapability> caps = tm.getOnDeviceTranslationCapabilities(TranslationSpec.DATA_FORMAT_TEXT, TranslationSpec.DATA_FORMAT_TEXT);
-            for (TranslationCapability cap : caps) {
-                if (cap.getState() == TranslationCapability.STATE_NOT_AVAILABLE) continue;
-                if (cap.getSourceSpec().getLocale().getLanguage().equals(source) && cap.getTargetSpec().getLocale().getLanguage().equals(target)) return true;
-            }
-        } catch (Throwable ignored) {}
-        return false;
     }
 
     /** True if the phone's translation service offers any language pair at all. */
@@ -295,73 +280,93 @@ final class LyricsTranslate {
      * Google Translate's public web endpoint (the way BitChord does it). Romanization: the source's transliteration
      * (Apple TTML) when present, else Google's romanization. Worker thread; null when nothing could be produced.
      */
-    static OnDemand onDemand(Context c, String trackId, Lyrics.Result r, boolean romanize) {
+    static OnDemand onDemand(Context c, String trackId, Lyrics.Result result, boolean romanize) {
         if (c == null) c = Img.appContext;
-        if (c == null || r == null || r.lines.isEmpty()) return null;
+        if (c == null || result == null || result.lines.isEmpty()) return null;
         String target = appLang(c);
-        String key = trackId + "|" + r.source + "|" + r.lines.size() + "|" + (romanize ? "ro" : target);
+        String key = trackId + "|" + result.source + "|" + result.lines.size() + "|" + (romanize ? "ro" : target);
         synchronized (OD_CACHE) { OnDemand hit = OD_CACHE.get(key); if (hit != null) return hit; }
         OnDemand od = new OnDemand();
-        od.lines = new String[r.lines.size()];
+        od.lines = new String[result.lines.size()];
         boolean native0 = false;
-        for (int i = 0; i < r.lines.size(); i++) {
-            Lyrics.Line l = r.lines.get(i);
+        for (int i = 0; i < result.lines.size(); i++) {
+            Lyrics.Line l = result.lines.get(i);
             String v = romanize ? l.roman : l.trans;
             if (v != null && !v.trim().isEmpty()) { od.lines[i] = v.trim(); native0 = true; }
         }
         if (native0) {
-            od.engine = r.source;
+            fillOnDemand(od, result);
         } else {
             List<String> src = new ArrayList<>();
-            for (Lyrics.Line l : r.lines) src.add(l.text == null ? "" : l.text.trim());
-            if (romanize) {
-                boolean nonLatin = false;
-                for (String s : src) for (int k = 0; k < s.length() && !nonLatin; k++) {
-                    char ch = s.charAt(k);
-                    if (Character.isLetter(ch) && Character.UnicodeScript.of(ch) != Character.UnicodeScript.LATIN) nonLatin = true;
-                }
-                if (!nonLatin) { od.sameLanguage = true; return od; }
-            } else {
-                int same = 0, letters = 0;
-                for (String s : src) if (hasLetters(s)) { letters++; if (alreadyIn(s, target)) same++; }
-                if (letters > 0 && same * 10 >= letters * 9) { od.sameLanguage = true; return od; }
-            }
+            for (Lyrics.Line l : result.lines) src.add(l.text == null ? "" : l.text.trim());
+            if (needsNothing(src, target, romanize)) { od.sameLanguage = true; return od; }
             List<String> out = null;
             String e = engine(c);
-            if (!romanize && !OFF.equals(e) && ready(c, e)) {
-                try {
-                    List<String> uniq = new ArrayList<>();
-                    for (String s : src) if (!s.isEmpty() && hasLetters(s) && !uniq.contains(s)) uniq.add(s);
-                    List<String> tr = null;
-                    switch (e) {
-                        case DEVICE: tr = device(c, uniq, targetLang(c)); break;
-                        case DEEPL: tr = deepl(c, uniq, targetLang(c)); break;
-                        case GOOGLE: tr = google(c, uniq, targetLang(c)); break;
-                        case PAPAGO: tr = papago(c, uniq, targetLang(c)); break;
-                    }
-                    if (tr != null && tr.size() == uniq.size()) {
-                        out = new ArrayList<>();
-                        for (String s : src) { int k = uniq.indexOf(s); out.add(k >= 0 ? tr.get(k) : ""); }
-                        od.engine = engineName(c, e);
-                    }
-                } catch (Throwable ignored) {}
-            }
+            out = translateWithEngine(romanize, e, c, src, out, od);
             if (out == null) {
                 out = googleFree(src, romanize ? "rm" : "t", romanize ? "en" : target);
                 od.engine = romanize ? "Google 로마자" : "Google 번역";
             }
             if (out == null || out.size() != src.size()) return null;
             boolean any = false;
-            for (int i = 0; i < src.size(); i++) {
-                String v = out.get(i) == null ? "" : out.get(i).trim();
-                if (v.isEmpty() || v.equalsIgnoreCase(src.get(i))) continue;
-                od.lines[i] = v;
-                any = true;
-            }
+            any = fillTranslations(src, out, od, any);
             if (!any) { od.sameLanguage = true; return od; }
         }
         synchronized (OD_CACHE) { OD_CACHE.put(key, od); }
         return od;
+    }
+
+    /** True when the lines are already in Latin script (romanize) or mostly in the target language (translate). */
+    private static boolean needsNothing(List<String> src, String target, boolean romanize) {
+        if (romanize) {
+            boolean nonLatin = false;
+            for (String s : src) for (int k = 0; k < s.length() && !nonLatin; k++) {
+                char ch = s.charAt(k);
+                if (Character.isLetter(ch) && Character.UnicodeScript.of(ch) != Character.UnicodeScript.LATIN) nonLatin = true;
+            }
+            return !nonLatin;
+        } else {
+            int same = 0, letters = 0;
+            for (String s : src) if (hasLetters(s)) { letters++; if (alreadyIn(s, target)) same++; }
+            return letters > 0 && same * 10 >= letters * 9;
+        }
+    }
+
+    private static boolean fillTranslations(List<String> src, List<String> out, LyricsTranslate.OnDemand od, boolean any) {
+        for (int i = 0; i < src.size(); i++) {
+            String v = out.get(i) == null ? "" : out.get(i).trim();
+            if (v.isEmpty() || v.equalsIgnoreCase(src.get(i))) continue;
+            od.lines[i] = v;
+            any = true;
+        }
+        return any;
+    }
+
+    private static void fillOnDemand(LyricsTranslate.OnDemand od, Lyrics.Result r) {
+        od.engine = r.source;
+    }
+
+    private static List<String> translateWithEngine(boolean romanize, String e, Context c, List<String> src, List<String> out,
+            LyricsTranslate.OnDemand od) {
+        if (!romanize && !OFF.equals(e) && ready(c, e)) {
+            try {
+                List<String> uniq = new ArrayList<>();
+                for (String s : src) if (!s.isEmpty() && hasLetters(s) && !uniq.contains(s)) uniq.add(s);
+                List<String> tr = null;
+                switch (e) {
+                    case DEVICE: tr = device(c, uniq, targetLang(c)); break;
+                    case DEEPL: tr = deepl(c, uniq, targetLang(c)); break;
+                    case GOOGLE: tr = google(c, uniq, targetLang(c)); break;
+                    case PAPAGO: tr = papago(c, uniq, targetLang(c)); break;
+                }
+                if (tr != null && tr.size() == uniq.size()) {
+                    out = new ArrayList<>();
+                    for (String s : src) { int k = uniq.indexOf(s); out.add(k >= 0 ? tr.get(k) : ""); }
+                    od.engine = engineName(c, e);
+                }
+            } catch (Throwable ignored) {}
+        }
+        return out;
     }
 
     /** The app's own language tag for translation (ko, ja, en, zh-CN …). */
@@ -398,15 +403,7 @@ final class LyricsTranslate {
             try {
                 String body = "client=dict-chrome-ex&sl=auto&tl=" + Spotify.enc(target) + "&dt=" + dt + "&q=" + Spotify.enc(payload.toString());
                 String res = post(GT, "application/x-www-form-urlencoded; charset=UTF-8", body, "Accept", "application/json", null, null);
-                JSONArray root = new JSONArray(res);
-                JSONArray segs = root.optJSONArray(0);
-                StringBuilder joined = new StringBuilder();
-                if (segs != null) for (int k = 0; k < segs.length(); k++) {
-                    JSONArray seg = segs.optJSONArray(k);
-                    if (seg == null) continue;
-                    Object v = seg.opt("rm".equals(dt) ? 3 : 0);
-                    if (v instanceof String) joined.append((String) v);
-                }
+                StringBuilder joined = joinSegments(res, dt);
                 String[] parts = joined.toString().split("[^]*[]", -1);
                 if (parts.length != batch.size()) {
                     if ("rm".equals(dt) && batch.size() == 1) parts = new String[]{joined.toString()};
@@ -418,6 +415,19 @@ final class LyricsTranslate {
             }
         }
         return out;
+    }
+
+    private static StringBuilder joinSegments(String res, String dt) throws Exception {
+        JSONArray root = new JSONArray(res);
+        JSONArray segs = root.optJSONArray(0);
+        StringBuilder joined = new StringBuilder();
+        if (segs != null) for (int k = 0; k < segs.length(); k++) {
+            JSONArray seg = segs.optJSONArray(k);
+            if (seg == null) continue;
+            Object v = seg.opt("rm".equals(dt) ? 3 : 0);
+            if (v instanceof String) joined.append((String) v);
+        }
+        return joined;
     }
 
     /** For the settings screen: is the chosen engine ready (key entered / service present)? */

@@ -84,7 +84,7 @@ final class Spotify {
 
     static boolean loggedIn() { return SecureVault.has(prefs, "refresh_token"); }
 
-    static void login(Activity a) {
+    static void login(Activity activity) {
         String verifier = random(64);
         String state = random(16);
         SecureVault.put(prefs, "pkce_verifier", verifier);
@@ -98,7 +98,7 @@ final class Spotify {
                 + "&code_challenge=" + enc(challenge(verifier));
         Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        a.startActivity(i);
+        activity.startActivity(i);
     }
 
     static void logout() {
@@ -118,8 +118,8 @@ final class Spotify {
      * Maps the user's Spotify account country (e.g. "KR", "JP", "TW") to the matching Accept-Language header
      * so Spotify Web API returns native localized artist/track/album names instead of English romanization.
      */
-    static String acceptLanguageForCountry(String cc) {
-        String code = cc == null ? "" : cc.trim().toUpperCase(java.util.Locale.US);
+    static String acceptLanguageForCountry(String country) {
+        String code = country == null ? "" : country.trim().toUpperCase(java.util.Locale.US);
         switch (code) {
             case "KR": return "ko-KR,ko;q=0.9,en-US;q=0.3";
             case "JP": return "ja-JP,ja;q=0.9,en-US;q=0.3";
@@ -194,18 +194,18 @@ final class Spotify {
     }
 
     private static JSONObject tokenRequest(String form) throws Exception {
-        HttpURLConnection c = null;
+        HttpURLConnection connection = null;
         try {
-            c = (HttpURLConnection) new URL("https://accounts.spotify.com/api/token").openConnection();
-            c.setInstanceFollowRedirects(false);
-            c.setRequestMethod("POST");
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(20000);
-            c.setDoOutput(true);
-            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-            try (OutputStream o = c.getOutputStream()) { o.write(form.getBytes(StandardCharsets.UTF_8)); }
-            int code = c.getResponseCode();
-            String text = read(code >= 400 ? c.getErrorStream() : c.getInputStream());
+            connection = (HttpURLConnection) new URL("https://accounts.spotify.com/api/token").openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(20000);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            try (OutputStream o = connection.getOutputStream()) { o.write(form.getBytes(StandardCharsets.UTF_8)); }
+            int code = connection.getResponseCode();
+            String text = read(code >= 400 ? connection.getErrorStream() : connection.getInputStream());
             if (code >= 400) {
                 String reason = "";
                 try {
@@ -216,7 +216,7 @@ final class Spotify {
             }
             return new JSONObject(text);
         } finally {
-            if (c != null) c.disconnect();
+            if (connection != null) connection.disconnect();
         }
     }
 
@@ -296,85 +296,105 @@ final class Spotify {
                 if (cool > 2500) throw new ApiError(429, lastRateReason.isEmpty() ? "rate limited" : lastRateReason, "rate");
                 Thread.sleep(cool);
             }
-            boolean acquired = false;
-            HttpURLConnection c = null;
-            try {
-                if (!isPlayCmd) {
-                    NET_SLOTS.acquire();
-                    acquired = true;
-                    paceRequest();
-                }
-                String url = path.startsWith("http") ? path : API + path;
-                if (!isAllowedApiUrl(url)) throw new ApiError(403, "disallowed api host", "security");
-                c = (HttpURLConnection) new URL(url).openConnection();
-                c.setInstanceFollowRedirects(false);
-                c.setRequestMethod(method);
-                c.setConnectTimeout(8000);
-                c.setReadTimeout(12000);
-                c.setRequestProperty("Authorization", "Bearer " + token());
-                c.setRequestProperty("Accept", "application/json");
-                c.setRequestProperty("Accept-Language", acceptLanguage());
-                if (jsonBody != null || "PUT".equals(method) || "POST".equals(method)) {
-                    c.setDoOutput(true);
-                    c.setRequestProperty("Content-Type", "application/json");
-                    try (OutputStream o = c.getOutputStream()) {
-                        o.write((jsonBody == null ? "" : jsonBody).getBytes(StandardCharsets.UTF_8));
-                    }
-                }
-                int code = c.getResponseCode();
-                if (code == 401 && attempt == 0) {
-                    prefs.edit().putLong("expires_at", 0).apply();
-                    continue;
-                }
-                if (code == 429) {
-                    long wait = 5;
-                    try {
-                        String ra = c.getHeaderField("Retry-After");
-                        if (ra != null && !ra.trim().isEmpty()) wait = Math.max(1, Long.parseLong(ra.trim()));
-                    } catch (Exception ignored) {}
-                    String errBody = "";
-                    try { errBody = read(c.getErrorStream()); } catch (Exception ignored) {}
-                    String reason = "";
-                    try {
-                        JSONObject eo = new JSONObject(errBody).optJSONObject("error");
-                        if (eo != null) reason = eo.optString("reason", "");
-                    } catch (Exception ignored) {}
-                    lastRateReason = "QUOTA_EXCEEDED".equalsIgnoreCase(reason)
-                            ? ("QUOTA_EXCEEDED (" + wait + "s)")
-                            : ("429 (" + wait + "s)");
-                    long now = System.currentTimeMillis();
-                    elevatedPaceUntil = Math.max(elevatedPaceUntil, now + 120_000L);
-                    // Honor Spotify's full Retry-After (up to 300s browsing, 10s play) and persist across restarts
-                    // so retrying early never extends Spotify's rolling 429 penalty window!
-                    long storeWait = isPlayCmd ? Math.min(wait, 10) : Math.min(wait, 300);
-                    if (isPlayCmd) {
-                        playCooldownUntil = Math.max(playCooldownUntil, now + storeWait * 1000L);
-                    } else {
-                        cooldownUntil = Math.max(cooldownUntil, now + storeWait * 1000L);
-                        if (prefs != null) prefs.edit().putLong("rate_cooldown_until", cooldownUntil).apply();
-                    }
-                    if (wait <= 2 && attempt == 0) continue;
-                    throw new ApiError(429, lastRateReason, reason.isEmpty() ? "rate" : reason);
-                }
-                String text = read(code >= 400 ? c.getErrorStream() : c.getInputStream());
-                if (code >= 400) {
-                    String msg = "HTTP " + code, reason = "";
-                    try {
-                        JSONObject e = new JSONObject(text).optJSONObject("error");
-                        if (e != null) { msg = e.optString("message", msg); reason = e.optString("reason", ""); }
-                    } catch (Exception ignored) {}
-                    throw new ApiError(code, msg, reason);
-                }
-                if (text == null || text.trim().isEmpty()) return new JSONObject();
-                String tr = text.trim();
-                if (tr.startsWith("[")) return new JSONObject().put("items", new JSONArray(tr));
-                return new JSONObject(tr);
-            } finally {
-                if (c != null) c.disconnect();
-                if (acquired) NET_SLOTS.release();
-            }
+            JSONObject answer = callOnce(method, path, jsonBody, isPlayCmd, attempt == 0);
+            if (answer != null) return answer;
         }
         throw new ApiError(401, "unauthorized", "");
+    }
+
+    /** One request; null = worth one more try (the token was refreshed, or a very short rate limit passed). */
+    private static JSONObject callOnce(String method, String path, String jsonBody, boolean isPlayCmd, boolean mayRetry) throws Exception {
+        boolean acquired = false;
+        HttpURLConnection connection = null;
+        try {
+            if (!isPlayCmd) {
+                NET_SLOTS.acquire();
+                acquired = true;
+                paceRequest();
+            }
+            String url = path.startsWith("http") ? path : API + path;
+            if (!isAllowedApiUrl(url)) throw new ApiError(403, "disallowed api host", "security");
+            connection = (HttpURLConnection) new URL(url).openConnection();
+            sendRequest(connection, method, jsonBody);
+            int code = connection.getResponseCode();
+            if (code == 401 && mayRetry) {
+                prefs.edit().putLong("expires_at", 0).apply();
+                return null;
+            }
+            if (code == 429) {
+                noteRateLimit(connection, isPlayCmd, mayRetry);
+                return null;
+            }
+            return readAnswer(connection, code);
+        } finally {
+            if (connection != null) connection.disconnect();
+            if (acquired) NET_SLOTS.release();
+        }
+    }
+
+    private static void sendRequest(HttpURLConnection connection, String method, String jsonBody) throws Exception {
+        connection.setInstanceFollowRedirects(false);
+        connection.setRequestMethod(method);
+        connection.setConnectTimeout(8000);
+        connection.setReadTimeout(12000);
+        connection.setRequestProperty("Authorization", "Bearer " + token());
+        connection.setRequestProperty("Accept", "application/json");
+        connection.setRequestProperty("Accept-Language", acceptLanguage());
+        if (jsonBody != null || "PUT".equals(method) || "POST".equals(method)) {
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream o = connection.getOutputStream()) {
+                o.write((jsonBody == null ? "" : jsonBody).getBytes(StandardCharsets.UTF_8));
+            }
+        }
+    }
+
+    /** Remembers how long Spotify wants us to wait; throws unless the wait is short enough to try again at once. */
+    private static void noteRateLimit(HttpURLConnection connection, boolean isPlayCmd, boolean mayRetry) throws ApiError {
+        long wait = 5;
+        try {
+            String ra = connection.getHeaderField("Retry-After");
+            if (ra != null && !ra.trim().isEmpty()) wait = Math.max(1, Long.parseLong(ra.trim()));
+        } catch (Exception ignored) {}
+        String errBody = "";
+        try { errBody = read(connection.getErrorStream()); } catch (Exception ignored) {}
+        String reason = "";
+        try {
+            JSONObject eo = new JSONObject(errBody).optJSONObject("error");
+            if (eo != null) reason = eo.optString("reason", "");
+        } catch (Exception ignored) {}
+        lastRateReason = "QUOTA_EXCEEDED".equalsIgnoreCase(reason)
+                ? ("QUOTA_EXCEEDED (" + wait + "s)")
+                : ("429 (" + wait + "s)");
+        long now = System.currentTimeMillis();
+        elevatedPaceUntil = Math.max(elevatedPaceUntil, now + 120_000L);
+        // Honor Spotify's full Retry-After (up to 300s browsing, 10s play) and persist across restarts
+        // so retrying early never extends Spotify's rolling 429 penalty window!
+        long storeWait = isPlayCmd ? Math.min(wait, 10) : Math.min(wait, 300);
+        if (isPlayCmd) {
+            playCooldownUntil = Math.max(playCooldownUntil, now + storeWait * 1000L);
+        } else {
+            cooldownUntil = Math.max(cooldownUntil, now + storeWait * 1000L);
+            if (prefs != null) prefs.edit().putLong("rate_cooldown_until", cooldownUntil).apply();
+        }
+        if (wait <= 2 && mayRetry) return;
+        throw new ApiError(429, lastRateReason, reason.isEmpty() ? "rate" : reason);
+    }
+
+    private static JSONObject readAnswer(HttpURLConnection connection, int code) throws Exception {
+        String text = read(code >= 400 ? connection.getErrorStream() : connection.getInputStream());
+        if (code >= 400) {
+            String msg = "HTTP " + code, reason = "";
+            try {
+                JSONObject e = new JSONObject(text).optJSONObject("error");
+                if (e != null) { msg = e.optString("message", msg); reason = e.optString("reason", ""); }
+            } catch (Exception ignored) {}
+            throw new ApiError(code, msg, reason);
+        }
+        if (text == null || text.trim().isEmpty()) return new JSONObject();
+        String tr = text.trim();
+        if (tr.startsWith("[")) return new JSONObject().put("items", new JSONArray(tr));
+        return new JSONObject(tr);
     }
 
     static void get(String path, Cb cb) { send("GET", path, null, cb); }
@@ -386,15 +406,6 @@ final class Spotify {
         java.util.Set<String> s = new java.util.HashSet<>(prefs.getStringSet("blocked_playlists", java.util.Collections.emptySet()));
         s.add(id);
         prefs.edit().putStringSet("blocked_playlists", s).apply();
-    }
-
-    /**
-     * Deterministic 0-call playlist filter for Spotify's Feb 2026 Development Mode rules:
-     * only playlists owned by the signed-in user or marked collaborative can have their tracks read via Web API;
-     * all other third-party & Spotify editorial playlists return 403 and are hidden locally with ZERO probe calls!
-     */
-    static JSONArray playable(JSONArray in) {
-        return playable(in, false);
     }
 
     static JSONArray playable(JSONArray in, boolean isUserLibrary) {
@@ -424,17 +435,17 @@ final class Spotify {
     }
 
     /** Applies local-only {@link #playable} filter (fetches /me once if user_id was never saved so third-party playlists never leak). */
-    static void filterPlaylists(JSONObject o, String path) {
+    static void filterPlaylists(JSONObject json, String path) {
         try {
             if (fixtures == null && prefs != null && prefs.getString("user_id", "").isEmpty() && !isRateLimited()) {
                 try { loadProfileSync(); } catch (Exception ignored) {}
             }
             boolean isUserLib = path != null && path.startsWith("/me/playlists");
-            JSONObject pl = o.optJSONObject("playlists");
+            JSONObject pl = json.optJSONObject("playlists");
             if (pl != null) pl.put("items", playable(pl.optJSONArray("items"), isUserLib));
-            JSONArray items = o.optJSONArray("items");
+            JSONArray items = json.optJSONArray("items");
             if (items != null && items.length() > 0 && items.optJSONObject(0) != null && "playlist".equals(items.optJSONObject(0).optString("type")))
-                o.put("items", playable(items, isUserLib));
+                json.put("items", playable(items, isUserLib));
         } catch (Exception ignored) {}
     }
 
@@ -542,6 +553,11 @@ final class Spotify {
     static void invalidateCachePrefix(String... prefixes) {
         if (prefixes == null || prefixes.length == 0) return;
         final java.util.List<File> toDelete = new java.util.ArrayList<>();
+        forgetInMemory(prefixes, toDelete);
+        forgetOnDisk(toDelete, prefixes);
+    }
+
+    private static void forgetInMemory(String[] prefixes, java.util.List<File> toDelete) {
         synchronized (GET_CACHE) {
             java.util.Iterator<String> it = GET_CACHE.keySet().iterator();
             while (it.hasNext()) {
@@ -556,6 +572,9 @@ final class Spotify {
                 }
             }
         }
+    }
+
+    private static void forgetOnDisk(java.util.List<File> toDelete, String[] prefixes) {
         IO.execute(() -> {
             for (File f : toDelete) {
                 try { if (f.exists()) f.delete(); } catch (Exception ignored) {}
@@ -566,9 +585,9 @@ final class Spotify {
                     File[] fs = d == null ? null : d.listFiles();
                     if (fs != null) {
                         for (File f : fs) {
-                            String n = f.getName();
-                            if (n.startsWith("c_")) continue;
-                            if (n.startsWith("u_")) {
+                            String name = f.getName();
+                            if (name.startsWith("c_")) continue;
+                            if (name.startsWith("u_")) {
                                 String head = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
                                 for (String p : prefixes) {
                                     if (p != null && (head.contains("\"p\":\"" + p) || head.contains("\"p\":\"" + p.replace("/", "\\/")))) {
@@ -626,6 +645,10 @@ final class Spotify {
                 throw new RuntimeException(cause);
             }
         }
+        return fetchShared(path, mine, hit);
+    }
+
+    private static JSONObject fetchShared(String path, CompletableFuture<JSONObject> mine, Object[] hit) throws Exception {
         try {
             JSONObject o = call("GET", path, null);
             if (path.startsWith("/me/playlists") || path.startsWith("/search")) filterPlaylists(o, path);
@@ -877,59 +900,14 @@ final class Spotify {
         IO.execute(() -> {
             try {
                 // 1) Safely decode with subsampling to avoid OOM on large camera images
-                android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
-                bounds.inJustDecodeBounds = true;
-                try (InputStream in1 = ctx.getContentResolver().openInputStream(imageUri)) {
-                    if (in1 == null) throw new Exception("cannot open image");
-                    android.graphics.BitmapFactory.decodeStream(in1, null, bounds);
-                }
-                int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
-                int sample = 1;
-                while (maxDim / sample > 1280) sample *= 2;
-                android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
-                opts.inSampleSize = sample;
-                android.graphics.Bitmap bmp;
-                try (InputStream in2 = ctx.getContentResolver().openInputStream(imageUri)) {
-                    if (in2 == null) throw new Exception("cannot open image");
-                    bmp = android.graphics.BitmapFactory.decodeStream(in2, null, opts);
-                }
-                byte[] jpeg = encodePlaylistCoverJpeg(bmp);
-                if (bmp != null) bmp.recycle();
-                if (jpeg == null || jpeg.length == 0) throw new Exception("encode failed");
-                byte[] b64 = Base64.encode(jpeg, Base64.NO_WRAP);
+                byte[] b64 = readCover(ctx, imageUri);
 
                 // 2) Send PUT /v1/playlists/{id}/images with Content-Type: image/jpeg and raw Base64 payload
                 if (fixtures != null) {
                     JSONObject f = fixtures.apply("PUT /playlists/" + playlistId + "/images");
                     if (f != null) { invalidateUserCache(); if (cb != null) MAIN.post(() -> cb.ok(f)); return; }
                 }
-                for (int attempt = 0; attempt < 2; attempt++) {
-                    String tok = token();
-                    if (tok == null) throw new ApiError(401, "not logged in", "");
-                    paceRequest();
-                    HttpURLConnection c = (HttpURLConnection) new URL(API + "/playlists/" + enc(playlistId) + "/images").openConnection();
-                    c.setRequestMethod("PUT");
-                    c.setConnectTimeout(15000);
-                    c.setReadTimeout(20000);
-                    c.setRequestProperty("Authorization", "Bearer " + tok);
-                    c.setRequestProperty("Content-Type", "image/jpeg");
-                    c.setDoOutput(true);
-                    c.setFixedLengthStreamingMode(b64.length);
-                    try (OutputStream out = c.getOutputStream()) { out.write(b64); }
-                    int code = c.getResponseCode();
-                    if (code == 401 && attempt == 0) {
-                        prefs.edit().putLong("expires_at", 0).apply();
-                        continue;
-                    }
-                    if (code >= 200 && code < 300) {
-                        invalidateUserCache();
-                        if (cb != null) MAIN.post(() -> cb.ok(new JSONObject()));
-                        return;
-                    }
-                    String errText = "";
-                    try { errText = read(c.getErrorStream()); } catch (Exception ignored) {}
-                    throw new ApiError(code, errText.isEmpty() ? ("HTTP " + code) : errText, "");
-                }
+                putCover(playlistId, b64, cb);
             } catch (ApiError ae) {
                 if (cb != null) MAIN.post(() -> cb.err(ae.code, ae.getMessage()));
             } catch (Exception e) {
@@ -938,14 +916,68 @@ final class Spotify {
         });
     }
 
+    private static byte[] readCover(android.content.Context ctx, Uri imageUri) throws Exception {
+        android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream in1 = ctx.getContentResolver().openInputStream(imageUri)) {
+            if (in1 == null) throw new Exception("cannot open image");
+            android.graphics.BitmapFactory.decodeStream(in1, null, bounds);
+        }
+        int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
+        int sample = 1;
+        while (maxDim / sample > 1280) sample *= 2;
+        android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        android.graphics.Bitmap bmp;
+        try (InputStream in2 = ctx.getContentResolver().openInputStream(imageUri)) {
+            if (in2 == null) throw new Exception("cannot open image");
+            bmp = android.graphics.BitmapFactory.decodeStream(in2, null, opts);
+        }
+        byte[] jpeg = encodePlaylistCoverJpeg(bmp);
+        if (bmp != null) bmp.recycle();
+        if (jpeg == null || jpeg.length == 0) throw new Exception("encode failed");
+        byte[] b64 = Base64.encode(jpeg, Base64.NO_WRAP);
+        return b64;
+    }
+
+    private static void putCover(String playlistId, byte[] b64, Spotify.Cb cb) throws Exception {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            String tok = token();
+            if (tok == null) throw new ApiError(401, "not logged in", "");
+            paceRequest();
+            HttpURLConnection connection = (HttpURLConnection) new URL(API + "/playlists/" + enc(playlistId) + "/images").openConnection();
+            connection.setRequestMethod("PUT");
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(20000);
+            connection.setRequestProperty("Authorization", "Bearer " + tok);
+            connection.setRequestProperty("Content-Type", "image/jpeg");
+            connection.setDoOutput(true);
+            connection.setFixedLengthStreamingMode(b64.length);
+            try (OutputStream out = connection.getOutputStream()) { out.write(b64); }
+            int code = connection.getResponseCode();
+            if (code == 401 && attempt == 0) {
+                prefs.edit().putLong("expires_at", 0).apply();
+                continue;
+            }
+            if (code >= 200 && code < 300) {
+                invalidateUserCache();
+                if (cb != null) MAIN.post(() -> cb.ok(new JSONObject()));
+                return;
+            }
+            String errText = "";
+            try { errText = read(connection.getErrorStream()); } catch (Exception ignored) {}
+            throw new ApiError(code, errText.isEmpty() ? ("HTTP " + code) : errText, "");
+        }
+    }
+
     /** Adds one or more track URIs to a Spotify playlist (2026 /items first, legacy /tracks fallback). */
     static void addTracksToPlaylist(String playlistId, java.util.List<String> uris, Cb cb) {
         IO.execute(() -> {
             Exception last = null;
             try {
-                JSONArray a = new JSONArray();
-                for (String u : uris) if (u != null && !u.isEmpty()) a.put(u);
-                String body = new JSONObject().put("uris", a).toString();
+                JSONArray array = new JSONArray();
+                for (String u : uris) if (u != null && !u.isEmpty()) array.put(u);
+                String body = new JSONObject().put("uris", array).toString();
                 for (String suffix : new String[]{"/items", "/tracks"}) {
                     try {
                         JSONObject o = call("POST", "/playlists/" + enc(playlistId) + suffix, body);
@@ -967,9 +999,9 @@ final class Spotify {
         IO.execute(() -> {
             Exception last = null;
             try {
-                JSONArray arr = new JSONArray().put(new JSONObject().put("uri", uri));
-                String bodyItems = new JSONObject().put("items", arr).toString();
-                String bodyTracks = new JSONObject().put("tracks", arr).toString();
+                JSONArray array = new JSONArray().put(new JSONObject().put("uri", uri));
+                String bodyItems = new JSONObject().put("items", array).toString();
+                String bodyTracks = new JSONObject().put("tracks", array).toString();
                 String[][] tries = {
                         {"/items", bodyItems},
                         {"/items", bodyTracks},
@@ -1030,6 +1062,10 @@ final class Spotify {
             if (cb != null) MAIN.post(() -> cb.accept(false));
             return;
         }
+        askFollowing(artistId, cb);
+    }
+
+    private static void askFollowing(String artistId, java.util.function.Consumer<Boolean> cb) {
         IO.execute(() -> {
             Boolean res = null;
             boolean rateHit = false;
@@ -1065,50 +1101,51 @@ final class Spotify {
             return;
         }
         IO.execute(() -> {
-            String method = follow ? "PUT" : "DELETE";
-            Exception lastErr = null;
-            String artistUri = "spotify:artist:" + artistId;
-            try {
-                JSONObject o = call(method, "/me/library?uris=" + enc(artistUri), null);
-                FOLLOW_CACHE.put(artistId, follow);
-                invalidateUserCache();
-                if (cb != null) MAIN.post(() -> cb.ok(o));
-                return;
-            } catch (ApiError ae) {
-                lastErr = ae;
-                if (ae.code == 429) {
-                    if (cb != null) MAIN.post(() -> cb.err(429, String.valueOf(ae.getMessage())));
-                    return;
-                }
-            } catch (Exception e) {
-                lastErr = e;
-            }
-            try {
-                String body = new JSONObject().put("uris", new JSONArray().put(artistUri)).toString();
-                JSONObject o1b = call(method, "/me/library", body);
-                FOLLOW_CACHE.put(artistId, follow);
-                invalidateUserCache();
-                if (cb != null) MAIN.post(() -> cb.ok(o1b));
-                return;
-            } catch (ApiError ae) {
-                if (ae.code == 429) {
-                    if (cb != null) MAIN.post(() -> cb.err(429, String.valueOf(ae.getMessage())));
-                    return;
-                }
-            } catch (Exception ignored) {}
-            try {
-                JSONObject o2 = call(method, "/me/following?type=artist&ids=" + enc(artistId), null);
-                FOLLOW_CACHE.put(artistId, follow);
-                invalidateUserCache();
-                if (cb != null) MAIN.post(() -> cb.ok(o2));
-                return;
-            } catch (Exception e2) {
-                if (lastErr == null) lastErr = e2;
-            }
-            int code = lastErr instanceof ApiError ? ((ApiError) lastErr).code : 0;
-            String msg = lastErr == null ? "" : String.valueOf(lastErr.getMessage());
-            if (cb != null) MAIN.post(() -> cb.err(code, msg));
+            sendFollow(follow, artistId, cb);
         });
+    }
+
+    private static void sendFollow(boolean follow, String artistId, Spotify.Cb cb) {
+        String method = follow ? "PUT" : "DELETE";
+        Exception lastErr = null;
+        String artistUri = "spotify:artist:" + artistId;
+        try {
+            followDone(artistId, follow, call(method, "/me/library?uris=" + enc(artistUri), null), cb);
+            return;
+        } catch (ApiError ae) {
+            lastErr = ae;
+            if (failIfRateLimited(ae, cb)) return;
+        } catch (Exception e) {
+            lastErr = e;
+        }
+        try {
+            String body = new JSONObject().put("uris", new JSONArray().put(artistUri)).toString();
+            followDone(artistId, follow, call(method, "/me/library", body), cb);
+            return;
+        } catch (ApiError ae) {
+            if (failIfRateLimited(ae, cb)) return;
+        } catch (Exception ignored) {}
+        try {
+            followDone(artistId, follow, call(method, "/me/following?type=artist&ids=" + enc(artistId), null), cb);
+            return;
+        } catch (Exception e2) {
+            if (lastErr == null) lastErr = e2;
+        }
+        int code = lastErr instanceof ApiError ? ((ApiError) lastErr).code : 0;
+        String msg = lastErr == null ? "" : String.valueOf(lastErr.getMessage());
+        if (cb != null) MAIN.post(() -> cb.err(code, msg));
+    }
+
+    private static void followDone(String artistId, boolean follow, JSONObject answer, Spotify.Cb cb) {
+        FOLLOW_CACHE.put(artistId, follow);
+        invalidateUserCache();
+        if (cb != null) MAIN.post(() -> cb.ok(answer));
+    }
+
+    private static boolean failIfRateLimited(ApiError ae, Spotify.Cb cb) {
+        if (ae.code != 429) return false;
+        if (cb != null) MAIN.post(() -> cb.err(429, String.valueOf(ae.getMessage())));
+        return true;
     }
 
     /**
@@ -1129,14 +1166,14 @@ final class Spotify {
                     if (fa != null) out = fa;
                 } else {
                     String url = "https://rest.bandsintown.com/artists/" + enc(artistName.trim()) + "/events?app_id=prism_music";
-                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-                    c.setRequestMethod("GET");
-                    c.setConnectTimeout(4000);
-                    c.setReadTimeout(5000);
-                    c.setRequestProperty("Accept", "application/json");
-                    int code = c.getResponseCode();
+                    HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+                    connection.setRequestMethod("GET");
+                    connection.setConnectTimeout(4000);
+                    connection.setReadTimeout(5000);
+                    connection.setRequestProperty("Accept", "application/json");
+                    int code = connection.getResponseCode();
                     if (code >= 200 && code < 300) {
-                        String txt = read(c.getInputStream()).trim();
+                        String txt = read(connection.getInputStream()).trim();
                         if (txt.startsWith("[")) out = new JSONArray(txt);
                     }
                 }
@@ -1180,10 +1217,10 @@ final class Spotify {
     }
 
     // ---- JSON model helpers ----
-    static String image(JSONObject o, int prefer) {
-        if (o == null) return null;
-        JSONArray imgs = o.optJSONArray("images");
-        if ((imgs == null || imgs.length() == 0) && o.optJSONObject("album") != null) imgs = o.optJSONObject("album").optJSONArray("images");
+    static String image(JSONObject json, int prefer) {
+        if (json == null) return null;
+        JSONArray imgs = json.optJSONArray("images");
+        if ((imgs == null || imgs.length() == 0) && json.optJSONObject("album") != null) imgs = json.optJSONObject("album").optJSONArray("images");
         if (imgs == null || imgs.length() == 0) return null;
         // images are sorted widest first; pick the smallest that is >= prefer px
         String best = imgs.optJSONObject(0).optString("url", null);

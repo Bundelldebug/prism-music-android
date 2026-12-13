@@ -123,7 +123,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     private final CdDiscView cdDiscView;
     private android.animation.ObjectAnimator cdSpinAnim;
 
-    final EditText field;
+    EditText field;
     private boolean miniVisible;
     private float miniShow;          // animated 0..1
     private ValueAnimator miniShowAnim;
@@ -220,6 +220,55 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         sub.setTextSize(Ui.sp(12f));
 
         // the tab pill is mostly white glass with only a light frost, so text behind stays legible
+        setUpGlass();
+        lensGlass.strokeColor = Ui.dark ? 0x40FFFFFF : 0x1A000000;
+
+        Runnable inv = this::invalidate;
+        lensX.onUpdate = inv;
+        lift.onUpdate = inv;
+        miniPress.onUpdate = inv;
+        searchPress.onUpdate = inv;
+        barPress.onUpdate = inv;
+        setUpSearchField(c);
+        addView(field, new LayoutParams(1, 1));
+        cdDiscView = new CdDiscView(c);
+        cdDiscView.setVisibility(GONE);
+        addView(cdDiscView, new LayoutParams(1, 1));
+        Player.listeners.add(playerListener);
+        onPlayer();
+    }
+
+    private void setUpSearchField(Context c) {
+
+        field = new EditText(c);
+        field.setBackground(null);
+        field.setSingleLine(true);
+        field.setHint(R.string.search_hint);
+        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        field.setTextColor(Ui.text());
+        field.setHintTextColor(Ui.text2());
+        field.setTypeface(Ui.regular);
+        field.setInputType(InputType.TYPE_CLASS_TEXT);
+        field.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        field.setGravity(Gravity.CENTER_VERTICAL);
+        field.setPadding(0, 0, 0, 0);
+        field.setVisibility(GONE);
+        field.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int d) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int d) {}
+            @Override public void afterTextChanged(Editable e) { if (listener != null) listener.onQuery(e.toString(), false); }
+        });
+        field.setOnEditorActionListener((v, id, ev) -> {
+            if (id == EditorInfo.IME_ACTION_SEARCH || (ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                if (listener != null) listener.onQuery(field.getText().toString(), true);
+                hideIme();
+                return true;
+            }
+            return false;
+        });
+    }
+
+    private void setUpGlass() {
         barGlass.blurDp = 2.5f;
         barGlass.refractDp = 17f;
         barGlass.edgeDp = 26f;
@@ -254,47 +303,6 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         lensGlass.rim = 0.6f;
         lensGlass.tint = Ui.dark ? 0x0FFFFFFF : 0x0AFFFFFF;
         lensGlass.shadowAlpha = 0.16f;
-        lensGlass.strokeColor = Ui.dark ? 0x40FFFFFF : 0x1A000000;
-
-        Runnable inv = this::invalidate;
-        lensX.onUpdate = inv;
-        lift.onUpdate = inv;
-        miniPress.onUpdate = inv;
-        searchPress.onUpdate = inv;
-        barPress.onUpdate = inv;
-
-        field = new EditText(c);
-        field.setBackground(null);
-        field.setSingleLine(true);
-        field.setHint(R.string.search_hint);
-        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        field.setTextColor(Ui.text());
-        field.setHintTextColor(Ui.text2());
-        field.setTypeface(Ui.regular);
-        field.setInputType(InputType.TYPE_CLASS_TEXT);
-        field.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        field.setGravity(Gravity.CENTER_VERTICAL);
-        field.setPadding(0, 0, 0, 0);
-        field.setVisibility(GONE);
-        field.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int d) {}
-            @Override public void onTextChanged(CharSequence s, int a, int b, int d) {}
-            @Override public void afterTextChanged(Editable e) { if (listener != null) listener.onQuery(e.toString(), false); }
-        });
-        field.setOnEditorActionListener((v, id, ev) -> {
-            if (id == EditorInfo.IME_ACTION_SEARCH || (ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
-                if (listener != null) listener.onQuery(field.getText().toString(), true);
-                hideIme();
-                return true;
-            }
-            return false;
-        });
-        addView(field, new LayoutParams(1, 1));
-        cdDiscView = new CdDiscView(c);
-        cdDiscView.setVisibility(GONE);
-        addView(cdDiscView, new LayoutParams(1, 1));
-        Player.listeners.add(playerListener);
-        onPlayer();
     }
 
     private final Runnable playerListener = this::onPlayer;
@@ -354,8 +362,6 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         collapseAnim = Ui.animate(collapse, target, Math.max(120, ms), new android.view.animation.LinearInterpolator(), a -> { collapse = (float) a.getAnimatedValue(); invalidate(); });
     }
 
-    boolean isCollapsed() { return collapse > 0.5f; }
-
     void setSearchMode(boolean on) {
         if (searchAnim != null) searchAnim.cancel();
         if (on) {
@@ -389,12 +395,12 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     }
 
     void refreshRemoteCdState() {
-        OverrideService.Peer p = (!Player.playingLocally() && OverrideService.enabled(getContext()))
+        OverrideService.Peer peer = (!Player.playingLocally() && OverrideService.enabled(getContext()))
                 ? OverrideService.activePlayingPeer() : null;
-        boolean wantCd = p != null;
+        boolean wantCd = peer != null;
         boolean wasCd = remoteCdPeer != null;
         String prevArt = remoteCdArtUrl;
-        remoteCdPeer = p;
+        remoteCdPeer = peer;
         if (wantCd != wasCd) {
             if (remoteCdAnim != null) remoteCdAnim.cancel();
             remoteCdAnim = Ui.animate(remoteCdShow, wantCd ? 1f : 0f, 360, Ui.EMPHASIZED, a -> {
@@ -406,8 +412,8 @@ final class Dock extends FrameLayout implements Energy.Quiet {
                 setCollapsed(false);
             }
         }
-        String nextArt = p == null ? null : p.trackArt;
-        if (p != null && nextArt != null && !nextArt.isEmpty() && !nextArt.equals(prevArt)) {
+        String nextArt = peer == null ? null : peer.trackArt;
+        if (peer != null && nextArt != null && !nextArt.isEmpty() && !nextArt.equals(prevArt)) {
             remoteCdArtUrl = nextArt;
             Img.load(nextArt, b -> {
                 if (!nextArt.equals(remoteCdArtUrl)) return;
@@ -416,7 +422,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
                 cdDiscView.invalidate();
                 invalidate();
             });
-        } else if (p == null) {
+        } else if (peer == null) {
             remoteCdArtUrl = null;
             remoteCdBmp = null;
             cdArtPaint.setShader(null);
@@ -566,84 +572,16 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         tablet = tabletFor((int) W, (int) H);
         wideRail = wideRailFor((int) W, (int) H);
         float gap = Ui.dpf(8);
-        if (Ui.desktopUi) {
-            // GoogleBook OS / Desktop: Sidebar + DesktopToolbar handle navigation & search; Dock holds wide bottom mini bar + remote CD pill
-            float cl = contentLeft(), cw = W - cl;
-            pill.setEmpty();
-            circle.setEmpty();
-            float mw = Math.min(cw - Ui.dpf(36), Ui.dpf(920)), bottom = bottomY() - Ui.dpf(4);
-            mini.set(cl + (cw - mw) / 2f, bottom - Ui.dpf(58), cl + (cw + mw) / 2f, bottom);
-            float cds = Ui.dpf(56);
-            float cdR = W - Ui.dpf(20);
-            cdRect.set(cdR - cds, bottom - cds, cdR, bottom);
-            return;
-        }
-        if (tablet) {
-            // everything centres on the content area, which starts right of the sidebar while it is open
-            float cl = contentLeft(), cw = W - cl;
-            float h = Ui.dpf(46);
-            // keep safe clearance from the top-right header pill on narrower unfolded foldables (e.g. 690dp)
-            float maxPw = Math.max(Ui.dpf(220), cw - Ui.dpf(260));
-            float pw = Math.min(Math.min(W * 0.42f, Ui.dpf(440)) + lead(), maxPw);
-            float left = cl + (cw - pw - gap - h) / 2f, top = Ui.statusInset + Ui.dpf(14);
-            float maxRight = W - Ui.dpf(130);
-            if (left + pw + gap + h > maxRight) left = Math.max(cl + Ui.dpf(16), maxRight - (pw + gap + h));
-            // search: the tab pill and the search bubble melt into one field spanning both
-            float fr = left + pw + gap + h;
-            pill.set(left, top, Ui.lerp(left + pw, fr, search), top + h);
-            circle.set(Ui.lerp(left + pw + gap, left, search), top, fr, top + h);
-            float mw = Math.min(cw - Ui.dpf(40), Ui.dpf(860)), bottom = bottomY();
-            mini.set(cl + (cw - mw) / 2f, bottom - Ui.dpf(56), cl + (cw + mw) / 2f, bottom);
-            float cds = Ui.dpf(56);
-            float cdR = W - Ui.dpf(20);
-            cdRect.set(cdR - cds, bottom - cds, cdR, bottom);
-            return;
-        }
+        if (layoutDesktop(W)) return;
+        if (layoutTablet(W, gap)) return;
         // tablets: keep the bar a comfortable width, centred
         boolean coverRail = coverRailFor((int) W, (int) H);
         float m = rail ? Ui.dpf(coverRail ? 12 : 20) : Math.max(Ui.dpf(20), (W - Ui.dpf(560)) / 2f);
         float cp = pillK(), cm = miniK();
         float bottom = bottomY();
         float mh = Ui.dpf(50);
-        if (rail) {
-            // vertical tab pill on the right safe edge above the round search button
-            float rw = Ui.dpf(coverRail ? 54 : 60), len = Ui.dpf(SLOT_PAD * 2 + 4 * (coverRail ? 48 : 54));
-            float cs = Ui.dpf(coverRail ? 54 : 60);
-            float right = W - m;
-            float top = wideRail ? Math.max(Ui.statusInset + Ui.dpf(90), bottom - cs - gap - len) : (H - len) / 2f;
-            pill.set(right - rw, top, right, top + len);
-            RectF railCircle = tmp;
-            railCircle.set(W - m - cs, bottom - cs, W - m, bottom);
-            float beside = wideRail ? Ui.clamp((pill.bottom + gap - railCircle.top) / cs, 0f, 1f) : 0f;
-            float fieldR = Ui.lerp(railCircle.right, pill.left - gap, search * beside);
-            circle.set(Ui.lerp(railCircle.left, coverRail ? Ui.dpf(16) : m, search), railCircle.top, fieldR, railCircle.bottom);
-            float miniL = coverRail ? Ui.dpf(16) : m;
-            float miniR = wideRail ? W - m - cs - gap : Ui.lerp(W - m - cs - gap, W - m, search);
-            float liftY = (cs + gap) * search;
-            mini.set(miniL, bottom - Ui.dpf(56) - liftY, miniR, bottom - Ui.dpf(2) - liftY);
-            float cds = Ui.dpf(coverRail ? 52 : 56);
-            float cdCx = pill.centerX();
-            float cdBot = pill.top - gap;
-            cdRect.set(cdCx - cds * 0.5f, cdBot - cds, cdCx + cds * 0.5f, cdBot);
-            return;
-        }
-        if (unifiedG()) {
-            // One UI 8.5/9.0: floating translucent pill holding 4 tabs + search; hides down smoothly on scroll
-            float barW = Math.min(W - Ui.dpf(32), Ui.dpf(420));
-            float h = Ui.lerp(Ui.dpf(64), Ui.dpf(54), search);
-            float gHideY = cp * (1f - search) * (h + Ui.navInset + Ui.dpf(28));
-            float left = (W - barW) / 2f, top = bottom - h + gHideY;
-            pill.set(left, top, left + barW, bottom + gHideY);
-            circle.setEmpty();
-            float gmh = Ui.dpf(54);
-            float miniBot = Ui.lerp(bottom - h - Ui.dpf(8), bottom, cp * (1f - search));
-            mini.set(left, miniBot - gmh, left + barW, miniBot);
-            float cds = Ui.dpf(56);
-            float searchSlotCx = left + Ui.dpf(5f) + ((barW - Ui.dpf(10f)) / 5f) * 4.5f;
-            float cdBot = Ui.lerp(bottom - h - gap, bottom - Ui.dpf(2), cp);
-            cdRect.set(searchSlotCx - cds * 0.5f, cdBot - cds, searchSlotCx + cds * 0.5f, cdBot);
-            return;
-        }
+        if (layoutRail(coverRail, W, m, bottom, gap, H)) return;
+        if (layoutUnified(W, cp, bottom, gap)) return;
         float h = barH();
         bottom += Ui.dpf(4) * cp; // the minimised row sits a little lower
         float top = bottom - h;
@@ -664,6 +602,94 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         float searchCx = searchLeftNormal + h * 0.5f;
         float cdBot = top - gap;
         cdRect.set(searchCx - cds * 0.5f, cdBot - cds, searchCx + cds * 0.5f, cdBot);
+    }
+
+    private boolean layoutDesktop(float W) {
+        if (Ui.desktopUi) {
+            // GoogleBook OS / Desktop: Sidebar + DesktopToolbar handle navigation & search; Dock holds wide bottom mini bar + remote CD pill
+            float cl = contentLeft(), cw = W - cl;
+            pill.setEmpty();
+            circle.setEmpty();
+            float mw = Math.min(cw - Ui.dpf(36), Ui.dpf(920)), bottom = bottomY() - Ui.dpf(4);
+            mini.set(cl + (cw - mw) / 2f, bottom - Ui.dpf(58), cl + (cw + mw) / 2f, bottom);
+            float cds = Ui.dpf(56);
+            float cdR = W - Ui.dpf(20);
+            cdRect.set(cdR - cds, bottom - cds, cdR, bottom);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean layoutTablet(float W, float gap) {
+        if (tablet) {
+            // everything centres on the content area, which starts right of the sidebar while it is open
+            float cl = contentLeft(), cw = W - cl;
+            float h = Ui.dpf(46);
+            // keep safe clearance from the top-right header pill on narrower unfolded foldables (e.g. 690dp)
+            float maxPw = Math.max(Ui.dpf(220), cw - Ui.dpf(260));
+            float pw = Math.min(Math.min(W * 0.42f, Ui.dpf(440)) + lead(), maxPw);
+            float left = cl + (cw - pw - gap - h) / 2f, top = Ui.statusInset + Ui.dpf(14);
+            float maxRight = W - Ui.dpf(130);
+            if (left + pw + gap + h > maxRight) left = Math.max(cl + Ui.dpf(16), maxRight - (pw + gap + h));
+            // search: the tab pill and the search bubble melt into one field spanning both
+            float fr = left + pw + gap + h;
+            pill.set(left, top, Ui.lerp(left + pw, fr, search), top + h);
+            circle.set(Ui.lerp(left + pw + gap, left, search), top, fr, top + h);
+            float mw = Math.min(cw - Ui.dpf(40), Ui.dpf(860)), bottom = bottomY();
+            mini.set(cl + (cw - mw) / 2f, bottom - Ui.dpf(56), cl + (cw + mw) / 2f, bottom);
+            float cds = Ui.dpf(56);
+            float cdR = W - Ui.dpf(20);
+            cdRect.set(cdR - cds, bottom - cds, cdR, bottom);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean layoutRail(boolean coverRail, float W, float m, float bottom, float gap, float H) {
+        if (rail) {
+            // vertical tab pill on the right safe edge above the round search button
+            float rw = Ui.dpf(coverRail ? 54 : 60), len = Ui.dpf(SLOT_PAD * 2 + 4 * (coverRail ? 48 : 54));
+            float cs = Ui.dpf(coverRail ? 54 : 60);
+            float right = W - m;
+            float top = wideRail ? Math.max(Ui.statusInset + Ui.dpf(90), bottom - cs - gap - len) : (H - len) / 2f;
+            pill.set(right - rw, top, right, top + len);
+            RectF railCircle = tmp;
+            railCircle.set(W - m - cs, bottom - cs, W - m, bottom);
+            float beside = wideRail ? Ui.clamp((pill.bottom + gap - railCircle.top) / cs, 0f, 1f) : 0f;
+            float fieldR = Ui.lerp(railCircle.right, pill.left - gap, search * beside);
+            circle.set(Ui.lerp(railCircle.left, coverRail ? Ui.dpf(16) : m, search), railCircle.top, fieldR, railCircle.bottom);
+            float miniL = coverRail ? Ui.dpf(16) : m;
+            float miniR = wideRail ? W - m - cs - gap : Ui.lerp(W - m - cs - gap, W - m, search);
+            float liftY = (cs + gap) * search;
+            mini.set(miniL, bottom - Ui.dpf(56) - liftY, miniR, bottom - Ui.dpf(2) - liftY);
+            float cds = Ui.dpf(coverRail ? 52 : 56);
+            float cdCx = pill.centerX();
+            float cdBot = pill.top - gap;
+            cdRect.set(cdCx - cds * 0.5f, cdBot - cds, cdCx + cds * 0.5f, cdBot);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean layoutUnified(float W, float cp, float bottom, float gap) {
+        if (unifiedG()) {
+            // One UI 8.5/9.0: floating translucent pill holding 4 tabs + search; hides down smoothly on scroll
+            float barW = Math.min(W - Ui.dpf(32), Ui.dpf(420));
+            float h = Ui.lerp(Ui.dpf(64), Ui.dpf(54), search);
+            float gHideY = cp * (1f - search) * (h + Ui.navInset + Ui.dpf(28));
+            float left = (W - barW) / 2f, top = bottom - h + gHideY;
+            pill.set(left, top, left + barW, bottom + gHideY);
+            circle.setEmpty();
+            float gmh = Ui.dpf(54);
+            float miniBot = Ui.lerp(bottom - h - Ui.dpf(8), bottom, cp * (1f - search));
+            mini.set(left, miniBot - gmh, left + barW, miniBot);
+            float cds = Ui.dpf(56);
+            float searchSlotCx = left + Ui.dpf(5f) + ((barW - Ui.dpf(10f)) / 5f) * 4.5f;
+            float cdBot = Ui.lerp(bottom - h - gap, bottom - Ui.dpf(2), cp);
+            cdRect.set(searchSlotCx - cds * 0.5f, cdBot - cds, searchSlotCx + cds * 0.5f, cdBot);
+            return true;
+        }
+        return false;
     }
 
     private static final float SLOT_PAD = 14f;
@@ -855,16 +881,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         RectF second = circle.isEmpty() ? null : circle;
         barGlass.shapes(pill, pill.height() / 2f, second, second == null ? 0 : circle.height() / 2f, l > 0.02f && !Ui.gStyle ? lens : null, lens.height() / 2f);
         barGlass.smoothK = Ui.dpf(16) * l;
-        barGlass.alpha = gAlpha;
-        barGlass.tint = Ui.barTint();
-        barGlass.blurDp = Ui.gStyle ? 22f : Ui.barBlur();
-        barGlass.shadowAlpha = Ui.gStyle ? 0.18f : 0.16f;
-        barGlass.energy = Ui.eStyle ? (0.65f + 0.55f * Math.max(search, barPress.value)) * energyPulse.value(Energy.clock()) : 0f;
-        // touch glow blooms under the finger inside the glass
-        barGlass.pressX = touchX; barGlass.pressY = touchY;
-        barGlass.pressR = Ui.dpf(44);
-        barGlass.pressAmt = barPress.value * 0.85f;
-        barGlass.draw(c, this, backdrop);
+        drawBarGlass(gAlpha, c);
 
         // resting selection capsule
         float restA = (Ui.gStyle ? (1f - k) : (1f - l) * (1f - k)) * gAlpha;
@@ -879,16 +896,17 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         int baseTabCol = Ui.gStyle ? Ui.alpha(Ui.text(), 0.70f * gAlpha) : Ui.alpha(Ui.text(), gAlpha);
         drawTabs(c, k, baseTabCol, false);
         // selected copy of the tab glyphs, visible only under the lens / selection capsule
-        if (1f - k > 0.01f) {
-            c.save();
-            c.clipRect(lens);
-            int selCol = Ui.eStyle ? (GFx.oneColour() ? Ui.primary() : (Ui.dark ? Energy.BLUE_HI : Energy.BLUE)) : (Ui.gStyle ? Ui.text() : Ui.ACCENT);
-            drawTabs(c, k, Ui.alpha(selCol, gAlpha), true);
-            c.restore();
-        }
+        drawSelectedTabs(k, c, gAlpha);
 
         // tablet: sidebar button at the start of the tab pill
         float ld = lead();
+        if (drawSearchLead(ld, c)) return;
+
+        // search bubble glyph (A style / rail / tablet); the wide-foldable pill holds search itself, no bubble at rest
+        drawSearchGlyph(c);
+    }
+
+    private boolean drawSearchLead(float ld, Canvas c) {
         if (ld > Ui.dpf(4)) {
             float a = Ui.clamp(1f - search * 2.2f, 0f, 1f);
             Icons.draw(c, Icons.SIDEBAR, pill.left + Ui.dpf(8) + ld / 2f, pill.centerY(), Ui.dpf(21), Ui.alpha(Ui.text(), a));
@@ -901,10 +919,35 @@ final class Dock extends FrameLayout implements Energy.Quiet {
                 Icons.draw(c, Icons.SEARCH, pill.left + Ui.dpf(25), pill.centerY(), Ui.dpf(20), Ui.alpha(Ui.text2(), sa));
                 Icons.draw(c, Icons.CLOSE, pill.right - Ui.dpf(24), pill.centerY(), Ui.dpf(18), Ui.alpha(Ui.text2(), sa));
             }
-            return;
+            return true;
         }
+        return false;
+    }
 
-        // search bubble glyph (A style / rail / tablet); the wide-foldable pill holds search itself, no bubble at rest
+    private void drawBarGlass(float gAlpha, Canvas c) {
+        barGlass.alpha = gAlpha;
+        barGlass.tint = Ui.barTint();
+        barGlass.blurDp = Ui.gStyle ? 22f : Ui.barBlur();
+        barGlass.shadowAlpha = Ui.gStyle ? 0.18f : 0.16f;
+        barGlass.energy = Ui.eStyle ? (0.65f + 0.55f * Math.max(search, barPress.value)) * energyPulse.value(Energy.clock()) : 0f;
+        // touch glow blooms under the finger inside the glass
+        barGlass.pressX = touchX; barGlass.pressY = touchY;
+        barGlass.pressR = Ui.dpf(44);
+        barGlass.pressAmt = barPress.value * 0.85f;
+        barGlass.draw(c, this, backdrop);
+    }
+
+    private void drawSelectedTabs(float k, Canvas c, float gAlpha) {
+        if (1f - k > 0.01f) {
+            c.save();
+            c.clipRect(lens);
+            int selCol = Ui.eStyle ? (GFx.oneColour() ? Ui.primary() : (Ui.dark ? Energy.BLUE_HI : Energy.BLUE)) : (Ui.gStyle ? Ui.text() : Ui.ACCENT);
+            drawTabs(c, k, Ui.alpha(selCol, gAlpha), true);
+            c.restore();
+        }
+    }
+
+    private void drawSearchGlyph(Canvas c) {
         if (circle.isEmpty()) return;
         float sp = searchPress.value;
         float iconCx = Ui.lerp(circle.centerX(), circle.left + Ui.dpf(26), search);
@@ -922,50 +965,59 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         float iconSize = Ui.dpf(ug ? 23 : 27);
         float labelA = Ui.clamp(1f - k * 2.2f, 0f, 1f);
         for (int i = 0; i < count; i++) {
-            float s = slotCenter(i);
-            float cx = rail ? pill.centerX() : s;
-            float cy = rail ? s : pill.centerY();
-            float a;
-            if (ug) {
-                a = Ui.clamp(1f - search * 2.4f, 0f, 1f);
-            } else if (rail) {
-                a = 1f;
-            } else if (i == selected) {
-                cx = Ui.lerp(cx, pill.centerX(), k);
-                a = 1f;
-            } else {
-                // the other tabs slide toward the selected one as the pill folds, fading out
-                cx = Ui.lerp(cx, pill.centerX(), k * 0.85f);
-                a = Ui.clamp(1f - k * 1.6f, 0f, 1f);
+            drawTab(i, ug, k, color, accentPass, c, iconSize, labelA);
+        }
+    }
+
+    private void drawTab(int i, boolean ug, float k, int color, boolean accentPass, Canvas c, float iconSize, float labelA) {
+        float s = slotCenter(i);
+        float cx = rail ? pill.centerX() : s;
+        float cy = rail ? s : pill.centerY();
+        float a;
+        if (ug) {
+            a = Ui.clamp(1f - search * 2.4f, 0f, 1f);
+        } else if (rail) {
+            a = 1f;
+        } else if (i == selected) {
+            cx = Ui.lerp(cx, pill.centerX(), k);
+            a = 1f;
+        } else {
+            // the other tabs slide toward the selected one as the pill folds, fading out
+            cx = Ui.lerp(cx, pill.centerX(), k * 0.85f);
+            a = Ui.clamp(1f - k * 1.6f, 0f, 1f);
+        }
+        // while the bar re-shapes itself for the other screen, its glyphs dip out and come back in place
+        if (morph < 1f) a *= Ui.clamp(Math.abs(morph * 2f - 1f) * 1.3f - 0.15f, 0f, 1f);
+        if (a <= 0.01f) return;
+        if (tablet) {
+            a *= Ui.clamp(1f - search * 2.2f, 0f, 1f);
+            if (a <= 0.01f) return;
+            tabLabel.setColor(Ui.alpha(color, a));
+            tabLabel.setTypeface(accentPass ? Ui.bold : Ui.medium);
+            c.drawText(labels[i], cx, cy + tabLabel.getTextSize() * 0.36f, tabLabel);
+            return;
+        }
+        int iconId = i < 4 ? TAB_ICONS[i] : Icons.SEARCH;
+        String text = i < 4 ? labels[i] : getContext().getString(R.string.search);
+        float lab = wideRail ? Ui.clamp(lift.value, 0f, 1f) : 0f;   // labels show while pressed / dragged
+        float iy = wideRail ? cy - Ui.dpf(7f) * lab : rail ? cy : cy - Ui.dpf(ug ? 7.5f : 7f) * (1f - k);
+        int col = Ui.alpha(color, a);
+        Icons.draw(c, iconId, cx, iy, (wideRail ? Ui.lerp(iconSize, Ui.dpf(23), lab) : iconSize) * Ui.lerp(1f, 0.92f, k), col);
+        drawRailLabel(lab, color, a, accentPass, c, text, cx, cy, labelA, ug);
+    }
+
+    private void drawRailLabel(float lab, int color, float a, boolean accentPass, Canvas c, String text, float cx, float cy, float labelA,
+            boolean ug) {
+        if (wideRail) {
+            if (lab > 0.01f) {
+            label.setColor(Ui.alpha(color, a * lab));
+            label.setTypeface(accentPass ? Ui.bold : Ui.medium);
+            c.drawText(text, cx, cy + Ui.dpf(16.5f), label);
             }
-            // while the bar re-shapes itself for the other screen, its glyphs dip out and come back in place
-            if (morph < 1f) a *= Ui.clamp(Math.abs(morph * 2f - 1f) * 1.3f - 0.15f, 0f, 1f);
-            if (a <= 0.01f) continue;
-            if (tablet) {
-                a *= Ui.clamp(1f - search * 2.2f, 0f, 1f);
-                if (a <= 0.01f) continue;
-                tabLabel.setColor(Ui.alpha(color, a));
-                tabLabel.setTypeface(accentPass ? Ui.bold : Ui.medium);
-                c.drawText(labels[i], cx, cy + tabLabel.getTextSize() * 0.36f, tabLabel);
-                continue;
-            }
-            int iconId = i < 4 ? TAB_ICONS[i] : Icons.SEARCH;
-            String text = i < 4 ? labels[i] : getContext().getString(R.string.search);
-            float lab = wideRail ? Ui.clamp(lift.value, 0f, 1f) : 0f;   // labels show while pressed / dragged
-            float iy = wideRail ? cy - Ui.dpf(7f) * lab : rail ? cy : cy - Ui.dpf(ug ? 7.5f : 7f) * (1f - k);
-            int col = Ui.alpha(color, a);
-            Icons.draw(c, iconId, cx, iy, (wideRail ? Ui.lerp(iconSize, Ui.dpf(23), lab) : iconSize) * Ui.lerp(1f, 0.92f, k), col);
-            if (wideRail) {
-                if (lab > 0.01f) {
-                label.setColor(Ui.alpha(color, a * lab));
-                label.setTypeface(accentPass ? Ui.bold : Ui.medium);
-                c.drawText(text, cx, cy + Ui.dpf(16.5f), label);
-                }
-            } else if (labelA > 0.01f && !rail) {
-                label.setColor(Ui.alpha(color, a * labelA));
-                label.setTypeface(accentPass ? Ui.bold : Ui.medium);
-                c.drawText(text, cx, cy + Ui.dpf(ug ? 18.5f : 19.5f), label);
-            }
+        } else if (labelA > 0.01f && !rail) {
+            label.setColor(Ui.alpha(color, a * labelA));
+            label.setTypeface(accentPass ? Ui.bold : Ui.medium);
+            c.drawText(text, cx, cy + Ui.dpf(ug ? 18.5f : 19.5f), label);
         }
     }
 
@@ -1009,19 +1061,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             if (cdDiscView.getVisibility() != GONE) cdDiscView.setVisibility(GONE);
             return;
         }
-        float pad = Ui.dpf(4.5f);
-        int size = Math.max(2, Math.round(cdRect.width() - pad * 2f));
-        int left = Math.round(cdRect.centerX() - size * 0.5f);
-        int top = Math.round(cdRect.centerY() - size * 0.5f);
-        int wSpec = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY);
-        if (cdDiscView.getMeasuredWidth() != size || cdDiscView.getMeasuredHeight() != size) {
-            cdDiscView.measure(wSpec, wSpec);
-        }
-        if (cdDiscView.getLeft() != left || cdDiscView.getTop() != top
-                || cdDiscView.getRight() != left + size || cdDiscView.getBottom() != top + size) {
-            cdDiscView.layout(left, top, left + size, top + size);
-            cdDiscView.invalidateOutline();
-        }
+        layoutCdDisc();
         float sc = Ui.lerp(0.74f, 1f, k);
         cdDiscView.setScaleX(sc);
         cdDiscView.setScaleY(sc);
@@ -1039,6 +1079,22 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             else if (cdSpinAnim.isPaused()) cdSpinAnim.resume();
         } else if (cdSpinAnim != null && cdSpinAnim.isRunning() && !cdSpinAnim.isPaused()) {
             cdSpinAnim.pause();
+        }
+    }
+
+    private void layoutCdDisc() {
+        float pad = Ui.dpf(4.5f);
+        int size = Math.max(2, Math.round(cdRect.width() - pad * 2f));
+        int left = Math.round(cdRect.centerX() - size * 0.5f);
+        int top = Math.round(cdRect.centerY() - size * 0.5f);
+        int wSpec = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY);
+        if (cdDiscView.getMeasuredWidth() != size || cdDiscView.getMeasuredHeight() != size) {
+            cdDiscView.measure(wSpec, wSpec);
+        }
+        if (cdDiscView.getLeft() != left || cdDiscView.getTop() != top
+                || cdDiscView.getRight() != left + size || cdDiscView.getBottom() != top + size) {
+            cdDiscView.layout(left, top, left + size, top + size);
+            cdDiscView.invalidateOutline();
         }
     }
 
@@ -1172,7 +1228,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
 
     private void drawWideButtons(Canvas c, float show) {
         boolean e = Ui.eStyle;
-        int fg = Ui.alpha(Ui.text(), show), dim = Ui.alpha(Ui.text(), show * 0.55f);
+        int textColor = Ui.alpha(Ui.text(), show), dim = Ui.alpha(Ui.text(), show * 0.55f);
         int on = Ui.alpha(e ? 0xFFFFFFFF : Ui.ACCENT, show);
         if (e) {
             if (Player.shuffle) ai().drawToggleChip(c, tabletBtn(0), mini.centerY(), Ui.dpf(34) * taps[B_SHUF].scale(), show);
@@ -1180,22 +1236,22 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             ai().drawPlayChip(c, tabletBtn(2), mini.centerY(), Ui.dpf(40) * taps[B_PLAY].scale(), playK, show);
         }
         transport(c, B_SHUF, tabletBtn(0), mini.centerY(), Ui.dpf(20), Player.shuffle ? on : dim, show);
-        transport(c, B_PREV, tabletBtn(1), mini.centerY(), Ui.dpf(22), fg, show);
-        transport(c, B_PLAY, tabletBtn(2), mini.centerY(), Ui.dpf(22), e ? Ui.alpha(0xFFFFFFFF, show) : fg, show);
-        transport(c, B_NEXT, tabletBtn(3), mini.centerY(), Ui.dpf(22), fg, show);
+        transport(c, B_PREV, tabletBtn(1), mini.centerY(), Ui.dpf(22), textColor, show);
+        transport(c, B_PLAY, tabletBtn(2), mini.centerY(), Ui.dpf(22), e ? Ui.alpha(0xFFFFFFFF, show) : textColor, show);
+        transport(c, B_NEXT, tabletBtn(3), mini.centerY(), Ui.dpf(22), textColor, show);
         transport(c, B_REP, tabletBtn(4), mini.centerY(), Ui.dpf(20), "off".equals(Player.repeat) ? dim : on, show);
         int rc = rCount();
         if (Ui.desktopUi && rc >= 5) {
             // PC-parity order from right: More (0), Volume (1), Device (2), Queue (3), Lyrics (4)
-            Icons.draw(c, Icons.LYRICS, tabletRBtn(4), mini.centerY(), Ui.dpf(21), fg);
-            Icons.draw(c, Icons.LIST, tabletRBtn(3), mini.centerY(), Ui.dpf(21), fg);
-            Icons.draw(c, Icons.OUTPUT, tabletRBtn(2), mini.centerY(), Ui.dpf(21), fg);
-            Icons.draw(c, Icons.VOLUME, tabletRBtn(1), mini.centerY(), Ui.dpf(21), fg);
-            Icons.draw(c, Icons.MORE, tabletRBtn(0), mini.centerY(), Ui.dpf(21), fg);
+            Icons.draw(c, Icons.LYRICS, tabletRBtn(4), mini.centerY(), Ui.dpf(21), textColor);
+            Icons.draw(c, Icons.LIST, tabletRBtn(3), mini.centerY(), Ui.dpf(21), textColor);
+            Icons.draw(c, Icons.OUTPUT, tabletRBtn(2), mini.centerY(), Ui.dpf(21), textColor);
+            Icons.draw(c, Icons.VOLUME, tabletRBtn(1), mini.centerY(), Ui.dpf(21), textColor);
+            Icons.draw(c, Icons.MORE, tabletRBtn(0), mini.centerY(), Ui.dpf(21), textColor);
         } else {
-            if (rc > 2) Icons.draw(c, Icons.MORE, tabletRBtn(2), mini.centerY(), Ui.dpf(22), fg);
-            if (rc > 1) Icons.draw(c, Icons.LYRICS, tabletRBtn(1), mini.centerY(), Ui.dpf(22), fg);
-            Icons.draw(c, Icons.LIST, tabletRBtn(0), mini.centerY(), Ui.dpf(22), fg);
+            if (rc > 2) Icons.draw(c, Icons.MORE, tabletRBtn(2), mini.centerY(), Ui.dpf(22), textColor);
+            if (rc > 1) Icons.draw(c, Icons.LYRICS, tabletRBtn(1), mini.centerY(), Ui.dpf(22), textColor);
+            Icons.draw(c, Icons.LIST, tabletRBtn(0), mini.centerY(), Ui.dpf(22), textColor);
         }
     }
 
@@ -1302,139 +1358,163 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         float x = e.getX(), y = e.getY();
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
-                touch = hit(x, y);
-                if (touch == T_NONE) return false;
-                downX = x; downY = y;
-                touchX = x; touchY = y;
-                dragging = false;
-                if (touch == T_TAB || touch == T_SEARCH || touch == T_HOME_CIRCLE) barPress.to(1f);
-                if (Ui.eStyle) energyPulse.gather();
-                if (tapOf(touch) >= 0) taps[tapOf(touch)].down();
-                if (vt != null) vt.recycle();
-                vt = VelocityTracker.obtain();
-                vt.addMovement(e);
-                if (touch == T_TAB) {
-                    lift.to(1f);
-                    lensX.to(clampLens(axisOf(x, y)));
-                } else if (touch == T_MINI) {
-                    miniPress.to(1f);
-                } else if (touch == T_SEARCH) {
-                    searchPress.to(1f);
-                }
-                getParent().requestDisallowInterceptTouchEvent(true);
-                return true;
+                return onTouchDown(x, y, e);
             }
             case MotionEvent.ACTION_MOVE: {
-                if (vt != null) vt.addMovement(e);
-                touchX = x; touchY = y;
-                if (touch == T_TAB) {
-                    dragging |= Math.abs(axisOf(x, y) - axisOf(downX, downY)) > Ui.dpf(6);
-                    lensX.to(clampLens(axisOf(x, y)));
-                    if (vt != null) { vt.computeCurrentVelocity(1000); lensVel = rail ? vt.getYVelocity() : vt.getXVelocity(); }
-                    invalidate();
-                } else if (touch == T_MINI_SEEK && Ui.desktopUi && Player.track != null && Player.track.duration > 0) {
-                    seekMiniAt(x);
-                } else if (touch == T_MINI && pulling) {
-                    listener.onMiniPull(PULL_MOVE, downY - y);
-                } else if (touch == T_MINI && listener != null && downY - y > Ui.dpf(8) && downY - y > Math.abs(x - downX)
-                        && listener.onMiniPull(PULL_START, 0f)) {
-                    // A style: the player comes up under the finger instead of playing an opening animation
-                    miniPress.to(0f);
-                    pulling = true;
-                    downY = y;
-                } else if (touch == T_MINI && downY - y > Ui.dpf(24)) {
-                    miniPress.to(0f);
-                    touch = T_NONE;
-                    if (listener != null) listener.onMini();
-                } else if (touch == T_MINI && Math.hypot(x - downX, y - downY) > Ui.dpf(12)) {
-                    miniPress.to(0f);
-                }
-                return true;
+                return onTouchMove(e, x, y);
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
-                boolean up = e.getActionMasked() == MotionEvent.ACTION_UP;
-                int t = touch;
-                touch = T_NONE;
-                lensVel = 0;
-                barPress.to(0f);
-                if (Ui.eStyle) energyPulse.settle();
-                int button = tapOf(t);
-                if (button >= 0) {
-                    taps[button].release();
-                    if (up) {
-                        taps[button].fire();
-                        if (button == B_PREV || button == B_NEXT) trackDir = button == B_PREV ? -1 : 1;
-                        try { performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP); } catch (Throwable ignored) {}
-                    }
-                }
-                if (t == T_TAB) {
-                    int target = up ? slotAt(dragging ? lensX.value : axisOf(x, y)) : selected;
-                    if (unifiedG() && target == 4) {
-                        lensX.to(slotCenter(selected));
-                        postDelayed(() -> lift.to(0f), 120);
-                        if (up && listener != null) listener.onSearch();
-                    } else {
-                        boolean re = target == selected;
-                        selected = target;
-                        lensX.to(slotCenter(target));
-                        postDelayed(() -> lift.to(0f), dragging ? 60 : 200);
-                        if (up && listener != null) listener.onTab(target, re);
-                    }
-                } else if (t == T_MINI && pulling) {
-                    pulling = false;
-                    float vy = 0f;
-                    if (vt != null) { vt.computeCurrentVelocity(1000); vy = vt.getYVelocity(); }
-                    listener.onMiniPull(PULL_END, up ? -vy : 0f);
-                } else if (t == T_MINI) {
-                    miniPress.to(0f);
-                    if (up && Math.hypot(x - downX, y - downY) < Ui.dpf(12) && listener != null) listener.onMini();
-                } else if (t == T_MINI_PLAY && up) {
-                    Player.toggle();
-                } else if (t == T_MINI_NEXT && up) {
-                    Player.next();
-                } else if (t == T_MINI_PREV && up) {
-                    Player.prev();
-                } else if (t == T_MINI_SHUF && up) {
-                    Player.toggleShuffle();
-                } else if (t == T_MINI_REP && up) {
-                    Player.cycleRepeat();
-                } else if ((t == T_MINI_MORE || t == T_MINI_LYR || t == T_MINI_QUEUE || t == T_MINI_DEVICE || t == T_MINI_VOLUME) && up && listener != null) {
-                    int rc = rCount();
-                    int i;
-                    int action;
-                    if (Ui.desktopUi && rc >= 5) {
-                        i = t == T_MINI_MORE ? 0 : (t == T_MINI_VOLUME ? 1 : (t == T_MINI_DEVICE ? 2 : (t == T_MINI_QUEUE ? 3 : 4)));
-                    } else {
-                        i = t == T_MINI_QUEUE ? 0 : t == T_MINI_LYR ? 1 : 2;
-                    }
-                    action = t == T_MINI_MORE ? MINI_MORE
-                            : (t == T_MINI_LYR ? MINI_LYRICS
-                            : (t == T_MINI_DEVICE ? MINI_DEVICE
-                            : (t == T_MINI_VOLUME ? MINI_VOLUME : MINI_QUEUE)));
-                    float cx = tabletRBtn(i);
-                    listener.onMiniAction(action,
-                            new RectF(cx - Ui.dpf(22), mini.top, cx + Ui.dpf(22), mini.bottom));
-                } else if (t == T_MINI_SEEK && up && Ui.desktopUi) {
-                    seekMiniAt(x);
-                } else if (t == T_SIDE && up && listener != null) {
-                    listener.onSidebar();
-                } else if (t == T_REMOTE_CD && up && listener != null && remoteCdPeer != null) {
-                    try { performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP); } catch (Throwable ignored) {}
-                    listener.onPullRemoteOverride(remoteCdPeer);
-                } else if (t == T_SEARCH) {
-                    searchPress.to(0f);
-                    if (up && !inSearch() && listener != null) listener.onSearch();
-                } else if (t == T_HOME_CIRCLE && up) {
-                    if (inSearch()) { if (listener != null) listener.onExitSearch(); }
-                    else { setCollapsed(false); if (listener != null) listener.onTab(selected, false); }
-                }
-                if (vt != null) { vt.recycle(); vt = null; }
-                invalidate();
-                return true;
+                return onTouchUp(e, x, y);
             }
         }
         return touch != T_NONE;
+    }
+
+    private boolean onTouchDown(float x, float y, MotionEvent e) {
+        touch = hit(x, y);
+        if (touch == T_NONE) return false;
+        downX = x; downY = y;
+        touchX = x; touchY = y;
+        dragging = false;
+        if (touch == T_TAB || touch == T_SEARCH || touch == T_HOME_CIRCLE) barPress.to(1f);
+        if (Ui.eStyle) energyPulse.gather();
+        if (tapOf(touch) >= 0) taps[tapOf(touch)].down();
+        if (vt != null) vt.recycle();
+        vt = VelocityTracker.obtain();
+        vt.addMovement(e);
+        if (touch == T_TAB) {
+            lift.to(1f);
+            lensX.to(clampLens(axisOf(x, y)));
+        } else if (touch == T_MINI) {
+            miniPress.to(1f);
+        } else if (touch == T_SEARCH) {
+            searchPress.to(1f);
+        }
+        getParent().requestDisallowInterceptTouchEvent(true);
+        return true;
+    }
+
+    private boolean onTouchMove(MotionEvent e, float x, float y) {
+        if (vt != null) vt.addMovement(e);
+        touchX = x; touchY = y;
+        if (touch == T_TAB) {
+            dragging |= Math.abs(axisOf(x, y) - axisOf(downX, downY)) > Ui.dpf(6);
+            lensX.to(clampLens(axisOf(x, y)));
+            if (vt != null) { vt.computeCurrentVelocity(1000); lensVel = rail ? vt.getYVelocity() : vt.getXVelocity(); }
+            invalidate();
+        } else if (touch == T_MINI_SEEK && Ui.desktopUi && Player.track != null && Player.track.duration > 0) {
+            seekMiniAt(x);
+        } else if (touch == T_MINI && pulling) {
+            listener.onMiniPull(PULL_MOVE, downY - y);
+        } else if (touch == T_MINI && listener != null && downY - y > Ui.dpf(8) && downY - y > Math.abs(x - downX)
+                && listener.onMiniPull(PULL_START, 0f)) {
+            // A style: the player comes up under the finger instead of playing an opening animation
+            miniPress.to(0f);
+            pulling = true;
+            downY = y;
+        } else if (touch == T_MINI && downY - y > Ui.dpf(24)) {
+            miniPress.to(0f);
+            touch = T_NONE;
+            if (listener != null) listener.onMini();
+        } else if (touch == T_MINI && Math.hypot(x - downX, y - downY) > Ui.dpf(12)) {
+            miniPress.to(0f);
+        }
+        return true;
+    }
+
+    private boolean onTouchUp(MotionEvent e, float x, float y) {
+        boolean up = e.getActionMasked() == MotionEvent.ACTION_UP;
+        int t = touch;
+        touch = T_NONE;
+        lensVel = 0;
+        barPress.to(0f);
+        if (Ui.eStyle) energyPulse.settle();
+        int button = tapOf(t);
+        if (button >= 0) {
+            taps[button].release();
+            if (up) {
+                taps[button].fire();
+                if (button == B_PREV || button == B_NEXT) trackDir = button == B_PREV ? -1 : 1;
+                try { performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP); } catch (Throwable ignored) {}
+            }
+        }
+        finishTabTouch(t, up, x, y);
+        if (vt != null) { vt.recycle(); vt = null; }
+        invalidate();
+        return true;
+    }
+
+    private void finishTabTouch(int t, boolean up, float x, float y) {
+        if (t == T_TAB) {
+            finishTabSelection(up, x, y);
+        } else if (t == T_MINI && pulling) {
+            pulling = false;
+            float vy = 0f;
+            if (vt != null) { vt.computeCurrentVelocity(1000); vy = vt.getYVelocity(); }
+            listener.onMiniPull(PULL_END, up ? -vy : 0f);
+        } else if (t == T_MINI) {
+            miniPress.to(0f);
+            if (up && Math.hypot(x - downX, y - downY) < Ui.dpf(12) && listener != null) listener.onMini();
+        } else if (t == T_MINI_PLAY && up) {
+            Player.toggle();
+        } else if (t == T_MINI_NEXT && up) {
+            Player.next();
+        } else if (t == T_MINI_PREV && up) {
+            Player.prev();
+        } else if (t == T_MINI_SHUF && up) {
+            Player.toggleShuffle();
+        } else if (t == T_MINI_REP && up) {
+            Player.cycleRepeat();
+        } else if ((t == T_MINI_MORE || t == T_MINI_LYR || t == T_MINI_QUEUE || t == T_MINI_DEVICE || t == T_MINI_VOLUME) && up && listener != null) {
+            int rc = rCount();
+            sendMiniAction(rc, t);
+        } else if (t == T_MINI_SEEK && up && Ui.desktopUi) {
+            seekMiniAt(x);
+        } else if (t == T_SIDE && up && listener != null) {
+            listener.onSidebar();
+        } else if (t == T_REMOTE_CD && up && listener != null && remoteCdPeer != null) {
+            try { performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP); } catch (Throwable ignored) {}
+            listener.onPullRemoteOverride(remoteCdPeer);
+        } else if (t == T_SEARCH) {
+            searchPress.to(0f);
+            if (up && !inSearch() && listener != null) listener.onSearch();
+        } else if (t == T_HOME_CIRCLE && up) {
+            if (inSearch()) { if (listener != null) listener.onExitSearch(); }
+            else { setCollapsed(false); if (listener != null) listener.onTab(selected, false); }
+        }
+    }
+
+    private void sendMiniAction(int rc, int t) {
+        int i;
+        int action;
+        if (Ui.desktopUi && rc >= 5) {
+            i = t == T_MINI_MORE ? 0 : (t == T_MINI_VOLUME ? 1 : (t == T_MINI_DEVICE ? 2 : (t == T_MINI_QUEUE ? 3 : 4)));
+        } else {
+            i = t == T_MINI_QUEUE ? 0 : t == T_MINI_LYR ? 1 : 2;
+        }
+        action = t == T_MINI_MORE ? MINI_MORE
+                : (t == T_MINI_LYR ? MINI_LYRICS
+                : (t == T_MINI_DEVICE ? MINI_DEVICE
+                : (t == T_MINI_VOLUME ? MINI_VOLUME : MINI_QUEUE)));
+        float cx = tabletRBtn(i);
+        listener.onMiniAction(action,
+                new RectF(cx - Ui.dpf(22), mini.top, cx + Ui.dpf(22), mini.bottom));
+    }
+
+    private void finishTabSelection(boolean up, float x, float y) {
+        int target = up ? slotAt(dragging ? lensX.value : axisOf(x, y)) : selected;
+        if (unifiedG() && target == 4) {
+            lensX.to(slotCenter(selected));
+            postDelayed(() -> lift.to(0f), 120);
+            if (up && listener != null) listener.onSearch();
+        } else {
+            boolean re = target == selected;
+            selected = target;
+            lensX.to(slotCenter(target));
+            postDelayed(() -> lift.to(0f), dragging ? 60 : 200);
+            if (up && listener != null) listener.onTab(target, re);
+        }
     }
 
     private float clampLens(float x) {
@@ -1450,21 +1530,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         }
         if (miniShow > 0.5f && remoteCdShow <= 0.5f && !miniHidden && x >= mini.left - slop && x <= mini.right + slop && y >= mini.top - slop && y <= mini.bottom + slop) {
             if (wideBar()) {
-                if (Ui.desktopUi && y >= mini.bottom - Ui.dpf(10) && Player.track != null && Player.track.duration > 0) {
-                    float px0 = mini.left + mini.height() * 0.45f, px1 = mini.right - mini.height() * 0.45f;
-                    if (x >= px0 && x <= px1) return T_MINI_SEEK;
-                }
-                int[] kinds = {T_MINI_SHUF, T_MINI_PREV, T_MINI_PLAY, T_MINI_NEXT, T_MINI_REP};
-                for (int i = 0; i < 5; i++) if (Math.abs(x - tabletBtn(i)) < Ui.dpf(22)) return kinds[i];
-                int rc = rCount();
-                if (Ui.desktopUi && rc >= 5) {
-                    int[] right5 = {T_MINI_MORE, T_MINI_VOLUME, T_MINI_DEVICE, T_MINI_QUEUE, T_MINI_LYR};
-                    for (int i = 0; i < 5; i++) if (Math.abs(x - tabletRBtn(i)) < Ui.dpf(22)) return right5[i];
-                } else {
-                    int[] right = {T_MINI_QUEUE, T_MINI_LYR, T_MINI_MORE};
-                    for (int i = 0; i < rc; i++) if (Math.abs(x - tabletRBtn(i)) < Ui.dpf(22)) return right[i];
-                }
-                return T_MINI;
+                return hitWideBar(y, x);
             }
             float btnW = Ui.dpf(40);
             float nextA = rail ? 1f : 1f - miniK();
@@ -1488,6 +1554,24 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             return (rail ? search : Math.max(pillK(), search)) > 0.5f ? T_HOME_CIRCLE : T_TAB;
         }
         return T_NONE;
+    }
+
+    private int hitWideBar(float y, float x) {
+        if (Ui.desktopUi && y >= mini.bottom - Ui.dpf(10) && Player.track != null && Player.track.duration > 0) {
+            float px0 = mini.left + mini.height() * 0.45f, px1 = mini.right - mini.height() * 0.45f;
+            if (x >= px0 && x <= px1) return T_MINI_SEEK;
+        }
+        int[] kinds = {T_MINI_SHUF, T_MINI_PREV, T_MINI_PLAY, T_MINI_NEXT, T_MINI_REP};
+        for (int i = 0; i < 5; i++) if (Math.abs(x - tabletBtn(i)) < Ui.dpf(22)) return kinds[i];
+        int rc = rCount();
+        if (Ui.desktopUi && rc >= 5) {
+            int[] right5 = {T_MINI_MORE, T_MINI_VOLUME, T_MINI_DEVICE, T_MINI_QUEUE, T_MINI_LYR};
+            for (int i = 0; i < 5; i++) if (Math.abs(x - tabletRBtn(i)) < Ui.dpf(22)) return right5[i];
+        } else {
+            int[] right = {T_MINI_QUEUE, T_MINI_LYR, T_MINI_MORE};
+            for (int i = 0; i < rc; i++) if (Math.abs(x - tabletRBtn(i)) < Ui.dpf(22)) return right[i];
+        }
+        return T_MINI;
     }
 
     private void seekMiniAt(float x) {

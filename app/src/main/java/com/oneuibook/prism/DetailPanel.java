@@ -467,7 +467,7 @@ final class DetailPanel {
 
         static int height() { return Ui.dp(62); }
 
-        SongRow(Context c, Widgets.Item it, int number, int accent, View badge, long durationMs, OnClickListener click, OnClickListener more) {
+        SongRow(Context c, Widgets.Item item, int number, int accent, View badge, long durationMs, OnClickListener click, OnClickListener more) {
             super(c);
             setGravity(Gravity.CENTER_VERTICAL);
             setPadding(Ui.dp(16), 0, Ui.dp(more == null ? 16 : 4), 0);
@@ -476,15 +476,15 @@ final class DetailPanel {
             TextView index = number > 0 ? number(c, number, accent) : null;
             Widgets.RowWaveView wave = new Widgets.RowWaveView(c, number <= 0);
             FrameLayout lead = new FrameLayout(c);
-            View waveHolder = number > 0 ? numberLead(lead, index, wave) : coverLead(lead, it, wave);
-            addView(lead, new LayoutParams(number > 0 ? Ui.dp(28) : Img.thumbW(it.image, Ui.dp(48)), Ui.dp(48)));
-            TextView title = Ui.text(c, it.title, 15, Ui.medium, Ui.text());
-            text = texts(c, title, it.subtitle, accent);
+            View waveHolder = number > 0 ? numberLead(lead, index, wave) : coverLead(lead, item, wave);
+            addView(lead, new LayoutParams(number > 0 ? Ui.dp(28) : Img.thumbW(item.image, Ui.dp(48)), Ui.dp(48)));
+            TextView title = Ui.text(c, item.title, 15, Ui.medium, Ui.text());
+            text = texts(c, title, item.subtitle, accent);
             addView(text, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             if (badge != null) addView(badge, new LayoutParams(Ui.dp(22), Ui.dp(22)));
             if (durationMs > 0) addView(length(c, durationMs, accent));
             if (more != null) addView(moreButton(c, accent, more), new LayoutParams(Ui.dp(38), Ui.dp(44)));
-            Widgets.bindPlayingIndicator(this, it, title, index, waveHolder, wave);
+            Widgets.bindPlayingIndicator(this, item, title, index, waveHolder, wave);
             setOnClickListener(click);
         }
 

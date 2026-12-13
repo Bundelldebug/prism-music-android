@@ -123,201 +123,243 @@ final class AudioInfo {
         String n = name == null ? "" : name.toLowerCase(Locale.US);
 
         // Desktop DACs & Monitors & Speakers (Image-1 hardware catalog)
-        if (n.contains("fiio k11") || (n.contains("fiio") && n.contains("k11"))) return Icons.FIIO_K11;
-        if (n.contains("fiio k7") || (n.contains("fiio") && n.contains("k7"))) return Icons.FIIO_K7;
-        if (n.contains("zen dac") || n.contains("ifi ") || n.contains("ifi-")) return Icons.IFI_ZEN_DAC;
-        if (n.contains("dx3") || n.contains("topping")) return Icons.TOPPING_DX3;
-        if (n.contains("pebble nova")) return Icons.CREATIVE_PEBBLE_NOVA;
-        if (n.contains("pebble se") || n.contains("pebble pro") || n.contains("pebble x")) return Icons.CREATIVE_PEBBLE_RGB;
-        if (n.contains("pebble")) return Icons.CREATIVE_PEBBLE;
-        if (n.contains("g2000")) return Icons.EDIFIER_G2000;
-        if (n.contains("r1700") || n.contains("r1850") || n.contains("r2000")) return Icons.EDIFIER_ANGLED;
-        if (n.contains("mr3") || n.contains("mr4") || n.contains("mr5") || n.contains("m60")) return Icons.EDIFIER_MONITOR;
-        if (n.contains("r1280") || n.contains("edifier")) return Icons.EDIFIER_CLASSIC;
-        if (n.contains("display audio") || n.contains("displayport") || n.contains("hdmi")) return Icons.DISPLAY_AUDIO;
+        int wired = wiredModelIcon(n);
+        if (wired != -1) return wired;
 
         // Apple AirPods series (including AirPods 5 / Max 2)
-        if (n.contains("airpods max") || n.contains("에어팟 맥스")) return Icons.AIRPODS_MAX;
-        if (n.contains("airpods pro") || n.contains("에어팟 프로")) return Icons.AIRPODS_PRO;
-        if (n.contains("airpods 3") || n.contains("airpods 4") || n.contains("airpods 5")
-                || n.contains("airpods (3") || n.contains("airpods (4") || n.contains("airpods (5")
-                || n.contains("에어팟 3") || n.contains("에어팟 4") || n.contains("에어팟 5")) {
-            return Icons.AIRPODS_GEN3;
-        }
-        if (n.contains("airpods") || n.contains("에어팟")) return Icons.AIRPODS_CLASSIC;
-
-        // Beats series
-        if (n.contains("powerbeats") || n.contains("파워비츠")) return Icons.BEATS_POWERBEATS;
-        if (n.contains("beats fit") || n.contains("비츠 핏")) return Icons.BEATS_FIT;
-        if (n.contains("beats studio buds") || n.contains("beats solo buds") || n.contains("studio buds") || n.contains("solo buds")) {
-            return Icons.BEATS_STUDIO_BUDS;
-        }
-        if (n.contains("beats studio") || n.contains("beats solo") || n.contains("studio3") || n.contains("solo3") || n.contains("solo4")) {
-            return Icons.BEATS_OVER;
-        }
+        int apple = appleOrBeatsIcon(n);
+        if (apple != -1) return apple;
 
         // Sony WH & WF & LinkBuds series
-        if (n.contains("linkbuds fit") || n.contains("링크버즈 핏") || n.contains("wf-ls910")) {
-            return Icons.SONY_LINKBUDS_FIT;
-        }
-        if (n.contains("linkbuds") || n.contains("링크버즈")) return Icons.SONY_LINKBUDS;
-        if (n.contains("wh-1000xm6") || n.contains("wh1000xm6")) return Icons.SONY_WH_XM6;
-        if (n.contains("wh-1000xm5") || n.contains("wh1000xm5") || n.contains("ult wear")) {
-            return Icons.SONY_WH_XM5;
-        }
-        if (n.contains("wh-1000xm") || n.contains("wh1000xm") || n.contains("wh-ch") || n.contains("wh-xb") || n.contains("wh-")) {
-            return Icons.SONY_WH_XM4;
-        }
-        if (n.contains("wf-1000xm6") || n.contains("wf1000xm6")) return Icons.SONY_WF_XM6;
-        if (n.contains("wf-1000") || n.contains("wf1000") || n.contains("wf-c") || n.contains("wf-")) {
-            return Icons.SONY_WF;
-        }
-
-        // JBL Tour series
-        if (n.contains("tour pro") || n.contains("투어 프로")) return Icons.JBL_TOUR_PRO;
-        if (n.contains("tour one") || n.contains("투어 원")) return Icons.JBL_TOUR_ONE;
-
-        // AKG N series
-        if (n.contains("akg n5") || n.contains("n5 hybrid") || n.contains("n400")) return Icons.AKG_N_BUDS;
-        if (n.contains("akg n9") || n.contains("akg n700") || n.contains("n9 hybrid") || n.contains("n700") || n.contains("akg n")
-                || (n.contains("akg") && !n.contains("galaxy"))) {
-            return Icons.AKG_N_OVER;
-        }
-
-        // Bang & Olufsen Beoplay series
-        if (n.contains("beoplay ex") || n.contains("beoplay eleven")) return Icons.BO_EX;
-        if (n.contains("beoplay eq") || n.contains("beoplay e8") || n.contains("e8 sport")) return Icons.BO_EQ;
-        if (n.contains("beoplay h") || n.contains("beoplay portal") || n.contains("beoplay") || n.contains("b&o") || n.contains("bang & olufsen")) {
-            return Icons.BO_OVER;
-        }
+        int sony = sonyJblAkgBangIcon(n);
+        if (sony != -1) return sony;
 
         // Bowers & Wilkins Pi / Px series
-        if (n.contains("b&w pi") || n.contains("pi8") || n.contains("pi7") || n.contains("pi6") || n.contains("pi5")
-                || (n.contains("bowers") && n.contains("pi"))) {
-            return Icons.BW_PI;
-        }
-        if (n.contains("b&w px") || n.contains("px8") || n.contains("px7") || n.contains("bowers")) {
-            return Icons.BW_PX;
-        }
-
-        // OnePlus Buds series
-        if (n.contains("nord buds") || n.contains("원플러스 노드")) return Icons.ONEPLUS_NORD_BUDS;
-        if (n.contains("oneplus buds") || n.contains("원플러스 버즈")) return Icons.ONEPLUS_BUDS_PRO;
-
-        // Oppo Enco series
-        if (n.contains("enco air") || n.contains("엔코 에어")) return Icons.OPPO_ENCO_AIR;
-        if (n.contains("enco") || n.contains("oppo buds") || n.contains("엔코")) return Icons.OPPO_ENCO_X;
-
-        // Vivo TWS series
-        if (n.contains("vivo tws") || n.contains("tws 3") || n.contains("tws 4") || n.contains("tws 5")
-                || n.contains("tws air") || n.contains("iqoo tws")) {
-            return Icons.VIVO_TWS;
-        }
-
-        // Huawei FreeBuds / FreeClip / FreeArc series
-        if (n.contains("freearc") || n.contains("프리아크")) return Icons.HUAWEI_FREEARC;
-        if (n.contains("freeclip") || n.contains("프리클립")) return Icons.HUAWEI_FREECLIP;
-        if (n.contains("freebuds studio")) return Icons.HUAWEI_STUDIO;
-        if (n.contains("freebuds pro") || n.contains("프리버즈 프로")) return Icons.HUAWEI_FREEBUDS_PRO;
-        if (n.contains("freebuds 4i") || n.contains("freebuds 5i") || n.contains("freebuds 6i")
-                || n.contains("freebuds se") || n.contains("프리버즈 6i") || n.contains("프리버즈 5i")
-                || n.contains("프리버즈 se")) {
-            return Icons.HUAWEI_FREEBUDS_I;
-        }
-        if (n.contains("freebuds 5") || n.contains("freebuds 6") || n.contains("프리버즈 5") || n.contains("프리버즈 6")) {
-            return Icons.HUAWEI_FREEBUDS_DROP;
-        }
-        if (n.contains("freebuds") || n.contains("프리버즈")) return Icons.HUAWEI_FREEBUDS_PRO;
+        int bowers = bowersToHuaweiIcon(n);
+        if (bowers != -1) return bowers;
 
         // Nothing & CMF series
-        if (n.contains("nothing headphone") || n.contains("headphone (1)") || n.contains("headphone 1")) {
-            return Icons.NOTHING_HEADPHONE;
-        }
-        if (n.contains("ear (open)") || n.contains("ear open")) return Icons.NOTHING_EAR_OPEN;
-        if (n.contains("nothing ear") || n.contains("ear (a)") || n.contains("ear (2)") || n.contains("ear (3)")
-                || n.contains("ear (1)") || n.contains("cmf buds") || n.contains("낫싱 이어")) {
-            return Icons.NOTHING_EAR;
-        }
-
-        // Bose QuietComfort / Ultra series
-        if (n.contains("quietcomfort earbuds") || n.contains("quietcomfort ultra earbuds")
-                || n.contains("qc ultra earbuds") || n.contains("qc earbuds") || n.contains("bose ultra open")) {
-            return Icons.BOSE_QC_EARBUDS;
-        }
-        if (n.contains("quietcomfort") || n.contains("bose qc") || n.contains("qc ultra")
-                || n.contains("bose quiet") || n.contains("bose nc") || n.contains("bose 700")
-                || n.contains("qc45") || n.contains("qc35") || n.contains("보스")) {
-            return Icons.BOSE_QC_OVER;
-        }
-
-        // Sennheiser Momentum / Accentum / MTW series
-        if (n.contains("momentum true wireless") || n.contains("momentum tw") || n.contains("mtw")
-                || n.contains("cx plus") || n.contains("cx true wireless")) {
-            return Icons.SENNHEISER_MTW4;
-        }
-        if (n.contains("momentum") || n.contains("accentum") || n.contains("젠하이저")) {
-            return Icons.SENNHEISER_MOMENTUM;
-        }
-
-        // Google Pixel Buds & Marshall series
-        if (n.contains("pixel buds") || n.contains("픽셀 버즈")) return Icons.PIXEL_BUDS;
-        if (n.contains("marshall") && !n.contains("motif")) return Icons.MARSHALL_OVER;
+        int nothing = nothingToMarshallIcon(n);
+        if (nothing != -1) return nothing;
 
         // Samsung Galaxy Buds series
-        if (n.contains("buds on") || n.contains("budson") || n.contains("buds able")
-                || n.contains("budsable") || n.contains("버즈 온") || n.contains("버즈온")
-                || n.contains("버즈 에이블") || n.contains("버즈에이블")) {
-            return Icons.BUDS_ON;
-        }
-        if (n.contains("buds4") || n.contains("buds 4") || n.contains("버즈4") || n.contains("버즈 4")
-                || n.contains("sm-r640") || n.contains("sm-r540")) {
-            return Icons.BUDS4;
-        }
-        if (n.contains("buds3") || n.contains("buds 3") || n.contains("버즈3") || n.contains("버즈 3")
-                || n.contains("sm-r630") || n.contains("sm-r530")) {
-            return Icons.BUDS;
-        }
-        if (n.contains("buds live") || n.contains("budslive") || n.contains("버즈 라이브") || n.contains("버즈라이브")
-                || n.contains("sm-r180")) {
-            return Icons.BUDS_LIVE;
-        }
-        if (n.contains("buds2") || n.contains("buds 2") || n.contains("버즈2") || n.contains("버즈 2")
-                || n.contains("buds pro") || n.contains("버즈 프로") || n.contains("buds fe") || n.contains("버즈 fe")
-                || n.contains("buds+") || n.contains("buds plus") || n.contains("버즈+") || n.contains("버즈 플러스")
-                || n.contains("buds core") || n.contains("버즈 코어")
-                || n.contains("sm-r170") || n.contains("sm-r175") || n.contains("sm-r177")
-                || n.contains("sm-r190") || n.contains("sm-r400") || n.contains("sm-r510")
-                || n.contains("galaxy buds") || n.contains("갤럭시 버즈") || n.contains("sm-r")) {
-            return Icons.BUDS2;
-        }
-
-        if (n.contains("버즈")) return Icons.BUDS2;
-        if (n.contains("headphone") || n.contains("quietcomfort")
-                || (n.contains("momentum") && !n.contains("tw") && !n.contains("true wireless"))
-                || n.contains("hd 6") || n.contains("hd 8") || n.contains("hd 5")
-                || n.contains("dt 7") || n.contains("dt 9") || n.contains("dt 19")
-                || n.contains("ath-") || n.contains("bose nc") || n.contains("bose 700")
-                || n.contains("marshall")
-                || n.contains("space one") || n.contains("space q") || n.contains("q30") || n.contains("q45")
-                || n.contains("xm4") || n.contains("xm5") || n.contains("meze")
-                || n.contains("focal") || n.contains("hifiman") || n.contains("sundara")
-                || n.contains("헤드폰") || n.contains("헤드셋")) {
-            return Icons.HEADPHONES;
-        }
-        if (n.contains("earphone") || n.contains("iem") || n.contains("이어폰")) {
-            return Icons.EARPHONES;
-        }
-        if (n.contains("earbuds") || n.contains("pixel buds") || n.contains("nothing ear")
-                || n.contains("ear (") || n.contains("jabra") || n.contains("az80") || n.contains("az60")
-                || n.contains("liberty") || n.contains("pods")
-                || n.contains("buds") || n.contains("tws") || n.contains("이어버드")) {
-            return Icons.EARBUDS;
-        }
-        if (n.contains("speaker") || n.contains("스피커")) return Icons.SPEAKERS;
+        int galaxy = galaxyBudsIcon(n);
+        if (galaxy != -1) return galaxy;
+        int generic = genericAudioIcon(n);
+        if (generic != -1) return generic;
         if (isUsbDac) return Icons.DAC;
         if (isWired) return Icons.HEADPHONES;
         if (isBt) return Icons.EARBUDS;
         return Icons.DEVICE;
+    }
+
+    private static int wiredModelIcon(String name) {
+        if (name.contains("fiio k11") || (name.contains("fiio") && name.contains("k11"))) return Icons.FIIO_K11;
+        if (name.contains("fiio k7") || (name.contains("fiio") && name.contains("k7"))) return Icons.FIIO_K7;
+        if (name.contains("zen dac") || name.contains("ifi ") || name.contains("ifi-")) return Icons.IFI_ZEN_DAC;
+        if (name.contains("dx3") || name.contains("topping")) return Icons.TOPPING_DX3;
+        if (name.contains("pebble nova")) return Icons.CREATIVE_PEBBLE_NOVA;
+        if (name.contains("pebble se") || name.contains("pebble pro") || name.contains("pebble x")) return Icons.CREATIVE_PEBBLE_RGB;
+        if (name.contains("pebble")) return Icons.CREATIVE_PEBBLE;
+        if (name.contains("g2000")) return Icons.EDIFIER_G2000;
+        if (name.contains("r1700") || name.contains("r1850") || name.contains("r2000")) return Icons.EDIFIER_ANGLED;
+        if (name.contains("mr3") || name.contains("mr4") || name.contains("mr5") || name.contains("m60")) return Icons.EDIFIER_MONITOR;
+        if (name.contains("r1280") || name.contains("edifier")) return Icons.EDIFIER_CLASSIC;
+        if (name.contains("display audio") || name.contains("displayport") || name.contains("hdmi")) return Icons.DISPLAY_AUDIO;
+        return -1;
+    }
+
+    private static int appleOrBeatsIcon(String name) {
+        if (name.contains("airpods max") || name.contains("에어팟 맥스")) return Icons.AIRPODS_MAX;
+        if (name.contains("airpods pro") || name.contains("에어팟 프로")) return Icons.AIRPODS_PRO;
+        if (name.contains("airpods 3") || name.contains("airpods 4") || name.contains("airpods 5")
+                || name.contains("airpods (3") || name.contains("airpods (4") || name.contains("airpods (5")
+                || name.contains("에어팟 3") || name.contains("에어팟 4") || name.contains("에어팟 5")) {
+            return Icons.AIRPODS_GEN3;
+        }
+        if (name.contains("airpods") || name.contains("에어팟")) return Icons.AIRPODS_CLASSIC;
+
+        // Beats series
+        if (name.contains("powerbeats") || name.contains("파워비츠")) return Icons.BEATS_POWERBEATS;
+        if (name.contains("beats fit") || name.contains("비츠 핏")) return Icons.BEATS_FIT;
+        if (name.contains("beats studio buds") || name.contains("beats solo buds") || name.contains("studio buds") || name.contains("solo buds")) {
+            return Icons.BEATS_STUDIO_BUDS;
+        }
+        if (name.contains("beats studio") || name.contains("beats solo") || name.contains("studio3") || name.contains("solo3") || name.contains("solo4")) {
+            return Icons.BEATS_OVER;
+        }
+        return -1;
+    }
+
+    private static int sonyJblAkgBangIcon(String name) {
+        if (name.contains("linkbuds fit") || name.contains("링크버즈 핏") || name.contains("wf-ls910")) {
+            return Icons.SONY_LINKBUDS_FIT;
+        }
+        if (name.contains("linkbuds") || name.contains("링크버즈")) return Icons.SONY_LINKBUDS;
+        if (name.contains("wh-1000xm6") || name.contains("wh1000xm6")) return Icons.SONY_WH_XM6;
+        if (name.contains("wh-1000xm5") || name.contains("wh1000xm5") || name.contains("ult wear")) {
+            return Icons.SONY_WH_XM5;
+        }
+        if (name.contains("wh-1000xm") || name.contains("wh1000xm") || name.contains("wh-ch") || name.contains("wh-xb") || name.contains("wh-")) {
+            return Icons.SONY_WH_XM4;
+        }
+        if (name.contains("wf-1000xm6") || name.contains("wf1000xm6")) return Icons.SONY_WF_XM6;
+        if (name.contains("wf-1000") || name.contains("wf1000") || name.contains("wf-c") || name.contains("wf-")) {
+            return Icons.SONY_WF;
+        }
+
+        // JBL Tour series
+        if (name.contains("tour pro") || name.contains("투어 프로")) return Icons.JBL_TOUR_PRO;
+        if (name.contains("tour one") || name.contains("투어 원")) return Icons.JBL_TOUR_ONE;
+
+        // AKG N series
+        if (name.contains("akg n5") || name.contains("n5 hybrid") || name.contains("n400")) return Icons.AKG_N_BUDS;
+        if (name.contains("akg n9") || name.contains("akg n700") || name.contains("n9 hybrid") || name.contains("n700") || name.contains("akg n")
+                || (name.contains("akg") && !name.contains("galaxy"))) {
+            return Icons.AKG_N_OVER;
+        }
+
+        // Bang & Olufsen Beoplay series
+        if (name.contains("beoplay ex") || name.contains("beoplay eleven")) return Icons.BO_EX;
+        if (name.contains("beoplay eq") || name.contains("beoplay e8") || name.contains("e8 sport")) return Icons.BO_EQ;
+        if (name.contains("beoplay h") || name.contains("beoplay portal") || name.contains("beoplay") || name.contains("b&o") || name.contains("bang & olufsen")) {
+            return Icons.BO_OVER;
+        }
+        return -1;
+    }
+
+    private static int bowersToHuaweiIcon(String name) {
+        if (name.contains("b&w pi") || name.contains("pi8") || name.contains("pi7") || name.contains("pi6") || name.contains("pi5")
+                || (name.contains("bowers") && name.contains("pi"))) {
+            return Icons.BW_PI;
+        }
+        if (name.contains("b&w px") || name.contains("px8") || name.contains("px7") || name.contains("bowers")) {
+            return Icons.BW_PX;
+        }
+
+        // OnePlus Buds series
+        if (name.contains("nord buds") || name.contains("원플러스 노드")) return Icons.ONEPLUS_NORD_BUDS;
+        if (name.contains("oneplus buds") || name.contains("원플러스 버즈")) return Icons.ONEPLUS_BUDS_PRO;
+
+        // Oppo Enco series
+        if (name.contains("enco air") || name.contains("엔코 에어")) return Icons.OPPO_ENCO_AIR;
+        if (name.contains("enco") || name.contains("oppo buds") || name.contains("엔코")) return Icons.OPPO_ENCO_X;
+
+        // Vivo TWS series
+        if (name.contains("vivo tws") || name.contains("tws 3") || name.contains("tws 4") || name.contains("tws 5")
+                || name.contains("tws air") || name.contains("iqoo tws")) {
+            return Icons.VIVO_TWS;
+        }
+
+        // Huawei FreeBuds / FreeClip / FreeArc series
+        if (name.contains("freearc") || name.contains("프리아크")) return Icons.HUAWEI_FREEARC;
+        if (name.contains("freeclip") || name.contains("프리클립")) return Icons.HUAWEI_FREECLIP;
+        if (name.contains("freebuds studio")) return Icons.HUAWEI_STUDIO;
+        if (name.contains("freebuds pro") || name.contains("프리버즈 프로")) return Icons.HUAWEI_FREEBUDS_PRO;
+        if (name.contains("freebuds 4i") || name.contains("freebuds 5i") || name.contains("freebuds 6i")
+                || name.contains("freebuds se") || name.contains("프리버즈 6i") || name.contains("프리버즈 5i")
+                || name.contains("프리버즈 se")) {
+            return Icons.HUAWEI_FREEBUDS_I;
+        }
+        if (name.contains("freebuds 5") || name.contains("freebuds 6") || name.contains("프리버즈 5") || name.contains("프리버즈 6")) {
+            return Icons.HUAWEI_FREEBUDS_DROP;
+        }
+        if (name.contains("freebuds") || name.contains("프리버즈")) return Icons.HUAWEI_FREEBUDS_PRO;
+        return -1;
+    }
+
+    private static int nothingToMarshallIcon(String name) {
+        if (name.contains("nothing headphone") || name.contains("headphone (1)") || name.contains("headphone 1")) {
+            return Icons.NOTHING_HEADPHONE;
+        }
+        if (name.contains("ear (open)") || name.contains("ear open")) return Icons.NOTHING_EAR_OPEN;
+        if (name.contains("nothing ear") || name.contains("ear (a)") || name.contains("ear (2)") || name.contains("ear (3)")
+                || name.contains("ear (1)") || name.contains("cmf buds") || name.contains("낫싱 이어")) {
+            return Icons.NOTHING_EAR;
+        }
+
+        // Bose QuietComfort / Ultra series
+        if (name.contains("quietcomfort earbuds") || name.contains("quietcomfort ultra earbuds")
+                || name.contains("qc ultra earbuds") || name.contains("qc earbuds") || name.contains("bose ultra open")) {
+            return Icons.BOSE_QC_EARBUDS;
+        }
+        if (name.contains("quietcomfort") || name.contains("bose qc") || name.contains("qc ultra")
+                || name.contains("bose quiet") || name.contains("bose nc") || name.contains("bose 700")
+                || name.contains("qc45") || name.contains("qc35") || name.contains("보스")) {
+            return Icons.BOSE_QC_OVER;
+        }
+
+        // Sennheiser Momentum / Accentum / MTW series
+        if (name.contains("momentum true wireless") || name.contains("momentum tw") || name.contains("mtw")
+                || name.contains("cx plus") || name.contains("cx true wireless")) {
+            return Icons.SENNHEISER_MTW4;
+        }
+        if (name.contains("momentum") || name.contains("accentum") || name.contains("젠하이저")) {
+            return Icons.SENNHEISER_MOMENTUM;
+        }
+
+        // Google Pixel Buds & Marshall series
+        if (name.contains("pixel buds") || name.contains("픽셀 버즈")) return Icons.PIXEL_BUDS;
+        if (name.contains("marshall") && !name.contains("motif")) return Icons.MARSHALL_OVER;
+        return -1;
+    }
+
+    private static int galaxyBudsIcon(String name) {
+        if (name.contains("buds on") || name.contains("budson") || name.contains("buds able")
+                || name.contains("budsable") || name.contains("버즈 온") || name.contains("버즈온")
+                || name.contains("버즈 에이블") || name.contains("버즈에이블")) {
+            return Icons.BUDS_ON;
+        }
+        if (name.contains("buds4") || name.contains("buds 4") || name.contains("버즈4") || name.contains("버즈 4")
+                || name.contains("sm-r640") || name.contains("sm-r540")) {
+            return Icons.BUDS4;
+        }
+        if (name.contains("buds3") || name.contains("buds 3") || name.contains("버즈3") || name.contains("버즈 3")
+                || name.contains("sm-r630") || name.contains("sm-r530")) {
+            return Icons.BUDS;
+        }
+        if (name.contains("buds live") || name.contains("budslive") || name.contains("버즈 라이브") || name.contains("버즈라이브")
+                || name.contains("sm-r180")) {
+            return Icons.BUDS_LIVE;
+        }
+        if (name.contains("buds2") || name.contains("buds 2") || name.contains("버즈2") || name.contains("버즈 2")
+                || name.contains("buds pro") || name.contains("버즈 프로") || name.contains("buds fe") || name.contains("버즈 fe")
+                || name.contains("buds+") || name.contains("buds plus") || name.contains("버즈+") || name.contains("버즈 플러스")
+                || name.contains("buds core") || name.contains("버즈 코어")
+                || name.contains("sm-r170") || name.contains("sm-r175") || name.contains("sm-r177")
+                || name.contains("sm-r190") || name.contains("sm-r400") || name.contains("sm-r510")
+                || name.contains("galaxy buds") || name.contains("갤럭시 버즈") || name.contains("sm-r")) {
+            return Icons.BUDS2;
+        }
+
+        if (name.contains("버즈")) return Icons.BUDS2;
+        return -1;
+    }
+
+    private static int genericAudioIcon(String name) {
+        if (name.contains("headphone") || name.contains("quietcomfort")
+                || (name.contains("momentum") && !name.contains("tw") && !name.contains("true wireless"))
+                || name.contains("hd 6") || name.contains("hd 8") || name.contains("hd 5")
+                || name.contains("dt 7") || name.contains("dt 9") || name.contains("dt 19")
+                || name.contains("ath-") || name.contains("bose nc") || name.contains("bose 700")
+                || name.contains("marshall")
+                || name.contains("space one") || name.contains("space q") || name.contains("q30") || name.contains("q45")
+                || name.contains("xm4") || name.contains("xm5") || name.contains("meze")
+                || name.contains("focal") || name.contains("hifiman") || name.contains("sundara")
+                || name.contains("헤드폰") || name.contains("헤드셋")) {
+            return Icons.HEADPHONES;
+        }
+        if (name.contains("earphone") || name.contains("iem") || name.contains("이어폰")) {
+            return Icons.EARPHONES;
+        }
+        if (name.contains("earbuds") || name.contains("pixel buds") || name.contains("nothing ear")
+                || name.contains("ear (") || name.contains("jabra") || name.contains("az80") || name.contains("az60")
+                || name.contains("liberty") || name.contains("pods")
+                || name.contains("buds") || name.contains("tws") || name.contains("이어버드")) {
+            return Icons.EARBUDS;
+        }
+        if (name.contains("speaker") || name.contains("스피커")) return Icons.SPEAKERS;
+        return -1;
     }
 
     /** Picks a distinct bar phone, unfolded foldable, tablet, or desktop PC icon before audio accessories. */
@@ -331,54 +373,60 @@ final class AudioInfo {
 
         String n = DeviceNames.resolve(null, name, "").toLowerCase(Locale.US);
         String t = type == null ? "" : type.toLowerCase(Locale.US);
-        if ("wearos".equals(t) || "watch".equals(t) || n.contains("galaxy watch") || n.contains("pixel watch")
-                || n.contains("갤럭시 워치") || n.contains("wear os") || n.contains("watch")) {
+        int byName = connectIconFromName(t, n);
+        if (byName != -1) return byName;
+        return deviceIconForName(name, false, false, false);
+    }
+
+    private static int connectIconFromName(String t, String name) {
+        if ("wearos".equals(t) || "watch".equals(t) || name.contains("galaxy watch") || name.contains("pixel watch")
+                || name.contains("갤럭시 워치") || name.contains("wear os") || name.contains("watch")) {
             return Icons.DEVICE_WATCH;
         }
-        if (n.contains("z fold") || n.contains("z flip") || n.contains("fold") || n.contains("flip")
-                || n.contains("sm-f9") || n.contains("sm-f7") || n.contains("sm-w9")
-                || n.contains("find n") || n.contains("mate x") || n.contains("magic v")
-                || n.contains("mix fold") || n.contains("razr") || n.contains("phantom v")
-                || n.contains("폴드") || n.contains("플립")) {
+        if (name.contains("z fold") || name.contains("z flip") || name.contains("fold") || name.contains("flip")
+                || name.contains("sm-f9") || name.contains("sm-f7") || name.contains("sm-w9")
+                || name.contains("find n") || name.contains("mate x") || name.contains("magic v")
+                || name.contains("mix fold") || name.contains("razr") || name.contains("phantom v")
+                || name.contains("폴드") || name.contains("플립")) {
             return Icons.DEVICE_FOLDABLE;
         }
-        if ("tablet".equals(t) || n.contains("ipad") || n.contains("galaxy tab") || n.contains("갤럭시 탭")
-                || n.contains("tab s") || n.contains("tab a") || n.contains("sm-x") || n.contains("sm-t")
-                || n.contains("xiaomi pad") || n.contains("샤오미 패드") || n.contains("legion tab") || n.contains("y700")
-                || n.contains("magicpad") || n.contains("매직패드") || n.contains("oppo pad") || n.contains("oneplus pad")
-                || n.contains("vivo pad") || n.contains("iqoo pad") || n.contains("matepad") || n.contains("tablet") || n.contains("태블릿")) {
+        if ("tablet".equals(t) || name.contains("ipad") || name.contains("galaxy tab") || name.contains("갤럭시 탭")
+                || name.contains("tab s") || name.contains("tab a") || name.contains("sm-x") || name.contains("sm-t")
+                || name.contains("xiaomi pad") || name.contains("샤오미 패드") || name.contains("legion tab") || name.contains("y700")
+                || name.contains("magicpad") || name.contains("매직패드") || name.contains("oppo pad") || name.contains("oneplus pad")
+                || name.contains("vivo pad") || name.contains("iqoo pad") || name.contains("matepad") || name.contains("tablet") || name.contains("태블릿")) {
             return Icons.DEVICE_TABLET;
         }
-        if ("computer".equals(t) || "windows".equals(t) || "googlebook".equals(t) || n.contains("prism pc") || n.contains("windows") || n.contains("googlebook") || n.contains("구글북")
-                || n.contains("macbook") || n.contains("imac") || n.contains("desktop") || n.contains("laptop")
-                || n.contains("galaxy book") || n.contains("갤럭시 북") || n.contains("lg gram") || n.contains("lg 그램")
-                || n.contains("thinkpad") || n.contains("spectre") || n.contains("omnibook") || n.contains("zenbook")
-                || n.contains("rog ") || n.contains("swift ") || n.contains(" pc")
-                || n.startsWith("pc ") || "pc".equals(n) || n.contains("web player")) {
+        if ("computer".equals(t) || "windows".equals(t) || "googlebook".equals(t) || name.contains("prism pc") || name.contains("windows") || name.contains("googlebook") || name.contains("구글북")
+                || name.contains("macbook") || name.contains("imac") || name.contains("desktop") || name.contains("laptop")
+                || name.contains("galaxy book") || name.contains("갤럭시 북") || name.contains("lg gram") || name.contains("lg 그램")
+                || name.contains("thinkpad") || name.contains("spectre") || name.contains("omnibook") || name.contains("zenbook")
+                || name.contains("rog ") || name.contains("swift ") || name.contains(" pc")
+                || name.startsWith("pc ") || "pc".equals(name) || name.contains("web player")) {
             return Icons.DEVICE_PC;
         }
-        if ("smartphone".equals(t) || "android".equals(t) || n.contains("iphone") || n.contains("galaxy s")
-                || n.contains("갤럭시 s") || n.contains("galaxy a") || n.contains("pixel") || n.contains("xiaomi")
-                || n.contains("샤오미") || n.contains("oneplus") || n.contains("원플러스") || n.contains("oppo")
-                || n.contains("오포") || n.contains("vivo") || n.contains("비보") || n.contains("iqoo")
-                || n.contains("honor") || n.contains("아너") || n.contains("motorola") || n.contains("모토로라")
-                || n.contains("sm-s") || n.contains("sm-a") || n.contains("sm-g")
-                || n.contains("prism android") || n.contains("android") || n.contains("phone") || n.contains("휴대전화")) {
+        if ("smartphone".equals(t) || "android".equals(t) || name.contains("iphone") || name.contains("galaxy s")
+                || name.contains("갤럭시 s") || name.contains("galaxy a") || name.contains("pixel") || name.contains("xiaomi")
+                || name.contains("샤오미") || name.contains("oneplus") || name.contains("원플러스") || name.contains("oppo")
+                || name.contains("오포") || name.contains("vivo") || name.contains("비보") || name.contains("iqoo")
+                || name.contains("honor") || name.contains("아너") || name.contains("motorola") || name.contains("모토로라")
+                || name.contains("sm-s") || name.contains("sm-a") || name.contains("sm-g")
+                || name.contains("prism android") || name.contains("android") || name.contains("phone") || name.contains("휴대전화")) {
             return Icons.DEVICE_PHONE;
         }
-        return deviceIconForName(name, false, false, false);
+        return -1;
     }
 
     static OutputSpec current(Context c) {
         if (testSpec != null) return testSpec;
-        OutputSpec s = new OutputSpec();
-        if (c == null) return s;
+        OutputSpec spec = new OutputSpec();
+        if (c == null) return spec;
         init(c);
         try {
-            AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
-            if (am == null) return s;
+            AudioManager audio = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+            if (audio == null) return spec;
             AudioDeviceInfo usb = null, bt = null, wired = null;
-            for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
                 int t = d.getType();
                 if (t == AudioDeviceInfo.TYPE_USB_DEVICE || t == AudioDeviceInfo.TYPE_USB_HEADSET) {
                     if (usb == null) usb = d;
@@ -389,110 +437,132 @@ final class AudioInfo {
                 }
             }
             if (usb != null) {
-                fillUsb(s, usb);
-                return s;
+                fillUsb(spec, usb);
+                return spec;
             }
             if (bt != null) {
-                fillBluetooth(c, s, bt, am);
-                return s;
+                fillBluetooth(c, spec, bt, audio);
+                return spec;
             }
             if (wired != null) {
-                s.isWired = true;
+                spec.isWired = true;
                 CharSequence pn = wired.getProductName();
-                s.deviceName = (pn == null || pn.length() == 0) ? "Wired" : pn.toString();
+                spec.deviceName = (pn == null || pn.length() == 0) ? "Wired" : pn.toString();
             }
         } catch (Throwable ignored) {}
-        return s;
+        return spec;
     }
 
-    private static void fillUsb(OutputSpec s, AudioDeviceInfo d) {
-        s.external = true;
-        s.isUsbDac = true;
-        CharSequence pn = d.getProductName();
-        s.deviceName = (pn == null || pn.length() == 0) ? "USB DAC" : pn.toString();
+    private static void fillUsb(OutputSpec spec, AudioDeviceInfo device) {
+        spec.external = true;
+        spec.isUsbDac = true;
+        CharSequence pn = device.getProductName();
+        spec.deviceName = (pn == null || pn.length() == 0) ? "USB DAC" : pn.toString();
         if (BitPerfect.activeRate > 0 && BitPerfect.activeBits > 0) {
-            s.isBitPerfect = true;
-            s.codec = BitPerfect.activeBitPerfect ? "USB Bit-Perfect" : "USB Direct";
-            s.bits = BitPerfect.activeBits;
-            s.khz = BitPerfect.activeRate / 1000f;
+            spec.isBitPerfect = true;
+            spec.codec = BitPerfect.activeBitPerfect ? "USB Bit-Perfect" : "USB Direct";
+            spec.bits = BitPerfect.activeBits;
+            spec.khz = BitPerfect.activeRate / 1000f;
             return;
         }
-        s.codec = "USB PCM";
-        s.bits = maxBitsFromEncodings(d.getEncodings(), 0);
-        s.khz = maxKhzFromRates(d.getSampleRates(), 0f);
+        spec.codec = "USB PCM";
+        spec.bits = maxBitsFromEncodings(device.getEncodings(), 0);
+        spec.khz = maxKhzFromRates(device.getSampleRates(), 0f);
         if (Build.VERSION.SDK_INT >= 31) {
             try {
-                List<AudioProfile> profs = d.getAudioProfiles();
+                List<AudioProfile> profs = device.getAudioProfiles();
                 if (profs != null) {
                     for (AudioProfile ap : profs) {
                         int b = bitsFromEncoding(ap.getFormat());
-                        if (b > s.bits) s.bits = b;
+                        if (b > spec.bits) spec.bits = b;
                         float r = maxKhzFromRates(ap.getSampleRates(), 0f);
-                        if (r > s.khz) s.khz = r;
+                        if (r > spec.khz) spec.khz = r;
                     }
                 }
             } catch (Throwable ignored) {}
         }
-        if (s.bits <= 0) s.bits = 24;
-        if (s.khz <= 0f) s.khz = 48f;
+        if (spec.bits <= 0) spec.bits = 24;
+        if (spec.khz <= 0f) spec.khz = 48f;
     }
 
-    private static void fillBluetooth(Context c, OutputSpec s, AudioDeviceInfo d, AudioManager am) {
-        s.external = true;
-        s.isBt = true;
-        CharSequence pn = d.getProductName();
+    private static void fillBluetooth(Context c, OutputSpec spec, AudioDeviceInfo device, AudioManager audio) {
+        spec.external = true;
+        spec.isBt = true;
+        CharSequence pn = device.getProductName();
         String productName = (pn == null || pn.length() == 0) ? "" : pn.toString().trim();
-        s.deviceName = productName.isEmpty() ? "Bluetooth" : productName;
-        boolean ble = d.getType() == AudioDeviceInfo.TYPE_BLE_HEADSET;
-        s.codec = ble ? "LC3" : "";
-        s.bits = maxBitsFromEncodings(d.getEncodings(), 16);
-        s.khz = maxKhzFromRates(d.getSampleRates(), 48f);
+        spec.deviceName = productName.isEmpty() ? "Bluetooth" : productName;
+        boolean ble = device.getType() == AudioDeviceInfo.TYPE_BLE_HEADSET;
+        spec.codec = ble ? "LC3" : "";
+        spec.bits = maxBitsFromEncodings(device.getEncodings(), 16);
+        spec.khz = maxKhzFromRates(device.getSampleRates(), 48f);
 
         // 1) Always prefer the real BluetoothDevice name/alias from BluetoothA2dp / BluetoothManager
         BluetoothDevice activeDev = findConnectedA2dpDevice(c);
         String btRawName = "";
         boolean samsungBudsUuid = false;
         if (activeDev != null) {
-            try {
-                String dn = activeDev.getName();
-                if (dn != null && !dn.trim().isEmpty()) {
-                    btRawName = dn.trim();
-                    s.deviceName = btRawName;
-                }
-            } catch (Throwable ignored) {}
-            try {
-                if (Build.VERSION.SDK_INT >= 30) {
-                    String al = activeDev.getAlias();
-                    if (al != null && !al.trim().isEmpty()) {
-                        s.deviceName = al.trim();
-                    }
-                }
-            } catch (Throwable ignored) {}
+            btRawName = readDeviceNames(activeDev, spec);
             samsungBudsUuid = hasSamsungBudsUuid(activeDev);
         }
 
         // 2) Public API 31+ AudioDeviceInfo.getAudioProfiles():
         //    Read sample rates & bit depths (and LC3 for BLE), NEVER lock codec to AAC here because
         //    Android reports ENCODING_AAC_LC as a generic supported profile even while SSC-UHQ / LDAC is active!
+        readAudioProfiles(device, ble, spec);
+
+        // 3) Live A2DP codec status via BluetoothA2dp proxy reflection (standard + Samsung semGetCodecStatus)
+        boolean resolvedVendor = readVendorCodec(activeDev, spec, false);
+
+        // 4) Always probe AudioManager vendor HAL parameters unless a high-res vendor codec was already confirmed
+        readCodecFromParameters(resolvedVendor, audio, spec);
+
+        // 5) Samsung One UI + Galaxy Buds vs third-party LDAC / aptX / LHDC resolution
+        String allNames = (spec.deviceName + " " + btRawName + " " + productName).toLowerCase(Locale.US);
+        boolean buds = samsungBudsUuid || isGalaxyBuds(allNames);
+        resolveBluetoothCodec(spec, isSamsungDevice(), allNames, buds, ble);
+    }
+
+    /** The device's own name; its alias (the name the user gave it) wins as the shown name. */
+    private static String readDeviceNames(BluetoothDevice activeDev, OutputSpec spec) {
+        String btRawName = "";
+        try {
+            String dn = activeDev.getName();
+            if (dn != null && !dn.trim().isEmpty()) {
+                btRawName = dn.trim();
+                spec.deviceName = btRawName;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                String al = activeDev.getAlias();
+                if (al != null && !al.trim().isEmpty()) {
+                    spec.deviceName = al.trim();
+                }
+            }
+        } catch (Throwable ignored) {}
+        return btRawName;
+    }
+
+    private static void readAudioProfiles(AudioDeviceInfo device, boolean ble, AudioInfo.OutputSpec spec) {
         if (Build.VERSION.SDK_INT >= 31) {
             try {
-                List<AudioProfile> profs = d.getAudioProfiles();
+                List<AudioProfile> profs = device.getAudioProfiles();
                 if (profs != null) {
                     for (AudioProfile ap : profs) {
                         int fmt = ap.getFormat();
                         String cName = encodingToCodec(fmt);
-                        if ("LC3".equals(cName) && ble) s.codec = "LC3";
+                        if ("LC3".equals(cName) && ble) spec.codec = "LC3";
                         float maxR = maxKhzFromRates(ap.getSampleRates(), 0f);
-                        if (maxR > s.khz) s.khz = maxR;
+                        if (maxR > spec.khz) spec.khz = maxR;
                         int b = bitsFromEncoding(fmt);
-                        if (b > s.bits) s.bits = b;
+                        if (b > spec.bits) spec.bits = b;
                     }
                 }
             } catch (Throwable ignored) {}
         }
+    }
 
-        // 3) Live A2DP codec status via BluetoothA2dp proxy reflection (standard + Samsung semGetCodecStatus)
-        boolean resolvedVendor = false;
+    private static boolean readVendorCodec(BluetoothDevice activeDev, AudioInfo.OutputSpec spec, boolean resolvedVendor) {
         if (a2dpProxy != null && activeDev != null) {
             for (String mName : new String[]{"getCodecStatus", "semGetCodecStatus"}) {
                 try {
@@ -501,33 +571,30 @@ final class AudioInfo {
                     if (status != null) {
                         Method getCfg = status.getClass().getMethod("getCodecConfig");
                         Object cfg = getCfg.invoke(status);
-                        if (cfg != null && applyCodecConfig(s, cfg)) {
-                            resolvedVendor = codecPriority(s.codec) >= 8;
+                        if (cfg != null && applyCodecConfig(spec, cfg)) {
+                            resolvedVendor = codecPriority(spec.codec) >= 8;
                             break;
                         }
                     }
                 } catch (Throwable ignored) {}
             }
         }
+        return resolvedVendor;
+    }
 
-        // 4) Always probe AudioManager vendor HAL parameters unless a high-res vendor codec was already confirmed
-        if (!resolvedVendor && am != null) {
+    private static void readCodecFromParameters(boolean resolvedVendor, AudioManager audio, AudioInfo.OutputSpec spec) {
+        if (!resolvedVendor && audio != null) {
             try {
-                String p = am.getParameters("g_bt_codec;bt_codec;a2dp_codec;bt_a2dp_codec;l_bt_codec;sem_bt_codec");
+                String p = audio.getParameters("g_bt_codec;bt_codec;a2dp_codec;bt_a2dp_codec;l_bt_codec;sem_bt_codec");
                 if (p != null && !p.isEmpty()) {
-                    String mapped = codecTypeName(-1, p, s.bits, s.khz);
-                    if (!mapped.isEmpty() && codecPriority(mapped) > codecPriority(s.codec)) {
-                        s.codec = mapped;
+                    String mapped = codecTypeName(-1, p, spec.bits, spec.khz);
+                    if (!mapped.isEmpty() && codecPriority(mapped) > codecPriority(spec.codec)) {
+                        spec.codec = mapped;
                         if (codecPriority(mapped) >= 8) resolvedVendor = true;
                     }
                 }
             } catch (Throwable ignored) {}
         }
-
-        // 5) Samsung One UI + Galaxy Buds vs third-party LDAC / aptX / LHDC resolution
-        String allNames = (s.deviceName + " " + btRawName + " " + productName).toLowerCase(Locale.US);
-        boolean buds = samsungBudsUuid || isGalaxyBuds(allNames);
-        resolveBluetoothCodec(s, isSamsungDevice(), allNames, buds, ble);
     }
 
     /** Resolves final BT codec without ever mislabeling non-Buds LDAC/LHDC/L2HC/aptX devices as SSC-UHQ. */
@@ -537,46 +604,55 @@ final class AudioInfo {
             // Non-Galaxy-Buds Bluetooth earphones (e.g. Huawei FreeBuds, Sony, etc.) must never inherit SSC labels
             s.codec = "";
         }
+        if (resolveGalaxyCodec(samsungHost, buds, n, s)) return;
+        guessCodecFromName(s, n, ble);
+    }
+
+    private static boolean resolveGalaxyCodec(boolean samsungHost, boolean buds, String name, AudioInfo.OutputSpec spec) {
         if (samsungHost && buds) {
-            boolean uhqModel = isSamsungUhqModel(n);
-            boolean hiRes24Model = uhqModel || n.contains("buds2 pro") || n.contains("buds 2 pro")
-                    || n.contains("버즈2 프로") || n.contains("버즈 2 프로") || n.contains("sm-r510");
-            if (s.codec.isEmpty() || "SBC".equals(s.codec) || "AAC".equals(s.codec) || "LC3".equals(s.codec)) {
-                if (uhqModel || (s.bits >= 24 && s.khz >= 96f)) {
-                    s.codec = "SSC-UHQ";
-                    if (s.bits < 24) s.bits = 24;
-                    if (s.khz < 96f) s.khz = 96f;
+            boolean uhqModel = isSamsungUhqModel(name);
+            boolean hiRes24Model = uhqModel || name.contains("buds2 pro") || name.contains("buds 2 pro")
+                    || name.contains("버즈2 프로") || name.contains("버즈 2 프로") || name.contains("sm-r510");
+            if (spec.codec.isEmpty() || "SBC".equals(spec.codec) || "AAC".equals(spec.codec) || "LC3".equals(spec.codec)) {
+                if (uhqModel || (spec.bits >= 24 && spec.khz >= 96f)) {
+                    spec.codec = "SSC-UHQ";
+                    if (spec.bits < 24) spec.bits = 24;
+                    if (spec.khz < 96f) spec.khz = 96f;
                 } else {
-                    s.codec = "SSC";
-                    if (hiRes24Model && s.bits < 24) s.bits = 24;
+                    spec.codec = "SSC";
+                    if (hiRes24Model && spec.bits < 24) spec.bits = 24;
                 }
-            } else if ("SSC".equals(s.codec) && (uhqModel || (s.bits >= 24 && s.khz >= 96f))) {
-                s.codec = "SSC-UHQ";
-                if (s.bits < 24) s.bits = 24;
-                if (s.khz < 96f) s.khz = 96f;
+            } else if ("SSC".equals(spec.codec) && (uhqModel || (spec.bits >= 24 && spec.khz >= 96f))) {
+                spec.codec = "SSC-UHQ";
+                if (spec.bits < 24) spec.bits = 24;
+                if (spec.khz < 96f) spec.khz = 96f;
             }
-            return;
+            return true;
         }
-        if (s.codec == null || s.codec.isEmpty()) {
-            if (n.contains("airpods") || n.contains("beats")) {
-                s.codec = "AAC";
-            } else if (s.khz >= 96f || s.bits >= 24) {
-                if (n.contains("aptx") || n.contains("sennheiser") || n.contains("momentum")
-                        || n.contains("bose") || n.contains("bowers") || n.contains("denon")) {
-                    s.codec = "aptX Adaptive";
-                } else if (n.contains("huawei") || n.contains("freebuds") || n.contains("freeclip")
-                        || n.contains("freearc") || n.contains("프리버즈") || n.contains("프리클립")) {
-                    s.codec = "LDAC";
-                } else if (n.contains("lhdc") || n.contains("nothing") || n.contains("oneplus")
-                        || n.contains("xiaomi") || n.contains("redmi")) {
-                    s.codec = "LHDC";
+        return false;
+    }
+
+    private static void guessCodecFromName(AudioInfo.OutputSpec spec, String name, boolean ble) {
+        if (spec.codec == null || spec.codec.isEmpty()) {
+            if (name.contains("airpods") || name.contains("beats")) {
+                spec.codec = "AAC";
+            } else if (spec.khz >= 96f || spec.bits >= 24) {
+                if (name.contains("aptx") || name.contains("sennheiser") || name.contains("momentum")
+                        || name.contains("bose") || name.contains("bowers") || name.contains("denon")) {
+                    spec.codec = "aptX Adaptive";
+                } else if (name.contains("huawei") || name.contains("freebuds") || name.contains("freeclip")
+                        || name.contains("freearc") || name.contains("프리버즈") || name.contains("프리클립")) {
+                    spec.codec = "LDAC";
+                } else if (name.contains("lhdc") || name.contains("nothing") || name.contains("oneplus")
+                        || name.contains("xiaomi") || name.contains("redmi")) {
+                    spec.codec = "LHDC";
                 } else {
-                    s.codec = "LDAC";
+                    spec.codec = "LDAC";
                 }
             } else if (ble) {
-                s.codec = "LC3";
+                spec.codec = "LC3";
             } else {
-                s.codec = "AAC";
+                spec.codec = "AAC";
             }
         }
     }
@@ -674,7 +750,7 @@ final class AudioInfo {
                 || n.contains("sm-r") || n.contains("갤럭시 버즈") || n.contains("버즈");
     }
 
-    private static boolean applyCodecConfig(OutputSpec s, Object cfg) {
+    private static boolean applyCodecConfig(OutputSpec spec, Object cfg) {
         boolean gotCodec = false;
         try {
             try {
@@ -682,7 +758,7 @@ final class AudioInfo {
                 Object r = mRate.invoke(cfg);
                 if (r instanceof Integer) {
                     float khz = sampleRateMaskToKhz((Integer) r);
-                    if (khz > 0) s.khz = khz;
+                    if (khz > 0) spec.khz = khz;
                 }
             } catch (Throwable ignored) {}
             try {
@@ -690,39 +766,54 @@ final class AudioInfo {
                 Object b = mBits.invoke(cfg);
                 if (b instanceof Integer) {
                     int bits = bitsMaskToInt((Integer) b);
-                    if (bits > 0) s.bits = bits;
+                    if (bits > 0) spec.bits = bits;
                 }
             } catch (Throwable ignored) {}
 
-            String name = null;
-            try {
-                Method mName = cfg.getClass().getMethod("getCodecName");
-                Object n = mName.invoke(cfg);
-                if (n instanceof String && !((String) n).isEmpty()) name = (String) n;
-            } catch (Throwable ignored) {}
-            int type = -1;
-            try {
-                Method mType = cfg.getClass().getMethod("getCodecType");
-                Object t = mType.invoke(cfg);
-                if (t instanceof Integer) type = (Integer) t;
-            } catch (Throwable ignored) {}
-            long spec1 = 0;
-            try {
-                Method mS1 = cfg.getClass().getMethod("getCodecSpecific1");
-                Object v1 = mS1.invoke(cfg);
-                if (v1 instanceof Long) spec1 = (Long) v1;
-            } catch (Throwable ignored) {}
+            String name = codecNameOf(cfg);
+            int type = codecTypeOf(cfg);
+            long spec1 = codecSpecOf(cfg);
 
-            String mapped = codecTypeName(type, name, s.bits, s.khz);
-            if (mapped.isEmpty() && isSamsungDevice() && isGalaxyBuds(s.deviceName) && type >= 7) {
-                mapped = (s.khz >= 96f || (spec1 & 0xFF) == 96) ? "SSC-UHQ" : "SSC";
+            String mapped = codecTypeName(type, name, spec.bits, spec.khz);
+            if (mapped.isEmpty() && isSamsungDevice() && isGalaxyBuds(spec.deviceName) && type >= 7) {
+                mapped = (spec.khz >= 96f || (spec1 & 0xFF) == 96) ? "SSC-UHQ" : "SSC";
             }
             if (!mapped.isEmpty()) {
-                s.codec = mapped;
+                spec.codec = mapped;
                 gotCodec = true;
             }
         } catch (Throwable ignored) {}
         return gotCodec;
+    }
+
+    private static String codecNameOf(Object cfg) {
+        String name = null;
+        try {
+            Method mName = cfg.getClass().getMethod("getCodecName");
+            Object n = mName.invoke(cfg);
+            if (n instanceof String && !((String) n).isEmpty()) name = (String) n;
+        } catch (Throwable ignored) {}
+        return name;
+    }
+
+    private static int codecTypeOf(Object cfg) {
+        int type = -1;
+        try {
+            Method mType = cfg.getClass().getMethod("getCodecType");
+            Object t = mType.invoke(cfg);
+            if (t instanceof Integer) type = (Integer) t;
+        } catch (Throwable ignored) {}
+        return type;
+    }
+
+    private static long codecSpecOf(Object cfg) {
+        long spec1 = 0;
+        try {
+            Method mS1 = cfg.getClass().getMethod("getCodecSpecific1");
+            Object v1 = mS1.invoke(cfg);
+            if (v1 instanceof Long) spec1 = (Long) v1;
+        } catch (Throwable ignored) {}
+        return spec1;
     }
 
     static String codecTypeName(int type, String rawName, int bits, float khz) {

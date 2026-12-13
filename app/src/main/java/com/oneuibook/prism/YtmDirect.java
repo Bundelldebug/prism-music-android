@@ -152,6 +152,68 @@ final class YtmDirect {
     static void forget(String videoId) { synchronized (READY) { READY.remove(videoId); } }
 
     private static Stream request(String videoId) throws Exception {
+        JSONObject body = requestBody(videoId);
+        HttpURLConnection con = (HttpURLConnection) new URL(PLAYER_URL).openConnection();
+        setHeaders(con, body);
+        if (con.getResponseCode() != 200) { con.disconnect(); return null; }
+        String text;
+        try (InputStream in = con.getInputStream()) { text = readAll(in, 4 << 20); }
+        finally { con.disconnect(); }
+        JSONObject response = new JSONObject(text);
+        JSONObject ps = response.optJSONObject("playabilityStatus");
+        if (ps == null || !"OK".equals(ps.optString("status"))) return null;
+        JSONObject sd = response.optJSONObject("streamingData");
+        JSONArray fmts = sd == null ? null : sd.optJSONArray("adaptiveFormats");
+        if (fmts == null) return null;
+        JSONObject best = bestFormat(fmts);
+        if (best == null) return null;
+        Stream s = describeStream(videoId, best, response.optJSONObject("videoDetails"));
+        if (s.live) return null;
+        return s;
+    }
+
+    private static JSONObject bestFormat(JSONArray fmts) {
+        JSONObject best = null;
+        int bestScore = -1;
+        for (int i = 0; i < fmts.length(); i++) {
+            JSONObject f = fmts.optJSONObject(i);
+            if (f == null) continue;
+            String mime = f.optString("mimeType", "");
+            if (!mime.startsWith("audio/")) continue;
+            String url = f.optString("url", "");
+            if (url.isEmpty() || !isGoogleVideo(url)) continue;     // ciphered formats need YouTube's player script: skipped
+            if (f.optLong("contentLength", 0) <= 0) continue;
+            if (f.has("audioTrack") && !f.optJSONObject("audioTrack").optBoolean("audioIsDefault", true)) continue;
+            int score = f.optInt("bitrate", 0) + (mime.contains("opus") ? 8000 : 0);   // Opus 160 over AAC 128 at equal size
+            if (score > bestScore) { bestScore = score; best = f; }
+        }
+        return best;
+    }
+
+    private static Stream describeStream(String videoId, JSONObject best, JSONObject vd) {
+        Stream stream = new Stream();
+        stream.videoId = videoId;
+        stream.url = best.optString("url");
+        stream.mime = best.optString("mimeType");
+        stream.itag = best.optInt("itag");
+        stream.bitrate = best.optInt("averageBitrate", best.optInt("bitrate"));
+        stream.contentLength = best.optLong("contentLength");
+        stream.sampleRate = best.optInt("audioSampleRate", 0);
+        stream.loudnessDb = best.optDouble("loudnessDb", 0d);
+        stream.durationMs = best.optLong("approxDurationMs", 0L);
+        if (vd != null) {
+            stream.title = vd.optString("title", null);
+            stream.author = vd.optString("author", null);
+            stream.channelId = vd.optString("channelId", null);
+            stream.viewCount = vd.optString("viewCount", null);
+            stream.description = vd.optString("shortDescription", null);
+            stream.live = vd.optBoolean("isLiveContent", false) && vd.optBoolean("isLive", false);
+            if (stream.durationMs <= 0) stream.durationMs = vd.optLong("lengthSeconds", 0) * 1000L;
+        }
+        return stream;
+    }
+
+    private static JSONObject requestBody(String videoId) throws org.json.JSONException {
         JSONObject client = new JSONObject()
                 .put("clientName", "ANDROID_VR")
                 .put("clientVersion", VR_VERSION)
@@ -167,7 +229,10 @@ final class YtmDirect {
                 .put("videoId", videoId)
                 .put("contentCheckOk", true)
                 .put("racyCheckOk", true);
-        HttpURLConnection con = (HttpURLConnection) new URL(PLAYER_URL).openConnection();
+        return body;
+    }
+
+    private static void setHeaders(HttpURLConnection con, JSONObject body) throws IOException {
         con.setInstanceFollowRedirects(false);
         con.setConnectTimeout(6000);
         con.setReadTimeout(8000);
@@ -178,53 +243,6 @@ final class YtmDirect {
         con.setRequestProperty("X-YouTube-Client-Name", "28");
         con.setRequestProperty("X-YouTube-Client-Version", VR_VERSION);
         try (OutputStream os = con.getOutputStream()) { os.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
-        if (con.getResponseCode() != 200) { con.disconnect(); return null; }
-        String text;
-        try (InputStream in = con.getInputStream()) { text = readAll(in, 4 << 20); }
-        finally { con.disconnect(); }
-        JSONObject res = new JSONObject(text);
-        JSONObject ps = res.optJSONObject("playabilityStatus");
-        if (ps == null || !"OK".equals(ps.optString("status"))) return null;
-        JSONObject sd = res.optJSONObject("streamingData");
-        JSONArray fmts = sd == null ? null : sd.optJSONArray("adaptiveFormats");
-        if (fmts == null) return null;
-        JSONObject best = null;
-        int bestScore = -1;
-        for (int i = 0; i < fmts.length(); i++) {
-            JSONObject f = fmts.optJSONObject(i);
-            if (f == null) continue;
-            String mime = f.optString("mimeType", "");
-            if (!mime.startsWith("audio/")) continue;
-            String url = f.optString("url", "");
-            if (url.isEmpty() || !isGoogleVideo(url)) continue;     // ciphered formats need YouTube's player script: skipped
-            if (f.optLong("contentLength", 0) <= 0) continue;
-            if (f.has("audioTrack") && !f.optJSONObject("audioTrack").optBoolean("audioIsDefault", true)) continue;
-            int score = f.optInt("bitrate", 0) + (mime.contains("opus") ? 8000 : 0);   // Opus 160 over AAC 128 at equal size
-            if (score > bestScore) { bestScore = score; best = f; }
-        }
-        if (best == null) return null;
-        Stream s = new Stream();
-        s.videoId = videoId;
-        s.url = best.optString("url");
-        s.mime = best.optString("mimeType");
-        s.itag = best.optInt("itag");
-        s.bitrate = best.optInt("averageBitrate", best.optInt("bitrate"));
-        s.contentLength = best.optLong("contentLength");
-        s.sampleRate = best.optInt("audioSampleRate", 0);
-        s.loudnessDb = best.optDouble("loudnessDb", 0d);
-        s.durationMs = best.optLong("approxDurationMs", 0L);
-        JSONObject vd = res.optJSONObject("videoDetails");
-        if (vd != null) {
-            s.title = vd.optString("title", null);
-            s.author = vd.optString("author", null);
-            s.channelId = vd.optString("channelId", null);
-            s.viewCount = vd.optString("viewCount", null);
-            s.description = vd.optString("shortDescription", null);
-            s.live = vd.optBoolean("isLiveContent", false) && vd.optBoolean("isLive", false);
-            if (s.durationMs <= 0) s.durationMs = vd.optLong("lengthSeconds", 0) * 1000L;
-        }
-        if (s.live) return null;
-        return s;
     }
 
     private static String region() {
@@ -251,11 +269,11 @@ final class YtmDirect {
     }
 
     /** One range request; null when refused. */
-    static byte[] fetch(Stream s, long from, int count) {
+    static byte[] fetch(Stream stream, long from, int count) {
         HttpURLConnection con = null;
         try {
-            long to = Math.min(s.contentLength - 1, from + count - 1);
-            con = (HttpURLConnection) new URL(s.url).openConnection();
+            long to = Math.min(stream.contentLength - 1, from + count - 1);
+            con = (HttpURLConnection) new URL(stream.url).openConnection();
             con.setInstanceFollowRedirects(true);
             con.setConnectTimeout(6000);
             con.setReadTimeout(10000);
@@ -381,11 +399,11 @@ final class YtmDirect {
     }
 
     /** Main thread. Starts {@code s} at {@code seekMs}; the listener hears back on the main thread. */
-    static void start(Context c, Stream s, long seekMs, float volL, float volR, Listener l) {
+    static void start(Context c, Stream stream, long seekMs, float volL, float volR, Listener l) {
         stop();
         final int g = ++gen;
-        current = s;
-        src = s.file != null ? null : new Source(s);
+        current = stream;
+        src = stream.file != null ? null : new Source(stream);
         MediaPlayer p = new MediaPlayer();
         mp = p;
         try {
@@ -394,7 +412,7 @@ final class YtmDirect {
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build());
             if (c != null) p.setWakeMode(c.getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
-            if (s.file != null) p.setDataSource(s.file.getAbsolutePath());
+            if (stream.file != null) p.setDataSource(stream.file.getAbsolutePath());
             else p.setDataSource(src);
             p.setVolume(volL, volR);
             OutputSheet.applyRoute(p);
@@ -437,7 +455,6 @@ final class YtmDirect {
 
     static void pause() { try { if (mp != null && mp.isPlaying()) mp.pause(); } catch (Throwable ignored) {} }
     static void resume() { try { if (mp != null) mp.start(); } catch (Throwable ignored) {} }
-    static boolean isPlaying() { try { return mp != null && mp.isPlaying(); } catch (Throwable t) { return false; } }
     static void seek(long ms) { try { if (mp != null) mp.seekTo(ms, MediaPlayer.SEEK_CLOSEST); } catch (Throwable ignored) {} }
     static long position() { try { return mp == null ? 0L : mp.getCurrentPosition(); } catch (Throwable t) { return 0L; } }
     /** B1A2: send this player to the output picked in the audio-output sheet. */
@@ -464,25 +481,25 @@ final class YtmDirect {
         if (d == null || !safeId(vid)) return null;
         java.io.File f = new java.io.File(d, vid + ".audio");
         if (!f.isFile() || f.length() <= 0) return null;
-        Stream s = new Stream();
-        s.videoId = vid;
-        s.file = f;
-        s.contentLength = f.length();
+        Stream stream = new Stream();
+        stream.videoId = vid;
+        stream.file = f;
+        stream.contentLength = f.length();
         java.io.File meta = new java.io.File(d, vid + ".json");
         try {
             if (meta.isFile()) {
                 byte[] b = java.nio.file.Files.readAllBytes(meta.toPath());
                 JSONObject o = new JSONObject(new String(b, StandardCharsets.UTF_8));
-                s.mime = o.optString("mime", null);
-                s.bitrate = o.optInt("bitrate");
-                s.sampleRate = o.optInt("sampleRate");
-                s.durationMs = o.optLong("durationMs");
-                s.loudnessDb = o.optDouble("loudnessDb", 0d);
-                s.title = o.optString("title", null);
-                s.author = o.optString("author", null);
+                stream.mime = o.optString("mime", null);
+                stream.bitrate = o.optInt("bitrate");
+                stream.sampleRate = o.optInt("sampleRate");
+                stream.durationMs = o.optLong("durationMs");
+                stream.loudnessDb = o.optDouble("loudnessDb", 0d);
+                stream.title = o.optString("title", null);
+                stream.author = o.optString("author", null);
             }
         } catch (Throwable ignored) {}
-        return s;
+        return stream;
     }
 
     static boolean deleteOffline(Context c, String vid) {
@@ -494,31 +511,31 @@ final class YtmDirect {
     }
 
     /** Saves the song's audio stream into the app's own storage. Worker thread; false when YouTube refuses. */
-    static boolean download(Context c, String vid) {
+    static boolean download(Context c, String videoId) {
         java.io.File d = offlineDir(c);
-        if (d == null || !safeId(vid)) return false;
-        if (isDownloaded(c, vid)) return true;
+        if (d == null || !safeId(videoId)) return false;
+        if (isDownloaded(c, videoId)) return true;
         try {
-            Stream s = request(vid);
-            if (s == null || s.contentLength <= 0 || s.contentLength > 80L * 1024 * 1024) return false;
+            Stream stream = request(videoId);
+            if (stream == null || stream.contentLength <= 0 || stream.contentLength > 80L * 1024 * 1024) return false;
             if (!d.isDirectory() && !d.mkdirs()) return false;
-            java.io.File tmp = new java.io.File(d, vid + ".part");
+            java.io.File tmp = new java.io.File(d, videoId + ".part");
             try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
-                for (long at = 0; at < s.contentLength; at += CHUNK) {
-                    int n = (int) Math.min(CHUNK, s.contentLength - at);
+                for (long at = 0; at < stream.contentLength; at += CHUNK) {
+                    int n = (int) Math.min(CHUNK, stream.contentLength - at);
                     byte[] got = null;
-                    for (int attempt = 0; attempt < 3 && got == null; attempt++) got = fetch(s, at, n);
+                    for (int attempt = 0; attempt < 3 && got == null; attempt++) got = fetch(stream, at, n);
                     if (got == null) { out.close(); tmp.delete(); return false; }
                     out.write(got);
                 }
             }
-            java.io.File f = new java.io.File(d, vid + ".audio");
+            java.io.File f = new java.io.File(d, videoId + ".audio");
             if (!tmp.renameTo(f)) { tmp.delete(); return false; }
             JSONObject meta = new JSONObject()
-                    .put("mime", s.mime).put("bitrate", s.bitrate).put("sampleRate", s.sampleRate)
-                    .put("durationMs", s.durationMs).put("loudnessDb", s.loudnessDb)
-                    .put("title", s.title).put("author", s.author);
-            java.nio.file.Files.write(new java.io.File(d, vid + ".json").toPath(), meta.toString().getBytes(StandardCharsets.UTF_8));
+                    .put("mime", stream.mime).put("bitrate", stream.bitrate).put("sampleRate", stream.sampleRate)
+                    .put("durationMs", stream.durationMs).put("loudnessDb", stream.loudnessDb)
+                    .put("title", stream.title).put("author", stream.author);
+            java.nio.file.Files.write(new java.io.File(d, videoId + ".json").toPath(), meta.toString().getBytes(StandardCharsets.UTF_8));
             return true;
         } catch (Throwable t) {
             return false;

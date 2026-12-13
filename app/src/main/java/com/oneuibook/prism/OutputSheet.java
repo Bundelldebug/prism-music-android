@@ -104,7 +104,7 @@ final class OutputSheet extends FrameLayout {
     // ---------------------------------------------------------------- sheet
     private final MainActivity main;
     private final NowPlaying np;
-    private final LinearLayout panel, body, others;
+    private LinearLayout panel, body, others;
     private final ScrollView scroll;
     private boolean closing;
     private float dragY0 = -1f, dragT0;
@@ -136,6 +136,28 @@ final class OutputSheet extends FrameLayout {
 
         panel = new LinearLayout(m);
         panel.setOrientation(LinearLayout.VERTICAL);
+        styleHeader(m);
+
+        scroll = new ScrollView(m);
+        scroll.setVerticalScrollBarEnabled(false);
+        addLists(m);
+        loadOthers();
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        int maxW = Ui.dp(620);
+        if (Ui.screenW > maxW + Ui.dp(40)) { lp.width = maxW; lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL; }
+        addView(panel, lp);
+
+        panel.setTranslationY(Ui.dpf(900));
+        post(() -> {
+            panel.setTranslationY(panel.getHeight());
+            panel.animate().translationY(0).setDuration(420).setInterpolator(EASE).start();
+            animate().setDuration(300).setUpdateListener(a -> setBackgroundColor(Ui.alpha(0xFF000000, 0.42f * a.getAnimatedFraction()))).start();
+        });
+        Player.listeners.add(playerListener);
+    }
+
+    private void styleHeader(MainActivity m) {
         int bg = Ui.dark ? 0xF5222326 : 0xF7F3F3F6;
         android.graphics.drawable.GradientDrawable pd = new android.graphics.drawable.GradientDrawable();
         pd.setColor(bg);
@@ -157,9 +179,9 @@ final class OutputSheet extends FrameLayout {
         TextView title = Ui.text(m, m.getString(R.string.output_title), 24, Ui.bold, Ui.text());
         title.setPadding(Ui.dp(10), Ui.dp(4), 0, Ui.dp(14));
         panel.addView(title);
+    }
 
-        scroll = new ScrollView(m);
-        scroll.setVerticalScrollBarEnabled(false);
+    private void addLists(MainActivity m) {
         scroll.setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);
         body = new LinearLayout(m);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -174,20 +196,6 @@ final class OutputSheet extends FrameLayout {
         body.addView(others);
         buildFixedRows();
         refreshRows();
-        loadOthers();
-
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        int maxW = Ui.dp(620);
-        if (Ui.screenW > maxW + Ui.dp(40)) { lp.width = maxW; lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL; }
-        addView(panel, lp);
-
-        panel.setTranslationY(Ui.dpf(900));
-        post(() -> {
-            panel.setTranslationY(panel.getHeight());
-            panel.animate().translationY(0).setDuration(420).setInterpolator(EASE).start();
-            animate().setDuration(300).setUpdateListener(a -> setBackgroundColor(Ui.alpha(0xFF000000, 0.42f * a.getAnimatedFraction()))).start();
-        });
-        Player.listeners.add(playerListener);
     }
 
     @Override protected void onMeasure(int w, int h) {
@@ -284,19 +292,11 @@ final class OutputSheet extends FrameLayout {
         outputs.removeAllViews();
         AudioInfo.OutputSpec spec = AudioInfo.current(c);
         boolean remote = !Player.onThisPhone();
-        AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        AudioManager audio = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
         List<AudioDeviceInfo> outs = new ArrayList<>();
         AudioDeviceInfo speaker = null;
         List<String> seen = new ArrayList<>();
-        for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-            int t = d.getType();
-            if (t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) { if (speaker == null) speaker = d; continue; }
-            if (!isListenable(t)) continue;
-            String key = group(t) + "|" + String.valueOf(d.getProductName());
-            if (seen.contains(key)) continue;
-            seen.add(key);
-            outs.add(d);
-        }
+        speaker = collectOutputs(audio, speaker, seen, outs);
         // what is playing now: the device picked here (own players) or Android's current route
         AudioDeviceInfo pick = routable() ? preferred : null;
         String phoneName = DeviceNames.localDeviceName(c);
@@ -304,19 +304,7 @@ final class OutputSheet extends FrameLayout {
         final AudioDeviceInfo spk = speaker;
         outputs.addView(card(AudioInfo.connectDeviceIcon(phoneName, "smartphone", OverrideService.detectFormFactor(c)), phoneName,
                 c.getString(R.string.output_here), phoneOn, false, v -> choose(spk)));
-        for (AudioDeviceInfo d : outs) {
-            String nm = String.valueOf(d.getProductName());
-            if (nm.trim().isEmpty() || "null".equals(nm)) nm = c.getString(groupName(d.getType()));
-            boolean on;
-            if (remote) on = false;
-            else if (pick != null) on = pick.getId() == d.getId();
-            else on = (spec.isBt && isBt(d.getType()) && sameName(spec.deviceName, nm))
-                    || (spec.isUsbDac && isUsb(d.getType())) || (spec.isWired && isWired(d.getType()))
-                    || (spec.external && outs.size() == 1 && !phoneOn);
-            String sub = on && !spec.formatLine().isEmpty() ? spec.formatLine() : c.getString(R.string.output_connected);
-            int ic = AudioInfo.deviceIconForName(nm, isBt(d.getType()), isUsb(d.getType()), isWired(d.getType()));
-            outputs.addView(card(ic, nm, sub, on, false, v -> choose(d)));
-        }
+        addOutputCards(outs, c, remote, pick, spec, phoneOn);
         // pipeline line, e.g. "LDAC · 24-bit PCM · 96 kHz"
         if (pipelineSub != null) {
             StringBuilder b = new StringBuilder();
@@ -327,7 +315,37 @@ final class OutputSheet extends FrameLayout {
         }
     }
 
-    private void choose(AudioDeviceInfo d) {
+    private AudioDeviceInfo collectOutputs(AudioManager audio, AudioDeviceInfo speaker, List<String> seen, List<AudioDeviceInfo> outs) {
+        for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            int t = d.getType();
+            if (t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) { if (speaker == null) speaker = d; continue; }
+            if (!isListenable(t)) continue;
+            String key = group(t) + "|" + String.valueOf(d.getProductName());
+            if (seen.contains(key)) continue;
+            seen.add(key);
+            outs.add(d);
+        }
+        return speaker;
+    }
+
+    private void addOutputCards(List<AudioDeviceInfo> outs, Context c, boolean remote, AudioDeviceInfo pick, AudioInfo.OutputSpec spec,
+            boolean phoneOn) {
+        for (AudioDeviceInfo device : outs) {
+            String name = String.valueOf(device.getProductName());
+            if (name.trim().isEmpty() || "null".equals(name)) name = c.getString(groupName(device.getType()));
+            boolean on;
+            if (remote) on = false;
+            else if (pick != null) on = pick.getId() == device.getId();
+            else on = (spec.isBt && isBt(device.getType()) && sameName(spec.deviceName, name))
+                    || (spec.isUsbDac && isUsb(device.getType())) || (spec.isWired && isWired(device.getType()))
+                    || (spec.external && outs.size() == 1 && !phoneOn);
+            String sub = on && !spec.formatLine().isEmpty() ? spec.formatLine() : c.getString(R.string.output_connected);
+            int ic = AudioInfo.deviceIconForName(name, isBt(device.getType()), isUsb(device.getType()), isWired(device.getType()));
+            outputs.addView(card(ic, name, sub, on, false, v -> choose(device)));
+        }
+    }
+
+    private void choose(AudioDeviceInfo device) {
         Context c = getContext();
         if (Player.overrideRemote != null) {
             // playing on another Prism: "here" means take it back
@@ -336,7 +354,7 @@ final class OutputSheet extends FrameLayout {
             return;
         }
         if (routable()) {
-            routeNow(d);
+            routeNow(device);
             Player.toast(R.string.output_switched);
             refreshRows();
             return;
@@ -360,6 +378,13 @@ final class OutputSheet extends FrameLayout {
         if (Player.overrideRemote != null) {
             addOther(Icons.OVERRIDE, c.getString(R.string.override_reclaim), Player.overrideRemote.peerName, true, v -> { dismiss(); Player.reclaimOverride(main); });
         }
+        Runnable peers = showPrismPeers(ovOn, c);
+        // a moment for the probe to bring fresh peers in
+        postDelayed(peers, ovOn ? 220 : 0);
+        loadSpotifyDevices(c);
+    }
+
+    private Runnable showPrismPeers(boolean ovOn, Context c) {
         Runnable peers = () -> {
             if (!ovOn || closing) return;
             // one row per device: a reinstalled app shows up again under a new id, keep the freshest one
@@ -380,13 +405,15 @@ final class OutputSheet extends FrameLayout {
                 addOther(ic, useName, sub, false, v -> { dismiss(); if (np != null) np.overrideTo(pr, useName, ic); });
             }
         };
-        // a moment for the probe to bring fresh peers in
-        postDelayed(peers, ovOn ? 220 : 0);
+        return peers;
+    }
+
+    private void loadSpotifyDevices(Context c) {
         if (Spotify.loggedIn() && !Player.local() && !Player.ytm() && !Player.tidal()) {
             Player.devices(new Spotify.Cb() {
-                @Override public void ok(JSONObject o) {
+                @Override public void ok(JSONObject json) {
                     if (closing) return;
-                    JSONArray ds = o == null ? null : o.optJSONArray("devices");
+                    JSONArray ds = json == null ? null : json.optJSONArray("devices");
                     if (ds == null) return;
                     for (int i = 0; i < ds.length(); i++) {
                         JSONObject d = ds.optJSONObject(i);
@@ -426,37 +453,37 @@ final class OutputSheet extends FrameLayout {
     /** One rounded row: round icon, title + second line, and a check (selected) or chevron (opens more). */
     private View card(int icon, String title, String sub, boolean selected, boolean chevron, OnClickListener l) {
         Context c = getContext();
-        int fg = Ui.text();
-        LinearLayout r = new LinearLayout(c);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(Ui.dp(14), 0, Ui.dp(20), 0);
-        android.graphics.drawable.GradientDrawable bg = Ui.round(Ui.alpha(fg, selected ? (Ui.dark ? 0.13f : 0.09f) : (Ui.dark ? 0.07f : 0.05f)), 24);
-        r.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bg, Widgets.ripple()}));
+        int textColor = Ui.text();
+        LinearLayout row = new LinearLayout(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(14), 0, Ui.dp(20), 0);
+        android.graphics.drawable.GradientDrawable bg = Ui.round(Ui.alpha(textColor, selected ? (Ui.dark ? 0.13f : 0.09f) : (Ui.dark ? 0.07f : 0.05f)), 24);
+        row.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bg, Widgets.ripple()}));
         FrameLayout ic = new FrameLayout(c);
-        ic.setBackground(Ui.round(Ui.alpha(fg, Ui.dark ? 0.11f : 0.08f), 26));
-        ic.addView(new Icons.IconView(c, icon, 24, fg), new FrameLayout.LayoutParams(Ui.dp(28), Ui.dp(28), Gravity.CENTER));
-        r.addView(ic, new LinearLayout.LayoutParams(Ui.dp(52), Ui.dp(52)));
+        ic.setBackground(Ui.round(Ui.alpha(textColor, Ui.dark ? 0.11f : 0.08f), 26));
+        ic.addView(new Icons.IconView(c, icon, 24, textColor), new FrameLayout.LayoutParams(Ui.dp(28), Ui.dp(28), Gravity.CENTER));
+        row.addView(ic, new LinearLayout.LayoutParams(Ui.dp(52), Ui.dp(52)));
         LinearLayout texts = new LinearLayout(c);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(Ui.dp(16), 0, Ui.dp(8), 0);
-        TextView t = Ui.text(c, title, 17, Ui.semibold, fg);
-        t.setSingleLine(true);
-        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        texts.addView(t);
+        TextView label = Ui.text(c, title, 17, Ui.semibold, textColor);
+        label.setSingleLine(true);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(label);
         TextView st = Ui.text(c, sub == null ? "" : sub, 14, Ui.regular, Ui.text2());
         st.setSingleLine(true);
         st.setEllipsize(android.text.TextUtils.TruncateAt.END);
         if (sub == null || sub.isEmpty()) st.setVisibility(chevron ? VISIBLE : GONE);
         texts.addView(st);
-        r.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (selected || chevron) {
-            r.addView(new Icons.IconView(c, selected ? Icons.CHECK : Icons.CHEVRON, selected ? 22 : 18, selected ? fg : Ui.text2()),
+            row.addView(new Icons.IconView(c, selected ? Icons.CHECK : Icons.CHEVRON, selected ? 22 : 18, selected ? textColor : Ui.text2()),
                     new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24)));
         }
-        r.setOnClickListener(l);
-        r.setTag(st);
-        r.setLayoutParams(cardLp(Ui.dp(82)));
-        return r;
+        row.setOnClickListener(l);
+        row.setTag(st);
+        row.setLayoutParams(cardLp(Ui.dp(82)));
+        return row;
     }
 
     // ---------------------------------------------------------------- volume
