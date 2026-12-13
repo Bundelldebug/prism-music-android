@@ -871,7 +871,10 @@
     });
     window.addEventListener('dragleave', function () { dragDepth = Math.max(0, dragDepth - 1); if (dragDepth === 0) $('drop-overlay').classList.remove('is-open'); });
     window.addEventListener('dragover', function (e) { e.preventDefault(); });
-    window.addEventListener('drop', function (e) { e.preventDefault(); dragDepth = 0; $('drop-overlay').classList.remove('is-open'); });
+    window.addEventListener('drop', function (e) {
+      e.preventDefault(); dragDepth = 0; $('drop-overlay').classList.remove('is-open');
+      window.Bridge.dropFiles(e.dataTransfer && e.dataTransfer.files);
+    });
   }
 
   function bindDroppedTracks() {

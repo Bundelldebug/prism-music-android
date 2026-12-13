@@ -251,6 +251,7 @@
 
   window.LocalMusic = {
     init: init,
+    normalizeTrack: normalizeTrack,
     scan: scan,
     rebuildIndexes: rebuildIndexes,
     addDroppedTracks: addDroppedTracks,

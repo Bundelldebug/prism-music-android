@@ -245,7 +245,7 @@ namespace PrismPC
 
         static void ServeMedia(NetworkStream ns, MediaRequest request, Action<NetworkStream, MediaRequest> serve)
         {
-            if (IsAuthorizedMediaRequest(request.Query, request.Token, request.Origin, request.FetchSite)) serve(ns, request);
+            if (IsAllowedSender(request) && HasSessionToken(request)) serve(ns, request);
             else WriteText(ns, 403, "Forbidden", "forbidden");
         }
 
@@ -307,16 +307,26 @@ namespace PrismPC
             ServeFileWithRange(ns, full, "image/jpeg", null);
         }
 
-        static bool IsAuthorizedMediaRequest(string query, string tokenHeader, string originHeader, string secFetchSite)
+        /// <summary>
+        /// Prism's own page only. That page is another site than 127.0.0.1, so its sound requests arrive as "cross-site" with
+        /// its origin; its pictures arrive as "cross-site" without any origin.
+        /// </summary>
+        static bool IsAllowedSender(MediaRequest request)
         {
-            if (string.Equals(secFetchSite, "cross-site", StringComparison.OrdinalIgnoreCase)) return false;
-            if (!string.IsNullOrEmpty(originHeader)
-                && !string.Equals(originHeader, "null", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(originHeader, "https://app.prism.local", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(originHeader, "http://127.0.0.1:" + Port, StringComparison.OrdinalIgnoreCase))
-                return false;
-            if (!string.IsNullOrEmpty(tokenHeader) && ConstantTimeEquals(tokenHeader, SessionToken)) return true;
-            Dictionary<string, string> parameters = ParseQuery(query);
+            if (string.Equals(request.Origin, "https://prism.local", StringComparison.OrdinalIgnoreCase)) return true;
+            bool picture = request.Path.StartsWith("/cover/", StringComparison.OrdinalIgnoreCase)
+                || request.Path.StartsWith("/share-art/", StringComparison.OrdinalIgnoreCase);
+            if (string.Equals(request.FetchSite, "cross-site", StringComparison.OrdinalIgnoreCase))
+                return picture && string.IsNullOrEmpty(request.Origin);
+            return string.IsNullOrEmpty(request.Origin)
+                || string.Equals(request.Origin, "null", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(request.Origin, "http://127.0.0.1:" + Port, StringComparison.OrdinalIgnoreCase);
+        }
+
+        static bool HasSessionToken(MediaRequest request)
+        {
+            if (!string.IsNullOrEmpty(request.Token) && ConstantTimeEquals(request.Token, SessionToken)) return true;
+            Dictionary<string, string> parameters = ParseQuery(request.Query);
             string token;
             return parameters.TryGetValue("t", out token) && ConstantTimeEquals(token, SessionToken);
         }

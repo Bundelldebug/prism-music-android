@@ -7,7 +7,7 @@
   var nextId = 1;
   var pending = new Map();
   var listeners = new Map();
-  var appInfo = { version: '9.5 A1C7', port: 43821, token: '', machine: 'PC', accent: '#E92D44', maximized: false };
+  var appInfo = { version: '', port: 43821, token: '', machine: 'PC', accent: '#E92D44', maximized: false };
 
   function hasHost() {
     return !!(window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function');
@@ -25,6 +25,12 @@
         reject(e);
       }
     });
+  }
+
+  /** Hands dropped files to the app, which alone can see where they are on the disk. */
+  function dropFiles(files) {
+    if (!files || !files.length || !hasHost() || !window.chrome.webview.postMessageWithAdditionalObjects) return;
+    window.chrome.webview.postMessageWithAdditionalObjects(JSON.stringify({ id: -1, method: 'lib.drop' }), files);
   }
 
   function on(eventName, fn) {
@@ -407,7 +413,7 @@
   window.AppUpdate = { run: runUpdate };
 
   window.Bridge = {
-    invoke: invoke, on: on, emit: emit,
+    invoke: invoke, on: on, emit: emit, dropFiles: dropFiles,
     get info() { return appInfo; },
     get prefs() { return prefs; },
     initInfo: initInfo, loadPrefs: loadPrefs, savePrefs: savePrefs,

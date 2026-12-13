@@ -532,13 +532,30 @@ namespace PrismPC
                 string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
                 if (files != null && files.Length > 0)
                 {
-                    Task.Run(delegate
-                    {
-                        List<Dictionary<string, object>> tracks = Library.ImportDroppedPaths(files);
-                        if (tracks.Count > 0) EmitEvent("drop.tracks", tracks);
-                    });
+                    PlayDropped(files);
                 }
             };
+        }
+
+        void PlayDropped(string[] paths)
+        {
+            Task.Run(delegate
+            {
+                List<Dictionary<string, object>> tracks = Library.ImportDroppedPaths(paths);
+                if (tracks.Count > 0) EmitEvent("drop.tracks", tracks);
+            });
+        }
+
+        /// <summary>Files dropped on the page, which covers the whole window; the page itself never sees their paths.</summary>
+        static string[] DroppedPaths(CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            List<string> paths = new List<string>();
+            foreach (object item in e.AdditionalObjects)
+            {
+                CoreWebView2File file = item as CoreWebView2File;
+                if (file != null && !string.IsNullOrEmpty(file.Path)) paths.Add(file.Path);
+            }
+            return paths.ToArray();
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -745,6 +762,7 @@ namespace PrismPC
             try { req = Json.Parse(raw); } catch { return; }
             int id = Json.Int(req, "id", -1);
             string method = Json.Str(req, "method");
+            if (method == "lib.drop") { PlayDropped(DroppedPaths(e)); return; }
             Dictionary<string, object> args = Json.Obj(req, "args") ?? new Dictionary<string, object>();
 
             Task.Run(delegate

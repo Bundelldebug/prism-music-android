@@ -160,12 +160,11 @@
   function storyStats(period, src) {
     var d = aggregate(period, src);
     var hours = new Array(24).fill(0), days = new Array(7).fill(0), daySet = {}, firstSeen = {};
-    var cutoff = period === '7d' ? Date.now() - 7 * 86400000 : (period === '30d' ? Date.now() - 30 * 86400000 : 0);
+    var inPeriod = playFilter(period, 'all'), wanted = playFilter(period, src);
     events.forEach(function (play) {
       var ak = (play.artist || '').toLowerCase();
       if (ak && !(ak in firstSeen)) firstSeen[ak] = play.ts;
-      if (cutoff && play.ts < cutoff) return;
-      if (src && src !== 'all' && (play.source || 'local') !== src) return;
+      if (!wanted(play)) return;
       var t = new Date(play.ts);
       hours[t.getHours()]++; days[t.getDay()]++;
       daySet[t.getFullYear() + '-' + t.getMonth() + '-' + t.getDate()] = 1;
@@ -175,7 +174,7 @@
     var keys = Object.keys(daySet).map(function (k) { var a = k.split('-'); return new Date(+a[0], +a[1], +a[2], 12).getTime(); }).sort();
     for (var i = 0; i < keys.length; i++) { streak = (i && keys[i] - keys[i - 1] < 90000000) ? streak + 1 : 1; best = Math.max(best, streak); }
     var newArtists = 0;
-    if (cutoff) Object.keys(firstSeen).forEach(function (k) { if (firstSeen[k] >= cutoff) newArtists++; });
+    if (String(period || 'all') !== 'all') Object.keys(firstSeen).forEach(function (k) { if (inPeriod({ ts: firstSeen[k] })) newArtists++; });
     d.peakHour = peakH; d.peakDay = peakD; d.bestStreak = best; d.newArtists = newArtists; d.activeDays = keys.length;
     return d;
   }
