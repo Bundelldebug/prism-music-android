@@ -1015,7 +1015,7 @@ final class OverrideService {
     }
 
     static final String PREF_OWN_NAME = "ov_own_name", PREF_OWN_ICON = "ov_own_icon";
-    static final String[] OWN_ICONS = {"", "phone", "foldable", "tablet", "pc", "watch"};
+    static final String[] OWN_ICONS = {"", "phone", "foldable", "tablet", "pc", "watch", "tv"};
 
     static String detectFormFactor(Context c) {
         if (c != null) {
@@ -1024,6 +1024,8 @@ final class OverrideService {
                 if (own != null && !own.isEmpty()) return own;
             } catch (Throwable ignored) {}
         }
+        if (FormFactor.isWatch(c)) return "watch";
+        if (FormFactor.isTv(c)) return "tv";
         if (Ui.detectGoogleBook(c)) return "pc";
         if (c != null && Settings.isFoldable(c)) return "foldable";
         String model = ((Build.MODEL == null ? "" : Build.MODEL) + " " + (Build.DEVICE == null ? "" : Build.DEVICE)).toLowerCase(Locale.US);
@@ -1434,7 +1436,7 @@ final class OverrideService {
         return out;
     }
 
-    private static void rememberHost(String host) {
+    static void rememberHost(String host) {
         Context c = appCtx;
         if (c == null || host == null || host.isEmpty() || host.startsWith("127.")) return;
         try {
@@ -1624,7 +1626,7 @@ final class OverrideService {
         return out;
     }
 
-    private static List<String> localIpv4List() {
+    static List<String> localIpv4List() {
         long now = System.currentTimeMillis();
         if (now - cachedIpv4Ms < 12_000L && !cachedIpv4s.isEmpty()) return cachedIpv4s;
         List<String> lan = new ArrayList<>();
@@ -1851,6 +1853,7 @@ final class OverrideService {
         if (dec != null && dec.optBoolean("ok", false)) {
             learnHosts(dec.optJSONArray("knownHosts"));
             rememberHost(targetStr);
+            if (targetStr.indexOf(':') > 0) FORWARDED.put(host, tPort); else FORWARDED.remove(host);
             upsertPeer(
                     dec.optString("deviceId"),
                     dec.optString("deviceName", "Prism"),
@@ -2159,7 +2162,7 @@ final class OverrideService {
         }
     }
 
-    private static String readFrame(InputStream in) throws Exception {
+    static String readFrame(InputStream in) throws Exception {
         DataInputStream dis = new DataInputStream(in);
         int len = dis.readInt();
         if (len <= 0 || len > MAX_FRAME_BYTES) return null;
@@ -2168,7 +2171,7 @@ final class OverrideService {
         return new String(b, StandardCharsets.UTF_8);
     }
 
-    private static void writeFrame(OutputStream out, String text) throws Exception {
+    static void writeFrame(OutputStream out, String text) throws Exception {
         byte[] b = (text == null ? "{}" : text).getBytes(StandardCharsets.UTF_8);
         DataOutputStream dos = new DataOutputStream(out);
         dos.write(ByteBuffer.allocate(4).putInt(b.length).array());
@@ -2184,6 +2187,11 @@ final class OverrideService {
             if (raw == null) { diag("in " + from + ": empty frame"); return; }
             String respEnv = handleExternalEnvelope(raw, from);
             if (respEnv != null) writeFrame(s.getOutputStream(), respEnv);
+            if (respEnv != null && respEnv.length() > 60_000) {
+                // a tunnel may drop what is still on its way when this side closes first
+                s.setSoTimeout(3000);
+                try { s.getInputStream().read(); } catch (java.io.IOException clientGone) { /* done either way */ }
+            }
         } catch (Throwable t) {
             diag("in error: " + errText(t));
         }
@@ -2221,7 +2229,8 @@ final class OverrideService {
             msg.put("rxMs", System.currentTimeMillis());
             if (!runCommand(cmd, msg, safeHost, used, resp, l)) return null;
             return encryptEnvelope(used[0], resp);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            diag("in " + remoteAddr + ": no answer: " + errText(t));
             return null;
         }
     }
@@ -2261,6 +2270,8 @@ final class OverrideService {
     private static boolean receiveOverride(JSONObject msg, String safeHost, DerivedKey used, Listener l) throws Exception {
         String src = msg.optString("source");
         if (!"spotify".equals(src) && !"ytm".equals(src) && !"tidal".equals(src) && !"local".equals(src)) return false;
+        // Spotify and TIDAL have no player on a watch: the sender keeps its song
+        if (("spotify".equals(src) || "tidal".equals(src)) && FormFactor.isWatch(appCtx)) return false;
         msg.put("senderHost", safeHost);
         msg.put("acctTag", used.tag);
         if (MainActivity.isForeground && l != null) {
@@ -2434,16 +2445,19 @@ final class OverrideService {
     }
 
     /** Synchronous encrypted TCP request/reply for high-throughput Local Music Share chunks & art. */
-    static JSONObject sendPayloadBlocking(String host, int port, String acctTag, JSONObject payload, int timeoutMs) throws Exception {
+    static JSONObject sendPayloadBlocking(String peerId, String host, int port, String acctTag, JSONObject payload, int timeoutMs) throws Exception {
         DerivedKey key = sendKey(acctTag, host);
         JSONObject body = stampedBody(payload);
+        // another device may now hold one of its old addresses: it refuses, and the next address is tried
+        if (peerId != null && !peerId.isEmpty()) body.put("to", peerId);
 
         String env = encryptEnvelope(key, body);
         List<String> tryHosts = new ArrayList<>();
         if (host != null && !host.isEmpty()) tryHosts.add(host);
         synchronized (LOCK) {
             for (Peer p : PEERS.values()) {
-                if (host != null && (host.equals(p.host) || p.hosts.contains(host))) {
+                // by id too: the song outlives the address it came from (new Wi-Fi, a tunnel)
+                if (p.id.equals(peerId) || host != null && (host.equals(p.host) || p.hosts.contains(host))) {
                     addHosts(p, tryHosts);
                 }
             }
@@ -2461,11 +2475,12 @@ final class OverrideService {
                 writeFrame(s.getOutputStream(), env);
                 String rawResp = readFrame(s.getInputStream());
                 JSONObject dec = decryptEnvelope(rawResp, new DerivedKey[1]);
-                if (dec != null) {
+                if (dec != null && !isFromOtherDevice(dec, peerId)) {
                     try { dec.put("_resolvedHost", link.host); } catch (Throwable ignored) {}
                     return dec;
                 }
-                lastErr = new IllegalStateException("Verify failed");
+                lastErr = new IllegalStateException(dec == null ? "Verify failed" : "Wrong device at " + link.host);
+                diag("share: " + link.host + " " + lastErr.getMessage());
             } catch (Throwable err) {
                 lastErr = err;
             }
@@ -2473,6 +2488,12 @@ final class OverrideService {
             candidates.removeIf(a -> a.getHostString().equals(bad));
         }
         throw lastErr != null ? (lastErr instanceof Exception ? (Exception) lastErr : new Exception(lastErr)) : new IllegalStateException("Unreachable");
+    }
+
+    private static boolean isFromOtherDevice(JSONObject answer, String targetId) {
+        String answeredBy = answer.optString("deviceId", "");
+        return (!answeredBy.isEmpty() && deviceId.equals(answeredBy)) || "wrong_device".equals(answer.optString("error"))
+                || (targetId != null && !targetId.isEmpty() && !answeredBy.isEmpty() && !answeredBy.equals(targetId));
     }
 
     private static DerivedKey sendKey(String acctTag, String host) {
@@ -2500,9 +2521,17 @@ final class OverrideService {
         for (String h : p.hosts) if (h != null && !h.isEmpty() && !tryHosts.contains(h)) tryHosts.add(h);
     }
 
+    /** Addresses the user entered with a port of their own (a forwarded one): what a device behind it announces does not apply. */
+    private static final Map<String, Integer> FORWARDED = new java.util.concurrent.ConcurrentHashMap<>();
+
     private static void addCandidates(int[] portsToTry, List<String> tryHosts, List<InetSocketAddress> candidates) {
+        for (String h : tryHosts) {
+            Integer own = FORWARDED.get(h);
+            if (own != null) candidates.add(InetSocketAddress.createUnresolved(h, own));
+        }
         for (int tp : portsToTry) {
             for (String h : tryHosts) {
+                if (FORWARDED.containsKey(h)) continue;
                 if (tp > 0 && tp <= 65535) candidates.add(InetSocketAddress.createUnresolved(h, tp));
             }
         }
@@ -2660,10 +2689,7 @@ final class OverrideService {
         }
 
         private boolean fromWrongDevice(JSONObject dec) {
-            String answeredBy = dec == null ? "" : dec.optString("deviceId", "");
-            return dec != null && ((!answeredBy.isEmpty() && deviceId.equals(answeredBy))
-                    || "wrong_device".equals(dec.optString("error"))
-                    || (targetId != null && !targetId.isEmpty() && !answeredBy.isEmpty() && !answeredBy.equals(targetId)));
+            return dec != null && isFromOtherDevice(dec, targetId);
         }
 
         private void report(JSONObject dec, String host) {

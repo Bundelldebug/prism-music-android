@@ -447,7 +447,7 @@ final class TidalWeb {
 
     @SuppressLint("SetJavaScriptEnabled")
     static void ensureStarted(Context ctx, ViewGroup host) {
-        if (ctx == null) return;
+        if (ctx == null || FormFactor.isWatch(ctx)) return;
         boolean wantWeb = Tidal.webSignedIn();
         if (web != null && !failed && webPlayerMode == wantWeb) {
             attach(ctx, host);

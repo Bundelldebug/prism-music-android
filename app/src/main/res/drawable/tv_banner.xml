@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 320 x 180 dp home-screen tile for Android TV, made of the launcher icon -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><color android:color="#FFF7F7F9" /></item>
+    <item android:drawable="@drawable/ic_launcher_fg" android:width="240dp" android:height="240dp" android:gravity="center" />
+</layer-list>

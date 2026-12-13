@@ -251,7 +251,7 @@ final class SpotifyWeb {
     static void start(android.content.Context a, ViewGroup root) {
         if (web != null && failed) stop();
         if (web != null) { if (a instanceof Activity) attach((Activity) a, root); return; }
-        if (a == null || !Spotify.loggedIn() || !Spotify.hasScope("streaming")) return;
+        if (a == null || FormFactor.isWatch(a) || !Spotify.loggedIn() || !Spotify.hasScope("streaming")) return;
         failed = false;
         error = null;
         Spotify.prewarm();

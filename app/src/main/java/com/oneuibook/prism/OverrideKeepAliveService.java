@@ -34,7 +34,8 @@ public final class OverrideKeepAliveService extends Service {
 
     /** Starts or stops the listener service to match the Override setting (start only works while visible). */
     static void sync(Context c) {
-        if (c == null || "robolectric".equals(Build.FINGERPRINT)) return;
+        // a watch listens only while Prism is open on it
+        if (c == null || "robolectric".equals(Build.FINGERPRINT) || FormFactor.isWatch(c)) return;
         Context app = c.getApplicationContext();
         Intent i = new Intent(app, OverrideKeepAliveService.class);
         if (wanted(app)) {
@@ -109,7 +110,7 @@ public final class OverrideKeepAliveService extends Service {
     public static final class Boot extends android.content.BroadcastReceiver {
         @Override public void onReceive(Context c, Intent i) {
             if (i == null || !Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) return;
-            if (!wanted(c)) return;
+            if (FormFactor.isWatch(c) || !wanted(c)) return;
             try { c.getApplicationContext().startForegroundService(new Intent(c, OverrideKeepAliveService.class)); } catch (Throwable ignored) {}
         }
     }

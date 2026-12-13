@@ -14,6 +14,7 @@ public final class PrismApp extends Application {
         try { Spotify.init(MainActivity.prefs(this)); } catch (Throwable ignored) {}
         try { AudioInfo.init(this); } catch (Throwable ignored) {}
         OverrideKeepAliveService.clearLegacyNotifications(this);
+        if (FormFactor.isWatch(this)) return;   // the watch connects while Prism is open on it, to spare its battery
         OverrideService.attachBackgroundListener(this);
         OverrideService.syncConfig(this);
         BleOverride.registerPassiveWake(this);

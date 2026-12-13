@@ -29,19 +29,44 @@ $Javac = Join-Path $JavaHome "bin\javac.exe"
 $JarTool = Join-Path $JavaHome "bin\jar.exe"
 $KeyTool = Join-Path $JavaHome "bin\keytool.exe"
 $Aapt2 = Join-Path $BuildTools "aapt2.exe"
-$D8 = Join-Path $BuildTools "d8.bat"
 $ZipAlign = Join-Path $BuildTools "zipalign.exe"
 $ApkSigner = Join-Path $BuildTools "apksigner.bat"
 
-foreach ($d in @("compiled_res", "gen", "classes", "dex")) { New-Item -ItemType Directory -Force -Path "$BuildDir\$d" | Out-Null }
+# Google Play services (phone <-> watch): the .aar files and collection-1.0.0.jar in <toolchain>\gms, see README
+$GmsDir = Join-Path $ToolchainBase "gms"
+$GmsNames = @("play-services-wearable-20.0.1.aar", "play-services-base-18.5.0.aar", "play-services-basement-18.9.0.aar", "play-services-tasks-18.2.0.aar")
+
+foreach ($d in @("compiled_res", "gen", "classes", "dex", "gms")) { New-Item -ItemType Directory -Force -Path "$BuildDir\$d" | Out-Null }
 New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
+
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$GmsJars = @(Join-Path $GmsDir "collection-1.0.0.jar")
+$ShrinkRules = @("--pg-conf", (Join-Path $ProjectRoot "shrink.pro"))
+$GmsResDirs = @()
+foreach ($name in $GmsNames) {
+    $lib = Join-Path "$BuildDir\gms" ($name -replace '\.aar$', '')
+    [System.IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $GmsDir $name), $lib)
+    $GmsJars += Join-Path $lib "classes.jar"
+    if (Test-Path "$lib\proguard.txt") { $ShrinkRules += @("--pg-conf", "$lib\proguard.txt") }
+    if (Test-Path "$lib\res") { $GmsResDirs += $lib }
+}
 
 Write-Host "[1/5] aapt2 compile + link"
 $ResZip = Join-Path $BuildDir "compiled_res\res.zip"
 & $Aapt2 compile --dir "$AppDir\res" -o $ResZip
 if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
+# the Google library looks its messages and icons up in its own R classes
+$GmsRes = @()
+foreach ($lib in $GmsResDirs) {
+    $out = Join-Path $BuildDir "compiled_res\$(Split-Path $lib -Leaf).zip"
+    & $Aapt2 compile --dir "$lib\res" -o $out
+    if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed: $lib" }
+    $GmsRes += $out
+}
 $UnsignedApk = Join-Path $BuildDir "unsigned.apk"
-& $Aapt2 link -I $AndroidJar --manifest "$AppDir\AndroidManifest.xml" --java "$BuildDir\gen" -o $UnsignedApk $ResZip
+& $Aapt2 link -I $AndroidJar --manifest "$AppDir\AndroidManifest.xml" --java "$BuildDir\gen" -c en,ko,ja `
+    --extra-packages com.google.android.gms.base:com.google.android.gms.common -o $UnsignedApk $GmsRes $ResZip
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
 
 Write-Host "[2/5] javac"
@@ -50,19 +75,27 @@ $JavaFiles += Get-ChildItem -Recurse -Filter "*.java" "$AppDir\java" | Select-Ob
 $JavaFiles += Get-ChildItem -Recurse -Filter "*.java" "$BuildDir\gen" | Select-Object -ExpandProperty FullName
 $SourceListFile = Join-Path $BuildDir "sources.txt"
 [System.IO.File]::WriteAllLines($SourceListFile, $JavaFiles, (New-Object System.Text.UTF8Encoding($false)))
-& $Javac --release 11 -encoding UTF-8 -Xlint:-options -cp $AndroidJar -d "$BuildDir\classes" "@$SourceListFile"
+# app\stubs outlines classes that the watch's own system library provides; they are compiled against, never packaged
+$StubClasses = Join-Path $BuildDir "stub_classes"
+New-Item -ItemType Directory -Force -Path $StubClasses | Out-Null
+$Stubs = Get-ChildItem -Recurse -Filter "*.java" (Join-Path $StageRoot "app\stubs") | Select-Object -ExpandProperty FullName
+& $Javac --release 11 -encoding UTF-8 -Xlint:-options -cp $AndroidJar -d $StubClasses $Stubs
+if ($LASTEXITCODE -ne 0) { throw "stub compilation failed" }
+$ClassPath = (@($AndroidJar, $StubClasses) + $GmsJars) -join ';'
+& $Javac --release 11 -encoding UTF-8 -Xlint:-options -cp $ClassPath -d "$BuildDir\classes" "@$SourceListFile"
 if ($LASTEXITCODE -ne 0) { throw "javac compilation failed" }
 
-Write-Host "[3/5] d8"
+Write-Host "[3/5] r8 (drops the unused parts of the Google library; Prism's own code stays as it is)"
 $ClassesJar = Join-Path $BuildDir "classes.jar"
 & $JarTool cf $ClassesJar -C "$BuildDir\classes" .
 if ($LASTEXITCODE -ne 0) { throw "jar creation failed" }
-& $D8 --release --min-api 31 --lib $AndroidJar --output "$BuildDir\dex" $ClassesJar
-if ($LASTEXITCODE -ne 0) { throw "d8 dexing failed" }
+$StubJar = Join-Path $BuildDir "stubs.jar"
+& $JarTool cf $StubJar -C $StubClasses .
+& "$JavaHome\bin\java.exe" -cp (Join-Path $BuildTools "lib\d8.jar") com.android.tools.r8.R8 --release --min-api 31 `
+    --lib $AndroidJar --lib $StubJar @ShrinkRules --output "$BuildDir\dex" $ClassesJar $GmsJars
+if ($LASTEXITCODE -ne 0) { throw "r8 dexing failed" }
 
 Write-Host "[4/5] package + zipalign"
-Add-Type -AssemblyName System.IO.Compression
-Add-Type -AssemblyName System.IO.Compression.FileSystem
 $Zip = [System.IO.Compression.ZipFile]::Open($UnsignedApk, [System.IO.Compression.ZipArchiveMode]::Update)
 try {
     Get-ChildItem -Filter "*.dex" "$BuildDir\dex" | ForEach-Object {

@@ -51,7 +51,9 @@ final class Icons {
             // B1A2
             CAST = 145,
             // B1A9
-            PLUS = 146, SORT = 147, MORE_VERT = 148;
+            PLUS = 146, SORT = 147, MORE_VERT = 148,
+            // B1B3
+            DEVICE_TV = 149;
 
     private static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final CornerPathEffect ROUND2 = new CornerPathEffect(2.2f);
@@ -227,6 +229,7 @@ final class Icons {
             case DEVICE_FOLDABLE: drawDeviceFoldable(c); return true;
             case DEVICE_TABLET: drawDeviceTablet(c); return true;
             case DEVICE_PC: drawDevicePc(c); return true;
+            case DEVICE_TV: drawDeviceTv(c); return true;
             case CAST: drawCast(c); return true;
             case DEVICE_WATCH: drawDeviceWatch(c); return true;
             case AIRPODS_CLASSIC: case AIRPODS_GEN3: case AIRPODS_PRO: drawAirpodsClassic(c); return true;
@@ -2291,6 +2294,15 @@ final class Icons {
         c.drawRoundRect(R, 2.1f, 2.1f, P);
         c.drawLine(12.0f, 16.0f, 12.0f, 19.6f, P);
         c.drawLine(7.6f, 20.0f, 16.4f, 20.0f, P);
+    }
+
+    private static void drawDeviceTv(Canvas c) {
+        // wide screen on two short feet
+        stroke(1.75f);
+        R.set(2.4f, 4.6f, 21.6f, 16.8f);
+        c.drawRoundRect(R, 2.1f, 2.1f, P);
+        c.drawLine(7.4f, 19.8f, 8.2f, 16.8f, P);
+        c.drawLine(16.6f, 19.8f, 15.8f, 16.8f, P);
     }
 
     private static void drawCast(Canvas c) {

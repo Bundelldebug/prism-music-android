@@ -1,5 +1,6 @@
 # signing key and its outputs: never publish
 *.jks
+*.jks.*
 *.keystore
 *.apk
 *.idsig
@@ -26,3 +27,8 @@ windows/bin/
 windows/*.exe
 windows/*.zip
 windows/*.pdb
+# Linux build outputs
+linux/build/
+linux/dist/
+linux/node_modules/
+linux/src/generated/

@@ -3765,6 +3765,7 @@ final class NowPlaying extends FrameLayout {
             String disp = DeviceNames.resolve(c, pr.name, "");
             t.label = disp.isEmpty() ? (pr.name == null || pr.name.isEmpty() ? "Prism" : pr.name) : disp;
             String platLbl = "windows".equals(pr.platform) ? "Windows PC"
+                    : "linux".equals(pr.platform) ? "Linux PC" : "tv".equals(pr.formFactor) ? "TV"
                     : ("googlebook".equals(pr.platform) ? "Googlebook OS"
                     : ("wearos".equals(pr.platform) || "watch".equals(pr.formFactor) ? "Wear OS" : "Android"));
             String modeLbl = Player.local() ? "Music Share" : c.getString(R.string.override_title);

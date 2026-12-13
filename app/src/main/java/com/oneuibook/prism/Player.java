@@ -1317,7 +1317,7 @@ final class Player {
         optimistic();
         // play inside Prism (in-app Spotify Connect device) instead of handing off to the Spotify app
         if ((SpotifyWeb.web == null || SpotifyWeb.failed)) {
-            if (activity instanceof MainActivity) ((MainActivity) activity).startSpotifyPlayer();
+            if (activity instanceof PlayerHost) ((PlayerHost) activity).startSpotifyPlayer();
             else if (LocalMusic.app != null && Spotify.loggedIn() && Spotify.hasScope("streaming")) SpotifyWeb.start(LocalMusic.app, null);
         }
         SpotifyWeb.wakeForBackground();
@@ -1606,7 +1606,7 @@ final class Player {
             toast(R.string.prism_player_starting);
             if (SpotifyWeb.deviceId != null || SpotifyWeb.web == null) {
                 android.content.Context ctx = activity != null ? activity : LocalMusic.app;
-                android.view.ViewGroup root = (activity instanceof MainActivity) ? ((MainActivity) activity).root : null;
+                android.view.ViewGroup root = (activity instanceof PlayerHost) ? ((PlayerHost) activity).playerRoot() : null;
                 SpotifyWeb.restartForStaleDevice(ctx, root);
             }
             retryWhenReady(ds);

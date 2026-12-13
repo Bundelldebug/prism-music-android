@@ -554,23 +554,32 @@ final class Tidal {
 
     static void login(Activity activity, Runnable onDone) {
         if (activity == null || !configured()) return;
-        SharedPreferences p = MainActivity.prefs(activity);
+        openSignIn(activity, beginLogin(activity), callbackUri -> {
+            handleRedirect(callbackUri, () -> {
+                Toast.makeText(activity, activity.getString(R.string.connected_as, accountLabel(activity)), Toast.LENGTH_SHORT).show();
+                if (activity instanceof PlayerHost) {
+                    ((PlayerHost) activity).syncOverride();
+                    ((PlayerHost) activity).reloadAll();
+                }
+                if (onDone != null) onDone.run();
+            }, err -> Toast.makeText(activity, activity.getString(R.string.login_failed, err), Toast.LENGTH_LONG).show());
+        });
+    }
+
+    /** Prepares a sign-in for this device and returns the page to open, here or on a linked phone. */
+    static String beginLogin(Context c) {
+        SharedPreferences p = MainActivity.prefs(c);
         prefs = p;
         String verifier = random(64);
         String state = random(20);
         SecureVault.put(p, PREF_PKCE_VER, verifier);
         p.edit().putString(PREF_PKCE_STATE, state).apply();
-        String url = buildAuthorizeUrl(clientId(), state, verifier);
-        showInAppBrowser(activity, url, R.string.connect_tidal, 0, false, false, callbackUri -> {
-            handleRedirect(callbackUri, () -> {
-                Toast.makeText(activity, activity.getString(R.string.connected_as, accountLabel(activity)), Toast.LENGTH_SHORT).show();
-                if (activity instanceof MainActivity) {
-                    ((MainActivity) activity).syncOverride();
-                    ((MainActivity) activity).reloadAll();
-                }
-                if (onDone != null) onDone.run();
-            }, err -> Toast.makeText(activity, activity.getString(R.string.login_failed, err), Toast.LENGTH_LONG).show());
-        }, null);
+        return buildAuthorizeUrl(clientId(), state, verifier);
+    }
+
+    /** Shows TIDAL's own sign-in page and hands back the address it returns to. */
+    static void openSignIn(Activity activity, String url, Consumer<Uri> onCallback) {
+        showInAppBrowser(activity, url, R.string.connect_tidal, 0, false, false, onCallback, null);
     }
 
     static void logout() {
@@ -2023,7 +2032,7 @@ final class Tidal {
     private static void openInWeb(Player.Track t, long seekMs) {
         Activity act = Player.activity;
         Context ctx = act != null ? act : app;
-        android.view.ViewGroup host = (act instanceof MainActivity) ? ((MainActivity) act).root : null;
+        android.view.ViewGroup host = (act instanceof PlayerHost) ? ((PlayerHost) act).playerRoot() : null;
         String alId = (t.albumUri != null && t.albumUri.startsWith("tidal:album:"))
                 ? t.albumUri.substring("tidal:album:".length()) : "";
         TidalWeb.playTrack(ctx, host, trackIdOf(t.uri != null ? t.uri : t.id), alId, seekMs);

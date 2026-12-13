@@ -1,0 +1,2 @@
+# run inside Linux: line endings must stay as they are there
+linux/** text=auto eol=lf
