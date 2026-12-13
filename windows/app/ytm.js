@@ -56,25 +56,7 @@
           wantPlaying = false;
           if (onEndedCb) onEndedCb();
         } else if (msg.type === 'state' && onStateCb) {
-          var adNow = !!msg.adShowing;
-          var rawPlaying = !!msg.playing;
-          var pMs = Number(msg.posMs || 0);
-          if (!adNow && rawPlaying && pMs > 100) {
-            everStartedGen = gen;
-          }
-          var allowPauseSync = adNow || (everStartedGen === gen) || !wantPlaying || (Date.now() - loadStampMs > 12000);
-          var effPlaying = rawPlaying || (!allowPauseSync && wantPlaying);
-          if (!adNow && !rawPlaying && allowPauseSync) {
-            wantPlaying = false;
-          }
-          onStateCb({
-            playing: effPlaying,
-            posMs: pMs,
-            durMs: Number(msg.durMs || 0),
-            adShowing: adNow,
-            adRemainSec: Number(msg.adRemainSec || 0),
-            adSkippable: !!msg.adSkippable
-          });
+          onYtmState(msg);
         }
       });
     }
@@ -88,6 +70,28 @@
         return signedIn;
       }).catch(function () { return false; });
     return initPromise;
+  }
+
+  function onYtmState(msg) {
+    var adNow = !!msg.adShowing;
+    var rawPlaying = !!msg.playing;
+    var pMs = Number(msg.posMs || 0);
+    if (!adNow && rawPlaying && pMs > 100) {
+      everStartedGen = gen;
+    }
+    var allowPauseSync = adNow || (everStartedGen === gen) || !wantPlaying || (Date.now() - loadStampMs > 12000);
+    var effPlaying = rawPlaying || (!allowPauseSync && wantPlaying);
+    if (!adNow && !rawPlaying && allowPauseSync) {
+      wantPlaying = false;
+    }
+    onStateCb({
+      playing: effPlaying,
+      posMs: pMs,
+      durMs: Number(msg.durMs || 0),
+      adShowing: adNow,
+      adRemainSec: Number(msg.adRemainSec || 0),
+      adSkippable: !!msg.adSkippable
+    });
   }
 
   function login() {
@@ -153,24 +157,7 @@
     if (inFlightPosts.has(flightKey)) return inFlightPosts.get(flightKey);
 
     var sendAttempt = function () {
-      return postTurn().then(function () {
-        return window.Bridge.invoke('ytm.api', {
-          endpoint: endpoint,
-          body: bodyJson,
-          continuation: continuation || '',
-          auth: true
-        });
-      }).then(function (r) {
-        if (r.status === 429 || r.status === 403) {
-          rateLimitedUntil = Date.now() + 60000;
-          if (staleHit) return staleHit.v;
-          throw new Error('YTM HTTP ' + r.status);
-        }
-        if (r.status >= 400) throw new Error('YTM HTTP ' + r.status);
-        var j = JSON.parse(r.body || '{}');
-        if (cacheKey && hasYtmContent(j)) cache.set(cacheKey, { t: Date.now(), v: j });
-        return j;
-      });
+      return fetchTurn(endpoint, cacheKey, continuation, staleHit, bodyJson);
     };
 
     var p = sendAttempt().then(function (v) {
@@ -182,6 +169,27 @@
     });
     inFlightPosts.set(flightKey, p);
     return p;
+  }
+
+  function fetchTurn(endpoint, cacheKey, continuation, staleHit, bodyJson) {
+    return postTurn().then(function () {
+      return window.Bridge.invoke('ytm.api', {
+        endpoint: endpoint,
+        body: bodyJson,
+        continuation: continuation || '',
+        auth: true
+      });
+    }).then(function (response) {
+      if (response.status === 429 || response.status === 403) {
+        rateLimitedUntil = Date.now() + 60000;
+        if (staleHit) return staleHit.v;
+        throw new Error('YTM HTTP ' + response.status);
+      }
+      if (response.status >= 400) throw new Error('YTM HTTP ' + response.status);
+      var json = JSON.parse(response.body || '{}');
+      if (cacheKey && hasYtmContent(json)) cache.set(cacheKey, { t: Date.now(), v: json });
+      return json;
+    });
   }
 
   // ---- InnerTube JSON Helpers (Strict cover extraction — avoids straplineThumbnail artist bug!)
@@ -205,18 +213,18 @@
     return u;
   }
 
-  function parseDurMs(str) {
-    var m = /(\d+):(\d{2})(?::(\d{2}))?/.exec(String(str || ''));
-    if (!m) return 0;
-    if (m[3]) return (Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3])) * 1000;
-    return (Number(m[1]) * 60 + Number(m[2])) * 1000;
+  function parseDurMs(text) {
+    var match = /(\d+):(\d{2})(?::(\d{2}))?/.exec(String(text || ''));
+    if (!match) return 0;
+    if (match[3]) return (Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3])) * 1000;
+    return (Number(match[1]) * 60 + Number(match[2])) * 1000;
   }
 
-  function findBrowseId(nav) {
-    return (nav && nav.browseEndpoint && nav.browseEndpoint.browseId) || '';
+  function findBrowseId(endpoint) {
+    return (endpoint && endpoint.browseEndpoint && endpoint.browseEndpoint.browseId) || '';
   }
-  function findVideoId(nav) {
-    return (nav && nav.watchEndpoint && nav.watchEndpoint.videoId) || '';
+  function findVideoId(endpoint) {
+    return (endpoint && endpoint.watchEndpoint && endpoint.watchEndpoint.videoId) || '';
   }
 
   function cleanSubtitleArtist(sub) {
@@ -251,26 +259,16 @@
     var title = textOf(r.title);
     var sub = textOf(r.subtitle);
     var art = bestThumb(r.thumbnailRenderer);
-    var nav = r.navigationEndpoint;
-    var browseId = findBrowseId(nav);
-    var videoId = findVideoId(nav);
-    var wpId = nav && nav.watchPlaylistEndpoint && nav.watchPlaylistEndpoint.playlistId;
-    var pageType = (nav && nav.browseEndpoint && nav.browseEndpoint.browseEndpointContextSupportedConfigs
-      && nav.browseEndpoint.browseEndpointContextSupportedConfigs.browseEndpointContextMusicConfig
-      && nav.browseEndpoint.browseEndpointContextSupportedConfigs.browseEndpointContextMusicConfig.pageType) || '';
+    var endpoint = r.navigationEndpoint;
+    var browseId = findBrowseId(endpoint);
+    var videoId = findVideoId(endpoint);
+    var wpId = endpoint && endpoint.watchPlaylistEndpoint && endpoint.watchPlaylistEndpoint.playlistId;
+    var pageType = (endpoint && endpoint.browseEndpoint && endpoint.browseEndpoint.browseEndpointContextSupportedConfigs
+      && endpoint.browseEndpoint.browseEndpointContextSupportedConfigs.browseEndpointContextMusicConfig
+      && endpoint.browseEndpoint.browseEndpointContextSupportedConfigs.browseEndpointContextMusicConfig.pageType) || '';
 
     if (videoId && !browseId) {
-      return {
-        kind: 'track',
-        id: 'ytm:' + videoId,
-        rawId: videoId,
-        source: 'ytm',
-        title: title,
-        artist: cleanSubtitleArtist(sub) || sub.split('•')[0].trim() || 'YouTube Music',
-        album: '',
-        art: art,
-        duration: 0
-      };
+      return twoRowTrack(title, sub, art, videoId);
     }
     if (browseId.indexOf('UC') === 0 || pageType === 'MUSIC_PAGE_TYPE_ARTIST') {
       return { kind: 'artist', id: 'ytm_artist:' + browseId, rawId: browseId, source: 'ytm', name: title, sub: sub, art: art };
@@ -288,6 +286,20 @@
     return null;
   }
 
+  function twoRowTrack(title, sub, art, videoId) {
+    return {
+      kind: 'track',
+      id: 'ytm:' + videoId,
+      rawId: videoId,
+      source: 'ytm',
+      title: title,
+      artist: cleanSubtitleArtist(sub) || sub.split('•')[0].trim() || 'YouTube Music',
+      album: '',
+      art: art,
+      duration: 0
+    };
+  }
+
   // Parses musicResponsiveListItemRenderer (Track / Album / Artist / Playlist rows)
   function parseListItem(r, fallbackAlbum, fallbackArt, fallbackArtist) {
     if (!r) return null;
@@ -300,43 +312,13 @@
     var title = textOf(col0);
     if (!title) return null;
     var runsAll = ((col1 && col1.runs) || []).concat((col2 && col2.runs) || []);
-    var artist = '';
-    var artistId = '';
-    var album = fallbackAlbum || '';
-    var albumId = '';
-    var durStr = textOf(fixed) || textOf(col2);
-
-    runsAll.forEach(function (run) {
-      var t = (run.text || '').trim();
-      if (!t || t === '•' || t === '·' || t === ',') return;
-      var bid = findBrowseId(run.navigationEndpoint);
-      if (bid.indexOf('UC') === 0 || bid.indexOf('MPLA') === 0) {
-        if (!artistId) artistId = bid.indexOf('MPLA') === 0 ? bid.slice(4) : bid;
-        artist = artist ? (artist + ', ' + t) : t;
-      } else if (bid.indexOf('MPRE') === 0 && !albumId) {
-        albumId = bid; album = t;
-      } else if (/^\d+:\d{2}(?::\d{2})?$/.test(t)) {
-        durStr = t;
-      }
-    });
+    var credits = readCredits(runsAll, fallbackAlbum, textOf(fixed) || textOf(col2));
+    var artist = credits.artist;
     if (!artist) artist = cleanSubtitleArtist(textOf(col1)) || cleanSubtitleArtist(textOf(col2));
 
-    var videoId = (r.playlistItemData && r.playlistItemData.videoId)
-      || findVideoId(r.overlay && r.overlay.musicItemThumbnailOverlayRenderer && r.overlay.musicItemThumbnailOverlayRenderer.content
-        && r.overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer
-        && r.overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavigationEndpoint)
-      || findVideoId(col0 && col0.runs && col0.runs[0] && col0.runs[0].navigationEndpoint)
-      || findVideoId(r.navigationEndpoint)
-      || (function () {
-        var foundWe = findFirstKey(r.menu, 'watchEndpoint') || findFirstKey(cols, 'watchEndpoint');
-        return (foundWe && foundWe.videoId) || '';
-      })();
+    var videoId = listItemVideoId(r, cols, col0);
 
-    var browseId = findBrowseId(r.navigationEndpoint)
-      || findBrowseId(col0 && col0.runs && col0.runs[0] && col0.runs[0].navigationEndpoint)
-      || findBrowseId(r.overlay && r.overlay.musicItemThumbnailOverlayRenderer && r.overlay.musicItemThumbnailOverlayRenderer.content
-        && r.overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer
-        && r.overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavigationEndpoint);
+    var browseId = listItemBrowseId(r, col0);
     var art = bestThumb(r.thumbnail) || fallbackArt || '';
 
     if (videoId) {
@@ -347,15 +329,43 @@
         source: 'ytm',
         title: title,
         artist: artist || fallbackArtist || 'YouTube Music',
-        artistId: artistId,
-        album: album,
-        albumId: albumId,
+        artistId: credits.artistId,
+        album: credits.album,
+        albumId: credits.albumId,
         art: art,
-        duration: parseDurMs(durStr),
+        duration: parseDurMs(credits.durStr),
         codec: 'OPUS',
         bitrate: 256
       };
     }
+    return listItemPage(browseId, title, artist, col1, art);
+  }
+
+  /** Artist, album and length from the small text pieces under a title. */
+  function readCredits(runsAll, fallbackAlbum, durStr) {
+    var artist = '';
+    var artistId = '';
+    var album = fallbackAlbum || '';
+    var albumId = '';
+
+    runsAll.forEach(function (run) {
+      var t = (run.text || '').trim();
+      if (!t || t === '•' || t === '·' || t === ',') return;
+      var browseId = findBrowseId(run.navigationEndpoint);
+      if (browseId.indexOf('UC') === 0 || browseId.indexOf('MPLA') === 0) {
+        if (!artistId) artistId = browseId.indexOf('MPLA') === 0 ? browseId.slice(4) : browseId;
+        artist = artist ? (artist + ', ' + t) : t;
+      } else if (browseId.indexOf('MPRE') === 0 && !albumId) {
+        albumId = browseId; album = t;
+      } else if (/^\d+:\d{2}(?::\d{2})?$/.test(t)) {
+        durStr = t;
+      }
+    });
+    return { artist: artist, artistId: artistId, album: album, albumId: albumId, durStr: durStr };
+  }
+
+  /** A row that opens a page instead of playing: an artist, an album or a playlist. */
+  function listItemPage(browseId, title, artist, col1, art) {
     if (browseId.indexOf('UC') === 0 || browseId.indexOf('MPLA') === 0) {
       var aid = browseId.indexOf('MPLA') === 0 ? browseId.slice(4) : browseId;
       return { kind: 'artist', id: 'ytm_artist:' + aid, rawId: aid, source: 'ytm', name: title, sub: textOf(col1), art: art };
@@ -369,14 +379,37 @@
     return null;
   }
 
+  function listItemVideoId(r, cols, col0) {
+    var videoId = (r.playlistItemData && r.playlistItemData.videoId)
+      || findVideoId(r.overlay && r.overlay.musicItemThumbnailOverlayRenderer && r.overlay.musicItemThumbnailOverlayRenderer.content
+        && r.overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer
+        && r.overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavigationEndpoint)
+      || findVideoId(col0 && col0.runs && col0.runs[0] && col0.runs[0].navigationEndpoint)
+      || findVideoId(r.navigationEndpoint)
+      || (function () {
+        var foundWe = findFirstKey(r.menu, 'watchEndpoint') || findFirstKey(cols, 'watchEndpoint');
+        return (foundWe && foundWe.videoId) || '';
+      })();
+    return videoId;
+  }
+
+  function listItemBrowseId(r, col0) {
+    var browseId = findBrowseId(r.navigationEndpoint)
+      || findBrowseId(col0 && col0.runs && col0.runs[0] && col0.runs[0].navigationEndpoint)
+      || findBrowseId(r.overlay && r.overlay.musicItemThumbnailOverlayRenderer && r.overlay.musicItemThumbnailOverlayRenderer.content
+        && r.overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer
+        && r.overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavigationEndpoint);
+    return browseId;
+  }
+
   function extractAnyItems(rootObj, limit) {
     var out = [];
     var seen = new Set();
     var max = limit || 50;
-    function push(it) {
-      if (!it || !it.id || seen.has(it.id) || out.length >= max) return;
-      seen.add(it.id);
-      out.push(it);
+    function push(item) {
+      if (!item || !item.id || seen.has(item.id) || out.length >= max) return;
+      seen.add(item.id);
+      out.push(item);
     }
     function walk(node) {
       if (!node || typeof node !== 'object' || out.length >= max) return;
@@ -404,50 +437,16 @@
     function walk(node) {
       if (!node || typeof node !== 'object') return;
       if (node.musicCarouselShelfRenderer) {
-        var sh = node.musicCarouselShelfRenderer;
-        var title = textOf(sh.header && sh.header.musicCarouselShelfBasicHeaderRenderer && sh.header.musicCarouselShelfBasicHeaderRenderer.title);
-        var items = [];
-        (sh.contents || []).forEach(function (c) {
-          var it = c.musicTwoRowItemRenderer ? parseTwoRow(c.musicTwoRowItemRenderer)
-            : (c.musicResponsiveListItemRenderer ? parseListItem(c.musicResponsiveListItemRenderer) : null);
-          if (it) items.push(it);
-        });
-        if (items.length) shelves.push({ title: title || '추천', items: items });
-        return;
+        return readCarousel(shelves, node);
       }
       if (node.musicCardShelfRenderer) {
-        var cs = node.musicCardShelfRenderer;
-        var cItems = [];
-        var topIt = parseTwoRow({ title: cs.title, subtitle: cs.subtitle, thumbnailRenderer: cs.thumbnail, navigationEndpoint: cs.title && cs.title.runs && cs.title.runs[0] && cs.title.runs[0].navigationEndpoint });
-        if (topIt) cItems.push(topIt);
-        (cs.contents || []).forEach(function (c) {
-          var it = c.musicResponsiveListItemRenderer ? parseListItem(c.musicResponsiveListItemRenderer) : null;
-          if (it) cItems.push(it);
-        });
-        if (cItems.length) shelves.push({ title: '상위 검색 결과', items: cItems });
-        return;
+        return readTopResult(shelves, node);
       }
       if (node.musicShelfRenderer) {
-        var ms = node.musicShelfRenderer;
-        var mTitle = textOf(ms.title);
-        var mItems = [];
-        (ms.contents || []).forEach(function (c) {
-          var it = c.musicResponsiveListItemRenderer ? parseListItem(c.musicResponsiveListItemRenderer) : null;
-          if (it) mItems.push(it);
-        });
-        if (mItems.length) shelves.push({ title: mTitle || '목록', items: mItems });
-        return;
+        return readShelf(shelves, node);
       }
       if (node.gridRenderer) {
-        var gr = node.gridRenderer;
-        var gTitle = textOf(gr.header && gr.header.gridHeaderRenderer && gr.header.gridHeaderRenderer.title);
-        var gItems = [];
-        (gr.items || []).forEach(function (c) {
-          var it = c.musicTwoRowItemRenderer ? parseTwoRow(c.musicTwoRowItemRenderer) : null;
-          if (it) gItems.push(it);
-        });
-        if (gItems.length) shelves.push({ title: gTitle || '보관함', items: gItems });
-        return;
+        return readGrid(shelves, node);
       }
       if (Array.isArray(node)) { node.forEach(walk); return; }
       Object.keys(node).forEach(function (k) {
@@ -456,6 +455,56 @@
     }
     walk(rootObj);
     return shelves;
+  }
+
+  function readCarousel(shelves, node) {
+    var shelf = node.musicCarouselShelfRenderer;
+    var title = textOf(shelf.header && shelf.header.musicCarouselShelfBasicHeaderRenderer && shelf.header.musicCarouselShelfBasicHeaderRenderer.title);
+    var items = [];
+    (shelf.contents || []).forEach(function (c) {
+      var item = c.musicTwoRowItemRenderer ? parseTwoRow(c.musicTwoRowItemRenderer)
+        : (c.musicResponsiveListItemRenderer ? parseListItem(c.musicResponsiveListItemRenderer) : null);
+      if (item) items.push(item);
+    });
+    if (items.length) shelves.push({ title: title || '추천', items: items });
+    return;
+  }
+
+  function readTopResult(shelves, node) {
+    var cs = node.musicCardShelfRenderer;
+    var cItems = [];
+    var topIt = parseTwoRow({ title: cs.title, subtitle: cs.subtitle, thumbnailRenderer: cs.thumbnail, navigationEndpoint: cs.title && cs.title.runs && cs.title.runs[0] && cs.title.runs[0].navigationEndpoint });
+    if (topIt) cItems.push(topIt);
+    (cs.contents || []).forEach(function (c) {
+      var item = c.musicResponsiveListItemRenderer ? parseListItem(c.musicResponsiveListItemRenderer) : null;
+      if (item) cItems.push(item);
+    });
+    if (cItems.length) shelves.push({ title: '상위 검색 결과', items: cItems });
+    return;
+  }
+
+  function readShelf(shelves, node) {
+    var ms = node.musicShelfRenderer;
+    var mTitle = textOf(ms.title);
+    var mItems = [];
+    (ms.contents || []).forEach(function (c) {
+      var item = c.musicResponsiveListItemRenderer ? parseListItem(c.musicResponsiveListItemRenderer) : null;
+      if (item) mItems.push(item);
+    });
+    if (mItems.length) shelves.push({ title: mTitle || '목록', items: mItems });
+    return;
+  }
+
+  function readGrid(shelves, node) {
+    var gr = node.gridRenderer;
+    var gTitle = textOf(gr.header && gr.header.gridHeaderRenderer && gr.header.gridHeaderRenderer.title);
+    var gItems = [];
+    (gr.items || []).forEach(function (c) {
+      var item = c.musicTwoRowItemRenderer ? parseTwoRow(c.musicTwoRowItemRenderer) : null;
+      if (item) gItems.push(item);
+    });
+    if (gItems.length) shelves.push({ title: gTitle || '보관함', items: gItems });
+    return;
   }
 
   function getCachedHome() { return readDisk('home'); }
@@ -488,16 +537,16 @@
       var before = out.length;
       if (!doc) return 0;
       extractShelves(doc).forEach(function (s) {
-        s.items.forEach(function (it) {
-          if (it && it.id && (!filterKind || it.kind === filterKind) && !seen.has(it.id) && out.length < maxItems) {
-            seen.add(it.id); out.push(it);
+        s.items.forEach(function (item) {
+          if (item && item.id && (!filterKind || item.kind === filterKind) && !seen.has(item.id) && out.length < maxItems) {
+            seen.add(item.id); out.push(item);
           }
         });
       });
       if (out.length === before) {
-        extractAnyItems(doc, maxItems).forEach(function (it) {
-          if (it && it.id && (!filterKind || it.kind === filterKind) && !seen.has(it.id) && out.length < maxItems) {
-            seen.add(it.id); out.push(it);
+        extractAnyItems(doc, maxItems).forEach(function (item) {
+          if (item && item.id && (!filterKind || item.kind === filterKind) && !seen.has(item.id) && out.length < maxItems) {
+            seen.add(item.id); out.push(item);
           }
         });
       }
@@ -507,10 +556,10 @@
       var cont = doc ? findContinuationToken(doc) : '';
       if (!cont || pageIdx >= maxPages || out.length >= maxItems || seenCont.has(cont)) return Promise.resolve(out);
       seenCont.add(cont);
-      return post('browse', {}, cacheKey + '_p' + (pageIdx + 1), cont).then(function (cj) {
-        var added = collect(cj);
+      return post('browse', {}, cacheKey + '_p' + (pageIdx + 1), cont).then(function (json) {
+        var added = collect(json);
         if (added <= 0) return out;
-        return step(cj, pageIdx + 1);
+        return step(json, pageIdx + 1);
       }).catch(function () { return out; });
     }
     return post('browse', { browseId: browseId }, cacheKey).then(function (j) {
@@ -530,8 +579,8 @@
         dst.push(copy);
         byTitle.set(s.title, copy);
       } else {
-        var seen = new Set(ex.items.map(function (it) { return it.id; }));
-        s.items.forEach(function (it) { if (it && !seen.has(it.id)) { seen.add(it.id); ex.items.push(it); } });
+        var seen = new Set(ex.items.map(function (item) { return item.id; }));
+        s.items.forEach(function (item) { if (item && !seen.has(item.id)) { seen.add(item.id); ex.items.push(item); } });
       }
     });
   }
@@ -544,7 +593,7 @@
       mergeShelves(shelves, extractShelves(j));
       var cont = findContinuationToken(j);
       var contP = cont && shelves.length < 8
-        ? post('browse', {}, key + '_c1', cont).then(function (cj) { mergeShelves(shelves, extractShelves(cj)); }).catch(function () {})
+        ? post('browse', {}, key + '_c1', cont).then(function (json) { mergeShelves(shelves, extractShelves(json)); }).catch(function () {})
         : Promise.resolve();
       return contP.then(function () {
         if (shelves.length < 3) {
@@ -568,14 +617,18 @@
           return { shelves: cachedDisk.shelves, stale: true };
         }
         if (signedIn) return { shelves: [], authError: true };
-        return search('인기 K-Pop 히트').then(function (sr) {
-          var fb = [];
-          if (sr.tracks && sr.tracks.length) fb.push({ title: '인기 추천 곡', items: sr.tracks.slice(0, 12) });
-          if (sr.albums && sr.albums.length) fb.push({ title: '추천 앨범', items: sr.albums.slice(0, 10) });
-          if (sr.playlists && sr.playlists.length) fb.push({ title: '추천 플레이리스트', items: sr.playlists.slice(0, 10) });
-          return { shelves: fb };
-        });
+        return guestHome();
       });
+    });
+  }
+
+  function guestHome() {
+    return search('인기 K-Pop 히트').then(function (sr) {
+      var fb = [];
+      if (sr.tracks && sr.tracks.length) fb.push({ title: '인기 추천 곡', items: sr.tracks.slice(0, 12) });
+      if (sr.albums && sr.albums.length) fb.push({ title: '추천 앨범', items: sr.albums.slice(0, 10) });
+      if (sr.playlists && sr.playlists.length) fb.push({ title: '추천 플레이리스트', items: sr.playlists.slice(0, 10) });
+      return { shelves: fb };
     });
   }
 
@@ -586,11 +639,11 @@
       return Promise.all([
         search('최신 인기 차트 Top 100').catch(function () { return null; }),
         search('인기 신규 앨범').catch(function () { return null; })
-      ]).then(function (res) {
+      ]).then(function (result) {
         var fb = [];
-        if (res[0] && res[0].tracks && res[0].tracks.length) fb.push({ title: '인기 차트 & 추천 곡', items: res[0].tracks.slice(0, 12) });
-        if (res[1] && res[1].albums && res[1].albums.length) fb.push({ title: '새 앨범 및 싱글', items: res[1].albums.slice(0, 12) });
-        if (res[0] && res[0].playlists && res[0].playlists.length) fb.push({ title: '인기 플레이리스트', items: res[0].playlists.slice(0, 10) });
+        if (result[0] && result[0].tracks && result[0].tracks.length) fb.push({ title: '인기 차트 & 추천 곡', items: result[0].tracks.slice(0, 12) });
+        if (result[1] && result[1].albums && result[1].albums.length) fb.push({ title: '새 앨범 및 싱글', items: result[1].albums.slice(0, 12) });
+        if (result[0] && result[0].playlists && result[0].playlists.length) fb.push({ title: '인기 플레이리스트', items: result[0].playlists.slice(0, 10) });
         return { shelves: fb };
       });
     });
@@ -613,10 +666,10 @@
       var artists = r[4] || [];
       if (!artists.length) {
         var seenAr = new Set();
-        liked.concat(history).forEach(function (t) {
-          if (t.artistId && t.artist && !seenAr.has(t.artistId)) {
-            seenAr.add(t.artistId);
-            artists.push({ kind: 'artist', id: 'ytm_artist:' + t.artistId, rawId: t.artistId, source: 'ytm', name: t.artist, sub: '아티스트', art: t.art });
+        liked.concat(history).forEach(function (track) {
+          if (track.artistId && track.artist && !seenAr.has(track.artistId)) {
+            seenAr.add(track.artistId);
+            artists.push({ kind: 'artist', id: 'ytm_artist:' + track.artistId, rawId: track.artistId, source: 'ytm', name: track.artist, sub: '아티스트', art: track.art });
           }
         });
       }
@@ -642,19 +695,19 @@
       post('search', { query: q }).catch(function () { return null; }),
       post('search', { query: q, params: 'EgWKAQIIAWoMEAMQBBAJEAoQBRAV' }).catch(function () { return null; })
     ]).then(function (rs) {
-      var res = { tracks: [], albums: [], artists: [], playlists: [] };
+      var result = { tracks: [], albums: [], artists: [], playlists: [] };
       var seen = new Set();
-      var add = function (it) {
-        if (!it || !it.id || seen.has(it.id)) return;
-        seen.add(it.id);
-        if (it.kind === 'track') res.tracks.push(it);
-        else if (it.kind === 'album') res.albums.push(it);
-        else if (it.kind === 'artist') res.artists.push(it);
-        else if (it.kind === 'playlist') res.playlists.push(it);
+      var add = function (item) {
+        if (!item || !item.id || seen.has(item.id)) return;
+        seen.add(item.id);
+        if (item.kind === 'track') result.tracks.push(item);
+        else if (item.kind === 'album') result.albums.push(item);
+        else if (item.kind === 'artist') result.artists.push(item);
+        else if (item.kind === 'playlist') result.playlists.push(item);
       };
       if (rs[1]) extractAnyItems(rs[1], 24).forEach(add);
       if (rs[0]) extractAnyItems(rs[0], 45).forEach(add);
-      return res;
+      return result;
     });
   }
 
@@ -664,8 +717,8 @@
     return post('music/get_search_suggestions', { input: q }).then(function (j) {
       var out = [];
       var seen = new Set();
-      var addText = function (txt) {
-        var t = String(txt || '').trim();
+      var addText = function (text) {
+        var t = String(text || '').trim();
         if (t && !seen.has(t.toLowerCase())) { seen.add(t.toLowerCase()); out.push(t); }
       };
       findAllKey(j, 'searchSuggestionRenderer').forEach(function (r) {
@@ -703,40 +756,11 @@
     var bid = raw.indexOf('VL') === 0 || raw.indexOf('MPRE') === 0 || raw.indexOf('FE') === 0
       ? raw : ('VL' + raw);
     var parseDoc = function (j) {
-      var hdr = extractCollectionHeader(j);
-      var fbTitle = (fallbackMeta && (fallbackMeta.title || fallbackMeta.name)) || '';
-      var fbArt = (fallbackMeta && fallbackMeta.art) || '';
-      var title = textOf(hdr && hdr.title) || fbTitle || '앨범 / 플레이리스트';
-      var sub = textOf(hdr && (hdr.subtitle || hdr.straplineTextOne));
-      var albumArtist = cleanSubtitleArtist(textOf(hdr && hdr.straplineTextOne)) || cleanSubtitleArtist(sub);
-      var art = bestThumb(hdr && hdr.thumbnail) || fbArt;
-      var tracks = [];
-      var seenIds = new Set();
-      var addRows = function (rootNode) {
-        findAllKey(rootNode, 'musicResponsiveListItemRenderer').forEach(function (r) {
-          var t = parseListItem(r, title, art, albumArtist);
-          if (t && t.kind === 'track' && !seenIds.has(t.id)) { seenIds.add(t.id); tracks.push(t); }
-        });
-      };
-      addRows(j);
-      return { hdr: hdr, title: title, sub: sub, desc: textOf(hdr && hdr.description), art: art, tracks: tracks, addRows: addRows, j: j };
+      return parseCollection(fallbackMeta, j);
     };
 
     function followDetailConts(parsed, firstDoc, cachePrefix) {
-      var seenCont = new Set();
-      function nextStep(doc, pageIdx) {
-        var cont = doc ? findContinuationToken(doc) : '';
-        if (!cont || pageIdx >= 25 || parsed.tracks.length >= 2500 || seenCont.has(cont)) return Promise.resolve(parsed);
-        seenCont.add(cont);
-        if (onPage) onPage(describe(parsed));
-        var before = parsed.tracks.length;
-        return post('browse', {}, cachePrefix + '_c' + (pageIdx + 1), cont).then(function (cj) {
-          parsed.addRows(cj);
-          if (parsed.tracks.length <= before) return parsed;
-          return nextStep(cj, pageIdx + 1);
-        }).catch(function () { return parsed; });
-      }
-      return nextStep(firstDoc, 0);
+      return followPages(onPage, parsed, firstDoc, cachePrefix, describe);
     }
 
     return post('browse', { browseId: bid }, 'col_' + bid).then(function (j) {
@@ -760,17 +784,58 @@
     });
 
     function describe(parsed) {
-      return {
-        id: (bid.indexOf('MPRE') === 0 ? 'ytm_album:' : 'ytm_pl:') + bid,
-        rawId: bid,
-        source: 'ytm',
-        title: parsed.title,
-        artist: parsed.sub,
-        desc: parsed.desc,
-        art: parsed.art || (parsed.tracks[0] && parsed.tracks[0].art) || '',
-        tracks: parsed.tracks
-      };
+      return describeCollection(bid, parsed);
     }
+  }
+
+  function parseCollection(fallbackMeta, j) {
+    var header = extractCollectionHeader(j);
+    var fbTitle = (fallbackMeta && (fallbackMeta.title || fallbackMeta.name)) || '';
+    var fbArt = (fallbackMeta && fallbackMeta.art) || '';
+    var title = textOf(header && header.title) || fbTitle || '앨범 / 플레이리스트';
+    var sub = textOf(header && (header.subtitle || header.straplineTextOne));
+    var albumArtist = cleanSubtitleArtist(textOf(header && header.straplineTextOne)) || cleanSubtitleArtist(sub);
+    var art = bestThumb(header && header.thumbnail) || fbArt;
+    var tracks = [];
+    var seenIds = new Set();
+    var addRows = function (rootNode) {
+      findAllKey(rootNode, 'musicResponsiveListItemRenderer').forEach(function (r) {
+        var t = parseListItem(r, title, art, albumArtist);
+        if (t && t.kind === 'track' && !seenIds.has(t.id)) { seenIds.add(t.id); tracks.push(t); }
+      });
+    };
+    addRows(j);
+    return { hdr: header, title: title, sub: sub, desc: textOf(header && header.description), art: art, tracks: tracks, addRows: addRows, j: j };
+  }
+
+  function followPages(onPage, parsed, firstDoc, cachePrefix, describe) {
+    var seenCont = new Set();
+    function nextStep(doc, pageIdx) {
+      var cont = doc ? findContinuationToken(doc) : '';
+      if (!cont || pageIdx >= 25 || parsed.tracks.length >= 2500 || seenCont.has(cont)) return Promise.resolve(parsed);
+      seenCont.add(cont);
+      if (onPage) onPage(describe(parsed));
+      var before = parsed.tracks.length;
+      return post('browse', {}, cachePrefix + '_c' + (pageIdx + 1), cont).then(function (json) {
+        parsed.addRows(json);
+        if (parsed.tracks.length <= before) return parsed;
+        return nextStep(json, pageIdx + 1);
+      }).catch(function () { return parsed; });
+    }
+    return nextStep(firstDoc, 0);
+  }
+
+  function describeCollection(browseId, parsed) {
+    return {
+      id: (browseId.indexOf('MPRE') === 0 ? 'ytm_album:' : 'ytm_pl:') + browseId,
+      rawId: browseId,
+      source: 'ytm',
+      title: parsed.title,
+      artist: parsed.sub,
+      desc: parsed.desc,
+      art: parsed.art || (parsed.tracks[0] && parsed.tracks[0].art) || '',
+      tracks: parsed.tracks
+    };
   }
 
   // Full Artist Detail (Songs, Albums, Singles, Videos — 1:1 Spotify parity!)
@@ -778,26 +843,15 @@
     var raw = stripYtmPrefix(browseId);
     if (!raw) return Promise.resolve(null);
     return post('browse', { browseId: raw }, 'artist_' + raw).then(function (j) {
-      var hdr = j.header && (j.header.musicImmersiveHeaderRenderer || j.header.musicVisualHeaderRenderer);
-      var name = textOf(hdr && hdr.title) || '아티스트';
-      var art = bestThumb(hdr && hdr.thumbnail);
-      var desc = textOf(hdr && hdr.description);
+      var header = j.header && (j.header.musicImmersiveHeaderRenderer || j.header.musicVisualHeaderRenderer);
+      var name = textOf(header && header.title) || '아티스트';
+      var art = bestThumb(header && header.thumbnail);
+      var desc = textOf(header && header.description);
       var shelves = extractShelves(j);
       var topTracks = [], albums = [], singles = [], videos = [];
-      shelves.forEach(function (sh) {
-        var t = (sh.title || '').toLowerCase();
-        sh.items.forEach(function (it) {
-          if (it.kind === 'track') {
-            if (t.indexOf('동영상') >= 0 || t.indexOf('video') >= 0) videos.push(it);
-            else topTracks.push(it);
-          } else if (it.kind === 'album') {
-            if (t.indexOf('싱글') >= 0 || t.indexOf('single') >= 0) singles.push(it);
-            else albums.push(it);
-          }
-        });
-      });
+      sortArtistShelves(shelves, topTracks, albums, singles, videos);
       // B1A2: subscribe button of the artist / channel header
-      var sub = hdr && hdr.subscriptionButton && hdr.subscriptionButton.subscribeButtonRenderer;
+      var sub = header && header.subscriptionButton && header.subscriptionButton.subscribeButtonRenderer;
       return {
         id: 'ytm_artist:' + raw,
         rawId: raw,
@@ -816,7 +870,48 @@
     });
   }
 
+  function sortArtistShelves(shelves, topTracks, albums, singles, videos) {
+    shelves.forEach(function (shelf) {
+      var t = (shelf.title || '').toLowerCase();
+      shelf.items.forEach(function (item) {
+        if (item.kind === 'track') {
+          if (t.indexOf('동영상') >= 0 || t.indexOf('video') >= 0) videos.push(item);
+          else topTracks.push(item);
+        } else if (item.kind === 'album') {
+          if (t.indexOf('싱글') >= 0 || t.indexOf('single') >= 0) singles.push(item);
+          else albums.push(item);
+        }
+      });
+    });
+  }
+
   function getOfficialRecap() {
+    var out = emptyRecap();
+    if (!signedIn) return Promise.resolve(out);
+
+    var pushUniq = function (list, item) {
+      if (!item || !item.id) return;
+      if (!list.some(function (x) { return x.id === item.id; })) list.push(item);
+    };
+
+    return post('browse', { browseId: 'FEmusic_listening_review' }, 'recap_review').then(function (j) {
+      readReview(out, pushUniq, j);
+    }).catch(function () {}).then(function () {
+      // Stage 2: Official Recap playlists in FEmusic_liked_playlists
+      return post('browse', { browseId: 'FEmusic_liked_playlists' }, 'lib_pl').then(function (plJ) {
+        return addOfficialPlaylists(out, pushUniq, plJ);
+      }).catch(function () {});
+    }).then(function () {
+      // Stage 3: Fallback to official server-side YouTube Music History
+      if (out.topTracks.length) return;
+      return addHistoryTracks(out, pushUniq);
+    }).then(function () {
+      // Synthesize topArtists from topTracks if artist shelf wasn't provided
+      return finishRecap(out);
+    });
+  }
+
+  function emptyRecap() {
     var out = {
       fromOfficial: false,
       signedIn: signedIn,
@@ -829,92 +924,87 @@
       topTracks: [],
       shelves: []
     };
-    if (!signedIn) return Promise.resolve(out);
+    return out;
+  }
 
-    var pushUniq = function (arr, it) {
-      if (!it || !it.id) return;
-      if (!arr.some(function (x) { return x.id === it.id; })) arr.push(it);
-    };
-
-    return post('browse', { browseId: 'FEmusic_listening_review' }, 'recap_review').then(function (j) {
-      var hdr = j && j.header && (j.header.musicHeaderRenderer || j.header.musicVisualHeaderRenderer || findFirstKey(j, 'musicResponsiveHeaderRenderer'));
-      var hTitle = textOf(hdr && hdr.title);
-      if (hTitle) out.headline = hTitle;
-      var shelves = extractShelves(j);
-      out.shelves = shelves;
-      shelves.forEach(function (sh) {
-        var k = String(sh.title || '').toLowerCase();
-        (sh.items || []).forEach(function (it) {
-          if (it.kind === 'playlist') pushUniq(out.playlists, it);
-          else if (it.kind === 'artist' || k.indexOf('artist') >= 0 || k.indexOf('아티스트') >= 0) pushUniq(out.topArtists, it);
-          else if (it.kind === 'album' || k.indexOf('album') >= 0 || k.indexOf('앨범') >= 0) pushUniq(out.topAlbums, it);
-          else if (it.kind === 'track') pushUniq(out.topTracks, it);
-        });
+  function readReview(out, pushUniq, j) {
+    var header = j && j.header && (j.header.musicHeaderRenderer || j.header.musicVisualHeaderRenderer || findFirstKey(j, 'musicResponsiveHeaderRenderer'));
+    var hTitle = textOf(header && header.title);
+    if (hTitle) out.headline = hTitle;
+    var shelves = extractShelves(j);
+    out.shelves = shelves;
+    shelves.forEach(function (shelf) {
+      var k = String(shelf.title || '').toLowerCase();
+      (shelf.items || []).forEach(function (item) {
+        if (item.kind === 'playlist') pushUniq(out.playlists, item);
+        else if (item.kind === 'artist' || k.indexOf('artist') >= 0 || k.indexOf('아티스트') >= 0) pushUniq(out.topArtists, item);
+        else if (item.kind === 'album' || k.indexOf('album') >= 0 || k.indexOf('앨범') >= 0) pushUniq(out.topAlbums, item);
+        else if (item.kind === 'track') pushUniq(out.topTracks, item);
       });
-      if (!out.shelves.length) {
-        extractAnyItems(j, 40).forEach(function (it) {
-          if (it.kind === 'playlist') pushUniq(out.playlists, it);
-          else if (it.kind === 'artist') pushUniq(out.topArtists, it);
-          else if (it.kind === 'album') pushUniq(out.topAlbums, it);
-          else if (it.kind === 'track') pushUniq(out.topTracks, it);
-        });
-      }
-      if (out.topTracks.length || out.topArtists.length || out.playlists.length) out.fromOfficial = true;
-    }).catch(function () {}).then(function () {
-      // Stage 2: Official Recap playlists in FEmusic_liked_playlists
-      return post('browse', { browseId: 'FEmusic_liked_playlists' }, 'lib_pl').then(function (plJ) {
-        var allPls = [];
-        extractShelves(plJ).forEach(function (s) { s.items.forEach(function (it) { if (it.kind === 'playlist') allPls.push(it); }); });
-        allPls.forEach(function (pl) {
-          var tl = String(pl.title || '').toLowerCase();
-          if (tl.indexOf('recap') >= 0 || tl.indexOf('리캡') >= 0) pushUniq(out.playlists, pl);
-        });
-        if (!out.topTracks.length && out.playlists.length) {
-          var firstPl = out.playlists[0];
-          return getAlbumOrPlaylist(firstPl.rawId || firstPl.id).then(function (col) {
-            if (col && col.tracks && col.tracks.length) {
-              col.tracks.forEach(function (tr) { pushUniq(out.topTracks, tr); });
-              out.fromOfficial = true;
-              if (firstPl.title) out.headline = firstPl.title;
-            }
-          }).catch(function () {});
-        }
-      }).catch(function () {});
-    }).then(function () {
-      // Stage 3: Fallback to official server-side YouTube Music History
-      if (out.topTracks.length) return;
-      return post('browse', { browseId: 'FEmusic_history' }, 'lib_hist').then(function (hj) {
-        var hist = extractAnyItems(hj, 40).filter(function (x) { return x.kind === 'track'; });
-        hist.forEach(function (tr) { pushUniq(out.topTracks, tr); });
-        if (out.topTracks.length) {
-          out.fromOfficial = true;
-          out.headline = 'YouTube Music 공식 감상 기록';
-        }
-      }).catch(function () {});
-    }).then(function () {
-      // Synthesize topArtists from topTracks if artist shelf wasn't provided
-      if (!out.topArtists.length && out.topTracks.length) {
-        out.topTracks.forEach(function (tr) {
-          if (out.topArtists.length >= 10) return;
-          if (!tr.artist || tr.artist === 'YouTube Music') return;
-          if (!out.topArtists.some(function (a) { return a.name.toLowerCase() === tr.artist.toLowerCase(); })) {
-            out.topArtists.push({
-              kind: 'artist',
-              id: tr.artistId ? ('ytm_artist:' + tr.artistId) : ('ytm_artist_name:' + tr.artist),
-              rawId: tr.artistId || '',
-              source: 'ytm',
-              name: tr.artist,
-              sub: 'YouTube Music',
-              art: tr.art || ''
-            });
-          }
-        });
-      }
-      if (out.fromOfficial) {
-        out.statSummary = (out.topTracks.length || out.playlists.length) + (out.topTracks.length ? '곡' : '개 플레이리스트') + ' · 공식 YouTube Music';
-      }
-      return out;
     });
+    if (!out.shelves.length) {
+      extractAnyItems(j, 40).forEach(function (item) {
+        if (item.kind === 'playlist') pushUniq(out.playlists, item);
+        else if (item.kind === 'artist') pushUniq(out.topArtists, item);
+        else if (item.kind === 'album') pushUniq(out.topAlbums, item);
+        else if (item.kind === 'track') pushUniq(out.topTracks, item);
+      });
+    }
+    if (out.topTracks.length || out.topArtists.length || out.playlists.length) out.fromOfficial = true;
+  }
+
+  function addOfficialPlaylists(out, pushUniq, plJ) {
+    var allPls = [];
+    extractShelves(plJ).forEach(function (s) { s.items.forEach(function (item) { if (item.kind === 'playlist') allPls.push(item); }); });
+    allPls.forEach(function (playlist) {
+      var tl = String(playlist.title || '').toLowerCase();
+      if (tl.indexOf('recap') >= 0 || tl.indexOf('리캡') >= 0) pushUniq(out.playlists, playlist);
+    });
+    if (!out.topTracks.length && out.playlists.length) {
+      var firstPl = out.playlists[0];
+      return getAlbumOrPlaylist(firstPl.rawId || firstPl.id).then(function (col) {
+        if (col && col.tracks && col.tracks.length) {
+          col.tracks.forEach(function (tr) { pushUniq(out.topTracks, tr); });
+          out.fromOfficial = true;
+          if (firstPl.title) out.headline = firstPl.title;
+        }
+      }).catch(function () {});
+    }
+  }
+
+  function addHistoryTracks(out, pushUniq) {
+    return post('browse', { browseId: 'FEmusic_history' }, 'lib_hist').then(function (hj) {
+      var hist = extractAnyItems(hj, 40).filter(function (x) { return x.kind === 'track'; });
+      hist.forEach(function (tr) { pushUniq(out.topTracks, tr); });
+      if (out.topTracks.length) {
+        out.fromOfficial = true;
+        out.headline = 'YouTube Music 공식 감상 기록';
+      }
+    }).catch(function () {});
+  }
+
+  function finishRecap(out) {
+    if (!out.topArtists.length && out.topTracks.length) {
+      out.topTracks.forEach(function (tr) {
+        if (out.topArtists.length >= 10) return;
+        if (!tr.artist || tr.artist === 'YouTube Music') return;
+        if (!out.topArtists.some(function (a) { return a.name.toLowerCase() === tr.artist.toLowerCase(); })) {
+          out.topArtists.push({
+            kind: 'artist',
+            id: tr.artistId ? ('ytm_artist:' + tr.artistId) : ('ytm_artist_name:' + tr.artist),
+            rawId: tr.artistId || '',
+            source: 'ytm',
+            name: tr.artist,
+            sub: 'YouTube Music',
+            art: tr.art || ''
+          });
+        }
+      });
+    }
+    if (out.fromOfficial) {
+      out.statSummary = (out.topTracks.length || out.playlists.length) + (out.topTracks.length ? '곡' : '개 플레이리스트') + ' · 공식 YouTube Music';
+    }
+    return out;
   }
 
   /** B1A2: subscribe to / unsubscribe from an artist or channel on the signed-in account. */
@@ -935,39 +1025,39 @@
   function getAccountInfo() {
     if (!signedIn) return Promise.resolve(null);
     return post('account/account_menu', {}, 'account_menu').then(function (j) {
-      var hdr = findFirstKey(j, 'activeAccountHeaderRenderer');
-      var name = textOf(hdr && hdr.accountName);
-      var handle = textOf(hdr && hdr.channelHandle);
-      var thumbs = hdr && hdr.accountPhoto && hdr.accountPhoto.thumbnails;
+      var header = findFirstKey(j, 'activeAccountHeaderRenderer');
+      var name = textOf(header && header.accountName);
+      var handle = textOf(header && header.channelHandle);
+      var thumbs = header && header.accountPhoto && header.accountPhoto.thumbnails;
       var avatar = Array.isArray(thumbs) && thumbs.length ? (thumbs[thumbs.length - 1].url || thumbs[0].url || '') : '';
       return name ? { name: name, handle: handle, avatar: avatar } : null;
     }).catch(function () { return null; });
   }
 
-  function findFirstKey(obj, key) {
-    if (!obj || typeof obj !== 'object') return null;
-    if (obj[key]) return obj[key];
-    if (Array.isArray(obj)) {
-      for (var i = 0; i < obj.length; i++) {
-        var f = findFirstKey(obj[i], key);
+  function findFirstKey(node, key) {
+    if (!node || typeof node !== 'object') return null;
+    if (node[key]) return node[key];
+    if (Array.isArray(node)) {
+      for (var i = 0; i < node.length; i++) {
+        var f = findFirstKey(node[i], key);
         if (f) return f;
       }
       return null;
     }
-    var ks = Object.keys(obj);
+    var ks = Object.keys(node);
     for (var j = 0; j < ks.length; j++) {
-      var f2 = findFirstKey(obj[ks[j]], key);
+      var f2 = findFirstKey(node[ks[j]], key);
       if (f2) return f2;
     }
     return null;
   }
 
-  function findAllKey(obj, key, out) {
+  function findAllKey(node, key, out) {
     out = out || [];
-    if (!obj || typeof obj !== 'object') return out;
-    if (obj[key]) out.push(obj[key]);
-    if (Array.isArray(obj)) { obj.forEach(function (x) { findAllKey(x, key, out); }); return out; }
-    Object.keys(obj).forEach(function (k) { findAllKey(obj[k], key, out); });
+    if (!node || typeof node !== 'object') return out;
+    if (node[key]) out.push(node[key]);
+    if (Array.isArray(node)) { node.forEach(function (x) { findAllKey(x, key, out); }); return out; }
+    Object.keys(node).forEach(function (k) { findAllKey(node[k], key, out); });
     return out;
   }
 

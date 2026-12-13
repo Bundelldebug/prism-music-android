@@ -59,7 +59,6 @@
   var refreshInFlight = null;
   var initPromise = null;
   var listenersBound = false;
-  var lastReqTime = 0;
   var onStateCb = null;
   var onEndedCb = null;
   var lastSdkTrackId = '';
@@ -70,15 +69,15 @@
 
   function randomStr(len) {
     var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
-    var arr = new Uint8Array(len);
-    crypto.getRandomValues(arr);
+    var list = new Uint8Array(len);
+    crypto.getRandomValues(list);
     var out = '';
-    for (var i = 0; i < len; i++) out += chars[arr[i] % chars.length];
+    for (var i = 0; i < len; i++) out += chars[list[i] % chars.length];
     return out;
   }
 
-  function sha256Base64Url(str) {
-    var data = new TextEncoder().encode(str);
+  function sha256Base64Url(text) {
+    var data = new TextEncoder().encode(text);
     return crypto.subtle.digest('SHA-256', data).then(function (buf) {
       var bytes = new Uint8Array(buf);
       var bin = '';
@@ -93,8 +92,8 @@
 
   function isConnected() { return !!(token || refreshToken); }
 
-  function acceptLanguageForCountry(cc) {
-    var code = String(cc || '').trim().toUpperCase();
+  function acceptLanguageForCountry(countryCode) {
+    var code = String(countryCode || '').trim().toUpperCase();
     var map = {
       KR: 'ko-KR,ko;q=0.9,en-US;q=0.3',
       JP: 'ja-JP,ja;q=0.9,en-US;q=0.3',
@@ -119,10 +118,10 @@
       AU: 'en-US,en;q=0.9', NZ: 'en-US,en;q=0.9', IE: 'en-US,en;q=0.9', SG: 'en-US,en;q=0.9'
     };
     if (map[code]) return map[code];
-    var nav = (typeof navigator !== 'undefined' && navigator.language) ? String(navigator.language) : '';
-    if (nav) {
-      var base = nav.split('-')[0];
-      return base && base.toLowerCase() !== nav.toLowerCase() ? (nav + ',' + base + ';q=0.9,en-US;q=0.3') : (nav + ',en-US;q=0.3');
+    var navigatorInfo = (typeof navigator !== 'undefined' && navigator.language) ? String(navigator.language) : '';
+    if (navigatorInfo) {
+      var base = navigatorInfo.split('-')[0];
+      return base && base.toLowerCase() !== navigatorInfo.toLowerCase() ? (navigatorInfo + ',' + base + ';q=0.9,en-US;q=0.3') : (navigatorInfo + ',en-US;q=0.3');
     }
     return 'en-US,en;q=0.9';
   }
@@ -159,14 +158,7 @@
       }
     } catch (_) {}
     if (!listenersBound) {
-      listenersBound = true;
-      window.Bridge.on('auth.callback', handleAuthCallback);
-      window.Bridge.on('spotify.sdk', handleSdkEvent);
-      window.addEventListener('online', function () {
-        if (isConnected() && !sdkReady) {
-          setTimeout(function () { if (isConnected() && !sdkReady) startSdk(); }, 900);
-        }
-      });
+      bindListeners();
     }
     if (initPromise) return initPromise;
 
@@ -195,13 +187,24 @@
     return initPromise;
   }
 
+  function bindListeners() {
+    listenersBound = true;
+    window.Bridge.on('auth.callback', handleAuthCallback);
+    window.Bridge.on('spotify.sdk', handleSdkEvent);
+    window.addEventListener('online', function () {
+      if (isConnected() && !sdkReady) {
+        setTimeout(function () { if (isConnected() && !sdkReady) startSdk(); }, 900);
+      }
+    });
+  }
+
   function startLogin(clientId) {
-    var cid = String(clientId || window.Bridge.prefs.spotifyClientId || '').trim();
-    if (!cid) {
+    var clientIdText = String(clientId || window.Bridge.prefs.spotifyClientId || '').trim();
+    if (!clientIdText) {
       window.Bridge.toast('먼저 Spotify Client ID를 입력해 주세요');
       return Promise.resolve(false);
     }
-    window.Bridge.prefs.spotifyClientId = cid;
+    window.Bridge.prefs.spotifyClientId = clientIdText;
     window.Bridge.savePrefs();
 
     pkceVerifier = randomStr(64);
@@ -210,7 +213,7 @@
       return sha256Base64Url(pkceVerifier);
     }).then(function (challenge) {
       var url = 'https://accounts.spotify.com/authorize?response_type=code'
-        + '&client_id=' + encodeURIComponent(cid)
+        + '&client_id=' + encodeURIComponent(clientIdText)
         + '&scope=' + encodeURIComponent(SCOPES)
         + '&redirect_uri=' + encodeURIComponent(redirectUri())
         + '&state=' + encodeURIComponent(pkceState)
@@ -247,17 +250,17 @@
       window.Bridge.toast('보안 상태(state) 검증 실패');
       return;
     }
-    var cid = window.Bridge.prefs.spotifyClientId;
+    var clientIdText = window.Bridge.prefs.spotifyClientId;
     var form = 'grant_type=authorization_code'
       + '&code=' + encodeURIComponent(cb.code)
       + '&redirect_uri=' + encodeURIComponent(redirectUri())
-      + '&client_id=' + encodeURIComponent(cid)
+      + '&client_id=' + encodeURIComponent(clientIdText)
       + '&code_verifier=' + encodeURIComponent(verifier);
 
-    window.Bridge.invoke('spotify.tokenReq', { form: form }).then(function (res) {
-      if (res.status !== 200) throw new Error('Token HTTP ' + res.status);
-      var j = JSON.parse(res.body);
-      return saveTokens(j.access_token, j.refresh_token, j.expires_in).then(function () {
+    window.Bridge.invoke('spotify.tokenReq', { form: form }).then(function (result) {
+      if (result.status !== 200) throw new Error('Token HTTP ' + result.status);
+      var json = JSON.parse(result.body);
+      return saveTokens(json.access_token, json.refresh_token, json.expires_in).then(function () {
         startSdk();
         return fetchProfile();
       }).then(function () {
@@ -287,11 +290,11 @@
     var form = 'grant_type=refresh_token'
       + '&refresh_token=' + encodeURIComponent(refreshToken)
       + '&client_id=' + encodeURIComponent(window.Bridge.prefs.spotifyClientId);
-    refreshInFlight = window.Bridge.invoke('spotify.tokenReq', { form: form }).then(function (res) {
+    refreshInFlight = window.Bridge.invoke('spotify.tokenReq', { form: form }).then(function (result) {
       refreshInFlight = null;
-      if (res.status !== 200) return '';
-      var j = JSON.parse(res.body);
-      return saveTokens(j.access_token, j.refresh_token, j.expires_in).then(function () { return token; });
+      if (result.status !== 200) return '';
+      var json = JSON.parse(result.body);
+      return saveTokens(json.access_token, json.refresh_token, json.expires_in).then(function () { return token; });
     }).catch(function () { refreshInFlight = null; return ''; });
     return refreshInFlight;
   }
@@ -332,8 +335,8 @@
   function handleSdkEvent(msg) {
     if (!msg) return;
     if (msg.type === 'needToken') {
-      ensureToken().then(function (tok) {
-        window.Bridge.invoke('spotify.sdkToken', { token: tok || '' }).catch(function () {});
+      ensureToken().then(function (token) {
+        window.Bridge.invoke('spotify.sdkToken', { token: token || '' }).catch(function () {});
       });
     } else if (msg.type === 'ready') {
       sdkDeviceId = msg.deviceId || '';
@@ -347,43 +350,47 @@
     } else if (msg.type === 'error') {
       console.warn('[Spotify SDK]', msg.message);
     } else if (msg.type === 'state' && msg.data) {
-      var s = msg.data;
-      // Detect natural track end for cross-platform Unified Playlist handoff or repeat-one fallback
-      if (!lastSdkPaused && s.paused && s.position === 0 && lastSdkTrackId && lastSdkTrackId === s.id && lastSdkDur > 5000 && lastSdkPos > lastSdkDur - 4000) {
-        if (onEndedCb) onEndedCb();
-      }
-      lastSdkTrackId = s.id || '';
-      lastSdkPos = Number(s.position || 0);
-      lastSdkDur = Number(s.duration || 0);
-      lastSdkPaused = !!s.paused;
-      var wantRep = Number(window.Bridge.prefs.repeat || 0);
-      if (s.id && s.id !== lastRepeatTrackId && !s.paused && wantRep > 0) {
-        lastRepeatTrackId = s.id;
-        setRepeat(wantRep);
-      }
+      onSdkState(msg);
+    }
+  }
 
-      if (onStateCb) {
-        onStateCb({
-          playing: !s.paused,
-          posMs: Number(s.position || 0),
-          durMs: Number(s.duration || 0),
-          track: s.id ? {
-            id: 'sp:' + s.id,
-            rawId: s.id,
-            uri: s.uri || ('spotify:track:' + s.id),
-            source: 'spotify',
-            title: s.name || '',
-            artist: (s.artists || []).map(function (a) { return a.name; }).join(', '),
-            artistId: (s.artists && s.artists[0] && s.artists[0].uri) ? s.artists[0].uri.split(':').pop() : '',
-            album: s.album_name || '',
-            albumId: s.album_uri ? s.album_uri.split(':').pop() : '',
-            art: bestImg(s.images),
-            duration: Number(s.duration || 0),
-            codec: 'OGG',
-            bitrate: 320
-          } : null
-        });
-      }
+  function onSdkState(msg) {
+    var s = msg.data;
+    // Detect natural track end for cross-platform Unified Playlist handoff or repeat-one fallback
+    if (!lastSdkPaused && s.paused && s.position === 0 && lastSdkTrackId && lastSdkTrackId === s.id && lastSdkDur > 5000 && lastSdkPos > lastSdkDur - 4000) {
+      if (onEndedCb) onEndedCb();
+    }
+    lastSdkTrackId = s.id || '';
+    lastSdkPos = Number(s.position || 0);
+    lastSdkDur = Number(s.duration || 0);
+    lastSdkPaused = !!s.paused;
+    var wantRep = Number(window.Bridge.prefs.repeat || 0);
+    if (s.id && s.id !== lastRepeatTrackId && !s.paused && wantRep > 0) {
+      lastRepeatTrackId = s.id;
+      setRepeat(wantRep);
+    }
+
+    if (onStateCb) {
+      onStateCb({
+        playing: !s.paused,
+        posMs: Number(s.position || 0),
+        durMs: Number(s.duration || 0),
+        track: s.id ? {
+          id: 'sp:' + s.id,
+          rawId: s.id,
+          uri: s.uri || ('spotify:track:' + s.id),
+          source: 'spotify',
+          title: s.name || '',
+          artist: (s.artists || []).map(function (a) { return a.name; }).join(', '),
+          artistId: (s.artists && s.artists[0] && s.artists[0].uri) ? s.artists[0].uri.split(':').pop() : '',
+          album: s.album_name || '',
+          albumId: s.album_uri ? s.album_uri.split(':').pop() : '',
+          art: bestImg(s.images),
+          duration: Number(s.duration || 0),
+          codec: 'OGG',
+          bitrate: 320
+        } : null
+      });
     }
   }
 
@@ -414,45 +421,7 @@
     if (cacheKey && inFlightGets.has(cacheKey)) return inFlightGets.get(cacheKey);
 
     var sendOnce = function (attempt) {
-      var pacingPromise;
-      if (isPlay) {
-        var wPlay = Math.max(0, 80 - (Date.now() - lastPlayTs));
-        lastPlayTs = Date.now() + wPlay;
-        pacingPromise = wPlay > 0 ? new Promise(function (r) { setTimeout(r, wPlay); }) : Promise.resolve();
-      } else {
-        pacingPromise = browseTurn();
-      }
-
-      return pacingPromise.then(ensureToken).then(function (tok) {
-        if (!tok) throw new Error('Spotify 로그인 필요');
-        var bodyStr = body == null ? null : (typeof body === 'string' ? body : JSON.stringify(body));
-        return window.Bridge.invoke('spotify.api', {
-          method: method,
-          path: path,
-          body: bodyStr,
-          contentType: opts.contentType || 'application/json',
-          token: tok,
-          acceptLanguage: acceptLanguage()
-        });
-      }).then(function (r) {
-        if (r.status === 429) {
-          var rawRa = Number(r.retryAfter || 2);
-          var waitSec = Math.min(isPlay ? 3 : 8, Math.max(1, isFinite(rawRa) ? rawRa : 2));
-          if (attempt === 0) {
-            return new Promise(function (res) { setTimeout(res, waitSec * 1000); }).then(function () { return sendOnce(1); });
-          }
-          if (isPlay) playCooldownUntil = Date.now() + waitSec * 1000;
-          else browseCooldownUntil = Date.now() + waitSec * 1000;
-          if (!isPlay && staleHit) return staleHit.v;
-          throw new Error('요청이 많아 ' + waitSec + '초 대기 중');
-        }
-        if (r.status === 204 || !r.body) return null;
-        if (r.status >= 400) throw new Error('Spotify HTTP ' + r.status);
-        var parsed = null;
-        try { parsed = JSON.parse(r.body); } catch (_) { parsed = r.body; }
-        if (cacheKey) getCache.set(cacheKey, { t: Date.now(), v: parsed });
-        return parsed;
-      });
+      return sendRequest(method, path, body, opts, isPlay, cacheKey, staleHit, sendOnce, attempt);
     };
 
     var reqPromise = sendOnce(0).then(function (v) {
@@ -466,21 +435,76 @@
     return reqPromise;
   }
 
-  function normTrack(t, fallbackArt) {
-    if (!t || !t.id) return null;
-    var imgs = (t.album && t.album.images) || [];
+  function sendRequest(method, path, body, opts, isPlay, cacheKey, staleHit, sendOnce, attempt) {
+    var pacingPromise = waitForTurn(isPlay);
+
+    return pacingPromise.then(ensureToken).then(function (token) {
+      if (!token) throw new Error('Spotify 로그인 필요');
+      var bodyStr = body == null ? null : (typeof body === 'string' ? body : JSON.stringify(body));
+      return window.Bridge.invoke('spotify.api', {
+        method: method,
+        path: path,
+        body: bodyStr,
+        contentType: opts.contentType || 'application/json',
+        token: token,
+        acceptLanguage: acceptLanguage()
+      });
+    }).then(function (response) {
+      if (response.status === 429) {
+        return handleRateLimit(isPlay, staleHit, sendOnce, attempt, response);
+      }
+      return parseAnswer(cacheKey, response);
+    });
+  }
+
+  function waitForTurn(isPlay) {
+    var pacingPromise;
+    if (isPlay) {
+      var wPlay = Math.max(0, 80 - (Date.now() - lastPlayTs));
+      lastPlayTs = Date.now() + wPlay;
+      pacingPromise = wPlay > 0 ? new Promise(function (r) { setTimeout(r, wPlay); }) : Promise.resolve();
+    } else {
+      pacingPromise = browseTurn();
+    }
+    return pacingPromise;
+  }
+
+  function handleRateLimit(isPlay, staleHit, sendOnce, attempt, r) {
+    var rawRa = Number(r.retryAfter || 2);
+    var waitSec = Math.min(isPlay ? 3 : 8, Math.max(1, isFinite(rawRa) ? rawRa : 2));
+    if (attempt === 0) {
+      return new Promise(function (result) { setTimeout(result, waitSec * 1000); }).then(function () { return sendOnce(1); });
+    }
+    if (isPlay) playCooldownUntil = Date.now() + waitSec * 1000;
+    else browseCooldownUntil = Date.now() + waitSec * 1000;
+    if (!isPlay && staleHit) return staleHit.v;
+    throw new Error('요청이 많아 ' + waitSec + '초 대기 중');
+  }
+
+  function parseAnswer(cacheKey, response) {
+    if (response.status === 204 || !response.body) return null;
+    if (response.status >= 400) throw new Error('Spotify HTTP ' + response.status);
+    var parsed = null;
+    try { parsed = JSON.parse(response.body); } catch (_) { parsed = response.body; }
+    if (cacheKey) getCache.set(cacheKey, { t: Date.now(), v: parsed });
+    return parsed;
+  }
+
+  function normTrack(track, fallbackArt) {
+    if (!track || !track.id) return null;
+    var imgs = (track.album && track.album.images) || [];
     return {
-      id: 'sp:' + t.id,
-      rawId: t.id,
-      uri: t.uri || ('spotify:track:' + t.id),
+      id: 'sp:' + track.id,
+      rawId: track.id,
+      uri: track.uri || ('spotify:track:' + track.id),
       source: 'spotify',
-      title: t.name || '',
-      artist: (t.artists || []).map(function (a) { return a.name; }).join(', '),
-      artistId: (t.artists && t.artists[0] && t.artists[0].id) || '',
-      album: (t.album && t.album.name) || '',
-      albumId: (t.album && t.album.id) || '',
+      title: track.name || '',
+      artist: (track.artists || []).map(function (a) { return a.name; }).join(', '),
+      artistId: (track.artists && track.artists[0] && track.artists[0].id) || '',
+      album: (track.album && track.album.name) || '',
+      albumId: (track.album && track.album.id) || '',
       art: bestImg(imgs) || fallbackArt || '',
-      duration: Number(t.duration_ms || 0),
+      duration: Number(track.duration_ms || 0),
       codec: 'OGG',
       bitrate: 320
     };
@@ -501,7 +525,7 @@
 
   function normPlaylist(p) {
     if (!p || !p.id) return null;
-    var cnt = (p.items && typeof p.items.total === 'number' ? p.items.total : 0)
+    var count = (p.items && typeof p.items.total === 'number' ? p.items.total : 0)
       || (p.tracks && typeof p.tracks.total === 'number' ? p.tracks.total : 0)
       || (p.items && Array.isArray(p.items.items) ? p.items.items.length : 0)
       || (p.tracks && Array.isArray(p.tracks.items) ? p.tracks.items.length : 0);
@@ -514,7 +538,7 @@
       owner: (p.owner && (p.owner.display_name || p.owner.id)) || '',
       ownerId: (p.owner && p.owner.id) || '',
       collaborative: !!p.collaborative,
-      count: cnt,
+      count: count,
       art: bestImg(p.images) || ''
     };
   }
@@ -553,9 +577,9 @@
     ]).then(function (r) {
       var recent = [];
       var seen = new Set();
-      ((r[0] && r[0].items) || []).forEach(function (it) {
-        var nt = normTrack(it.track);
-        if (nt && !seen.has(nt.id)) { seen.add(nt.id); recent.push(nt); }
+      ((r[0] && r[0].items) || []).forEach(function (item) {
+        var track = normTrack(item.track);
+        if (track && !seen.has(track.id)) { seen.add(track.id); recent.push(track); }
       });
       var topTracks = ((r[1] && r[1].items) || []).map(function (x) { return normTrack(x); }).filter(Boolean);
       var topArtists = ((r[2] && r[2].items) || []).map(normArtist).filter(Boolean);
@@ -588,10 +612,10 @@
 
   function extractAlbumsFromTracks(tracks) {
     var map = new Map();
-    (tracks || []).forEach(function (t) {
-      if (t && t.album && t.album.id && !map.has(t.album.id)) {
-        var na = normAlbum(t.album);
-        if (na) map.set(t.album.id, na);
+    (tracks || []).forEach(function (track) {
+      if (track && track.album && track.album.id && !map.has(track.album.id)) {
+        var na = normAlbum(track.album);
+        if (na) map.set(track.album.id, na);
       }
     });
     return Array.from(map.values());
@@ -604,55 +628,63 @@
         api('GET', '/me/top/artists?time_range=short_term&limit=6').catch(function () { return null; }),
         api('GET', '/search?type=track&limit=10&q=' + encodeURIComponent('year:2025-2026')).catch(function () { return null; })
       ]).then(function (r) {
-        var artists = ((r[0] && r[0].items) || []).map(normArtist).filter(Boolean);
-        var fav = artists[0] || null;
-        var seedItems = (r[1] && r[1].tracks && r[1].tracks.items) || [];
-        var followups = [];
-        if (fav) {
-          followups.push(api('GET', '/artists/' + encodeURIComponent(fav.rawId) + '/albums?include_groups=album,single&limit=10').catch(function () { return null; }));
-          followups.push(api('GET', '/search?type=track&limit=10&q=' + encodeURIComponent(fav.name)).catch(function () { return null; }));
-        } else {
-          followups.push(Promise.resolve(null), Promise.resolve(null));
-        }
-        return Promise.all(followups).then(function (r2) {
-          var becauseAlbums = ((r2[0] && r2[0].items) || []).map(normAlbum).filter(Boolean);
-          var rawTracks = ((r2[1] && r2[1].tracks && r2[1].tracks.items) || []).concat(seedItems);
-          var seenT = new Set();
-          var tracks = [];
-          rawTracks.forEach(function (x) {
-            var nt = normTrack(x);
-            if (nt && !seenT.has(nt.id)) { seenT.add(nt.id); tracks.push(nt); }
-          });
-          var discoverAlbums = extractAlbumsFromTracks(rawTracks);
-          return {
-            genres: EXPLORE_GENRES,
-            becauseArtist: fav ? fav.name : '',
-            becauseAlbums: becauseAlbums,
-            tracks: tracks.slice(0, 12),
-            newReleases: discoverAlbums.slice(0, 16)
-          };
-        });
+        return forYouAnswer(r);
       });
     }
     return Promise.all([
       api('GET', '/search?type=track&limit=10&offset=0&q=' + encodeURIComponent(g.q)).catch(function () { return null; }),
       api('GET', '/search?type=track&limit=10&offset=10&q=' + encodeURIComponent(g.q)).catch(function () { return null; })
     ]).then(function (r) {
-      var raw = ((r[0] && r[0].tracks && r[0].tracks.items) || []).concat((r[1] && r[1].tracks && r[1].tracks.items) || []);
+      return genreAnswer(r);
+    });
+  }
+
+  function forYouAnswer(r) {
+    var artists = ((r[0] && r[0].items) || []).map(normArtist).filter(Boolean);
+    var fav = artists[0] || null;
+    var seedItems = (r[1] && r[1].tracks && r[1].tracks.items) || [];
+    var followups = [];
+    if (fav) {
+      followups.push(api('GET', '/artists/' + encodeURIComponent(fav.rawId) + '/albums?include_groups=album,single&limit=10').catch(function () { return null; }));
+      followups.push(api('GET', '/search?type=track&limit=10&q=' + encodeURIComponent(fav.name)).catch(function () { return null; }));
+    } else {
+      followups.push(Promise.resolve(null), Promise.resolve(null));
+    }
+    return Promise.all(followups).then(function (r2) {
+      var becauseAlbums = ((r2[0] && r2[0].items) || []).map(normAlbum).filter(Boolean);
+      var rawTracks = ((r2[1] && r2[1].tracks && r2[1].tracks.items) || []).concat(seedItems);
       var seenT = new Set();
       var tracks = [];
-      raw.forEach(function (x) {
-        var nt = normTrack(x);
-        if (nt && !seenT.has(nt.id)) { seenT.add(nt.id); tracks.push(nt); }
+      rawTracks.forEach(function (x) {
+        var track = normTrack(x);
+        if (track && !seenT.has(track.id)) { seenT.add(track.id); tracks.push(track); }
       });
+      var discoverAlbums = extractAlbumsFromTracks(rawTracks);
       return {
         genres: EXPLORE_GENRES,
-        becauseArtist: '',
-        becauseAlbums: [],
+        becauseArtist: fav ? fav.name : '',
+        becauseAlbums: becauseAlbums,
         tracks: tracks.slice(0, 12),
-        newReleases: extractAlbumsFromTracks(raw).slice(0, 16)
+        newReleases: discoverAlbums.slice(0, 16)
       };
     });
+  }
+
+  function genreAnswer(r) {
+    var raw = ((r[0] && r[0].tracks && r[0].tracks.items) || []).concat((r[1] && r[1].tracks && r[1].tracks.items) || []);
+    var seenT = new Set();
+    var tracks = [];
+    raw.forEach(function (x) {
+      var track = normTrack(x);
+      if (track && !seenT.has(track.id)) { seenT.add(track.id); tracks.push(track); }
+    });
+    return {
+      genres: EXPLORE_GENRES,
+      becauseArtist: '',
+      becauseAlbums: [],
+      tracks: tracks.slice(0, 12),
+      newReleases: extractAlbumsFromTracks(raw).slice(0, 16)
+    };
   }
 
   /** onPage (optional) gets the growing list each time another page is needed. */
@@ -662,9 +694,9 @@
     function collect(pg) {
       if (!pg) return;
       var box = (pg.artists && Array.isArray(pg.artists.items)) ? pg.artists : pg;
-      var arr = Array.isArray(box.items) ? box.items : [];
-      for (var i = 0; i < arr.length && out.length < maxItems; i++) {
-        var m = mapFn(arr[i]);
+      var list = Array.isArray(box.items) ? box.items : [];
+      for (var i = 0; i < list.length && out.length < maxItems; i++) {
+        var m = mapFn(list[i]);
         if (m) out.push(m);
       }
     }
@@ -735,62 +767,55 @@
     var raw = stripSpPrefix(albumId);
     if (!raw) return Promise.resolve(null);
     return api('GET', '/albums/' + encodeURIComponent(raw)).then(function (a) {
-      var al = normAlbum(a);
-      if (!al) return null;
-      var art = al ? al.art : '';
-      var mapAlbumTrack = function (t) {
-        if (!t) return null;
-        t.album = { id: a.id, name: a.name, images: a.images };
-        return normTrack(t, art);
+      var album = normAlbum(a);
+      if (!album) return null;
+      var art = album ? album.art : '';
+      var mapAlbumTrack = function (track) {
+        if (!track) return null;
+        track.album = { id: a.id, name: a.name, images: a.images };
+        return normTrack(track, art);
       };
-      var onMore = onPage && function (trs) { al.tracks = trs; onPage(al); };
-      return fetchAllPages(a && a.tracks, mapAlbumTrack, 500, 12, onMore).then(function (trs) {
-        al.tracks = trs;
-        return al;
+      var onMore = onPage && function (tracks) { album.tracks = tracks; onPage(album); };
+      return fetchAllPages(a && a.tracks, mapAlbumTrack, 500, 12, onMore).then(function (tracks) {
+        album.tracks = tracks;
+        return album;
       });
     });
-  }
-
-  function parsePlaylistTrackItems(rawArr) {
-    return (rawArr || []).map(function (it) {
-      if (!it) return null;
-      return normTrack(it.item || it.track || it);
-    }).filter(Boolean);
   }
 
   // Spotify 2026 Dev Mode uses p.items.items (and /playlists/{id}/items) instead of p.tracks.items!
   function getPlaylist(plId, onPage) {
     var raw = stripSpPrefix(plId);
     if (!raw) return Promise.resolve(null);
-    var mapPlTrack = function (it) { return it ? normTrack(it.item || it.track || it) : null; };
+    var mapPlTrack = function (item) { return item ? normTrack(item.item || item.track || item) : null; };
     return api('GET', '/playlists/' + encodeURIComponent(raw)).then(function (p) {
-      var pl = normPlaylist(p);
-      if (!pl) return null;
+      var playlist = normPlaylist(p);
+      if (!playlist) return null;
       var pageObj = (p && p.items && Array.isArray(p.items.items)) ? p.items
         : ((p && p.tracks && Array.isArray(p.tracks.items)) ? p.tracks : null);
-      var onMore = onPage && function (trs) { pl.tracks = trs; onPage(pl); };
+      var onMore = onPage && function (tracks) { playlist.tracks = tracks; onPage(playlist); };
       if (pageObj && pageObj.items.length) {
-        return fetchAllPages(pageObj, mapPlTrack, 2000, 40, onMore).then(function (trs) {
-          pl.tracks = trs;
-          if (!pl.count || trs.length > pl.count) pl.count = trs.length;
-          return pl;
+        return fetchAllPages(pageObj, mapPlTrack, 2000, 40, onMore).then(function (tracks) {
+          playlist.tracks = tracks;
+          if (!playlist.count || tracks.length > playlist.count) playlist.count = tracks.length;
+          return playlist;
         });
       }
       return api('GET', '/playlists/' + encodeURIComponent(raw) + '/items?limit=50')
         .catch(function () { return api('GET', '/playlists/' + encodeURIComponent(raw) + '/tracks?limit=50').catch(function () { return null; }); })
         .then(function (sub) {
-          return fetchAllPages(sub, mapPlTrack, 2000, 40, onMore).then(function (trs) {
-            pl.tracks = trs;
-            if (!pl.count || trs.length > pl.count) pl.count = trs.length;
-            return pl;
+          return fetchAllPages(sub, mapPlTrack, 2000, 40, onMore).then(function (tracks) {
+            playlist.tracks = tracks;
+            if (!playlist.count || tracks.length > playlist.count) playlist.count = tracks.length;
+            return playlist;
           });
         });
     });
   }
 
-  function parseContainsFlag(res) {
-    if (Array.isArray(res) && res.length > 0) return !!res[0];
-    if (res && Array.isArray(res.items) && res.items.length > 0) return !!res.items[0];
+  function parseContainsFlag(result) {
+    if (Array.isArray(result) && result.length > 0) return !!result[0];
+    if (result && Array.isArray(result.items) && result.items.length > 0) return !!result.items[0];
     return null;
   }
 
@@ -833,15 +858,15 @@
       api('GET', '/artists/' + encodeURIComponent(raw) + '/albums?include_groups=single&limit=10').catch(function () { return null; }),
       isFollowingArtist(raw).catch(function () { return false; })
     ]).then(function (r) {
-      var ar = r[0] ? normArtist(r[0]) : { id: 'sp_artist:' + raw, rawId: raw, source: 'spotify', name: nameHint || '아티스트', followers: 0, genres: [], art: '' };
+      var artist = r[0] ? normArtist(r[0]) : { id: 'sp_artist:' + raw, rawId: raw, source: 'spotify', name: nameHint || '아티스트', followers: 0, genres: [], art: '' };
       var albums = ((r[1] && r[1].items) || []).map(normAlbum).filter(Boolean);
       var singles = ((r[2] && r[2].items) || []).map(normAlbum).filter(Boolean);
-      ar.following = !!r[3];
-      ar.albums = albums;
-      ar.singles = singles;
+      artist.following = !!r[3];
+      artist.albums = albums;
+      artist.singles = singles;
 
-      var qName = ar.name || nameHint || '';
-      if (!qName) { ar.topTracks = []; return ar; }
+      var qName = artist.name || nameHint || '';
+      if (!qName) { artist.topTracks = []; return artist; }
       return api('GET', '/search?type=track&limit=10&q=' + encodeURIComponent('artist:"' + qName + '"'))
         .catch(function () { return null; })
         .then(function (sr) {
@@ -856,11 +881,11 @@
             });
         })
         .then(function (rawTracks) {
-          ar.topTracks = rawTracks.map(function (x) { return normTrack(x); }).filter(Boolean);
-          if (!ar.albums.length && !ar.singles.length) {
-            ar.albums = extractAlbumsFromTracks(rawTracks);
+          artist.topTracks = rawTracks.map(function (x) { return normTrack(x); }).filter(Boolean);
+          if (!artist.albums.length && !artist.singles.length) {
+            artist.albums = extractAlbumsFromTracks(rawTracks);
           }
-          return ar;
+          return artist;
         });
     });
   }
@@ -916,8 +941,8 @@
   }
 
   function extractYearNum(nm) {
-    var m = String(nm || '').match(/20(\d\d)/);
-    return m ? (2000 + Number(m[1])) : 0;
+    var match = String(nm || '').match(/20(\d\d)/);
+    return match ? (2000 + Number(match[1])) : 0;
   }
 
   function isOfficialRecapPlaylist(rawPl) {
@@ -941,9 +966,9 @@
       return list;
     }).catch(function () { return []; }).then(function (all) {
       var seen = new Set();
-      var out = all.filter(isOfficialRecapPlaylist).map(normPlaylist).filter(function (pl) {
-        if (!pl || seen.has(pl.id)) return false;
-        seen.add(pl.id);
+      var out = all.filter(isOfficialRecapPlaylist).map(normPlaylist).filter(function (playlist) {
+        if (!playlist || seen.has(playlist.id)) return false;
+        seen.add(playlist.id);
         return true;
       });
       out.sort(function (a, b) {
@@ -980,21 +1005,21 @@
       fetchOfficialPlaylistsPaged(),
       api('GET', '/me/top/artists?time_range=long_term&limit=15').catch(function () { return null; })
     ]).then(function (rs) {
-      var pls = rs[0] || [];
+      var playlists = rs[0] || [];
       var topArtists = ((rs[1] && rs[1].items) || []).map(normArtist).filter(Boolean);
       var picked = null;
-      if (preferredId) picked = pls.find(function (p) { return p.rawId === preferredId || p.id === preferredId; }) || null;
-      if (!picked) picked = pls.find(function (p) { return isYearEndWrappedName(p.name || p.title); }) || pls[0] || null;
+      if (preferredId) picked = playlists.find(function (p) { return p.rawId === preferredId || p.id === preferredId; }) || null;
+      if (!picked) picked = playlists.find(function (p) { return isYearEndWrappedName(p.name || p.title); }) || playlists[0] || null;
       if (!picked) return { playlists: [], selectedPlaylist: null, tracks: [], artists: topArtists };
       return getPlaylist(picked.rawId || picked.id).then(function (full) {
         return {
-          playlists: pls,
+          playlists: playlists,
           selectedPlaylist: picked,
           tracks: (full && full.tracks) || [],
           artists: topArtists
         };
       }).catch(function () {
-        return { playlists: pls, selectedPlaylist: picked, tracks: [], artists: topArtists };
+        return { playlists: playlists, selectedPlaylist: picked, tracks: [], artists: topArtists };
       });
     });
   }
@@ -1043,12 +1068,12 @@
       if (!target && isConnected()) return restartSdkAndWait(6500);
       return target;
     }).then(function () {
-      var dev = guardActive ? sdkDeviceId : (activeDeviceId || sdkDeviceId);
-      if (guardActive && !dev) {
+      var device = guardActive ? sdkDeviceId : (activeDeviceId || sdkDeviceId);
+      if (guardActive && !device) {
         window.Bridge.toast('PC Spotify 플레이어가 아직 준비되지 않았어요.');
         throw new Error('PC Spotify SDK not ready for override');
       }
-      var q = dev ? ('?device_id=' + encodeURIComponent(dev)) : '';
+      var q = device ? ('?device_id=' + encodeURIComponent(device)) : '';
       // Spotify PUT /me/player/play caps uris at ~100: window around offsetIndex so playlists > 100 tracks play cleanly!
       var sendUris = Array.isArray(uris) ? uris : [];
       var sendOffset = Math.max(0, Number(offsetIndex || 0));
@@ -1061,65 +1086,73 @@
       if (sendOffset > 0) body.offset = { position: sendOffset };
       if (positionMs > 800) body.position_ms = Math.round(positionMs);
       return api('PUT', '/me/player/play' + q, body, { play: true }).catch(function (e) {
-        if (String(e && e.message || '').indexOf('404') < 0) throw e;
-        return getDevices().then(function (devices) {
-          var liveDev = dev && Array.isArray(devices) && devices.some(function (d) { return d && d.id === dev; });
-          if (liveDev) {
-            return api('PUT', '/me/player', { device_ids: [dev], play: false }, { play: true, noCache: true })
-              .then(function () { return new Promise(function (r) { setTimeout(r, 350); }); })
-              .then(function () { return api('PUT', '/me/player/play' + q, body, { play: true }); });
-          }
-          if (activeDeviceId === dev) activeDeviceId = '';
-          return restartSdkAndWait(6500).then(function (newDev) {
-            if (newDev) {
-              var nq = '?device_id=' + encodeURIComponent(newDev);
-              return api('PUT', '/me/player/play' + nq, body, { play: true }).catch(function (e2) {
-                if (String(e2 && e2.message || '').indexOf('404') < 0) throw e2;
-                return api('PUT', '/me/player', { device_ids: [newDev], play: false }, { play: true, noCache: true })
-                  .then(function () { return new Promise(function (r) { setTimeout(r, 350); }); })
-                  .then(function () { return api('PUT', '/me/player/play' + nq, body, { play: true }); });
-              });
-            }
-            if (guardActive) {
-              window.Bridge.toast('PC Spotify 플레이어가 아직 준비되지 않았어요.');
-              throw e;
-            }
-            var fallback = Array.isArray(devices) ? devices.find(function (d) { return d && !d.is_restricted && d.id; }) : null;
-            if (fallback) {
-              activeDeviceId = fallback.id;
-              return api('PUT', '/me/player/play?device_id=' + encodeURIComponent(fallback.id), body, { play: true });
-            }
-            throw e;
-          });
-        });
+        return retryPlay(guardActive, device, q, body, e);
       });
     }).then(function () {
-      var rep = Number(window.Bridge.prefs.repeat || 0);
-      if (rep > 0) setTimeout(function () { setRepeat(rep); }, 650);
-      if (sdkReady && (!activeDeviceId || activeDeviceId === sdkDeviceId)) {
-        setTimeout(function () {
-          if (sdkReady && lastSdkPaused && (!activeDeviceId || activeDeviceId === sdkDeviceId)) {
-            window.Bridge.invoke('spotify.sdkCmd', { cmd: 'resume' }).catch(function () {});
-          }
-        }, 1100);
-      }
+      afterPlayStarted();
     }).catch(function (e) {
       window.Bridge.toast('Spotify 재생 실패 (Premium 계정 또는 활성 기기 확인): ' + e.message);
     });
   }
 
+  function retryPlay(guardActive, device, q, body, e) {
+    if (String(e && e.message || '').indexOf('404') < 0) throw e;
+    return getDevices().then(function (devices) {
+      var liveDev = device && Array.isArray(devices) && devices.some(function (d) { return d && d.id === device; });
+      if (liveDev) {
+        return api('PUT', '/me/player', { device_ids: [device], play: false }, { play: true, noCache: true })
+          .then(function () { return new Promise(function (r) { setTimeout(r, 350); }); })
+          .then(function () { return api('PUT', '/me/player/play' + q, body, { play: true }); });
+      }
+      if (activeDeviceId === device) activeDeviceId = '';
+      return restartSdkAndWait(6500).then(function (newDev) {
+        if (newDev) {
+          var nq = '?device_id=' + encodeURIComponent(newDev);
+          return api('PUT', '/me/player/play' + nq, body, { play: true }).catch(function (e2) {
+            if (String(e2 && e2.message || '').indexOf('404') < 0) throw e2;
+            return api('PUT', '/me/player', { device_ids: [newDev], play: false }, { play: true, noCache: true })
+              .then(function () { return new Promise(function (r) { setTimeout(r, 350); }); })
+              .then(function () { return api('PUT', '/me/player/play' + nq, body, { play: true }); });
+          });
+        }
+        if (guardActive) {
+          window.Bridge.toast('PC Spotify 플레이어가 아직 준비되지 않았어요.');
+          throw e;
+        }
+        var fallback = Array.isArray(devices) ? devices.find(function (d) { return d && !d.is_restricted && d.id; }) : null;
+        if (fallback) {
+          activeDeviceId = fallback.id;
+          return api('PUT', '/me/player/play?device_id=' + encodeURIComponent(fallback.id), body, { play: true });
+        }
+        throw e;
+      });
+    });
+  }
+
+  function afterPlayStarted() {
+    var repeatMode = Number(window.Bridge.prefs.repeat || 0);
+    if (repeatMode > 0) setTimeout(function () { setRepeat(repeatMode); }, 650);
+    if (sdkReady && (!activeDeviceId || activeDeviceId === sdkDeviceId)) {
+      setTimeout(function () {
+        if (sdkReady && lastSdkPaused && (!activeDeviceId || activeDeviceId === sdkDeviceId)) {
+          window.Bridge.invoke('spotify.sdkCmd', { cmd: 'resume' }).catch(function () {});
+        }
+      }, 1100);
+    }
+  }
+
   function setRepeat(mode) {
     if (!isConnected()) return Promise.resolve();
     var state = mode === 2 ? 'track' : (mode === 1 ? 'context' : 'off');
-    var dev = activeDeviceId || sdkDeviceId;
-    var q = '?state=' + state + (dev ? ('&device_id=' + encodeURIComponent(dev)) : '');
+    var device = activeDeviceId || sdkDeviceId;
+    var q = '?state=' + state + (device ? ('&device_id=' + encodeURIComponent(device)) : '');
     return api('PUT', '/me/player/repeat' + q, null, { play: true, noCache: true }).catch(function () {});
   }
 
   function setShuffle(on) {
     if (!isConnected()) return Promise.resolve();
-    var dev = activeDeviceId || sdkDeviceId;
-    var q = '?state=' + (on ? 'true' : 'false') + (dev ? ('&device_id=' + encodeURIComponent(dev)) : '');
+    var device = activeDeviceId || sdkDeviceId;
+    var q = '?state=' + (on ? 'true' : 'false') + (device ? ('&device_id=' + encodeURIComponent(device)) : '');
     return api('PUT', '/me/player/shuffle' + q, null, { play: true, noCache: true }).catch(function () {});
   }
 

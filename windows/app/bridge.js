@@ -40,8 +40,8 @@
   }
 
   if (hasHost()) {
-    window.chrome.webview.addEventListener('message', function (ev) {
-      var msg = ev.data;
+    window.chrome.webview.addEventListener('message', function (event) {
+      var msg = event.data;
       if (typeof msg === 'string') { try { msg = JSON.parse(msg); } catch (_) { return; } }
       if (!msg || typeof msg !== 'object') return;
       if (msg.event) { emit(msg.event, msg.data); return; }
@@ -190,12 +190,12 @@
     }, 160);
   }
 
-  function toast(msg, ms) {
+  function toast(message, ms) {
     var host = document.getElementById('toast-host');
-    if (!host || !msg) return;
+    if (!host || !message) return;
     var el = document.createElement('div');
     el.className = 'toast-item';
-    el.textContent = msg;
+    el.textContent = message;
     host.appendChild(el);
     setTimeout(function () {
       el.style.opacity = '0';
@@ -220,9 +220,9 @@
   }
 
   function hexToRgbStr(hex) {
-    var m = /^#?([0-9a-f]{6})$/i.exec((hex || '').trim());
-    if (!m) return '233, 45, 68';
-    var n = parseInt(m[1], 16);
+    var match = /^#?([0-9a-f]{6})$/i.exec((hex || '').trim());
+    if (!match) return '233, 45, 68';
+    var n = parseInt(match[1], 16);
     return ((n >> 16) & 255) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255);
   }
 
@@ -232,9 +232,9 @@
   }
 
   function activeEColorKey(src) {
-    var s = src || prefs.source || 'local';
+    var source = src || prefs.source || 'local';
     var bySrc = prefs.eColorBySource || {};
-    return bySrc[s] || prefs.eColor || 'google';
+    return bySrc[source] || prefs.eColor || 'google';
   }
 
   // 안드로이드 스타일 main colour: the same keys and pairs as GFx.java
@@ -403,7 +403,7 @@
     }).catch(function () { return appInfo; });
   }
 
-  on('update.progress', function (pct) { updateStatus('받는 중… ' + pct + '%'); });
+  on('update.progress', function (percent) { updateStatus('받는 중… ' + percent + '%'); });
   window.AppUpdate = { run: runUpdate };
 
   window.Bridge = {

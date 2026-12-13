@@ -10,8 +10,8 @@
   function load() {
     return window.Bridge.invoke('store.read', { name: 'unified_playlists', fallback: '[]' }).then(function (raw) {
       try {
-        var arr = JSON.parse(raw || '[]');
-        if (Array.isArray(arr)) playlists = arr;
+        var list = JSON.parse(raw || '[]');
+        if (Array.isArray(list)) playlists = list;
       } catch (_) { playlists = []; }
       window.Bridge.emit('unified.updated');
       return playlists;
@@ -42,46 +42,46 @@
   function get(id) { return playlists.find(function (p) { return p.id === id; }) || null; }
 
   function rename(id, name, desc) {
-    var pl = get(id);
-    if (!pl) return false;
-    pl.name = String(name || pl.name).trim();
-    if (desc !== undefined) pl.desc = String(desc).trim();
+    var playlist = get(id);
+    if (!playlist) return false;
+    playlist.name = String(name || playlist.name).trim();
+    if (desc !== undefined) playlist.desc = String(desc).trim();
     save();
     return true;
   }
 
   function remove(id) {
-    var idx = playlists.findIndex(function (p) { return p.id === id; });
-    if (idx < 0) return false;
-    playlists.splice(idx, 1);
+    var index = playlists.findIndex(function (p) { return p.id === id; });
+    if (index < 0) return false;
+    playlists.splice(index, 1);
     save();
     return true;
   }
 
   function addTrack(id, track) {
-    var pl = get(id);
-    if (!pl || !track) return false;
-    if (pl.tracks.some(function (t) { return t.id === track.id; })) {
+    var playlist = get(id);
+    if (!playlist || !track) return false;
+    if (playlist.tracks.some(function (t) { return t.id === track.id; })) {
       window.Bridge.toast('이미 플레이리스트에 있는 곡이에요');
       return false;
     }
-    pl.tracks.push(toEntry(track));
+    playlist.tracks.push(toEntry(track));
     save();
-    window.Bridge.toast('"' + pl.name + '"에 추가했어요');
+    window.Bridge.toast('"' + playlist.name + '"에 추가했어요');
     return true;
   }
 
   /** Adds several songs with one write; songs already in the list are skipped. Returns how many were added. */
   function addTracks(id, tracks) {
-    var pl = get(id);
-    if (!pl) return 0;
-    var have = new Set(pl.tracks.map(function (t) { return t.id; }));
+    var playlist = get(id);
+    if (!playlist) return 0;
+    var have = new Set(playlist.tracks.map(function (t) { return t.id; }));
     var fresh = tracks.filter(function (t) { return t && t.id && !have.has(t.id) && have.add(t.id); });
     if (fresh.length) {
-      pl.tracks.push.apply(pl.tracks, fresh.map(toEntry));
+      playlist.tracks.push.apply(playlist.tracks, fresh.map(toEntry));
       save();
     }
-    window.Bridge.toast(fresh.length ? '"' + pl.name + '"에 ' + fresh.length + '곡을 추가했어요' : '이미 플레이리스트에 있는 곡이에요');
+    window.Bridge.toast(fresh.length ? '"' + playlist.name + '"에 ' + fresh.length + '곡을 추가했어요' : '이미 플레이리스트에 있는 곡이에요');
     return fresh.length;
   }
 
@@ -107,18 +107,18 @@
   }
 
   function removeTrack(id, index) {
-    var pl = get(id);
-    if (!pl || index < 0 || index >= pl.tracks.length) return false;
-    pl.tracks.splice(index, 1);
+    var playlist = get(id);
+    if (!playlist || index < 0 || index >= playlist.tracks.length) return false;
+    playlist.tracks.splice(index, 1);
     save();
     return true;
   }
 
   function moveTrack(id, fromIdx, toIdx) {
-    var pl = get(id);
-    if (!pl || fromIdx < 0 || fromIdx >= pl.tracks.length || toIdx < 0 || toIdx >= pl.tracks.length) return false;
-    var item = pl.tracks.splice(fromIdx, 1)[0];
-    pl.tracks.splice(toIdx, 0, item);
+    var playlist = get(id);
+    if (!playlist || fromIdx < 0 || fromIdx >= playlist.tracks.length || toIdx < 0 || toIdx >= playlist.tracks.length) return false;
+    var item = playlist.tracks.splice(fromIdx, 1)[0];
+    playlist.tracks.splice(toIdx, 0, item);
     save();
     return true;
   }
@@ -128,26 +128,7 @@
     if (!track) return;
     var add = function (plId) { return Array.isArray(track) ? addTracks(plId, track) : addTrack(plId, track); };
     window.Glass.sheet('공용 플레이리스트에 추가', function (body, close) {
-      var createRow = document.createElement('div');
-      createRow.style.display = 'flex';
-      createRow.style.gap = '8px';
-      createRow.style.marginBottom = '12px';
-      var inp = document.createElement('input');
-      inp.className = 'field-input';
-      inp.placeholder = '새 공용 플레이리스트 이름';
-      var addBtn = document.createElement('button');
-      addBtn.className = 'btn btn-primary';
-      addBtn.textContent = '만들기';
-      addBtn.onclick = function () {
-        var nm = inp.value.trim();
-        if (!nm) return;
-        var pl = create(nm, '');
-        add(pl.id);
-        close();
-      };
-      createRow.appendChild(inp);
-      createRow.appendChild(addBtn);
-      body.appendChild(createRow);
+      addCreateRow(add, body, close);
 
       var listWrap = document.createElement('div');
       listWrap.style.display = 'flex';
@@ -156,20 +137,43 @@
       if (!playlists.length) {
         listWrap.innerHTML = '<div style="font-size:13px;color:var(--fg-2);padding:8px 2px">위에서 새 공용 플레이리스트를 만들어 보세요.</div>';
       } else {
-        playlists.forEach(function (pl) {
+        playlists.forEach(function (playlist) {
           var row = document.createElement('button');
           row.className = 't-row';
           row.style.width = '100%';
           row.style.textAlign = 'left';
-          row.innerHTML = '<div class="t-art">' + (pl.tracks[0] && pl.tracks[0].art ? '<img src="' + window.Bridge.escapeHtml(pl.tracks[0].art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('unified') + '</div>') + '</div>'
-            + '<div class="t-meta"><div class="t-title">' + window.Bridge.escapeHtml(pl.name) + '</div>'
-            + '<div class="t-sub">' + pl.tracks.length + '곡</div></div>';
-          row.onclick = function () { add(pl.id); close(); };
+          row.innerHTML = '<div class="t-art">' + (playlist.tracks[0] && playlist.tracks[0].art ? '<img src="' + window.Bridge.escapeHtml(playlist.tracks[0].art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('unified') + '</div>') + '</div>'
+            + '<div class="t-meta"><div class="t-title">' + window.Bridge.escapeHtml(playlist.name) + '</div>'
+            + '<div class="t-sub">' + playlist.tracks.length + '곡</div></div>';
+          row.onclick = function () { add(playlist.id); close(); };
           listWrap.appendChild(row);
         });
       }
       body.appendChild(listWrap);
     });
+  }
+
+  function addCreateRow(add, body, close) {
+    var createRow = document.createElement('div');
+    createRow.style.display = 'flex';
+    createRow.style.gap = '8px';
+    createRow.style.marginBottom = '12px';
+    var input = document.createElement('input');
+    input.className = 'field-input';
+    input.placeholder = '새 공용 플레이리스트 이름';
+    var addBtn = document.createElement('button');
+    addBtn.className = 'btn btn-primary';
+    addBtn.textContent = '만들기';
+    addBtn.onclick = function () {
+      var nm = input.value.trim();
+      if (!nm) return;
+      var playlist = create(nm, '');
+      add(playlist.id);
+      close();
+    };
+    createRow.appendChild(input);
+    createRow.appendChild(addBtn);
+    body.appendChild(createRow);
   }
 
   // Exact circular colored platform icon badge (98_unified_playlist_detail.png)

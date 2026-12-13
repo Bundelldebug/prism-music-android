@@ -18,7 +18,7 @@
 
   // ---------------------------------------------------------------- wide thumbnails
   var VIDEO_ART = /^https?:\/\/(?:i\d*\.ytimg\.com|img\.youtube\.com)\/vi(?:_webp)?\/([\w-]{11})\//;
-  function videoId(url) { var m = VIDEO_ART.exec(String(url || '')); return m ? m[1] : ''; }
+  function videoId(url) { var match = VIDEO_ART.exec(String(url || '')); return match ? match[1] : ''; }
   /** An ordinary YouTube video: its picture is 16:9, not a square album cover. */
   function isWide(url) { return !!videoId(url); }
   function wideCls(url) { return isWide(url) ? ' is-wide' : ''; }
@@ -130,30 +130,30 @@
     if (st.pending) return;                 // the cover before never showed; the one under it is still right
     var face = shownFace(wrap);
     if (!face) return;
-    var old = copyFace(face);
-    old.classList.add('cf-old');
-    old.style.opacity = getComputedStyle(face).opacity;
+    var previous = copyFace(face);
+    previous.classList.add('cf-old');
+    previous.style.opacity = getComputedStyle(face).opacity;
     var first = wrap.querySelector('img:not(.cf-old)');
-    wrap.insertBefore(old, first);
+    wrap.insertBefore(previous, first);
   }
 
   /** Call after the new source is set: once it can be drawn it fades in over the old one; the box takes its shape meanwhile. */
   function revealCover(wrap, img, wide, done) {
-    var st = wrap.cf || (wrap.cf = { gen: 0, pending: false });
-    var gen = ++st.gen;
-    clearTimeout(st.timer);
-    st.pending = true;
+    var state = wrap.cf || (wrap.cf = { gen: 0, pending: false });
+    var gen = ++state.gen;
+    clearTimeout(state.timer);
+    state.pending = true;
     var ph = wrap.querySelector('.np-art-ph:not(.cf-old), .mini-art-ph:not(.cf-old)');
     [img, ph].forEach(function (el) { if (el) { el.style.transition = 'none'; el.style.opacity = '0'; } });
     var show = function () {
-      if (gen !== st.gen) return;
-      st.pending = false;
+      if (gen !== state.gen) return;
+      state.pending = false;
       wrap.classList.toggle('is-wide', wide && img.classList.contains('has-img'));
       void wrap.offsetWidth;
       [img, ph].forEach(function (el) { if (el) { el.style.transition = calm() ? 'none' : 'opacity ' + FADE + 'ms linear'; el.style.opacity = '1'; } });
       sheet.repaint();
-      st.timer = setTimeout(function () {
-        if (gen !== st.gen) return;
+      state.timer = setTimeout(function () {
+        if (gen !== state.gen) return;
         clearOld(wrap);
         [img, ph].forEach(function (el) { if (el) { el.style.transition = ''; el.style.opacity = ''; } });
         if (done) done();
@@ -161,7 +161,7 @@
     };
     if (!img.classList.contains('has-img')) { show(); return; }
     img.decode().then(show, function () {
-      if (gen !== st.gen) return;
+      if (gen !== state.gen) return;
       if (!img.classList.contains('has-img')) { show(); return; }   // gave up on it: the placeholder
       img.addEventListener('load', show, { once: true });           // being retried
       setTimeout(show, 2500);
@@ -237,11 +237,11 @@
     }
 
     /** The shape the player has right now, between the bar (p = 0) and the window (p = 1). */
-    function shape(bar, H) {
-      var W = window.innerWidth;
+    function shape(bar, screenH) {
+      var screenW = window.innerWidth;
       return {
         left: lerp(bar.left, 0, p), top: lerp(bar.top, 0, p),
-        right: lerp(bar.right, W, p), bottom: lerp(bar.bottom, H, p),
+        right: lerp(bar.right, screenW, p), bottom: lerp(bar.bottom, screenH, p),
         corner: lerp(bar.height / 2, 0, clamp((p - 0.1) / 0.9, 0, 1))
       };
     }
@@ -264,7 +264,7 @@
 
     function place(v) {
       p = clamp(v, 0, 1);
-      var H = window.innerHeight, el = np(), art = $('np-art-wrap');
+      var screenH = window.innerHeight, el = np(), art = $('np-art-wrap');
       var target = null, mini = null, bar = null;
       if (flight) {                         // measured before anything is written
         target = art.getBoundingClientRect();
@@ -272,13 +272,13 @@
         bar = $('mini-player').getBoundingClientRect();
       }
       var was = offset;
-      var box = bar && bar.width ? shape(bar, H) : null;
-      offset = box ? box.top : (1 - p) * H;
+      var box = bar && bar.width ? shape(bar, screenH) : null;
+      offset = box ? box.top : (1 - p) * screenH;
       el.style.transform = 'translate3d(0,' + offset.toFixed(2) + 'px,0)';
       el.style.opacity = clamp((p - 0.06) / 0.42, 0, 1).toFixed(4);
       if (box) {
         var corner = box.corner.toFixed(2) + 'px';
-        el.style.clipPath = 'inset(0 ' + (window.innerWidth - box.right).toFixed(2) + 'px ' + (H - box.bottom + offset).toFixed(2) + 'px '
+        el.style.clipPath = 'inset(0 ' + (window.innerWidth - box.right).toFixed(2) + 'px ' + (screenH - box.bottom + offset).toFixed(2) + 'px '
           + box.left.toFixed(2) + 'px round ' + corner + ')';
         pill.style.transform = 'translate3d(' + box.left.toFixed(2) + 'px,' + box.top.toFixed(2) + 'px,0)';
         pill.style.width = (box.right - box.left).toFixed(2) + 'px';
@@ -374,19 +374,19 @@
     function face(dir) {
       dropGhost();
       side = dir;
-      var t = hooks.neighbour(dir < 0);     // dragged left: the next song
-      if (!t) return;
+      var track = hooks.neighbour(dir < 0);     // dragged left: the next song
+      if (!track) return;
       ghost = document.createElement('div');
       ghost.className = 'np-meta-ghost';
       ghost.setAttribute('aria-hidden', 'true');
       var title = document.createElement('div'), artist = document.createElement('div'), name = document.createElement('span');
       title.className = 'np-title';
-      title.textContent = t.title || '';
+      title.textContent = track.title || '';
       artist.className = 'np-artist-row';
       name.className = 'np-artist-link';
-      name.textContent = t.artist || '';
+      name.textContent = track.artist || '';
       var badge = $('np-src-badge');
-      if (badge && hooks.badge) { var b = document.createElement('span'); hooks.badge(b, t.source); artist.appendChild(b); }
+      if (badge && hooks.badge) { var b = document.createElement('span'); hooks.badge(b, track.source); artist.appendChild(b); }
       artist.appendChild(name);
       ghost.appendChild(title);
       ghost.appendChild(artist);
@@ -468,6 +468,10 @@
     });
 
     // left column above the seek bar: sideways changes the song, down closes
+    bindTitleDrag(down, drop);
+  }
+
+  function bindTitleDrag(down, drop) {
     drag(document.querySelector('.np-left'), {
       can: function (e) {
         return hooks.isOpen() && !sheet.moving && !swipe.busy

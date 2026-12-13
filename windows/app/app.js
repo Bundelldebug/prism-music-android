@@ -71,36 +71,44 @@
   function updateSourceBtnIcon() {
     var b = $('btn-hdr-source');
     if (!b) return;
-    var s = window.Bridge.prefs.source || 'local';
-    var ico = s === 'spotify' ? 'spotify' : (s === 'ytm' ? 'ytm' : (s === 'tidal' ? 'tidal' : 'note'));
+    var source = window.Bridge.prefs.source || 'local';
+    var icon = source === 'spotify' ? 'spotify' : (source === 'ytm' ? 'ytm' : (source === 'tidal' ? 'tidal' : 'note'));
     var names = { spotify: 'Spotify', ytm: 'YouTube Music', tidal: 'TIDAL', local: '기기 음악' };
-    b.innerHTML = window.Icons.svg(ico);
-    b.title = '음악 소스 · ' + (names[s] || '기기 음악');
+    b.innerHTML = window.Icons.svg(icon);
+    b.title = '음악 소스 · ' + (names[source] || '기기 음악');
   }
 
   function updateProfileBar() {
-    var av = $('sb-profile-av');
-    var nm = $('sb-profile-name');
+    var avatar = $('sb-profile-av');
+    var nameEl = $('sb-profile-name');
     var sub = $('sb-profile-sub');
-    if (!av || !nm || !sub) return;
+    if (!avatar || !nameEl || !sub) return;
+    var info = profileInfo();
+    nameEl.textContent = info.name;
+    sub.textContent = info.sub;
+    showAvatar(avatar, info.img);
+  }
+
+  /** What the account line at the bottom of the sidebar says for the chosen source. */
+  function profileInfo() {
     var sp = window.Spotify && window.Spotify.isConnected() ? window.Spotify.profile : null;
     var ytmOn = window.YouTubeMusic && window.YouTubeMusic.isSignedIn();
     var tidalOn = window.Tidal && window.Tidal.isConnected();
-    var s = window.Bridge.prefs.source || 'local';
+    var source = window.Bridge.prefs.source || 'local';
 
     var name = '프리즘 계정';
-    var subTxt = s === 'spotify' ? 'Spotify' : (s === 'ytm' ? 'YouTube Music' : (s === 'tidal' ? 'TIDAL' : '내 기기 음악'));
+    var subTxt = source === 'spotify' ? 'Spotify' : (source === 'ytm' ? 'YouTube Music' : (source === 'tidal' ? 'TIDAL' : '내 기기 음악'));
     var img = '';
 
-    if (s === 'spotify' && sp) {
+    if (source === 'spotify' && sp) {
       name = sp.display_name || 'Spotify';
       subTxt = 'Spotify 연결됨';
       img = (sp.images && sp.images[0] && sp.images[0].url) || '';
-    } else if (s === 'ytm' && ytmOn) {
+    } else if (source === 'ytm' && ytmOn) {
       name = (ytmAccountCache && ytmAccountCache.name) || 'YouTube Music';
       subTxt = (ytmAccountCache && ytmAccountCache.handle) || 'Google 계정 동기화됨';
       img = (ytmAccountCache && ytmAccountCache.avatar) || '';
-    } else if (s === 'tidal' && tidalOn) {
+    } else if (source === 'tidal' && tidalOn) {
       name = (window.Tidal.profile && window.Tidal.profile.name) || 'TIDAL';
       subTxt = 'TIDAL 연결됨';
     } else if (sp) {
@@ -112,16 +120,17 @@
       subTxt = '로컬 + YouTube Music';
       img = (ytmAccountCache && ytmAccountCache.avatar) || '';
     } else {
-      var cnt = window.LocalMusic && window.LocalMusic.tracks ? window.LocalMusic.tracks.length : 0;
-      subTxt = cnt ? ('내 기기 음악 · ' + cnt + '곡') : '소스 연결 및 환경설정';
+      var count = window.LocalMusic && window.LocalMusic.tracks ? window.LocalMusic.tracks.length : 0;
+      subTxt = count ? ('내 기기 음악 · ' + count + '곡') : '소스 연결 및 환경설정';
     }
+    return { name: name, sub: subTxt, img: img };
+  }
 
-    nm.textContent = name;
-    sub.textContent = subTxt;
+  function showAvatar(avatar, img) {
     if (img) {
-      av.innerHTML = '<img src="' + window.Bridge.escapeHtml(img) + '" alt="">';
+      avatar.innerHTML = '<img src="' + window.Bridge.escapeHtml(img) + '" alt="">';
     } else {
-      av.innerHTML = window.Icons.svg('profile');
+      avatar.innerHTML = window.Icons.svg('profile');
     }
   }
 
@@ -167,35 +176,14 @@
     var topHost = $('sb-nav-top');
     var libHost = $('sb-nav-library');
     var plHost = $('sb-nav-playlists');
-    var cur = currentView();
-    var topRoute = cur ? cur.view : currentTab;
+    var current = currentView();
+    var topRoute = current ? current.view : currentTab;
 
     if (topHost) {
-      topHost.innerHTML = '';
-      [
-        { k: 'search', ico: 'search', l: '검색' },
-        { k: 'home', ico: 'home', l: '홈' },
-        { k: 'explore', ico: 'explore', l: '탐색' }
-      ].forEach(function (it) {
-        topHost.appendChild(makeSidebarRow(it.ico, it.l, topRoute === it.k, function () { navigate(it.k); }));
-      });
+      addTopRows(topHost, topRoute);
     }
 
-    if (libHost) {
-      libHost.innerHTML = '';
-      libHost.classList.toggle('is-closed', libCollapsed);
-      if ($('sb-lib-chev')) $('sb-lib-chev').classList.toggle('is-closed', libCollapsed);
-      [
-        { k: 'recent', ico: 'clock', l: '최근 추가된 항목' },
-        { k: 'liked', ico: 'heartFill', l: '좋아요 표시한 곡' },
-        { k: 'artists', ico: 'artist', l: '아티스트' },
-        { k: 'albums', ico: 'album', l: '앨범' },
-        { k: 'songs', ico: 'music', l: '노래' },
-        { k: 'recap', ico: 'recap', l: '리캡' }
-      ].forEach(function (it) {
-        libHost.appendChild(makeSidebarRow(it.ico, it.l, topRoute === it.k, function () { navigate(it.k); }));
-      });
-    }
+    addLibraryRows(libHost, topRoute);
 
     if (plHost) {
       plHost.innerHTML = '';
@@ -207,56 +195,89 @@
 
       // Unified Cross-Platform Playlists
       var uList = window.Unified ? window.Unified.list : [];
-      uList.forEach(function (pl) {
-        var firstArt = (pl.tracks && pl.tracks[0] && pl.tracks[0].art) || '';
-        var isAct = cur && cur.view === 'unified' && cur.params && cur.params.id === pl.id;
-        plHost.appendChild(makeSidebarRow(firstArt ? '' : 'unified', pl.name, isAct, function () {
+      uList.forEach(function (playlist) {
+        var firstArt = (playlist.tracks && playlist.tracks[0] && playlist.tracks[0].art) || '';
+        var isAct = current && current.view === 'unified' && current.params && current.params.id === playlist.id;
+        plHost.appendChild(makeSidebarRow(firstArt ? '' : 'unified', playlist.name, isAct, function () {
           viewStack = [];
           currentTab = 'playlists';
-          pushView('unified', { id: pl.id });
+          pushView('unified', { id: playlist.id });
         }, firstArt));
       });
 
       // Active streaming source playlists (if already cached)
-      var s = window.Bridge.prefs.source || 'local';
-      var sCache = sourceDataCache[s];
-      if (sCache && Array.isArray(sCache.playlists)) {
-        sCache.playlists.slice(0, 14).forEach(function (pl) {
-          var pid = pl.id || pl.browseId || '';
-          var rawPid = pl.rawId || pl.browseId || pid;
-          var plTitle = pl.name || pl.title || '플레이리스트';
-          var isAct = cur && cur.view === 'playlist' && cur.params && (cur.params.id === pid || cur.params.rawId === rawPid);
-          plHost.appendChild(makeSidebarRow('', plTitle, isAct, function () {
-            viewStack = [];
-            currentTab = 'playlists';
-            pushView('playlist', { source: s, id: pid, rawId: rawPid, browseId: pl.browseId || rawPid, name: plTitle, art: pl.art || '', item: pl });
-          }, pl.art || ''));
-        });
-      }
+      addSourcePlaylists(plHost, current);
+    }
+  }
+
+  function addTopRows(topHost, topRoute) {
+    topHost.innerHTML = '';
+    [
+      { k: 'search', ico: 'search', l: '검색' },
+      { k: 'home', ico: 'home', l: '홈' },
+      { k: 'explore', ico: 'explore', l: '탐색' }
+    ].forEach(function (item) {
+      topHost.appendChild(makeSidebarRow(item.ico, item.l, topRoute === item.k, function () { navigate(item.k); }));
+    });
+  }
+
+  function addLibraryRows(libHost, topRoute) {
+    if (libHost) {
+      libHost.innerHTML = '';
+      libHost.classList.toggle('is-closed', libCollapsed);
+      if ($('sb-lib-chev')) $('sb-lib-chev').classList.toggle('is-closed', libCollapsed);
+      [
+        { k: 'recent', ico: 'clock', l: '최근 추가된 항목' },
+        { k: 'liked', ico: 'heartFill', l: '좋아요 표시한 곡' },
+        { k: 'artists', ico: 'artist', l: '아티스트' },
+        { k: 'albums', ico: 'album', l: '앨범' },
+        { k: 'songs', ico: 'music', l: '노래' },
+        { k: 'recap', ico: 'recap', l: '리캡' }
+      ].forEach(function (item) {
+        libHost.appendChild(makeSidebarRow(item.ico, item.l, topRoute === item.k, function () { navigate(item.k); }));
+      });
+    }
+  }
+
+  function addSourcePlaylists(plHost, current) {
+    var source = window.Bridge.prefs.source || 'local';
+    var sCache = sourceDataCache[source];
+    if (sCache && Array.isArray(sCache.playlists)) {
+      sCache.playlists.slice(0, 14).forEach(function (playlist) {
+        var playlistId = playlist.id || playlist.browseId || '';
+        var rawPid = playlist.rawId || playlist.browseId || playlistId;
+        var plTitle = playlist.name || playlist.title || '플레이리스트';
+        var isAct = current && current.view === 'playlist' && current.params && (current.params.id === playlistId || current.params.rawId === rawPid);
+        plHost.appendChild(makeSidebarRow('', plTitle, isAct, function () {
+          viewStack = [];
+          currentTab = 'playlists';
+          pushView('playlist', { source: source, id: playlistId, rawId: rawPid, browseId: playlist.browseId || rawPid, name: plTitle, art: playlist.art || '', item: playlist });
+        }, playlist.art || ''));
+      });
     }
   }
 
   var lastLibRefreshTs = { spotify: 0, ytm: 0, tidal: 0 };
   function refreshSourcePlaylistCache(force) {
-    var s = window.Bridge.prefs.source || 'local';
+    var source = window.Bridge.prefs.source || 'local';
     var now = Date.now();
-    if (!force && lastLibRefreshTs[s] && (now - lastLibRefreshTs[s] < 20000)) return;
-    if (s === 'spotify' && window.Spotify.isConnected()) {
+    if (!force && lastLibRefreshTs[source] && (now - lastLibRefreshTs[source] < 20000)) return;
+    if (source === 'spotify' && window.Spotify.isConnected()) {
       lastLibRefreshTs.spotify = now;
-      window.Spotify.getLibrary().then(function (lib) {
-        sourceDataCache.spotify = lib;
+      window.Spotify.getLibrary().then(function (library) {
+        sourceDataCache.spotify = library;
         renderSidebar();
       }).catch(function () {});
-    } else if (s === 'ytm' && window.YouTubeMusic.isSignedIn()) {
+    } else if (source === 'ytm' && window.YouTubeMusic.isSignedIn()) {
       lastLibRefreshTs.ytm = now;
-      window.YouTubeMusic.getLibrary().then(function (lib) {
-        sourceDataCache.ytm = lib;
+      window.YouTubeMusic.getLibrary().then(function (library) {
+        sourceDataCache.ytm = library;
         renderSidebar();
       }).catch(function () {});
-    } else if (s === 'tidal' && window.Tidal && window.Tidal.isConnected()) {
+    } else if (source === 'tidal' && window.Tidal && window.Tidal.isConnected()) {
       lastLibRefreshTs.tidal = now;
-      window.Tidal.getLibrary().then(function (lib) {
-        sourceDataCache.tidal = lib;
+      window.Tidal.getLibrary().then(function (library) {
+        sourceDataCache.tidal = library;
         renderSidebar();
       }).catch(function () {});
     }
@@ -286,35 +307,35 @@
     return (vs || []).map(function (v) { return { view: v.view, params: Object.assign({}, v.params || {}) }; });
   }
 
-  function snapshotKey(sn) {
-    return sn.tab + '|' + sn.searchQuery + '|' + JSON.stringify(sn.viewStack.map(function (v) {
+  function snapshotKey(snapshot) {
+    return snapshot.tab + '|' + snapshot.searchQuery + '|' + JSON.stringify(snapshot.viewStack.map(function (v) {
       var p = v.params || {};
       return v.view + ':' + (p.key || p.id || p.rawId || p.browseId || p.name || '');
     }));
   }
 
   function recordHistory() {
-    var sn = {
+    var snapshot = {
       tab: currentTab,
       viewStack: cloneViewStack(viewStack),
       searchQuery: searchQuery,
       filterQuery: filterQuery
     };
-    if (navCursor >= 0 && navHistory[navCursor] && snapshotKey(navHistory[navCursor]) === snapshotKey(sn)) {
-      navHistory[navCursor] = sn;
+    if (navCursor >= 0 && navHistory[navCursor] && snapshotKey(navHistory[navCursor]) === snapshotKey(snapshot)) {
+      navHistory[navCursor] = snapshot;
       return;
     }
     if (navCursor < navHistory.length - 1) navHistory = navHistory.slice(0, navCursor + 1);
-    navHistory.push(sn);
+    navHistory.push(snapshot);
     if (navHistory.length > 60) navHistory.shift();
     navCursor = navHistory.length - 1;
   }
 
-  function applySnapshot(sn, transitionMode) {
-    currentTab = sn.tab || 'recent';
-    viewStack = cloneViewStack(sn.viewStack);
-    searchQuery = sn.searchQuery || '';
-    filterQuery = sn.filterQuery || '';
+  function applySnapshot(snapshot, transitionMode) {
+    currentTab = snapshot.tab || 'recent';
+    viewStack = cloneViewStack(snapshot.viewStack);
+    searchQuery = snapshot.searchQuery || '';
+    filterQuery = snapshot.filterQuery || '';
     syncChromeUI();
     renderSidebar();
     renderCurrent(transitionMode || 'pop');
@@ -404,10 +425,10 @@
   }
 
   function syncChromeUI() {
-    var cur = currentView();
-    var hasBack = (navCursor > 0) || !!cur;
+    var current = currentView();
+    var hasBack = (navCursor > 0) || !!current;
     var hasFwd = navCursor < navHistory.length - 1;
-    var topRoute = cur ? cur.view : currentTab;
+    var topRoute = current ? current.view : currentTab;
 
     var isCompact = window.innerWidth <= 780;
     var appEl = $('app');
@@ -418,33 +439,41 @@
     if ($('btn-nav-fwd')) $('btn-nav-fwd').disabled = !hasFwd;
 
     var defaultTitle = TAB_TITLES[topRoute] || '';
-    if (cur && cur.params && (cur.params.name || cur.params.title)) {
-      defaultTitle = cur.params.name || cur.params.title;
-    } else if (cur && cur.view === 'settings_sub') {
+    if (current && current.params && (current.params.name || current.params.title)) {
+      defaultTitle = current.params.name || current.params.title;
+    } else if (current && current.view === 'settings_sub') {
       defaultTitle = '설정';
     }
     setPageHeader(defaultTitle, '');
 
     var sortBtn = $('btn-sort-filter');
     if (sortBtn) {
-      var showSort = !cur && (topRoute === 'recent' || topRoute === 'liked' || topRoute === 'artists' || topRoute === 'albums' || topRoute === 'songs' || topRoute === 'playlists');
+      var showSort = !current && (topRoute === 'recent' || topRoute === 'liked' || topRoute === 'artists' || topRoute === 'albums' || topRoute === 'songs' || topRoute === 'playlists');
       sortBtn.classList.toggle('is-hidden', !showSort);
     }
 
-    var inp = $('global-search-input');
-    var clr = $('btn-search-clear');
-    if (inp) {
-      inp.placeholder = cur ? '검색' : (SEARCH_PLACEHOLDERS[topRoute] || '검색');
-      var shouldKeep = (topRoute === 'search') || (!cur && isLibraryFilterableTab(topRoute));
-      var curVal = topRoute === 'search' ? searchQuery : (shouldKeep ? filterQuery : '');
-      if (!shouldKeep) {
-        if (inp.value !== '') inp.value = '';
-      } else if (document.activeElement !== inp && inp.value !== curVal) {
-        inp.value = curVal;
-      }
-      if (clr) clr.classList.toggle('is-hidden', !(inp.value && inp.value.length > 0));
+    var input = $('global-search-input');
+    var clearButton = $('btn-search-clear');
+    if (input) {
+      syncSearchInput(current, topRoute, input, clearButton);
     }
 
+    syncMaxButton();
+  }
+
+  function syncSearchInput(current, topRoute, input, clearButton) {
+    input.placeholder = current ? '검색' : (SEARCH_PLACEHOLDERS[topRoute] || '검색');
+    var shouldKeep = (topRoute === 'search') || (!current && isLibraryFilterableTab(topRoute));
+    var curVal = topRoute === 'search' ? searchQuery : (shouldKeep ? filterQuery : '');
+    if (!shouldKeep) {
+      if (input.value !== '') input.value = '';
+    } else if (document.activeElement !== input && input.value !== curVal) {
+      input.value = curVal;
+    }
+    if (clearButton) clearButton.classList.toggle('is-hidden', !(input.value && input.value.length > 0));
+  }
+
+  function syncMaxButton() {
     var maxBtn = $('btn-win-max');
     var isMax = !!(window.Bridge && window.Bridge.info && window.Bridge.info.maximized);
     document.documentElement.classList.toggle('is-maximized', isMax);
@@ -455,14 +484,14 @@
   }
 
   function renderInto(host) {
-    var cur = currentView();
-    if (cur) {
-      if (cur.view === 'album') return window.Pages.renderAlbumDetail(host, cur.params);
-      if (cur.view === 'playlist') return window.Pages.renderPlaylistDetail(host, cur.params);
-      if (cur.view === 'unified') return window.Pages.renderUnifiedDetail(host, cur.params);
-      if (cur.view === 'artist') return window.Pages.renderArtistDetail(host, cur.params);
-      if (cur.view === 'recap') return window.Pages.renderRecap(host);
-      if (cur.view === 'settings_sub') return window.Pages.renderSettingsSub(host, cur.params.key);
+    var current = currentView();
+    if (current) {
+      if (current.view === 'album') return window.Pages.renderAlbumDetail(host, current.params);
+      if (current.view === 'playlist') return window.Pages.renderPlaylistDetail(host, current.params);
+      if (current.view === 'unified') return window.Pages.renderUnifiedDetail(host, current.params);
+      if (current.view === 'artist') return window.Pages.renderArtistDetail(host, current.params);
+      if (current.view === 'recap') return window.Pages.renderRecap(host);
+      if (current.view === 'settings_sub') return window.Pages.renderSettingsSub(host, current.params.key);
     }
     if (currentTab === 'recent') return window.Pages.renderRecent(host, filterQuery);
     if (currentTab === 'liked') return window.Pages.renderLikedView(host, filterQuery);
@@ -532,52 +561,52 @@
     syncChromeUI();
   }
 
-  function runSearch(q, keepFocus) {
-    var val = String(q || '');
-    searchQuery = val;
+  function runSearch(query, keepFocus) {
+    var value = String(query || '');
+    searchQuery = value;
     viewStack = [];
     currentTab = 'search';
-    var inp = $('global-search-input');
-    var clr = $('btn-search-clear');
-    if (inp) {
-      inp.value = val;
-      if (keepFocus) inp.focus();
+    var input = $('global-search-input');
+    var clearButton = $('btn-search-clear');
+    if (input) {
+      input.value = value;
+      if (keepFocus) input.focus();
     }
-    if (clr) clr.classList.toggle('is-hidden', !(val && val.length > 0));
+    if (clearButton) clearButton.classList.toggle('is-hidden', !(value && value.length > 0));
     recordHistory();
     syncChromeUI();
     renderSidebar();
-    renderCurrent(val ? '' : 'tab');
+    renderCurrent(value ? '' : 'tab');
   }
 
-  function handleSearchInput(val) {
-    var cur = currentView();
-    var clr = $('btn-search-clear');
-    if (clr) clr.classList.toggle('is-hidden', !(val && val.length > 0));
+  function handleSearchInput(value) {
+    var current = currentView();
+    var clearButton = $('btn-search-clear');
+    if (clearButton) clearButton.classList.toggle('is-hidden', !(value && value.length > 0));
 
-    if (!cur && isLibraryFilterableTab(currentTab)) {
-      filterQuery = val;
+    if (!current && isLibraryFilterableTab(currentTab)) {
+      filterQuery = value;
       renderCurrent();
       return;
     }
-    runSearch(val, true);
+    runSearch(value, true);
   }
 
   // ---- Window Edge & Corner Resize Hit-Testing (fixes WebView2 client capture) ----
   function getResizeEdge(x, y) {
     if (window.Bridge && window.Bridge.info && window.Bridge.info.maximized) return '';
-    var W = window.innerWidth;
-    var H = window.innerHeight;
+    var screenW = window.innerWidth;
+    var screenH = window.innerHeight;
     var edge = 7;
     var corner = 14;
     var left = x <= edge;
-    var right = x >= W - edge;
+    var right = x >= screenW - edge;
     var top = y <= edge;
-    var bottom = y >= H - edge;
+    var bottom = y >= screenH - edge;
     if ((x <= corner && y <= corner) || (top && left)) return 'nw';
-    if ((x >= W - corner && y <= corner) || (top && right)) return 'ne';
-    if ((x <= corner && y >= H - corner) || (bottom && left)) return 'sw';
-    if ((x >= W - corner && y >= H - corner) || (bottom && right)) return 'se';
+    if ((x >= screenW - corner && y <= corner) || (top && right)) return 'ne';
+    if ((x <= corner && y >= screenH - corner) || (bottom && left)) return 'sw';
+    if ((x >= screenW - corner && y >= screenH - corner) || (bottom && right)) return 'se';
     if (left) return 'w';
     if (right) return 'e';
     if (top) return 'n';
@@ -593,33 +622,27 @@
   };
 
   function bindWindowResize() {
-    var activeEdge = '';
-    var draggingEdge = '';
-    var dragPid = null;
-    var root = document.documentElement;
-    var rafPending = false;
-    function setEdge(edge) {
-      if (edge === activeEdge) return;
-      activeEdge = edge;
-      root.style.cursor = EDGE_CURSORS[edge] || '';
-      if (edge) root.setAttribute('data-resize-edge', edge);
-      else root.removeAttribute('data-resize-edge');
-    }
+    var edgeDrag = {};
+    edgeDrag.activeEdge = '';
+    edgeDrag.draggingEdge = '';
+    edgeDrag.dragPid = null;
+    edgeDrag.root = document.documentElement;
+    edgeDrag.rafPending = false;
     window.addEventListener('pointermove', function (e) {
-      if (draggingEdge) {
-        if (!rafPending) {
-          rafPending = true;
+      if (edgeDrag.draggingEdge) {
+        if (!edgeDrag.rafPending) {
+          edgeDrag.rafPending = true;
           requestAnimationFrame(function () {
-            rafPending = false;
-            if (draggingEdge) window.Bridge.invoke('win.resizeMove').catch(function () {});
+            edgeDrag.rafPending = false;
+            if (edgeDrag.draggingEdge) window.Bridge.invoke('win.resizeMove').catch(function () {});
           });
         }
         return;
       }
-      setEdge(getResizeEdge(e.clientX, e.clientY));
+      showResizeEdge(edgeDrag, getResizeEdge(e.clientX, e.clientY));
     }, true);
-    root.addEventListener('pointerleave', function () {
-      if (!draggingEdge) setEdge('');
+    edgeDrag.root.addEventListener('pointerleave', function () {
+      if (!edgeDrag.draggingEdge) showResizeEdge(edgeDrag, '');
     });
     window.addEventListener('pointerdown', function (e) {
       if (e.button !== 0) return;
@@ -627,29 +650,75 @@
       if (!edge) return;
       e.preventDefault();
       e.stopPropagation();
-      draggingEdge = edge;
-      dragPid = e.pointerId;
-      try { root.setPointerCapture(e.pointerId); } catch (_) {}
-      setEdge(edge);
+      edgeDrag.draggingEdge = edge;
+      edgeDrag.dragPid = e.pointerId;
+      try { edgeDrag.root.setPointerCapture(e.pointerId); } catch (_) {}
+      showResizeEdge(edgeDrag, edge);
       if (window.Bridge.startResize) window.Bridge.startResize(edge);
     }, true);
-    function endResizeDrag() {
-      if (!draggingEdge) return;
-      draggingEdge = '';
-      if (dragPid !== null) {
-        try { root.releasePointerCapture(dragPid); } catch (_) {}
-        dragPid = null;
-      }
-      window.Bridge.invoke('win.resizeEnd').catch(function () {});
+    window.addEventListener('pointerup', function () { endEdgeDrag(edgeDrag); }, true);
+    window.addEventListener('pointercancel', function () { endEdgeDrag(edgeDrag); }, true);
+  }
+
+  function endEdgeDrag(edgeDrag) {
+    if (!edgeDrag.draggingEdge) return;
+    edgeDrag.draggingEdge = '';
+    if (edgeDrag.dragPid !== null) {
+      try { edgeDrag.root.releasePointerCapture(edgeDrag.dragPid); } catch (_) {}
+      edgeDrag.dragPid = null;
     }
-    window.addEventListener('pointerup', endResizeDrag, true);
-    window.addEventListener('pointercancel', endResizeDrag, true);
+    window.Bridge.invoke('win.resizeEnd').catch(function () {});
+  }
+
+  function showResizeEdge(edgeDrag, edge) {
+    if (edge === edgeDrag.activeEdge) return;
+    edgeDrag.activeEdge = edge;
+    edgeDrag.root.style.cursor = EDGE_CURSORS[edge] || '';
+    if (edge) edgeDrag.root.setAttribute('data-resize-edge', edge);
+    else edgeDrag.root.removeAttribute('data-resize-edge');
   }
 
   function bindChromeEvents() {
+    bindWindowMove();
+    bindWindowButtons();
+    bindNavButtons();
+
+    // Mouse side back/forward buttons (XButton1 = 3, XButton2 = 4) + native WM_APPCOMMAND events
+    bindSideButtons();
+    bindSortButton();
+    bindLibraryFold();
+    bindPlaylistFold();
+
+    var input = $('global-search-input');
+    var clearButton = $('btn-search-clear');
+    bindSearchBox(input);
+    if (clearButton) clearButton.onclick = function () {
+      if (input) { input.value = ''; input.focus(); }
+      handleSearchInput('');
+    };
+
+    bindSourceMenu();
+    bindStyleMenu();
+
+    window.Bridge.on('window.state', function (state) {
+      if (window.Bridge && window.Bridge.info && state) window.Bridge.info.maximized = !!state.maximized;
+      syncChromeUI();
+    });
+
+    // Windows Drag & Drop Audio Files / Folders
+    bindFileDrop();
+    bindDroppedTracks();
+    bindLibraryEvents();
+    bindSourceEvents();
+
+    // Desktop Keyboard & Media Shortcuts
+    bindShortcuts(input);
+    bindWindowResize();
+  }
+
+  function bindWindowMove() {
     var draggingWin = false;
     var dragRaf = false;
-    var winPid = null;
     ['win-drag-strip', 'sb-brand', 'top-chrome'].forEach(function (id) {
       var el = $(id);
       if (!el) return;
@@ -659,7 +728,6 @@
         if (e.target.closest('button, input, a, .inline-search-pill, .win-controls, .hdr-actions, .sb-close-btn')) return;
         if (e.detail === 2) { window.Bridge.invoke('win.max').catch(function () {}); return; }
         draggingWin = true;
-        winPid = e.pointerId;
         try { el.setPointerCapture(e.pointerId); } catch (_) {}
         window.Bridge.invoke('win.drag').catch(function () {});
       });
@@ -675,16 +743,19 @@
     function endWinDrag() {
       if (!draggingWin) return;
       draggingWin = false;
-      winPid = null;
       window.Bridge.invoke('win.dragEnd').catch(function () {});
     }
     window.addEventListener('pointerup', endWinDrag, true);
     window.addEventListener('pointercancel', endWinDrag, true);
+  }
 
+  function bindWindowButtons() {
     if ($('btn-win-min')) $('btn-win-min').onclick = function () { window.Bridge.invoke('win.min').catch(function () {}); };
     if ($('btn-win-max')) $('btn-win-max').onclick = function () { window.Bridge.invoke('win.max').catch(function () {}); };
     if ($('btn-win-close')) $('btn-win-close').onclick = function () { window.Bridge.invoke('win.close').catch(function () {}); };
+  }
 
+  function bindNavButtons() {
     if ($('btn-sb-close')) $('btn-sb-close').onclick = function () { toggleSidebar(false); };
     if ($('btn-open-sidebar')) $('btn-open-sidebar').onclick = function (e) { e.stopPropagation(); toggleSidebar(true); };
     if ($('btn-nav-back')) $('btn-nav-back').onclick = function () { goBack(); };
@@ -702,8 +773,9 @@
       }
     });
     window.addEventListener('resize', syncChromeUI);
+  }
 
-    // Mouse side back/forward buttons (XButton1 = 3, XButton2 = 4) + native WM_APPCOMMAND events
+  function bindSideButtons() {
     function onSideBtn(e) {
       if (e.button === 3) { e.preventDefault(); goBack(); }
       else if (e.button === 4) { e.preventDefault(); goForward(); }
@@ -712,59 +784,66 @@
     window.addEventListener('auxclick', onSideBtn, true);
     window.Bridge.on('nav.back', function () { goBack(); });
     window.Bridge.on('nav.forward', function () { goForward(); });
+  }
 
+  function bindSortButton() {
     if ($('btn-sort-filter')) $('btn-sort-filter').onclick = function (e) {
       if (window.Pages && window.Pages.openSortMenu) window.Pages.openSortMenu(e.currentTarget, currentTab);
     };
+  }
 
+  function bindLibraryFold() {
     if ($('sb-lib-toggle')) $('sb-lib-toggle').onclick = function () {
       libCollapsed = !libCollapsed;
       if ($('sb-lib-chev')) $('sb-lib-chev').classList.toggle('is-closed', libCollapsed);
       if ($('sb-nav-library')) $('sb-nav-library').classList.toggle('is-closed', libCollapsed);
     };
+  }
+
+  function bindPlaylistFold() {
     if ($('sb-pl-toggle')) $('sb-pl-toggle').onclick = function () {
       plCollapsed = !plCollapsed;
       if ($('sb-pl-chev')) $('sb-pl-chev').classList.toggle('is-closed', plCollapsed);
       if ($('sb-nav-playlists')) $('sb-nav-playlists').classList.toggle('is-closed', plCollapsed);
     };
+  }
 
-    var inp = $('global-search-input');
-    var clr = $('btn-search-clear');
-    if (inp) {
-      inp.addEventListener('input', function () {
-        var val = inp.value;
+  function bindSearchBox(input) {
+    if (input) {
+      input.addEventListener('input', function () {
+        var value = input.value;
         clearTimeout(searchTimer);
-        searchTimer = setTimeout(function () { handleSearchInput(val); }, isLibraryFilterableTab(currentTab) && !currentView() ? 80 : 220);
+        searchTimer = setTimeout(function () { handleSearchInput(value); }, isLibraryFilterableTab(currentTab) && !currentView() ? 80 : 220);
       });
-      inp.addEventListener('keydown', function (e) {
+      input.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') {
           clearTimeout(searchTimer);
-          handleSearchInput(inp.value);
+          handleSearchInput(input.value);
         } else if (e.key === 'Escape') {
-          inp.value = '';
+          input.value = '';
           handleSearchInput('');
-          inp.blur();
+          input.blur();
         }
       });
     }
-    if (clr) clr.onclick = function () {
-      if (inp) { inp.value = ''; inp.focus(); }
-      handleSearchInput('');
-    };
+  }
 
+  function bindSourceMenu() {
     if ($('btn-hdr-source')) $('btn-hdr-source').onclick = function (e) {
-      var s = window.Bridge.prefs.source || 'local';
+      var source = window.Bridge.prefs.source || 'local';
       window.Glass.menu(e.currentTarget, [
-        { icon: 'spotify', label: 'Spotify', checkable: true, checked: s === 'spotify', onClick: function () { setSource('spotify'); } },
-        { icon: 'ytm', label: 'YouTube Music', checkable: true, checked: s === 'ytm', onClick: function () { setSource('ytm'); } },
-        { icon: 'tidal', label: 'TIDAL', checkable: true, checked: s === 'tidal', onClick: function () { setSource('tidal'); } },
-        { icon: 'note', label: '기기 음악', checkable: true, checked: s === 'local', onClick: function () { setSource('local'); } }
+        { icon: 'spotify', label: 'Spotify', checkable: true, checked: source === 'spotify', onClick: function () { setSource('spotify'); } },
+        { icon: 'ytm', label: 'YouTube Music', checkable: true, checked: source === 'ytm', onClick: function () { setSource('ytm'); } },
+        { icon: 'tidal', label: 'TIDAL', checkable: true, checked: source === 'tidal', onClick: function () { setSource('tidal'); } },
+        { icon: 'note', label: '기기 음악', checkable: true, checked: source === 'local', onClick: function () { setSource('local'); } }
       ]);
     };
+  }
 
+  function bindStyleMenu() {
     if ($('btn-hdr-account')) $('btn-hdr-account').onclick = function (e) {
-      var cur = window.Bridge.prefs.style || 'a';
-      var nextStyle = cur === 'a' ? 'g' : (cur === 'g' ? 'e' : 'a');
+      var current = window.Bridge.prefs.style || 'a';
+      var nextStyle = current === 'a' ? 'g' : (current === 'g' ? 'e' : 'a');
       var nextName = nextStyle === 'a' ? 'A 스타일 (리퀴드 글래스)' : (nextStyle === 'g' ? 'G 스타일 (One UI 9.5)' : '안드로이드 스타일');
       var isDark = window.Bridge.prefs.theme === 'dark';
       window.Glass.menu(e.currentTarget, [
@@ -781,13 +860,9 @@
         { icon: 'settings', label: '설정', onClick: function () { navigate('settings'); } }
       ]);
     };
+  }
 
-    window.Bridge.on('window.state', function (st) {
-      if (window.Bridge && window.Bridge.info && st) window.Bridge.info.maximized = !!st.maximized;
-      syncChromeUI();
-    });
-
-    // Windows Drag & Drop Audio Files / Folders
+  function bindFileDrop() {
     var dragDepth = 0;
     window.addEventListener('dragenter', function (e) {
       if (e.dataTransfer && e.dataTransfer.types && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0) {
@@ -797,14 +872,18 @@
     window.addEventListener('dragleave', function () { dragDepth = Math.max(0, dragDepth - 1); if (dragDepth === 0) $('drop-overlay').classList.remove('is-open'); });
     window.addEventListener('dragover', function (e) { e.preventDefault(); });
     window.addEventListener('drop', function (e) { e.preventDefault(); dragDepth = 0; $('drop-overlay').classList.remove('is-open'); });
+  }
 
+  function bindDroppedTracks() {
     window.Bridge.on('drop.tracks', function (rawTracks) {
       if (!rawTracks || !rawTracks.length) return;
       var norm = rawTracks.map(window.LocalMusic.normalizeTrack);
       window.Player.playQueue(norm, 0, '드롭된 음악 (' + norm.length + '곡)');
       window.Bridge.toast(norm.length + '곡 바로 재생합니다');
     });
+  }
 
+  function bindLibraryEvents() {
     window.Bridge.on('local.updated', function () {
       updateProfileBar();
       if (!currentView() && isLibraryFilterableTab(currentTab)) renderCurrent();
@@ -813,6 +892,9 @@
       if (!currentView() && currentTab === 'liked') renderCurrent();
     });
     window.Bridge.on('unified.updated', function () { renderSidebar(); if (currentTab === 'playlists') renderCurrent(); });
+  }
+
+  function bindSourceEvents() {
     var debouncedRenderTimer = 0;
     function scheduleSourceRender() {
       clearTimeout(debouncedRenderTimer);
@@ -839,8 +921,9 @@
       refreshSourcePlaylistCache(true);
       if (window.Bridge.prefs.source === 'tidal' || currentTab === 'settings') scheduleSourceRender();
     });
+  }
 
-    // Desktop Keyboard & Media Shortcuts
+  function bindShortcuts(input) {
     window.addEventListener('keydown', function (e) {
       if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r')) {
         e.preventDefault();
@@ -863,18 +946,16 @@
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar(); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault();
-        if (inp) { inp.focus(); inp.select(); }
+        if (input) { input.focus(); input.select(); }
       }
     });
-
-    bindWindowResize();
   }
 
   function maybePromptOverrideBgPolicy() {
-    var p = window.Bridge && window.Bridge.prefs;
-    if (!p || p.overrideEnabled !== true || p.overrideBgPrompted) return;
+    var prefs = window.Bridge && window.Bridge.prefs;
+    if (!prefs || prefs.overrideEnabled !== true || prefs.overrideBgPrompted) return;
     if (navigator.webdriver || window.__PRISM_TEST__) return;
-    p.overrideBgPrompted = true;
+    prefs.overrideBgPrompted = true;
     window.Bridge.savePrefs();
     setTimeout(function () {
       window.Glass.sheet('백그라운드 오버라이드 자동 열기', function (body, close) {
@@ -891,7 +972,7 @@
         var allow = document.createElement('button');
         allow.type = 'button'; allow.className = 'pill-btn primary'; allow.textContent = '허용';
         allow.onclick = function () {
-          p.overrideBgOpen = true;
+          prefs.overrideBgOpen = true;
           window.Bridge.savePrefs();
           window.Bridge.invoke('override.setBgPolicy', { enabled: true }).catch(function () {});
           window.Bridge.toast('백그라운드 오버라이드 자동 열기가 켜졌어요');
@@ -911,10 +992,7 @@
     ]).then(function () {
       window.Bridge.applyThemeAndAppearance();
       sidebarCollapsed = !!window.Bridge.prefs.sidebarCollapsed;
-      if (sidebarCollapsed) {
-        if ($('app')) $('app').classList.add('sidebar-collapsed');
-        document.body.classList.add('sidebar-collapsed');
-      }
+      showCollapsedSidebar();
       initChromeIcons();
       bindChromeEvents();
       window.Player.init();
@@ -926,20 +1004,8 @@
         window.Recap.load().catch(function () {})
       ]);
     }).then(function () {
-      window.Spotify.init().then(function () {
-        if (window.Spotify.isConnected()) {
-          refreshSourcePlaylistCache();
-          updateProfileBar();
-        }
-      }).catch(function () {});
-      window.YouTubeMusic.setAdBlock(window.Bridge.prefs.ytmAdBlock === true);
-      window.YouTubeMusic.init().then(function (signed) {
-        if (signed) {
-          syncYtmAccountIfNeeded();
-          refreshSourcePlaylistCache();
-          updateProfileBar();
-        }
-      }).catch(function () {});
+      startSpotify();
+      startYtm();
       recordHistory();
       updateProfileBar();
       renderSidebar();
@@ -950,6 +1016,33 @@
     });
   }
 
+  function showCollapsedSidebar() {
+    if (sidebarCollapsed) {
+      if ($('app')) $('app').classList.add('sidebar-collapsed');
+      document.body.classList.add('sidebar-collapsed');
+    }
+  }
+
+  function startSpotify() {
+    window.Spotify.init().then(function () {
+      if (window.Spotify.isConnected()) {
+        refreshSourcePlaylistCache();
+        updateProfileBar();
+      }
+    }).catch(function () {});
+  }
+
+  function startYtm() {
+    window.YouTubeMusic.setAdBlock(window.Bridge.prefs.ytmAdBlock === true);
+    window.YouTubeMusic.init().then(function (signed) {
+      if (signed) {
+        syncYtmAccountIfNeeded();
+        refreshSourcePlaylistCache();
+        updateProfileBar();
+      }
+    }).catch(function () {});
+  }
+
   function refreshChromeLabels() {
     initChromeIcons();
     renderSidebar();
@@ -958,12 +1051,12 @@
   }
 
   function refreshCurrentView() {
-    var btn = $('btn-nav-refresh');
-    if (btn) {
-      btn.classList.remove('is-spinning');
-      void btn.offsetWidth;
-      btn.classList.add('is-spinning');
-      setTimeout(function () { if (btn) btn.classList.remove('is-spinning'); }, 650);
+    var button = $('btn-nav-refresh');
+    if (button) {
+      button.classList.remove('is-spinning');
+      void button.offsetWidth;
+      button.classList.add('is-spinning');
+      setTimeout(function () { if (button) button.classList.remove('is-spinning'); }, 650);
     }
     if (window.Spotify && window.Spotify.clearCache) window.Spotify.clearCache();
     if (window.YouTubeMusic && window.YouTubeMusic.clearCache) window.YouTubeMusic.clearCache();

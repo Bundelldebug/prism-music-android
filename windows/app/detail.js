@@ -144,7 +144,7 @@
   };
 
   Page.prototype.syncMeta = function () {
-    var total = this.tracks.reduce(function (sum, t) { return sum + Number(t.duration || 0); }, 0);
+    var total = this.tracks.reduce(function (sum, track) { return sum + Number(track.duration || 0); }, 0);
     var parts = [this.spec.kind, this.tracks.length ? this.tracks.length + '곡' : '', lengthText(total)];
     this.root.querySelector('.dt-meta').textContent = parts.filter(Boolean).join(' · ');
   };
@@ -182,7 +182,7 @@
 
   Page.prototype.arranged = function () {
     var want = this.filter, key = this.sort;
-    var out = this.tracks.filter(function (t) { return !want || (t.title + ' ' + t.artist).toLowerCase().indexOf(want) >= 0; });
+    var out = this.tracks.filter(function (track) { return !want || (track.title + ' ' + track.artist).toLowerCase().indexOf(want) >= 0; });
     if (key === 'duration') out.sort(function (a, b) { return (a.duration || 0) - (b.duration || 0); });
     else if (key !== 'none') out.sort(function (a, b) { return String(a[key] || '').localeCompare(String(b[key] || '')); });
     return out;

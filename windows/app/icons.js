@@ -420,6 +420,18 @@
     var k = String(kind || '').toLowerCase();
     if (!n && !k) return 'device';
 
+    // the first group that knows the name wins, from the most specific names to the plainest
+    return desktopAudioIcon(n, k)
+      || appleIcon(n)
+      || sonyJblAkgIcon(n)
+      || danishBritishIcon(n)
+      || phoneMakerIcon(n)
+      || travelIcon(n)
+      || galaxyIcon(n)
+      || anyAudioIcon(n, k);
+  }
+
+  function desktopAudioIcon(n, k) {
     // Desktop DACs (Image 1 specific models before generic dac)
     if (n.indexOf('fiio k11') >= 0 || (n.indexOf('fiio') >= 0 && n.indexOf('k11') >= 0)) return 'fiioK11';
     if (n.indexOf('fiio k7') >= 0 || (n.indexOf('fiio') >= 0 && n.indexOf('k7') >= 0)) return 'fiioK7';
@@ -437,7 +449,10 @@
 
     // Display Audio / Monitors
     if (n.indexOf('display audio') >= 0 || n.indexOf('displayport') >= 0 || k === 'hdmi') return 'displayAudio';
+    return '';
+  }
 
+  function appleIcon(n) {
     // AirPods lineup (Image 1 + Max 2 / 5)
     if (n.indexOf('airpods max') >= 0 || n.indexOf('에어팟 맥스') >= 0) return 'airpodsMax';
     if (n.indexOf('airpods pro') >= 0 || n.indexOf('에어팟 프로') >= 0) return 'airpodsPro';
@@ -451,7 +466,10 @@
     if (n.indexOf('beats fit') >= 0 || n.indexOf('비츠 핏') >= 0) return 'beatsFit';
     if (n.indexOf('beats studio buds') >= 0 || n.indexOf('beats solo buds') >= 0 || n.indexOf('studio buds') >= 0 || n.indexOf('solo buds') >= 0) return 'beatsStudioBuds';
     if (n.indexOf('beats studio') >= 0 || n.indexOf('beats solo') >= 0 || n.indexOf('studio3') >= 0 || n.indexOf('solo3') >= 0 || n.indexOf('solo4') >= 0) return 'beatsOver';
+    return '';
+  }
 
+  function sonyJblAkgIcon(n) {
     // Sony WH & WF & LinkBuds series
     if (n.indexOf('linkbuds fit') >= 0 || n.indexOf('링크버즈 핏') >= 0 || n.indexOf('wf-ls910') >= 0) return 'sonyLinkbudsFit';
     if (n.indexOf('linkbuds') >= 0 || n.indexOf('링크버즈') >= 0) return 'sonyLinkbuds';
@@ -468,7 +486,10 @@
     // AKG N series
     if (n.indexOf('akg n5') >= 0 || n.indexOf('n5 hybrid') >= 0 || n.indexOf('n400') >= 0) return 'akgNBuds';
     if (n.indexOf('akg n9') >= 0 || n.indexOf('akg n700') >= 0 || n.indexOf('n9 hybrid') >= 0 || n.indexOf('n700') >= 0 || n.indexOf('akg n') >= 0 || (n.indexOf('akg') >= 0 && n.indexOf('galaxy') < 0)) return 'akgNOver';
+    return '';
+  }
 
+  function danishBritishIcon(n) {
     // Bang & Olufsen Beoplay series
     if (n.indexOf('beoplay ex') >= 0 || n.indexOf('beoplay eleven') >= 0) return 'boEx';
     if (n.indexOf('beoplay eq') >= 0 || n.indexOf('beoplay e8') >= 0 || n.indexOf('e8 sport') >= 0) return 'boEq';
@@ -477,7 +498,10 @@
     // Bowers & Wilkins Pi / Px series
     if (n.indexOf('b&w pi') >= 0 || n.indexOf('pi8') >= 0 || n.indexOf('pi7') >= 0 || n.indexOf('pi6') >= 0 || n.indexOf('pi5') >= 0 || (n.indexOf('bowers') >= 0 && n.indexOf('pi') >= 0)) return 'bwPi';
     if (n.indexOf('b&w px') >= 0 || n.indexOf('px8') >= 0 || n.indexOf('px7') >= 0 || n.indexOf('bowers') >= 0) return 'bwPx';
+    return '';
+  }
 
+  function phoneMakerIcon(n) {
     // OnePlus Buds series
     if (n.indexOf('nord buds') >= 0 || n.indexOf('원플러스 노드') >= 0) return 'oneplusNordBuds';
     if (n.indexOf('oneplus buds') >= 0 || n.indexOf('원플러스 버즈') >= 0) return 'oneplusBudsPro';
@@ -502,7 +526,10 @@
     if (n.indexOf('nothing headphone') >= 0 || n.indexOf('headphone (1)') >= 0 || n.indexOf('headphone 1') >= 0) return 'nothingHeadphone';
     if (n.indexOf('ear (open)') >= 0 || n.indexOf('ear open') >= 0) return 'nothingEarOpen';
     if (n.indexOf('nothing ear') >= 0 || n.indexOf('ear (a)') >= 0 || n.indexOf('ear (2)') >= 0 || n.indexOf('ear (3)') >= 0 || n.indexOf('ear (1)') >= 0 || n.indexOf('cmf buds') >= 0 || n.indexOf('낫싱 이어') >= 0) return 'nothingEar';
+    return '';
+  }
 
+  function travelIcon(n) {
     // Bose QuietComfort / Ultra series
     if (n.indexOf('quietcomfort earbuds') >= 0 || n.indexOf('quietcomfort ultra earbuds') >= 0 || n.indexOf('qc ultra earbuds') >= 0 || n.indexOf('qc earbuds') >= 0 || n.indexOf('bose ultra open') >= 0) return 'boseQcEarbuds';
     if (n.indexOf('quietcomfort') >= 0 || n.indexOf('bose qc') >= 0 || n.indexOf('qc ultra') >= 0 || n.indexOf('bose quiet') >= 0 || n.indexOf('bose nc') >= 0 || n.indexOf('bose 700') >= 0 || n.indexOf('qc45') >= 0 || n.indexOf('qc35') >= 0 || n.indexOf('보스') >= 0) return 'boseQcOver';
@@ -514,14 +541,20 @@
     // Google Pixel Buds & Marshall series
     if (n.indexOf('pixel buds') >= 0 || n.indexOf('픽셀 버즈') >= 0) return 'pixelBuds';
     if (n.indexOf('marshall') >= 0 && n.indexOf('motif') < 0) return 'marshallOver';
+    return '';
+  }
 
+  function galaxyIcon(n) {
     // Samsung Galaxy Buds series
     if (n.indexOf('buds on') >= 0 || n.indexOf('budson') >= 0 || n.indexOf('buds able') >= 0 || n.indexOf('budsable') >= 0 || n.indexOf('버즈 온') >= 0 || n.indexOf('버즈온') >= 0 || n.indexOf('버즈 에이블') >= 0 || n.indexOf('버즈에이블') >= 0) return 'budsOn';
     if (n.indexOf('buds4') >= 0 || n.indexOf('buds 4') >= 0 || n.indexOf('버즈4') >= 0 || n.indexOf('버즈 4') >= 0 || n.indexOf('sm-r640') >= 0 || n.indexOf('sm-r540') >= 0) return 'buds4';
     if (n.indexOf('buds3') >= 0 || n.indexOf('buds 3') >= 0 || n.indexOf('버즈3') >= 0 || n.indexOf('버즈 3') >= 0 || n.indexOf('sm-r630') >= 0 || n.indexOf('sm-r530') >= 0) return 'buds';
     if (n.indexOf('buds live') >= 0 || n.indexOf('budslive') >= 0 || n.indexOf('버즈 라이브') >= 0 || n.indexOf('버즈라이브') >= 0 || n.indexOf('sm-r180') >= 0) return 'budsLive';
     if (n.indexOf('buds2') >= 0 || n.indexOf('buds 2') >= 0 || n.indexOf('버즈2') >= 0 || n.indexOf('버즈 2') >= 0 || n.indexOf('buds pro') >= 0 || n.indexOf('버즈 프로') >= 0 || n.indexOf('buds fe') >= 0 || n.indexOf('버즈 fe') >= 0 || n.indexOf('buds+') >= 0 || n.indexOf('buds plus') >= 0 || n.indexOf('버즈+') >= 0 || n.indexOf('버즈 플러스') >= 0 || n.indexOf('buds core') >= 0 || n.indexOf('버즈 코어') >= 0 || n.indexOf('sm-r170') >= 0 || n.indexOf('sm-r175') >= 0 || n.indexOf('sm-r177') >= 0 || n.indexOf('sm-r190') >= 0 || n.indexOf('sm-r400') >= 0 || n.indexOf('sm-r510') >= 0 || n.indexOf('galaxy buds') >= 0 || n.indexOf('갤럭시 버즈') >= 0 || n.indexOf('sm-r') >= 0 || n.indexOf('버즈') >= 0) return 'buds2';
+    return '';
+  }
 
+  function anyAudioIcon(n, k) {
     if (k === 'headphones' || k === 'headset' || n.indexOf('headphone') >= 0 || n.indexOf('headset') >= 0 || n.indexOf('hd 6') >= 0 || n.indexOf('hd 8') >= 0 || n.indexOf('hd 5') >= 0 || n.indexOf('dt 7') >= 0 || n.indexOf('dt 9') >= 0 || n.indexOf('ath-') >= 0 || n.indexOf('hyperx') >= 0 || n.indexOf('steelseries') >= 0 || n.indexOf('arctis') >= 0 || n.indexOf('razer') >= 0 || n.indexOf('헤드폰') >= 0 || n.indexOf('헤드셋') >= 0) return 'headphones';
     if (n.indexOf('earphone') >= 0 || n.indexOf('iem') >= 0 || n.indexOf('이어폰') >= 0) return 'earphones';
     if (n.indexOf('buds') >= 0 || n.indexOf('tws') >= 0 || n.indexOf('jabra') >= 0 || n.indexOf('az80') >= 0 || n.indexOf('az60') >= 0 || n.indexOf('liberty') >= 0 || n.indexOf('이어버드') >= 0) return 'earbuds';
@@ -536,12 +569,12 @@
   }
 
   function connectDeviceIcon(name, type, formFactor) {
-    var ff = String(formFactor || '').trim().toLowerCase();
-    if (ff === 'watch' || ff === 'wear' || ff === 'wearos') return 'deviceWatch';
-    if (ff === 'foldable') return 'deviceFoldable';
-    if (ff === 'tablet') return 'deviceTablet';
-    if (ff === 'pc' || ff === 'computer' || ff === 'desktop') return 'devicePc';
-    if (ff === 'phone' || ff === 'smartphone') return 'devicePhone';
+    var formFactorName = String(formFactor || '').trim().toLowerCase();
+    if (formFactorName === 'watch' || formFactorName === 'wear' || formFactorName === 'wearos') return 'deviceWatch';
+    if (formFactorName === 'foldable') return 'deviceFoldable';
+    if (formFactorName === 'tablet') return 'deviceTablet';
+    if (formFactorName === 'pc' || formFactorName === 'computer' || formFactorName === 'desktop') return 'devicePc';
+    if (formFactorName === 'phone' || formFactorName === 'smartphone') return 'devicePhone';
 
     var n = String(name || '').toLowerCase();
     var t = String(type || '').toLowerCase();
@@ -564,9 +597,9 @@
   }
 
   window.Icons = {
-    svg: function (name, cls) {
+    svg: function (name, className) {
       var d = P[name] || P.note;
-      return '<svg viewBox="0 0 24 24" shape-rendering="geometricPrecision"' + (cls ? ' class="' + cls + '"' : '') + ' aria-hidden="true">' + d + '</svg>';
+      return '<svg viewBox="0 0 24 24" shape-rendering="geometricPrecision"' + (className ? ' class="' + className + '"' : '') + ' aria-hidden="true">' + d + '</svg>';
     },
     deviceIconForName: deviceIconForName,
     connectDeviceIcon: connectDeviceIcon,
