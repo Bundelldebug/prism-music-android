@@ -1,6 +1,10 @@
 package com.oneuibook.prism;
 
 import android.content.Context;
+import java.util.Arrays;
+import android.content.IntentFilter;
+import android.content.Intent;
+import android.content.BroadcastReceiver;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -163,6 +167,7 @@ final class NpuAudio {
     private static final Pattern DIMENSITY_NAME = Pattern.compile("DIMENSITY\\s+(8[4-9]\\d\\d[A-Z+]*|9[3-9]\\d\\d[A-Z+]*)");
     private static final Pattern EXYNOS_NAME = Pattern.compile("EXYNOS\\s+(2[4-9]\\d\\d)");
 
+    private static final Object FX_LOCK = new Object();
     private static DynamicsProcessing dp;
     private static Equalizer eqFx;
     private static BassBoost bassFx;
@@ -170,7 +175,15 @@ final class NpuAudio {
     private static Virtualizer virt;
     private static int dpSession = -1;
     private static int localSession = -1;
+    private static volatile int externalSession = -1;
+    private static boolean sessionReceiverRegistered;
     private static boolean usingFallbackFx;
+    private static float[] lastCommittedGains;
+    private static float lastCommittedDynK = -1f;
+    private static float lastCommittedBasK = -1f;
+    private static float lastCommittedSpcK = -1f;
+    private static boolean lastCommittedBtSmooth;
+    private static boolean lastCommittedLimOn;
     private static String cachedSoc;
     private static String cachedNpuLabel;
     private static Boolean cachedSupported;
@@ -474,9 +487,55 @@ final class NpuAudio {
 
     private static float clampDb(float db) { return Math.max(-6f, Math.min(7.5f, db)); }
 
+    private static void ensureSessionReceiver(Context c) {
+        if (sessionReceiverRegistered || c == null) return;
+        Context app = c.getApplicationContext();
+        if (app == null) return;
+        try {
+            IntentFilter f = new IntentFilter();
+            f.addAction(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION);
+            f.addAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION);
+            BroadcastReceiver rx = new BroadcastReceiver() {
+                @Override public void onReceive(Context ctx, Intent intent) {
+                    if (intent == null) return;
+                    String pkg = intent.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME);
+                    if (app.getPackageName().equals(pkg)) return;
+                    int sid = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, -1);
+                    if (sid <= 0) return;
+                    String act = intent.getAction();
+                    if (AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION.equals(act)) {
+                        externalSession = sid;
+                        apply(app, false);
+                    } else if (AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION.equals(act)) {
+                        if (externalSession == sid) {
+                            externalSession = -1;
+                            apply(app, false);
+                        }
+                    }
+                }
+            };
+            if (Build.VERSION.SDK_INT >= 33) {
+                app.registerReceiver(rx, f, Context.RECEIVER_EXPORTED);
+            } else {
+                app.registerReceiver(rx, f);
+            }
+            sessionReceiverRegistered = true;
+        } catch (Throwable ignored) {}
+    }
+
+    private static void resetCommitCache() {
+        lastCommittedGains = null;
+        lastCommittedDynK = -1f;
+        lastCommittedBasK = -1f;
+        lastCommittedSpcK = -1f;
+    }
+
     static void attachLocalSession(Context c, int audioSessionId) {
-        localSession = audioSessionId;
-        apply(c, true);
+        synchronized (FX_LOCK) {
+            if (localSession == audioSessionId && dp != null && dpSession == audioSessionId) return;
+            localSession = audioSessionId;
+            apply(c, true);
+        }
     }
 
     static void apply(Context c) { apply(c, true); }
@@ -492,51 +551,82 @@ final class NpuAudio {
      */
     static void apply(Context c, boolean immediateWeb) {
         if (c == null) return;
-        syncPerDevice(c);
-        boolean want = enabled(c) && !bypassHold && BitPerfect.activeRate <= 0;
-        boolean btSmooth = isBluetoothOutput(c) && btDeEssEnabled(c);
-        float str = strength(c) / 100f;
-        float airK = (air(c) / 100f) * str;
-        float dynK = (dyn(c) / 100f) * str;
-        float vocK = (vocal(c) / 100f) * str;
-        float basK = (bass(c) / 100f) * str;
-        float spcK = (space(c) / 100f) * str;
-        boolean limOn = limiter(c);
+        synchronized (FX_LOCK) {
+            ensureSessionReceiver(c);
+            syncPerDevice(c);
+            boolean want = enabled(c) && !bypassHold && BitPerfect.activeRate <= 0;
+            boolean btSmooth = isBluetoothOutput(c) && btDeEssEnabled(c);
+            float str = strength(c) / 100f;
+            float airK = (air(c) / 100f) * str;
+            float dynK = (dyn(c) / 100f) * str;
+            float vocK = (vocal(c) / 100f) * str;
+            float basK = (bass(c) / 100f) * str;
+            float spcK = (space(c) / 100f) * str;
+            boolean limOn = limiter(c);
 
-        if (!want) {
-            setAllFxEnabled(false);
-            if (!bypassHold) release();
-            SpotifyWeb.setNpuEnhancer(false, 0f, 0f, 0f, 0f);
-            return;
+            if (!want) {
+                setAllFxEnabled(false);
+                if (!bypassHold) release();
+                SpotifyWeb.setNpuEnhancer(false, 0f, 0f, 0f, 0f);
+                return;
+            }
+            int targetSession = (Player.local() && localSession > 0)
+                    ? localSession
+                    : (externalSession > 0 ? externalSession : 0);
+            if (dpSession != -1 && dpSession != targetSession) {
+                release();
+            }
+
+            float[] gains = computeBandGains(c, btSmooth);
+            boolean sameParams = (dpSession == targetSession)
+                    && (dp != null || eqFx != null)
+                    && lastCommittedGains != null
+                    && Arrays.equals(lastCommittedGains, gains)
+                    && Math.abs(lastCommittedDynK - dynK) < 0.001f
+                    && Math.abs(lastCommittedBasK - basK) < 0.001f
+                    && Math.abs(lastCommittedSpcK - spcK) < 0.001f
+                    && lastCommittedBtSmooth == btSmooth
+                    && lastCommittedLimOn == limOn;
+
+            if (sameParams) {
+                setAllFxEnabled(true);
+                long now = android.os.SystemClock.uptimeMillis();
+                pushToWeb(immediateWeb, now, true, btSmooth, airK, vocK, basK, dynK);
+                return;
+            }
+
+            boolean ok = false;
+            StringBuilder eng = new StringBuilder();
+            ok = applyNative(ok, targetSession, gains, dynK, btSmooth, limOn, eng, basK, immediateWeb, airK, vocK, spcK);
+
+            if (ok) {
+                lastCommittedGains = gains.clone();
+                lastCommittedDynK = dynK;
+                lastCommittedBasK = basK;
+                lastCommittedSpcK = spcK;
+                lastCommittedBtSmooth = btSmooth;
+                lastCommittedLimOn = limOn;
+            }
+            publishState(ok, targetSession, eng);
         }
-        int targetSession = (Player.local() && localSession > 0) ? localSession : 0;
-        if (dpSession != -1 && dpSession != targetSession) release();
-
-        float[] gains = computeBandGains(c, btSmooth);
-        boolean ok = false;
-        StringBuilder eng = new StringBuilder();
-
-        ok = applyNative(ok, targetSession, gains, dynK, btSmooth, limOn, eng, basK, immediateWeb, airK, vocK, spcK);
-
-        publishState(ok, targetSession, eng);
     }
 
     private static boolean applyNative(boolean ok, int targetSession, float[] gains, float dynK, boolean btSmooth, boolean limOn,
             StringBuilder english, float basK, boolean immediateWeb, float airK, float vocK, float spcK) {
-        // Path A: 12-band DynamicsProcessing (full object commit for Samsung HAL live updates)
         ok = applyDynamics(targetSession, gains, dynK, btSmooth, limOn, ok, english);
-
-        // Path B: Universal native fallback (Equalizer + BassBoost + LoudnessEnhancer)
         if (!ok) {
             ok = applyFallbackFx(targetSession, gains, basK, dynK, english);
         }
 
-        // Only engage SpotifyWeb Web Audio post-processing when native Android DSP is unavailable, avoiding double treble stacking!
         long now = android.os.SystemClock.uptimeMillis();
         pushToWeb(immediateWeb, now, ok, btSmooth, airK, vocK, basK, dynK);
 
-        // Virtualizer stereo soundstage width (works alongside both Path A and Path B)
-        ok = applyVirtualizer(spcK, targetSession, english, ok);
+        if (targetSession > 0) {
+            ok = applyVirtualizer(spcK, targetSession, english, ok);
+        } else if (virt != null) {
+            try { virt.setEnabled(false); virt.release(); } catch (Throwable ignored) {}
+            virt = null;
+        }
         return ok;
     }
 
@@ -556,6 +646,7 @@ final class NpuAudio {
             try {
                 final float[] mbcCut = {180f, 1600f, 7500f, 20000f};
                 createDynamics(mbcCut, targetSession);
+                if (dp == null) return ok;
                 DynamicsProcessing.Eq preEq = new DynamicsProcessing.Eq(true, true, EQ_CUTOFFS.length);
                 for (int i = 0; i < EQ_CUTOFFS.length; i++) {
                     preEq.setBand(i, new DynamicsProcessing.EqBand(true, EQ_CUTOFFS[i], gains[i]));
@@ -605,11 +696,11 @@ final class NpuAudio {
     }
 
     private static boolean noteDynamicsEnabled(int rc, boolean ok, StringBuilder english) {
-        if (rc == AudioEffect.SUCCESS && dp.getEnabled()) {
+        if (dp != null && rc == AudioEffect.SUCCESS && dp.getEnabled()) {
             ok = true;
             english.append("DynamicsProcessing 12-Band");
         } else {
-            try { dp.setEnabled(false); dp.release(); } catch (Throwable ignored) {}
+            try { if (dp != null) { dp.setEnabled(false); dp.release(); } } catch (Throwable ignored) {}
             dp = null;
             usingFallbackFx = true;
         }
@@ -646,13 +737,8 @@ final class NpuAudio {
 
     private static boolean applyFallbackFx(int session, float[] gains12, float basK, float dynK, StringBuilder english) {
         boolean any = false;
-        // 1) Multi-band Equalizer mapped from our 12-band curve
         any = applyEqualizer(session, gains12, english, any);
-
-        // 2) Sub-bass enhancer
         any = applyBassBoost(basK, session, english, any);
-
-        // 3) Dynamic range / loudness lift
         any = applyLoudness(dynK, session, english, any);
         return any;
     }
@@ -700,7 +786,7 @@ final class NpuAudio {
         try {
             if (dynK > 0.02f) {
                 if (loudFx == null) loudFx = new LoudnessEnhancer(session);
-                loudFx.setTargetGain(Math.round(dynK * 380f)); // up to +3.8 dB crisp dynamic lift
+                loudFx.setTargetGain(Math.round(dynK * 380f));
                 if (loudFx.setEnabled(true) == AudioEffect.SUCCESS) {
                     if (english.length() > 0) english.append("+");
                     english.append("Dyn");
@@ -733,14 +819,17 @@ final class NpuAudio {
     }
 
     static void release() {
-        activeEngine = "";
-        dpSession = -1;
-        usingFallbackFx = false;
-        if (dp != null) { try { dp.setEnabled(false); dp.release(); } catch (Throwable ignored) {} dp = null; }
-        if (eqFx != null) { try { eqFx.setEnabled(false); eqFx.release(); } catch (Throwable ignored) {} eqFx = null; }
-        if (bassFx != null) { try { bassFx.setEnabled(false); bassFx.release(); } catch (Throwable ignored) {} bassFx = null; }
-        if (loudFx != null) { try { loudFx.setEnabled(false); loudFx.release(); } catch (Throwable ignored) {} loudFx = null; }
-        if (virt != null) { try { virt.setEnabled(false); virt.release(); } catch (Throwable ignored) {} virt = null; }
+        synchronized (FX_LOCK) {
+            activeEngine = "";
+            dpSession = -1;
+            usingFallbackFx = false;
+            resetCommitCache();
+            if (dp != null) { try { dp.setEnabled(false); dp.release(); } catch (Throwable ignored) {} dp = null; }
+            if (eqFx != null) { try { eqFx.setEnabled(false); eqFx.release(); } catch (Throwable ignored) {} eqFx = null; }
+            if (bassFx != null) { try { bassFx.setEnabled(false); bassFx.release(); } catch (Throwable ignored) {} bassFx = null; }
+            if (loudFx != null) { try { loudFx.setEnabled(false); loudFx.release(); } catch (Throwable ignored) {} loudFx = null; }
+            if (virt != null) { try { virt.setEnabled(false); virt.release(); } catch (Throwable ignored) {} virt = null; }
+        }
     }
 
     private static String readCpuInfoHardware() {

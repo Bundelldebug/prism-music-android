@@ -75,6 +75,7 @@ final class Eq {
     /** Builds the effect on first use, then pushes the current curve; disabled = no processing at all. */
     static void apply(Context c) {
         if (session <= 0) return;
+        if (c != null && NpuAudio.enabled(c)) { release(); return; }
         boolean enable = on(c);
         try {
             if (dp == null) {
