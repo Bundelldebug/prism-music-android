@@ -1477,7 +1477,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (activeInstance == null) OverrideService.releaseListener(getApplicationContext());
         // Keep Override discovery & BLE wake active while Override is enabled (zero background notification)
         if (isFinishing() && !OverrideService.enabled(this)) OverrideService.stop();
-        if (isFinishing() && !Player.playing) NpuAudio.release();
+        if (isFinishing() && !Player.playing && !NpuAudio.enabled(this)) NpuAudio.release();
         // closing the app (Recents swipe / back) while Spotify plays in-app: the player keeps running in this process
         // under the media service, like any music app. Paused, or a re-creation: just let go of this window.
         if (isFinishing() && !(Player.playing && (LocalMusic.PlaybackService.inApp() || Player.ytm() || Player.tidal()))) {

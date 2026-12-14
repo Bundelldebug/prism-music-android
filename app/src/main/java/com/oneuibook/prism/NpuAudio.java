@@ -487,6 +487,8 @@ final class NpuAudio {
 
     private static float clampDb(float db) { return Math.max(-6f, Math.min(7.5f, db)); }
 
+    static void init(Context c) { ensureSessionReceiver(c); }
+
     private static void ensureSessionReceiver(Context c) {
         if (sessionReceiverRegistered || c == null) return;
         Context app = c.getApplicationContext();

@@ -76,6 +76,7 @@ final class AudioInfo {
     static void init(Context c) { init(c, false); }
 
     static void init(Context c, boolean force) {
+        if (c != null) NpuAudio.init(c);
         if ((proxyRequested && !force) || c == null) return;
         proxyRequested = true;
         try {
