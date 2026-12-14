@@ -2705,7 +2705,7 @@
 
   function addOverrideNameRow(prefs, gOv) {
     // B1A3: how this PC appears on your other devices
-    var ovIcons = [['', '자동 (PC)'], ['pc', 'PC'], ['phone', '휴대폰'], ['foldable', '폴더블'], ['tablet', '태블릿'], ['watch', '워치']];
+    var ovIcons = [['', '자동 (PC)'], ['pc', 'PC'], ['phone', '휴대폰'], ['foldable', '폴더블'], ['tablet', '태블릿'], ['watch', '워치'], ['tv', 'TV']];
     var ovOwnWrap = document.createElement('div');
     ovOwnWrap.className = 'set-input-row';
     ovOwnWrap.innerHTML = '<div class="oneui-row no-icon"><div class="oneui-row-left"><div class="oneui-row-title">이 기기 이름 · 아이콘</div><div class="oneui-row-sub">다른 기기에 이렇게 보여요. 이름을 비워 두면 PC 이름을 써요</div></div></div>'
@@ -2728,7 +2728,8 @@
     var current = window.Player.currentTrack;
     var srcName = !current ? '대기 중' : (current.source === 'spotify' ? 'Spotify' : (current.source === 'ytm' ? 'YouTube Music' : (current.source === 'tidal' ? 'TIDAL' : (current.isLocalShare ? '뮤직 셰어 (내 기기)' : '내 기기 음악'))));
     var procName = dsp.bitPerfect ? '비트퍼펙트 바이패스' : (dsp.enabled ? ('DSP · ' + (dsp.filter || 'sharp').toUpperCase()) : '시스템 기본 출력');
-    var outSpec = current ? (window.DSP.evaluateHiRes(current).spec || 'Windows 기본 오디오 출력') : 'Windows 기본 오디오 출력';
+    var systemOutput = (window.Bridge.info.platform === 'linux' ? 'Linux' : 'Windows') + ' 기본 오디오 출력';
+    var outSpec = (current && window.DSP.evaluateHiRes(current).spec) || systemOutput;
 
     var gSig = makeGroup('오디오 신호 경로');
     var sp = document.createElement('div'); sp.className = 'sig-path';

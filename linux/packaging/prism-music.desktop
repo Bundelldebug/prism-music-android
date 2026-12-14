@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Prism
+Name[ko]=프리즘
+Comment=Music player for Spotify, YouTube Music, TIDAL and your own files
+Comment[ko]=Spotify, YouTube Music, TIDAL과 내 음악을 한곳에서
+Exec=@EXEC@
+Icon=prism-music
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=prism-music
+StartupNotify=true

@@ -819,13 +819,13 @@ namespace PrismPC
                 case "override.probe": return OverrideProbe();
                 case "override.snapshot": return OverrideSnapshot(args);
                 case "override.send":
-                    return OverrideService.SendPayload(Json.Str(args, "host"), Json.Int(args, "port"),
+                    return OverrideService.SendPayload(Json.Str(args, "peerId"), Json.Str(args, "host"), Json.Int(args, "port"),
                         Json.Str(args, "acctTag"), Json.Obj(args, "payload"));
                 case "override.pull":
-                    return OverrideService.RequestPull(Json.Str(args, "host"), Json.Int(args, "port"),
+                    return OverrideService.RequestPull(Json.Str(args, "peerId"), Json.Str(args, "host"), Json.Int(args, "port"),
                         Json.Str(args, "acctTag"));
                 case "override.control":
-                    return OverrideService.SendPayload(Json.Str(args, "host"), Json.Int(args, "port"),
+                    return OverrideService.SendPayload(Json.Str(args, "peerId"), Json.Str(args, "host"), Json.Int(args, "port"),
                         Json.Str(args, "acctTag"), Json.Obj(args, "payload"));
                 default: throw UnknownMethod(method);
             }

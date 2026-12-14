@@ -366,6 +366,7 @@ final class AudioInfo {
     static int connectDeviceIcon(String name, String type, String formFactor) {
         String ff = formFactor == null ? "" : formFactor.trim().toLowerCase(Locale.US);
         if ("watch".equals(ff) || "wear".equals(ff) || "wearos".equals(ff)) return Icons.DEVICE_WATCH;
+        if ("tv".equals(ff)) return Icons.DEVICE_TV;
         if ("foldable".equals(ff)) return Icons.DEVICE_FOLDABLE;
         if ("tablet".equals(ff)) return Icons.DEVICE_TABLET;
         if ("pc".equals(ff) || "computer".equals(ff) || "desktop".equals(ff)) return Icons.DEVICE_PC;
@@ -397,7 +398,7 @@ final class AudioInfo {
                 || name.contains("vivo pad") || name.contains("iqoo pad") || name.contains("matepad") || name.contains("tablet") || name.contains("태블릿")) {
             return Icons.DEVICE_TABLET;
         }
-        if ("computer".equals(t) || "windows".equals(t) || "googlebook".equals(t) || name.contains("prism pc") || name.contains("windows") || name.contains("googlebook") || name.contains("구글북")
+        if ("computer".equals(t) || "windows".equals(t) || "linux".equals(t) || "googlebook".equals(t) || name.contains("prism pc") || name.contains("windows") || name.contains("googlebook") || name.contains("구글북")
                 || name.contains("macbook") || name.contains("imac") || name.contains("desktop") || name.contains("laptop")
                 || name.contains("galaxy book") || name.contains("갤럭시 북") || name.contains("lg gram") || name.contains("lg 그램")
                 || name.contains("thinkpad") || name.contains("spectre") || name.contains("omnibook") || name.contains("zenbook")

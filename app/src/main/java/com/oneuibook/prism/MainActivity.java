@@ -28,7 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 
-public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
+public final class MainActivity extends Activity implements Dock.Listener, Header.Listener, PlayerHost {
     /** App version name, read from the installed package (the manifest's versionName) — never written in code. */
     private static String versionName;
     static String version() {
@@ -72,8 +72,18 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         super.attachBaseContext(base);
     }
 
+    /** Opened on a TV or watch: their own screen takes over and nothing here is set up. */
+    private boolean elsewhere;
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Class<?> home = FormFactor.home(this);
+        if (home != MainActivity.class) {
+            elsewhere = true;
+            startActivity(new Intent(getIntent()).setClass(this, home).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            finish();
+            return;
+        }
         SharedPreferences p = prefs(this);
         Ui.init(this, p);
         Spotify.init(p);
@@ -541,7 +551,14 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
      * when Override is on (once on its own; again whenever the user opens Override settings or the device list).
      */
     void maybeAskLocalNetworkForOverride(boolean userAction) {
-        if (!OverrideKeepAliveService.wanted(this) || !OverrideService.needsLocalNetworkPermission(this)) return;
+        if (OverrideKeepAliveService.wanted(this)) askLocalNetwork(userAction);
+    }
+
+    /** Finding a waiting TV needs the same access, even while Override is still off. */
+    void maybeAskLocalNetworkForLink() { askLocalNetwork(true); }
+
+    private void askLocalNetwork(boolean userAction) {
+        if (!OverrideService.needsLocalNetworkPermission(this)) return;
         SharedPreferences sp = prefs(this);
         if (!userAction && sp.getBoolean("ov_lan_asked", false)) return;
         sp.edit().putBoolean("ov_lan_asked", true).apply();
@@ -572,6 +589,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     @Override protected void onResume() {
+        if (elsewhere) { super.onResume(); return; }
         super.onResume();
         activeInstance = this;
         isForeground = true;
@@ -639,7 +657,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (a != null && !a.isFinishing() && !a.isDestroyed()) Spotify.MAIN.post(a::syncOverride);
     }
 
-    void syncOverride() {
+    @Override public void syncOverride() {
         OverrideService.setListener(new OverrideService.Listener() {
             @Override public void onPeersChanged(List<OverrideService.Peer> peers) {
                 Player.onOverridePeersUpdated(MainActivity.this, peers);
@@ -660,6 +678,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     @Override protected void onPause() {
+        if (elsewhere) { super.onPause(); return; }
         super.onPause();
         isForeground = false;
         boolean keepAutoAod = aod != null && aod.isAutoLockActive();
@@ -675,6 +694,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     @Override protected void onStop() {
+        if (elsewhere) { super.onStop(); return; }
         super.onStop();
         YouTubeMusic.setBackground(true);
         SpotifyWeb.setBackground(true);
@@ -712,6 +732,11 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         }
         Uri d = i.getData();
         if (d == null || !"prismmusic".equals(d.getScheme())) return;
+        if (DeviceLink.finishRelayedSignIn(d)) return;
+        if ("pair".equals(d.getHost())) {
+            push(new LinkPage(this, d));
+            return;
+        }
         if (finishTidalSignIn(d)) return;
         Spotify.handleRedirect(d, () -> {
             Toast.makeText(this, getString(R.string.connected_as, Widgets.nonEmpty(Spotify.userName, "Spotify")), Toast.LENGTH_SHORT).show();
@@ -1405,8 +1430,6 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         }
     }
 
-    private boolean pulling;
-
     @Override public void onPullRemoteOverride(OverrideService.Peer peer) {
         if (peer == null) return;
         String name = DeviceNames.resolve(this, peer.name, "");
@@ -1420,33 +1443,17 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         } else if ("tidal".equals(peer.source)) {
             TidalWeb.wakeForBackground();
         }
-        if (pulling) return;
-        pulling = true;
-        final String from = name;
-        OverrideService.requestPullOverride(peer, (ok, resp, err) -> {
-            pulling = false;
-            if (!ok) { Toast.makeText(this, R.string.override_failed, Toast.LENGTH_SHORT).show(); return; }
-            // current peers answer with the song itself; older ones send it back as a normal handoff
-            if (resp != null && resp.optJSONObject("track") != null) {
-                try {
-                    String resolvedHost = resp.optString("_resolvedHost", "");
-                    String effHost = !resolvedHost.isEmpty() ? resolvedHost : (peer.host == null ? "" : peer.host);
-                    resp.put("senderName", from).put("senderPlatform", peer.platform).put("ff", peer.formFactor)
-                            .put("senderHost", effHost)
-                            .put("senderPort", peer.port > 0 ? peer.port : OverrideService.DEFAULT_TCP_PORT)
-                            .put("acctTag", peer.acctTag == null ? "" : peer.acctTag)
-                            .put("senderId", peer.id == null ? "" : peer.id)
-                            .put("playing", true).put("rxMs", System.currentTimeMillis());
-                } catch (Throwable ignored) {}
-                Player.handleIncomingOverride(this, resp);
-            }
+        OverridePull.start(this, this, peer, ok -> {
+            if (!ok) Toast.makeText(this, R.string.override_failed, Toast.LENGTH_SHORT).show();
         });
     }
 
     @Override public void onBack() { onBackPressed(); }
 
+    @Override public android.view.ViewGroup playerRoot() { return root; }
+
     /** Starts the in-app Spotify player, or asks to reconnect once if the old login lacks "streaming". */
-    void startSpotifyPlayer() {
+    @Override public void startSpotifyPlayer() {
         if (!Spotify.loggedIn()) return;
         if (!Spotify.hasScope("streaming")) {
             if (!prefs(this).getBoolean("asked_streaming", false)) {
@@ -1459,6 +1466,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     @Override protected void onDestroy() {
+        if (elsewhere) { super.onDestroy(); return; }
         if (autoAodRxRegistered) {
             try { unregisterReceiver(autoAodScreenOffRx); } catch (Throwable ignored) {}
             autoAodRxRegistered = false;
@@ -1895,7 +1903,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (cur != null && keepY > 0) cur.scroll.post(() -> cur.scroll.scrollTo(0, keepY));
     }
 
-    void reloadAll() {
+    @Override public void reloadAll() {
         for (int i = 0; i < tabs.length; i++) {
             NavStack s = tabs[i];
             if (s == null) continue;
@@ -2108,113 +2116,11 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     void playYtmList(List<Widgets.Item> items, int idx, String sourceUri, String sourceTitle) {
-        if (items == null || items.isEmpty()) return;
-        List<Player.Track> l = new ArrayList<>();
-        int target = 0;
-        for (int i = 0; i < items.size(); i++) {
-            Widgets.Item it = items.get(i);
-            if (it != null && it.track != null && YouTubeMusic.isYtm(it.track)) {
-                if (i == idx) target = l.size();
-                l.add(it.track);
-            }
-        }
-        if (!l.isEmpty()) YouTubeMusic.play(l, target, sourceUri, sourceTitle);
+        SongList.playYtm(items, idx, sourceUri, sourceTitle);
     }
 
     void playList(List<Widgets.Item> items, int idx, String ctx) {
-        if (items == null || items.isEmpty()) return;
-        Player.beginLoading();
-        idx = Math.max(0, Math.min(idx, items.size() - 1));
-        Widgets.Item tapped = items.get(idx);
-        if (playTrackItems(tapped, items, idx, ctx)) return;
-        if (tapped != null && ("ytm_album".equals(tapped.type) || "ytm_playlist".equals(tapped.type) || "ytm_artist".equals(tapped.type))) {
-            openItem(tapped);
-            return;
-        }
-        Widgets.Item cur = items.get(idx);
-        Player.playingSourceUri = ctx;
-        Player.playingSourceTitle = cur != null ? cur.title : null;
-        int from = Math.max(0, idx - 15), to = Math.min(items.size(), idx + 50);
-        List<String> uris = new ArrayList<>();
-        List<Player.Track> trackSnap = new ArrayList<>();
-        int targetPos = -1;
-        targetPos = collectQueue(from, to, items, idx, targetPos, uris, trackSnap);
-        targetPos = findTapped(targetPos, cur, uris, trackSnap);
-        if (uris.isEmpty()) { Player.toast(R.string.playback_failed); return; }
-        Player.setActiveQueue(trackSnap);
-        Player.playUris(uris, Math.max(0, targetPos), Player.Track.from(cur.raw));
-    }
-
-    private boolean playTrackItems(Widgets.Item tapped, List<Widgets.Item> items, int idx, String ctx) {
-        if (tapped != null && tapped.track != null) {
-            if (YouTubeMusic.isYtm(tapped.track)) {
-                playYtmList(items, idx, null, ctx);
-                return true;
-            }
-            if (Tidal.isTidal(tapped.track)) {
-                List<Player.Track> tl = new ArrayList<>();
-                int target = 0;
-                for (int i = 0; i < items.size(); i++) {
-                    Widgets.Item it = items.get(i);
-                    if (it != null && it.track != null && Tidal.isTidal(it.track)) {
-                        if (i == idx) target = tl.size();
-                        tl.add(it.track);
-                    }
-                }
-                if (!tl.isEmpty()) Tidal.play(tl, target, ctx, tl.get(target).album);
-                return true;
-            }
-            playLocalItems(items, idx, ctx);
-            return true;
-        }
-        return false;
-    }
-
-    private void playLocalItems(List<Widgets.Item> items, int idx, String ctx) {
-        List<Player.Track> l = new ArrayList<>();
-        int target = 0;
-        for (int i = 0; i < items.size(); i++) {
-            Widgets.Item it = items.get(i);
-            if (it != null && it.track != null) {
-                if (i == idx) target = l.size();
-                l.add(it.track);
-            }
-        }
-        String srcTitle = (!l.isEmpty() && target < l.size()) ? l.get(target).album : null;
-        LocalMusic.play(l, target, ctx, srcTitle);
-    }
-
-    private int collectQueue(int from, int to, List<Widgets.Item> items, int idx, int targetPos, List<String> uris, List<Player.Track> trackSnap) {
-        for (int i = from; i < to; i++) {
-            Widgets.Item item = items.get(i);
-            String u = item == null ? null : item.uri;
-            // Only send valid Spotify playable URIs: a single local/null URI makes PUT /me/player/play fail with 400!
-            if (u == null || !(u.startsWith("spotify:track:") || u.startsWith("spotify:episode:"))) continue;
-            if (i == idx) targetPos = uris.size();
-            uris.add(u);
-            Player.Track tr = item.raw != null ? Player.Track.from(item.raw) : null;
-            if (tr == null) {
-                tr = new Player.Track();
-                tr.id = item.id; tr.uri = item.uri; tr.name = item.title; tr.artist = item.subtitle; tr.art = item.image; tr.artSmall = item.image;
-            }
-            trackSnap.add(tr);
-        }
-        return targetPos;
-    }
-
-    private int findTapped(int targetPos, Widgets.Item cur, List<String> uris, List<Player.Track> trackSnap) {
-        if (targetPos < 0) {
-            String cu = cur == null ? null : cur.uri;
-            if (cu != null && (cu.startsWith("spotify:track:") || cu.startsWith("spotify:episode:"))) {
-                uris.clear();
-                uris.add(cu);
-                trackSnap.clear();
-                Player.Track tr = cur.raw != null ? Player.Track.from(cur.raw) : null;
-                if (tr != null) trackSnap.add(tr);
-                targetPos = 0;
-            }
-        }
-        return targetPos;
+        if (!SongList.play(items, idx, ctx)) openItem(items.get(Math.max(0, Math.min(idx, items.size() - 1))));
     }
 
     void shuffleList(List<Widgets.Item> items) {

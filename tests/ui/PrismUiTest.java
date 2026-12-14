@@ -28,6 +28,10 @@ import java.time.Duration;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.fail;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
@@ -2155,9 +2159,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B2", MainActivity.version());
-        assertEquals("9.5 B1B3", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1B3", MainActivity.version()));
+        assertEquals("9.5 B1B3", MainActivity.version());
+        assertEquals("9.5 B1B4", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B4", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2910,8 +2914,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1B2", MainActivity.version());
-        assertEquals("9.5 B1B2", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1B3", MainActivity.version());
+        assertEquals("9.5 B1B3", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3097,8 +3101,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B2", MainActivity.version());
-        assertEquals("9.5 B1B3", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1B3", MainActivity.version());
+        assertEquals("9.5 B1B4", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4080,7 +4084,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B2", MainActivity.version());
+        assertEquals("9.5 B1B3", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4155,7 +4159,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1B3", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B4", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -4725,5 +4729,87 @@ public class PrismUiTest {
             assertEquals(1, aside.length);
             aside[0].delete();
         } finally { Recap.seedForTest(app, new java.util.ArrayList<>()); }
+    }
+
+    /** Phone and TV agree on the same digits and read each other; a repeated, changed or foreign message is refused. */
+    @Test public void link_channelIsPrivateToTheTwoDevices() throws Exception {
+        java.security.KeyPair tv = LinkCrypto.newKeys(), phone = LinkCrypto.newKeys(), stranger = LinkCrypto.newKeys();
+        byte[] tvKey = tv.getPublic().getEncoded(), phoneKey = phone.getPublic().getEncoded();
+        byte[] tvNonce = LinkCrypto.random(16), phoneNonce = LinkCrypto.random(16);
+        LinkCrypto.Channel atTv = new LinkCrypto.Channel(tv, tvKey, tvNonce, phoneKey, phoneNonce, false);
+        LinkCrypto.Channel atPhone = new LinkCrypto.Channel(phone, tvKey, tvNonce, phoneKey, phoneNonce, true);
+        assertTrue(atTv.digits.matches("\\d{6}"));
+        assertEquals(atTv.digits, atPhone.digits);
+        String sealed = atPhone.seal("보안 키 1");
+        assertEquals("보안 키 1", atTv.open(sealed));
+        assertEquals("답", atPhone.open(atTv.seal("답")));
+        assertRefused("repeated", atTv, sealed);
+        LinkCrypto.Channel between = new LinkCrypto.Channel(stranger, tvKey, tvNonce, stranger.getPublic().getEncoded(), phoneNonce, true);
+        assertNotEquals(atTv.digits, between.digits);
+        assertRefused("foreign", new LinkCrypto.Channel(tv, tvKey, tvNonce, phoneKey, phoneNonce, false), between.seal("x"));
+    }
+
+    private static void assertRefused(String what, LinkCrypto.Channel channel, String sealed) {
+        try { channel.open(sealed); } catch (Exception expected) { return; }
+        fail(what + " message was accepted");
+    }
+
+    /** A whole pairing over this computer's own network address: nothing is sent before both people agreed. */
+    @Test public void link_tvReceivesThePasskeyOnlyAfterBothAgree() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        OverrideService.setPasskey(app, "LINKTEST1");
+        String[] qr = {null}, digits = {null, null};
+        org.json.JSONObject[] received = {null};
+        boolean[] failed = {false};
+        DeviceLink.TvSide tv = new DeviceLink.TvSide(app, new DeviceLink.TvEvents() {
+            @Override public void waiting(String address) { qr[0] = address; }
+            @Override public void phone(String name, String d, boolean trusted) { digits[0] = d; }
+            @Override public void received(org.json.JSONObject bundle) { received[0] = bundle; }
+            @Override public void failed() { failed[0] = true; }
+        });
+        tv.start();
+        waitFor(() -> qr[0] != null);
+        DeviceLink.Tv found = DeviceLink.fromCode(android.net.Uri.parse(qr[0]));
+        DeviceLink.PhoneSide phone = new DeviceLink.PhoneSide(app, new DeviceLink.PhoneEvents() {
+            @Override public void digits(String name, String d) { digits[1] = d; }
+            @Override public void sent(org.json.JSONObject bundle) {}
+            @Override public void signIn(String service, String url) {}
+            @Override public void failed() { failed[0] = true; }
+        });
+        phone.connect(found.hosts, found.port, null);
+        waitFor(() -> digits[0] != null && digits[1] != null);
+        assertEquals(digits[0], digits[1]);
+        phone.agree();
+        for (int i = 0; i < 20; i++) { Thread.sleep(20); Shadows.shadowOf(Looper.getMainLooper()).idle(); }
+        assertNull("sent before the TV agreed", received[0]);
+        tv.agree();
+        waitFor(() -> received[0] != null);
+        assertTrue(received[0].toString().contains("LINKTEST1"));
+        assertFalse(failed[0]);
+        phone.close();
+        tv.stop();
+        OverrideService.setPasskey(app, "");
+    }
+
+    private static void waitFor(java.util.function.BooleanSupplier condition) throws Exception {
+        for (int i = 0; i < 500 && !condition.getAsBoolean(); i++) { Thread.sleep(20); Shadows.shadowOf(Looper.getMainLooper()).idle(); }
+        assertTrue("timed out", condition.getAsBoolean());
+    }
+
+    /** Draws codes of three sizes into the output folder, to be read back with a separate decoder. */
+    @Test public void link_qrCodes() throws Exception {
+        String[] texts = {"prism", "prismmusic://pair?h=192.168.0.12,10.0.0.4&p=40123&t=AAAAAAAAAAAAAAAAAAAAAA",
+                "prismmusic://pair?h=192.168.100.112,10.100.200.104,172.16.200.201,100.101.102.103&p=65535&t=AbCdEfGhIjKlMnOpQrStUv"};
+        for (int i = 0; i < texts.length; i++) {
+            boolean[][] code = QrCode.encode(texts[i]);
+            int n = code.length, scale = 6;
+            Bitmap picture = Bitmap.createBitmap((n + 8) * scale, (n + 8) * scale, Bitmap.Config.ARGB_8888);
+            picture.eraseColor(android.graphics.Color.WHITE);
+            for (int y = 0; y < n * scale; y++)
+                for (int x = 0; x < n * scale; x++) if (code[y / scale][x / scale]) picture.setPixel(x + 4 * scale, y + 4 * scale, android.graphics.Color.BLACK);
+            try (FileOutputStream out = new FileOutputStream(new File(System.getProperty("prism.output"), "qr_" + i + ".png"))) {
+                picture.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+        }
     }
 }

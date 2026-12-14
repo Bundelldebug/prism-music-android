@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- how phone and watch recognise that the other one has Prism -->
+    <string-array name="android_wear_capabilities" translatable="false">
+        <item>prism_app</item>
+    </string-array>
+</resources>

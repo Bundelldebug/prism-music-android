@@ -85,20 +85,24 @@ final class Spotify {
     static boolean loggedIn() { return SecureVault.has(prefs, "refresh_token"); }
 
     static void login(Activity activity) {
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(beginLogin()));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        activity.startActivity(i);
+    }
+
+    /** Prepares a sign-in for this device and returns the page to open, here or on a linked phone. */
+    static String beginLogin() {
         String verifier = random(64);
         String state = random(16);
         SecureVault.put(prefs, "pkce_verifier", verifier);
         prefs.edit().putString("pkce_state", state).apply();
-        String url = "https://accounts.spotify.com/authorize?response_type=code"
+        return "https://accounts.spotify.com/authorize?response_type=code"
                 + "&client_id=" + enc(clientId())
                 + "&scope=" + enc(SCOPES)
                 + "&redirect_uri=" + enc(REDIRECT)
                 + "&state=" + enc(state)
                 + "&code_challenge_method=S256"
                 + "&code_challenge=" + enc(challenge(verifier));
-        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        activity.startActivity(i);
     }
 
     static void logout() {

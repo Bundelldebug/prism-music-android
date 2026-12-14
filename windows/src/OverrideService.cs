@@ -438,7 +438,7 @@ namespace PrismPC
         public static void Configure(bool isEnabled, ArrayList accountKeys, string devName, string src, bool playing, string customHosts = null, string ff = null, string ownName = null)
         {
             string cleanFormFactor = (ff ?? "").Trim().ToLowerInvariant();
-            ownFormFactor = (cleanFormFactor == "phone" || cleanFormFactor == "foldable" || cleanFormFactor == "tablet" || cleanFormFactor == "watch" || cleanFormFactor == "pc") ? cleanFormFactor : "pc";
+            ownFormFactor = (cleanFormFactor == "phone" || cleanFormFactor == "foldable" || cleanFormFactor == "tablet" || cleanFormFactor == "watch" || cleanFormFactor == "pc" || cleanFormFactor == "tv") ? cleanFormFactor : "pc";
             EnsureDeviceId();
             bool shouldRun;
             bool peersChanged;
@@ -1791,10 +1791,29 @@ namespace PrismPC
                     if (msg == null || key == null) return;
                     Dictionary<string, object> resp = NewReply();
                     string senderAddress = ((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString();
-                    if (RunPeerCommand(msg, resp, key.Tag, senderAddress)) WriteFrame(ns, EncryptEnvelope(key, resp));
+                    // an old address of another device may lead here: say so, and do nothing
+                    string meantFor = Json.Str(msg, "to");
+                    if (Json.Str(msg, "senderId") == deviceId || (meantFor.Length > 0 && meantFor != deviceId))
+                    {
+                        resp["ok"] = false;
+                        resp["error"] = "wrong_device";
+                    }
+                    else if (!RunPeerCommand(msg, resp, key.Tag, senderAddress)) return;
+                    string answer = EncryptEnvelope(key, resp);
+                    WriteFrame(ns, answer);
+                    if (answer.Length > BigAnswerChars) WaitForClose(client, ns);
                 }
                 catch { }
             }
+        }
+
+        const int BigAnswerChars = 60000;
+
+        /// <summary>Lets the reader close first: closing right after a long answer loses its end inside some tunnels.</summary>
+        static void WaitForClose(TcpClient client, NetworkStream ns)
+        {
+            client.ReceiveTimeout = 3000;
+            try { ns.ReadByte(); } catch (IOException) { }
         }
 
         static Dictionary<string, object> NewReply()
@@ -2022,47 +2041,60 @@ namespace PrismPC
             public DerivedKey SharedKey;
             public bool SharedTried;
             public Dictionary<string, object> Body;
+            public string TargetId = "";
             public string Envelope;
             public Exception LastError;
 
             public void Seal() { Envelope = EncryptEnvelope(Key, Body); }
         }
 
-        public static Dictionary<string, object> SendPayload(string host, int port, string acctTag, Dictionary<string, object> payload)
+        public static Dictionary<string, object> SendPayload(string peerId, string host, int port, string acctTag, Dictionary<string, object> payload)
         {
             EnsureDeviceId();
             if (string.IsNullOrEmpty(host) || port <= 0 || port > 65535)
                 throw new ApiException("잘못된 기기 주소");
 
             Delivery mail = new Delivery();
+            List<string> hosts = new List<string> { host };
+            ulong peerBleAddr = 0;
             lock (Sync)
             {
                 if (!enabled) throw new ApiException("오버라이드가 꺼져 있어요");
-                mail.Key = PickKeyLocked(host, acctTag);
+                PeerInfo peer = FindPeerLocked(peerId, host);
+                mail.Key = PickKeyLocked(peer, acctTag);
                 if (mail.Key == null) throw new ApiException("계정 인증 키가 일치하지 않아요");
                 mail.SharedKey = SharedKeyLocked();
+                if (peer != null)
+                {
+                    mail.TargetId = peer.Id;
+                    peerBleAddr = peer.BleAddr;
+                    foreach (string other in peer.Hosts) if (!string.IsNullOrEmpty(other) && !hosts.Contains(other)) hosts.Add(other);
+                }
             }
             mail.SharedTried = mail.SharedKey == null || mail.SharedKey == mail.Key;
             mail.Body = AddressBody(payload);
+            if (mail.TargetId.Length > 0) mail.Body["to"] = mail.TargetId;
             mail.Seal();
 
-            ulong peerBleAddr;
-            List<string> hosts = KnownHostsOf(host, out peerBleAddr);
             Dictionary<string, object> answer = SendOverNetwork(mail, hosts, port) ?? SendOverBluetooth(mail, acctTag, peerBleAddr);
             if (answer != null) return answer;
             throw new ApiException(mail.LastError != null ? mail.LastError.Message : "대상 기기에 연결하지 못했어요");
         }
 
-        static DerivedKey PickKeyLocked(string host, string acctTag)
+        static PeerInfo FindPeerLocked(string peerId, string host)
+        {
+            PeerInfo found;
+            if (!string.IsNullOrEmpty(peerId) && Peers.TryGetValue(peerId, out found)) return found;
+            foreach (PeerInfo peer in Peers.Values) if (peer.Host == host || peer.Hosts.Contains(host)) return peer;
+            return null;
+        }
+
+        static DerivedKey PickKeyLocked(PeerInfo peer, string acctTag)
         {
             DerivedKey key = null;
             if (!string.IsNullOrEmpty(acctTag)) KeysByTag.TryGetValue(acctTag, out key);
+            if (key == null && peer != null && !string.IsNullOrEmpty(peer.MatchTag)) KeysByTag.TryGetValue(peer.MatchTag, out key);
             if (key != null) return key;
-            foreach (PeerInfo peer in Peers.Values)
-            {
-                if ((peer.Host == host || peer.Hosts.Contains(host)) && !string.IsNullOrEmpty(peer.MatchTag) && KeysByTag.TryGetValue(peer.MatchTag, out key))
-                    return key;
-            }
             // not our own account key: the other device may not be signed into that account,
             // and the passkey-only shared key is the one every device with the same passkey holds
             key = SharedKeyLocked();
@@ -2082,23 +2114,6 @@ namespace PrismPC
             body["ff"] = ownFormFactor;
             lock (Sync) { if (tcpPort > 0) body["senderPort"] = tcpPort; }
             return body;
-        }
-
-        /// <summary>The address asked for, then every other one known for the same device.</summary>
-        static List<string> KnownHostsOf(string host, out ulong bleAddress)
-        {
-            List<string> hosts = new List<string> { host };
-            bleAddress = 0;
-            lock (Sync)
-            {
-                foreach (PeerInfo peer in Peers.Values)
-                {
-                    if (peer.Host != host && !peer.Hosts.Contains(host)) continue;
-                    foreach (string other in peer.Hosts) if (!string.IsNullOrEmpty(other) && !hosts.Contains(other)) hosts.Add(other);
-                    if (peer.BleAddr != 0) bleAddress = peer.BleAddr;
-                }
-            }
-            return hosts;
         }
 
         static Dictionary<string, object> SendOverNetwork(Delivery mail, List<string> hosts, int port)
@@ -2147,6 +2162,11 @@ namespace PrismPC
                     string rawResp = ReadFrame(ns);
                     DerivedKey answerKey;
                     Dictionary<string, object> answer = string.IsNullOrEmpty(rawResp) ? null : DecryptEnvelope(rawResp, out answerKey);
+                    if (answer != null && IsFromOtherDevice(answer, mail.TargetId))
+                    {
+                        mail.LastError = new ApiException("대상 기기에 연결하지 못했어요");
+                        return null;
+                    }
                     if (answer != null) { answer["_resolvedHost"] = link.Host; RememberHost(link.Host); return answer; }
                     mail.LastError = new ApiException("응답 서명 검증 실패");
                     // an empty reply means the peer dropped it: most likely it lacks the key we used
@@ -2166,6 +2186,13 @@ namespace PrismPC
             return null;
         }
 
+        static bool IsFromOtherDevice(Dictionary<string, object> answer, string targetId)
+        {
+            string answeredBy = Json.Str(answer, "deviceId");
+            return answeredBy == deviceId || Json.Str(answer, "error") == "wrong_device"
+                || (targetId.Length > 0 && answeredBy.Length > 0 && answeredBy != targetId);
+        }
+
         /// <summary>No network path (another Wi-Fi, a sleeping phone): wakes the device over Bluetooth and sends it there. Not for song data.</summary>
         static Dictionary<string, object> SendOverBluetooth(Delivery mail, string acctTag, ulong peerBleAddr)
         {
@@ -2179,7 +2206,7 @@ namespace PrismPC
             return DecryptEnvelope(rawResp, out answerKey);
         }
 
-        public static Dictionary<string, object> RequestPull(string host, int port, string acctTag)
+        public static Dictionary<string, object> RequestPull(string peerId, string host, int port, string acctTag)
         {
             Dictionary<string, object> payload = new Dictionary<string, object>
             {
@@ -2189,7 +2216,7 @@ namespace PrismPC
                 { "ips", GetLocalIpv4s() },
                 { "ver", AppInfo.Version }
             };
-            return SendPayload(host, port, acctTag, payload);
+            return SendPayload(peerId, host, port, acctTag, payload);
         }
     }
 }

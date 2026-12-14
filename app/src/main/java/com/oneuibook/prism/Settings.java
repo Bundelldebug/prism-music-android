@@ -1083,6 +1083,7 @@ final class Settings {
                 ovG.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.override_lan_perm), m.getString(R.string.override_lan_perm_needed), true,
                         v -> m.maybeAskLocalNetworkForOverride(true));
             }
+            ovG.row(Icons.DEVICE_WATCH, Ui.ACCENT, m.getString(R.string.link_title), m.getString(R.string.link_from_phone_sub), true, v -> m.push(new LinkPage(m, null)));
             ovG.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.override_diag), m.getString(R.string.override_diag_sub), true, v -> showOverrideDiag(m));
             content.addView(ovG, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.override_bg_open_sub)));
@@ -1172,7 +1173,7 @@ final class Settings {
 
         private static String ownIconLabel(MainActivity m, String key) {
             int[] ids = {R.string.override_icon_auto, R.string.override_icon_phone, R.string.override_icon_foldable,
-                    R.string.override_icon_tablet, R.string.override_icon_pc, R.string.override_icon_watch};
+                    R.string.override_icon_tablet, R.string.override_icon_pc, R.string.override_icon_watch, R.string.override_icon_tv};
             for (int i = 0; i < OverrideService.OWN_ICONS.length; i++) if (OverrideService.OWN_ICONS[i].equals(key)) return m.getString(ids[i]);
             return m.getString(R.string.override_icon_auto);
         }

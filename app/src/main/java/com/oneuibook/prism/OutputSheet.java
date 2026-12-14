@@ -72,6 +72,21 @@ final class OutputSheet extends FrameLayout {
         Player.notifyAll0();
     }
 
+    /** This device's outputs, the speaker first. */
+    static List<AudioDeviceInfo> outputsOf(Context c) {
+        List<AudioDeviceInfo> outs = new ArrayList<>();
+        AudioDeviceInfo speaker = collectOutputs((AudioManager) c.getSystemService(Context.AUDIO_SERVICE), null, new ArrayList<>(), outs);
+        if (speaker != null) outs.add(0, speaker);
+        return outs;
+    }
+
+    /** False when the song plays in a web player, which only Android itself can move. */
+    static boolean route(AudioDeviceInfo d) {
+        if (!routable()) return false;
+        routeNow(d);
+        return true;
+    }
+
     /** Android's own output picker (Bluetooth, phone speaker and — where the system supports it — cast). */
     static void openSystemSwitcher(Context c) {
         try {
@@ -315,7 +330,7 @@ final class OutputSheet extends FrameLayout {
         }
     }
 
-    private AudioDeviceInfo collectOutputs(AudioManager audio, AudioDeviceInfo speaker, List<String> seen, List<AudioDeviceInfo> outs) {
+    private static AudioDeviceInfo collectOutputs(AudioManager audio, AudioDeviceInfo speaker, List<String> seen, List<AudioDeviceInfo> outs) {
         for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
             int t = d.getType();
             if (t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) { if (speaker == null) speaker = d; continue; }

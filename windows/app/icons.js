@@ -289,6 +289,8 @@
     devicePc: '<rect x="2.8" y="3.6" width="18.4" height="12.4" rx="2.1" ' + S + ' stroke-width="1.75"/>'
       + '<line x1="12" y1="16" x2="12" y2="19.6" ' + S + ' stroke-width="1.75"/>'
       + '<line x1="7.6" y1="20" x2="16.4" y2="20" ' + S + ' stroke-width="1.75"/>',
+    deviceTv: '<rect x="2.4" y="4.6" width="19.2" height="12.2" rx="2.1" ' + S + ' stroke-width="1.75"/>'
+      + '<path d="M7.4 19.8L8.2 16.8M16.6 19.8L15.8 16.8" ' + S + ' stroke-width="1.75"/>',
     deviceWatch: '<circle cx="12" cy="12" r="5.8" ' + S + ' stroke-width="1.75"/>'
       + '<line x1="9" y1="6.6" x2="9.5" y2="3" ' + S + ' stroke-width="1.7"/>'
       + '<line x1="15" y1="6.6" x2="14.5" y2="3" ' + S + ' stroke-width="1.7"/>'
@@ -571,6 +573,7 @@
   function connectDeviceIcon(name, type, formFactor) {
     var formFactorName = String(formFactor || '').trim().toLowerCase();
     if (formFactorName === 'watch' || formFactorName === 'wear' || formFactorName === 'wearos') return 'deviceWatch';
+    if (formFactorName === 'tv') return 'deviceTv';
     if (formFactorName === 'foldable') return 'deviceFoldable';
     if (formFactorName === 'tablet') return 'deviceTablet';
     if (formFactorName === 'pc' || formFactorName === 'computer' || formFactorName === 'desktop') return 'devicePc';
@@ -587,7 +590,7 @@
     if (t === 'tablet' || /ipad|galaxy tab|갤럭시 탭|tab s|tab a|sm-x|sm-t|xiaomi pad|샤오미 패드|legion tab|y700|magicpad|매직패드|oppo pad|oneplus pad|vivo pad|iqoo pad|matepad|tablet|태블릿/.test(n)) {
       return 'deviceTablet';
     }
-    if (t === 'computer' || t === 'windows' || t === 'googlebook' || /prism pc|windows|googlebook|구글북|macbook|imac|desktop|laptop|galaxy book|갤럭시 북|lg gram|lg 그램|thinkpad|spectre|omnibook|zenbook|\brog\b|\bswift\b|\bpc\b|web player/.test(n)) {
+    if (t === 'computer' || t === 'windows' || t === 'linux' || t === 'googlebook' || /prism pc|windows|googlebook|구글북|macbook|imac|desktop|laptop|galaxy book|갤럭시 북|lg gram|lg 그램|thinkpad|spectre|omnibook|zenbook|\brog\b|\bswift\b|\bpc\b|web player/.test(n)) {
       return 'devicePc';
     }
     if (t === 'smartphone' || t === 'android' || /iphone|galaxy s|갤럭시 s|galaxy a|pixel|xiaomi|샤오미|oneplus|원플러스|oppo|오포|vivo|비보|iqoo|honor|아너|motorola|모토로라|sm-s|sm-a|sm-g|prism android|android|\bphone\b|휴대전화/.test(n)) {

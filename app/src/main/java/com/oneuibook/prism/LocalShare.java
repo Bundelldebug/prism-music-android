@@ -451,17 +451,20 @@ final class LocalShare {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             return PREFETCH_IO.submit(() -> rpcBlocking(ref, req)).get(8, java.util.concurrent.TimeUnit.SECONDS);
         }
+        if (WatchBridge.isLinkHost(ref.host)) return WatchBridge.share(LocalMusic.app, ref.host, req);
         Exception last = null;
         for (int attempt = 0; attempt < 2; attempt++) {
             try {
-                JSONObject resp = OverrideService.sendPayloadBlocking(ref.host, ref.port, ref.acctTag, req, 7000);
+                JSONObject resp = OverrideService.sendPayloadBlocking(ref.peerId, ref.host, ref.port, ref.acctTag, req, 7000);
                 if (resp != null) {
+                    if (!resp.optBoolean("ok")) OverrideService.diag("share " + req.optString("cmd") + " refused: " + resp.optString("error"));
                     String rh = resp.optString("_resolvedHost", "");
                     if (!rh.isEmpty() && !rh.equals(ref.host)) ref.host = rh;
                     return resp;
                 }
             } catch (Exception e) {
                 last = e;
+                OverrideService.diag("share " + req.optString("cmd") + " from " + ref.host + ":" + ref.port + " failed: " + e);
             }
         }
         if (last != null) throw last;

@@ -1,0 +1,11 @@
+{
+  "name": "prism-music",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Prism for Linux",
+  "main": "src/main.js",
+  "dependencies": {
+    "dbus-next": "0.10.2",
+    "music-metadata": "11.8.3"
+  }
+}

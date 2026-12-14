@@ -269,6 +269,41 @@ final class YouTubeMusic {
         Spotify.MAIN.post(YouTubeMusic::stopWeb);
     }
 
+    /** The signed-in session, for one of the user's own devices to take over after both sides agreed. */
+    static JSONObject exportAccount(Context c) throws org.json.JSONException {
+        SharedPreferences sp = MainActivity.prefs(c);
+        String cookie = SecureVault.get(sp, PREF_COOKIE);
+        if (cookie == null || cookie.isEmpty()) return null;
+        return new JSONObject().put("cookie", cookie).put("name", sp.getString(PREF_ACCOUNT, ""))
+                .put("handle", sp.getString(PREF_ACCOUNT_HANDLE, ""));
+    }
+
+    static void importAccount(Context c, JSONObject account) {
+        String cookie = account.optString("cookie");
+        if (cookie.isEmpty() || cookie.indexOf('\n') >= 0 || cookie.indexOf('\r') >= 0) return;
+        SharedPreferences sp = MainActivity.prefs(c);
+        SecureVault.put(sp, PREF_COOKIE, cookie);
+        sp.edit().putString(PREF_ACCOUNT, account.optString("name")).putString(PREF_ACCOUNT_HANDLE, account.optString("handle")).apply();
+        app = c.getApplicationContext();
+        // the web player reads the session from the browser's own cookie store (a watch has no browser)
+        if (!FormFactor.isWatch(c)) {
+            try {
+                CookieManager cm = CookieManager.getInstance();
+                cm.setAcceptCookie(true);
+                for (String part : cookie.split(";")) {
+                    if (part.trim().isEmpty()) continue;
+                    String value = part.trim() + "; Path=/; Secure; SameSite=None; Max-Age=31536000";
+                    boolean hostOnly = part.trim().startsWith("__Host-");
+                    if (hostOnly) cm.setCookie("https://music.youtube.com", value);
+                    else cm.setCookie("https://www.youtube.com", value + "; Domain=.youtube.com");
+                }
+                cm.flush();
+            } catch (Throwable ignored) {}
+            Spotify.MAIN.post(YouTubeMusic::stopWeb);
+        }
+        forgetSaved();
+    }
+
     /** Opens a standard user-driven Google sign-in WebView for YouTube Music library sync. */
     static void showSignInDialog(Activity activity, Runnable onDone) {
         if (activity == null) return;
@@ -2617,8 +2652,9 @@ final class YouTubeMusic {
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     private static void ensureWeb() {
+        if (FormFactor.isWatch(app)) return;   // Wear OS has no WebView
         Activity a = Player.activity;
-        ViewGroup root = (a instanceof MainActivity) ? ((MainActivity) a).root : null;
+        ViewGroup root = (a instanceof PlayerHost) ? ((PlayerHost) a).playerRoot() : null;
         if (web != null) {
             if (a != null && root != null && web.getParent() != root) attachWeb(a, root);
             return;
@@ -3120,6 +3156,7 @@ final class YouTubeMusic {
                 else startWeb(gen, videoId);
             });
         });
+        if (FormFactor.isWatch(app)) return;   // no web player to fall back to: wait for the look-up
         Spotify.MAIN.postDelayed(() -> {
             if (gen != playGen || decided[0]) return;
             decided[0] = true;
@@ -3181,8 +3218,9 @@ final class YouTubeMusic {
         if (web == null) {
             wantPlaying = false;
             Player.playing = false;
+            Player.endLoading();
             Player.notifyAll0();
-            Player.toast(R.string.playback_failed);
+            Player.toast(FormFactor.isWatch(app) ? R.string.watch_no_stream : R.string.playback_failed);
             return;
         }
         try {

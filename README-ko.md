@@ -4,9 +4,9 @@
 
 # 프리즘 (Prism)
 
-**Spotify · YouTube Music · TIDAL · 내 기기 음악을 하나로 잇고 Wi-Fi·Tailscale·블루투스 기기 간 오버라이드까지 지원하는 Android · Windows 통합 리퀴드 글래스 음악 플레이어**
+**Spotify · YouTube Music · TIDAL · 내 기기 음악을 하나로 잇고 Wi-Fi·Tailscale·블루투스 기기 간 오버라이드까지 지원하는 Android · Android TV · Wear OS · Windows · Linux 통합 리퀴드 글래스 음악 플레이어**
 
-Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / 셰이더 리퀴드 글래스 · 암호화 LAN / 블루투스 오버라이드
+Android · Android TV · Wear OS (Java · API 31+) · Windows PC (WinForms · WebView2) · Linux (Electron) · AGSL / 셰이더 리퀴드 글래스 · 암호화 LAN / 블루투스 오버라이드
 
 [![최신 버전](https://img.shields.io/github/v/release/Bundelldebug/prism-music-android?label=%EC%B5%9C%EC%8B%A0%20%EB%B2%84%EC%A0%84)](https://github.com/Bundelldebug/prism-music-android/releases/latest)
 [![다운로드 수](https://img.shields.io/github/downloads/Bundelldebug/prism-music-android/total?label=%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C)](https://github.com/Bundelldebug/prism-music-android/releases)
@@ -48,9 +48,23 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / 셰이�
 
 ## 차례
 
-[9.5 B1A5 주요 변경 사항](#95-b1a5-주요-변경-사항) · [주요 기능](#주요-기능) · [홈 화면 위젯](#홈-화면-위젯-android) · [설치](#설치) · [음악 서비스 연결](#음악-서비스-연결) · [개인정보와 보안](#개인정보와-보안) · [빌드](#빌드)
+[9.5 B1B3 주요 변경 사항](#95-b1b3-주요-변경-사항) · [주요 기능](#주요-기능) · [홈 화면 위젯](#홈-화면-위젯-android) · [설치](#설치) · [음악 서비스 연결](#음악-서비스-연결) · [개인정보와 보안](#개인정보와-보안) · [빌드](#빌드)
 
-## 9.5 B1A5 주요 변경 사항
+## 9.5 B1B3 주요 변경 사항
+
+이제 프리즘을 휴대폰, TV, 워치, Windows PC, Linux PC에서 쓸 수 있고, 오버라이드로 이 기기들 사이에서 음악을 넘길 수 있습니다.
+
+- **Android TV / Google TV**: 리모컨으로 쓰는 큰 화면 UI입니다. 홈, 검색, 보관함, 전체 화면 플레이어, 싱크 가사, 대기열이 있습니다. 휴대폰과 같은 APK를 설치합니다.
+- **Wear OS 새로 제작**: 둥근 화면과 크라운에 맞춘 플레이어, 보관함, 대기열, 가사, 출력 기기 선택입니다. 휴대폰을 조작하거나, 워치에서 직접 재생하거나, 다른 기기에서 재생 중인 곡을 끌어올 수 있습니다. 역시 같은 APK입니다.
+- **Linux (x86_64)**: Windows판과 같은 화면과 기능입니다. Spotify·TIDAL용 Widevine, 데스크톱 미디어 컨트롤(MPRIS), 출력 기기 이름 표시, 트레이, 자동 업데이트를 지원합니다.
+- **휴대폰으로 TV·워치 설정**: TV의 **설정 → 폰에서 가져오기**에서 나온 코드를 휴대폰으로 찍거나, 휴대폰에서 TV를 고릅니다. 두 화면에 같은 숫자 6자리가 나오고, 양쪽에서 확인하면 오버라이드 보안 키, YouTube Music 로그인, 프리즘 설정이 암호화된 연결로 TV에 옮겨집니다. Spotify와 TIDAL은 휴대폰에서 로그인 화면을 열고 결과는 TV만 보관하므로, 한쪽이 로그아웃되지 않습니다. 워치는 페어링된 휴대폰에서 같은 방식으로 가져옵니다.
+- **오버라이드**: 기기의 예전 주소를 다른 기기가 쓰고 있을 때 노래를 받지 못하던 문제를 고쳤습니다. Windows와 Linux도 메시지에 받는 기기를 표시합니다.
+
+**워치에서 안 되는 것:** Spotify와 TIDAL은 워치에서 직접 재생되지 않고 휴대폰 리모컨으로만 쓸 수 있습니다. YouTube Music은 YouTube가 스트림을 바로 내주는 곡만 워치에서 재생됩니다.
+
+**실제 기기에서 확인하지 못한 것:** TV·워치·Linux판은 에뮬레이터와 가상 머신에서 화면, 로컬 재생, TV 연결, 휴대폰·TV·워치·Linux 사이의 오버라이드를 확인했습니다. TV·워치·Linux에서의 음악 서비스 로그인, 실제 워치와 휴대폰 연결, Linux의 블루투스 오버라이드는 확인하지 못했습니다. Linux 앱 안에서는 Google이 로그인을 거부할 수도 있습니다.
+
+## 이전 9.5 B1A5 주요 변경 사항
 
 `9.5 B1A1`–`9.5 B1A5` 내용입니다 (Android와 Windows PC는 같은 버전으로 함께 배포).
 
@@ -181,6 +195,16 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / 셰이�
 - **설치형:** [최신 릴리스](https://github.com/Bundelldebug/prism-music-android/releases/latest)에서 `Prism_Setup.exe`를 내려받아 실행합니다.
 - **무설치(Portable):** `Prism_Windows_Portable.zip` 압축을 풀고 `Prism.exe`를 실행합니다.
 
+### Android TV · Wear OS (`PrismMusic_Android.apk`)
+**요구 사양:** Android TV / Google TV 12 이상, Wear OS 4 이상
+- 같은 APK를 TV나 워치에 설치하고(예: `adb install PrismMusic_Android.apk`, TV의 파일 관리자), 설정에서 휴대폰과 연결합니다.
+
+### Linux (`Prism_Linux_amd64.deb` / `Prism_Linux_x86_64.tar.gz`)
+**요구 사양:** 64비트 PC(x86_64). Debian 12, Ubuntu 22.04 이상 또는 다른 최신 데스크톱 배포판
+- **Debian·Ubuntu·Mint:** `sudo apt install ./Prism_Linux_amd64.deb`. 새 버전도 같은 방법으로 설치합니다.
+- **그 외:** `Prism_Linux_x86_64.tar.gz`를 풀고 `./prism-music/install.sh`를 실행합니다(관리자 권한 불필요, `--remove`로 삭제). 이 설치본은 스스로 업데이트됩니다.
+- Ubuntu 23.10 이상은 패키지로 설치한 프로그램만 샌드박스를 쓸 수 있으므로 `.deb`를 사용하세요.
+
 ## 음악 서비스 연결
 
 <details>
@@ -210,14 +234,16 @@ Android (Java · API 31+) · Windows PC (WinForms · WebView2) · AGSL / 셰이�
 ## 빌드
 
 ### Android
-Gradle 없이 JDK 21 및 Android SDK Build-Tools 35(`aapt2`, `d8`, `zipalign`, `apksigner`)로 빌드합니다.
+Gradle 없이 JDK 21 및 Android SDK Build-Tools 35(`aapt2`, `d8`, `zipalign`, `apksigner`)로 빌드합니다. APK 하나가 휴대폰·태블릿·TV·워치에서 모두 동작합니다.
+
+휴대폰과 워치 연결에는 [Google Maven 저장소](https://maven.google.com)의 다음 파일이 `<toolchain>\gms`에 필요합니다: `play-services-wearable-20.0.1.aar`, `play-services-base-18.5.0.aar`, `play-services-basement-18.9.0.aar`, `play-services-tasks-18.2.0.aar`, `collection-1.0.0.jar`.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
 powershell -ExecutionPolicy Bypass -File tests\ui\run.ps1
 ```
 
-빌드 후 `dist/PrismMusic_Android.apk`가 생성되며, 40개 Robolectric 테스트가 실행됩니다.
+빌드 후 `dist/PrismMusic_Android.apk`가 생성되며, 61개 Robolectric 테스트가 실행됩니다.
 
 ### Windows PC
 Windows 기본 .NET Framework 4.8(`csc.exe`) 및 PowerShell 5.1 이상이 필요합니다.
@@ -228,6 +254,16 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
 실행 시 `windows\dist\Prism.exe`가 생성됩니다.
+
+### Linux
+`node`, `npm`, `curl`, `unzip`, `dpkg-deb`가 필요합니다.
+
+```bash
+cd linux
+./build.sh
+```
+
+`linux/dist/Prism_Linux_x86_64.tar.gz`와 `linux/dist/Prism_Linux_amd64.deb`가 생성됩니다. 화면은 `windows/app`을 그대로 쓰고 페이지 스크립트도 Windows 소스에서 읽으므로, 그곳을 고치면 두 버전에 함께 반영됩니다.
 
 ## 라이선스
 

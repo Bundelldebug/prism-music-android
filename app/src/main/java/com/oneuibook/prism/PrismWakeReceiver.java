@@ -10,7 +10,7 @@ import android.content.Intent;
  */
 public final class PrismWakeReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
-        if (context == null) return;
+        if (context == null || FormFactor.isWatch(context)) return;
         Context app = context.getApplicationContext();
         OverrideKeepAliveService.clearLegacyNotifications(app);
         if (!OverrideService.enabled(app)) {
