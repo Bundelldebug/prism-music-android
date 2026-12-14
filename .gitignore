@@ -33,3 +33,4 @@ linux/build/
 linux/dist/
 linux/node_modules/
 linux/src/generated/
+.gms/
