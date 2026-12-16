@@ -154,6 +154,7 @@ final class Player {
         for (Runnable r : new ArrayList<>(listeners)) r.run();
         android.content.Context ctx = activity != null ? activity : LocalMusic.app;
         if (ctx != null) PrismWidget.refreshThrottled(ctx);
+        MainActivity.playbackChanged();
         if (playing && track != null && !local() && !ytm() && !tidal() && overrideRemote == null && ctx != null) {
             String spKey = track.id != null && !track.id.isEmpty() ? track.id : (track.name == null ? "" : track.name);
             long nowMs = SystemClock.elapsedRealtime();

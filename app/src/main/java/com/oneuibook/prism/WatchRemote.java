@@ -28,7 +28,8 @@ final class WatchRemote {
     private static Context app;
     private static Player.Track track;
     private static boolean playing, loading, liked, shuffle;
-    private static String repeat = "off", output = "", artOf = "";
+    private static String repeat = "off", output = "";
+    static String artOf = "";
     private static long position, at;
     private static float volume = -1;
 
@@ -96,17 +97,26 @@ final class WatchRemote {
         if (SystemClock.elapsedRealtime() > volumeHeld) volume = (float) o.optDouble("volume", -1);
         setPosition(o.optLong("pos"));
         changed();
-        loadArt(t);
+        loadArt(t, o.optString("art"));
     }
 
-    private static void loadArt(Player.Track t) {
-        String key = t.id + t.uri;
-        if (key.equals(artOf)) return;
+    private static long artRetryAt;
+
+    /** The phone says which cover it has ("art"); a new one, or no answer yet, asks again (at most every 4 s). */
+    private static void loadArt(Player.Track t, String cover) {
+        String key = t.id + t.uri + "|" + cover;
+        long now = SystemClock.elapsedRealtime();
+        if (key.equals(artOf) && (art != null || now < artRetryAt)) return;
+        boolean sameSong = artOf.startsWith(t.id + t.uri + "|");
         artOf = key;
+        artRetryAt = now + 4000;
+        if (!sameSong) { art = null; changed(); }
         ask("art", null, r -> {
             if (!key.equals(artOf)) return;
             byte[] b = r == null || !r.optBoolean("ok") ? null : Base64.decode(r.optString("data"), Base64.DEFAULT);
-            art = b == null ? null : BitmapFactory.decodeByteArray(b, 0, b.length);
+            Bitmap got = b == null ? null : BitmapFactory.decodeByteArray(b, 0, b.length);
+            if (got == null && sameSong) return;
+            art = got;
             changed();
         });
     }

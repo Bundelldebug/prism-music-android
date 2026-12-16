@@ -593,6 +593,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         super.onResume();
         activeInstance = this;
         isForeground = true;
+        mainStopped = false;
         YouTubeMusic.setBackground(false);
         SpotifyWeb.setBackground(false);
         TidalWeb.setBackground(false);
@@ -696,6 +697,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     @Override protected void onStop() {
         if (elsewhere) { super.onStop(); return; }
         super.onStop();
+        mainStopped = true;
+        restWebPlayers();
+    }
+
+    /** The hidden web players go quiet: paused pages stop, and with nothing playing their timers stop too. */
+    private static void restWebPlayers() {
         YouTubeMusic.setBackground(true);
         SpotifyWeb.setBackground(true);
         TidalWeb.setBackground(true);
@@ -706,6 +713,32 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 else if (TidalWeb.web != null) TidalWeb.web.pauseTimers();
             } catch (Throwable ignored) {}
         }
+    }
+
+    /**
+     * B1B5 battery: the web players were put to rest only when the app went to the background. Music paused later
+     * (notification, lock screen, earphones, a call that never gave the sound back) left them running for good -
+     * and Override's service keeps the app alive, so that was hours of a whole web page working for nothing. Now
+     * the same rest follows once the music has stayed paused for a while with the app hidden. Playing again wakes
+     * them the way it always did after the app was left while paused.
+     */
+    private static boolean restPending;
+    /** The phone app's window was left (TV and watch screens are other activities and keep their own rules). */
+    private static volatile boolean mainStopped;
+    private static final Runnable REST_HIDDEN = () -> {
+        restPending = false;
+        if (isForeground || Player.playing || Player.loading()) return;
+        restWebPlayers();
+    };
+
+    static void playbackChanged() {
+        if (Player.playing || isForeground || !mainStopped) {
+            if (restPending) { Spotify.MAIN.removeCallbacks(REST_HIDDEN); restPending = false; }
+            return;
+        }
+        if (restPending || !mainStopped) return;
+        restPending = true;
+        Spotify.MAIN.postDelayed(REST_HIDDEN, 30_000L);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -1478,7 +1511,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (activeInstance == null) OverrideService.releaseListener(getApplicationContext());
         // Keep Override discovery & BLE wake active while Override is enabled (zero background notification)
         if (isFinishing() && !OverrideService.enabled(this)) OverrideService.stop();
-        if (isFinishing() && !Player.playing) NpuAudio.release();
+        if (isFinishing() && !Player.playing && !NpuAudio.enabled(this)) NpuAudio.release();
         // closing the app (Recents swipe / back) while Spotify plays in-app: the player keeps running in this process
         // under the media service, like any music app. Paused, or a re-creation: just let go of this window.
         if (isFinishing() && !(Player.playing && (LocalMusic.PlaybackService.inApp() || Player.ytm() || Player.tidal()))) {

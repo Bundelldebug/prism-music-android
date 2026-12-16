@@ -59,6 +59,8 @@ public final class WatchActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        // exported for Wear's remote-media launch; anywhere else it opens the normal app
+        if (!FormFactor.isWatch(this)) { startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish(); return; }
         // the manifest opts in to the new Back dispatch, which no longer calls onBackPressed by itself
         if (android.os.Build.VERSION.SDK_INT >= 33)
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);

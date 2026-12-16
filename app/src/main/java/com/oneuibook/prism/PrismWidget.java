@@ -34,11 +34,14 @@ public final class PrismWidget extends AppWidgetProvider {
     private static long lastRefreshMs;
 
     @Override public void onUpdate(Context context, AppWidgetManager mgr, int[] appWidgetIds) {
+        placed = null;
         RemoteViews rv = buildRemoteViews(context);
         for (int id : appWidgetIds) {
             mgr.updateAppWidget(id, rv);
         }
     }
+
+    @Override public void onDeleted(Context context, int[] appWidgetIds) { placed = null; }
 
     /**
      * Transport actions live in a NON-exported receiver: the widget provider itself must stay exported for the launcher, so
@@ -76,8 +79,45 @@ public final class PrismWidget extends AppWidgetProvider {
         } catch (Throwable ignored) {}
     }
 
+    /**
+     * B1B5 battery: playback reports arrive every second or two, and each one rebuilt every widget with its covers
+     * and sent it to the home screen, even with the screen off or with no Prism widget placed at all. Now nothing is
+     * built while the screen is off (the widget is brought up to date the moment it comes on) or while no widget is
+     * placed (placing one calls onUpdate, which forgets that answer).
+     */
+    static volatile Boolean placed;
+    static boolean staleWhileOff;
+    private static android.content.BroadcastReceiver screenOnRx;
+
+    private static boolean screenOn(Context c) {
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE);
+            return pm == null || pm.isInteractive();
+        } catch (Throwable ignored) { return true; }
+    }
+
+    private static synchronized void refreshWhenScreenOn(Context c) {
+        staleWhileOff = true;
+        if (screenOnRx != null) return;
+        final Context app = c.getApplicationContext();
+        screenOnRx = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(Context ctx, Intent intent) {
+                boolean stale;
+                synchronized (PrismWidget.class) { stale = staleWhileOff; staleWhileOff = false; }
+                if (stale) refreshAll(app);
+            }
+        };
+        try {
+            android.content.IntentFilter f = new android.content.IntentFilter(Intent.ACTION_SCREEN_ON);
+            if (android.os.Build.VERSION.SDK_INT >= 33) app.registerReceiver(screenOnRx, f, Context.RECEIVER_NOT_EXPORTED);
+            else app.registerReceiver(screenOnRx, f);
+        } catch (Throwable ignored) { screenOnRx = null; }
+    }
+
     static void refreshThrottled(Context c) {
         if (c == null) return;
+        if (Boolean.FALSE.equals(placed)) return;
+        if (!screenOn(c)) { refreshWhenScreenOn(c); return; }
         long now = SystemClock.elapsedRealtime();
         if (now - lastRefreshMs < 1500L) return;
         lastRefreshMs = now;
@@ -85,14 +125,18 @@ public final class PrismWidget extends AppWidgetProvider {
     }
 
     public static final class Mini extends AppWidgetProvider {
+        @Override public void onDeleted(Context context, int[] appWidgetIds) { placed = null; }
         @Override public void onUpdate(Context context, AppWidgetManager mgr, int[] appWidgetIds) {
+            placed = null;
             RemoteViews rv = buildMiniRemoteViews(context);
             for (int id : appWidgetIds) mgr.updateAppWidget(id, rv);
         }
     }
 
     public static final class Card extends AppWidgetProvider {
+        @Override public void onDeleted(Context context, int[] appWidgetIds) { placed = null; }
         @Override public void onUpdate(Context context, AppWidgetManager mgr, int[] appWidgetIds) {
+            placed = null;
             RemoteViews rv = buildCardRemoteViews(context);
             for (int id : appWidgetIds) mgr.updateAppWidget(id, rv);
         }
@@ -109,6 +153,7 @@ public final class PrismWidget extends AppWidgetProvider {
             if (miniIds != null && miniIds.length > 0) mgr.updateAppWidget(miniIds, buildMiniRemoteViews(c));
             int[] cardIds = mgr.getAppWidgetIds(new ComponentName(c, Card.class));
             if (cardIds != null && cardIds.length > 0) mgr.updateAppWidget(cardIds, buildCardRemoteViews(c));
+            placed = (ids != null && ids.length > 0) || (miniIds != null && miniIds.length > 0) || (cardIds != null && cardIds.length > 0);
         } catch (Throwable ignored) {}
     }
 
@@ -334,8 +379,23 @@ public final class PrismWidget extends AppWidgetProvider {
         return R.drawable.ic_w_spotify;
     }
 
+    private static final java.util.LinkedHashMap<String, Bitmap> ROUNDED = new java.util.LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Bitmap> e) { return size() > 8; }
+    };
+
     private static Bitmap roundBitmap(Bitmap src, int sizePx, int radiusPx) {
         if (src == null || src.isRecycled() || src.getWidth() <= 0 || src.getHeight() <= 0) return null;
+        String key = System.identityHashCode(src) + ":" + src.getGenerationId() + ":" + sizePx + ":" + radiusPx;
+        synchronized (ROUNDED) {
+            Bitmap hit = ROUNDED.get(key);
+            if (hit != null && !hit.isRecycled()) return hit;
+        }
+        Bitmap made = roundBitmapNow(src, sizePx, radiusPx);
+        if (made != null) synchronized (ROUNDED) { ROUNDED.put(key, made); }
+        return made;
+    }
+
+    private static Bitmap roundBitmapNow(Bitmap src, int sizePx, int radiusPx) {
         try {
             Bitmap out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(out);

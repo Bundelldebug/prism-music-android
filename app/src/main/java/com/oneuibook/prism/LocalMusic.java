@@ -749,7 +749,7 @@ final class LocalMusic {
             @Override public void run() {
                 if (mp == null) return;
                 tick();
-                Spotify.MAIN.postDelayed(this, TICK_MS);
+                Spotify.MAIN.postDelayed(this, tickDelay());
             }
         };
 
@@ -832,6 +832,19 @@ final class LocalMusic {
         private static boolean stale() {
             int ni = upcoming();
             return ni != nextIndex || ni < 0 || ni >= queue.size() || !queue.get(ni).id.equals(nextId);
+        }
+
+        /**
+         * B1B5 battery: the check ran five times a second for the whole song. Only a crossfade needs that, and only
+         * when its start is near; otherwise once a second is enough to notice a changed queue.
+         */
+        private static long tickDelay() {
+            if (fading != null || !fadeMode || !nextReady || next == null) return 1000L;
+            try {
+                if (!mp.isPlaying()) return 1000L;
+                long left = mp.getDuration() - mp.getCurrentPosition() - crossfadeSeconds() * 1000L;
+                return left > 3000L ? Math.min(1000L, left - 2000L) : TICK_MS;
+            } catch (IllegalStateException e) { return TICK_MS; }
         }
 
         private static void tick() {
@@ -941,6 +954,10 @@ final class LocalMusic {
         Context ctx = c.getApplicationContext();
         session = new MediaSession(ctx, "prism");
         session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        // B1B5: Wear OS builds its media ongoing activity (watch face chip, recents) from the session activity;
+        // without one the watch showed the system Media Controls instead of Prism
+        session.setSessionActivity(PendingIntent.getActivity(ctx, 9, new Intent(ctx, FormFactor.isWatch(ctx) ? WatchActivity.class : MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE));
         // always route hardware volume keys to local STREAM_MUSIC (never a remote Spotify Connect speaker)
         session.setPlaybackToLocal(new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -990,7 +1007,7 @@ final class LocalMusic {
             if (c == null || Player.track == null || !(isLocal(Player.track) || YouTubeMusic.isYtm(Player.track) || Tidal.isTidal(Player.track) || inApp())) return;
             Intent i = new Intent(c, PlaybackService.class);
             try {
-                if (running == null) c.startForegroundService(i); else running.post();
+                if (running == null) c.startForegroundService(i); else running.postIfChanged();
             } catch (Exception ignored) {}
         }
 
@@ -1037,6 +1054,7 @@ final class LocalMusic {
             else if (A_SHUFFLE.equals(a)) Player.toggleShuffle();
             else if (A_REPEAT.equals(a)) Player.cycleRepeat();
             else if ("dismiss".equals(a)) {
+                shownKey = null; // B1B5: the next change shows it again, as every update used to
                 // paused notification swiped away with the app closed: release the player as well
                 if (!uiOpen() && !Player.playing) { shutDown(); return START_NOT_STICKY; }
                 return START_NOT_STICKY;
@@ -1077,12 +1095,52 @@ final class LocalMusic {
             return getString("track".equals(Player.repeat) ? R.string.repeat_one : "off".equals(Player.repeat) ? R.string.repeat_off : R.string.repeat_all);
         }
 
+        /**
+         * B1B5 battery: every state report (YouTube Music every 1.5 s in the background, TIDAL every 0.6 s) used to
+         * rebuild the notification and send the cover and the whole media session again, which also made the system
+         * UI, the lock screen and the Now Bar redraw. Now that happens only when something they show changed. The
+         * system moves the progress itself from the last state, so the position is sent again only when it jumped.
+         */
+        private String shownKey;
+        long shownPos;
+        private long shownAt;
+        private boolean shownPlaying;
+
+        void postIfChanged() {
+            Player.Track t = Player.track;
+            if (t == null) return;
+            if (!shownKeyFor(t, Img.cached(t.art)).equals(shownKey)) { post(); return; }
+            holdWake(wantsWake());
+            long now = SystemClock.elapsedRealtime(), pos = Player.position();
+            long expected = shownPos + (shownPlaying ? now - shownAt : 0);
+            if (Math.abs(pos - expected) > 1500L) {
+                try { publishState(); } catch (Throwable ignored) {}
+            }
+        }
+
+        private String shownKeyFor(Player.Track t, Bitmap art) {
+            boolean srcIcon = MainActivity.prefs(this).getBoolean(PREF_NOTIF_SOURCE_ICON, false);
+            return t.id + '\u0001' + t.name + '\u0001' + t.artist + '\u0001' + t.album + '\u0001' + t.duration
+                    + '\u0001' + System.identityHashCode(art) + '\u0001' + Player.playing + '\u0001' + Player.shuffle
+                    + '\u0001' + Player.repeat + '\u0001' + Player.adStatusText(this)
+                    + '\u0001' + (srcIcon ? UnifiedPlaylist.sourceOf(t) : "");
+        }
+
+        private static boolean wantsWake() {
+            return Player.playing && (inApp() || YouTubeMusic.isYtm(Player.track) || Tidal.isTidal(Player.track));
+        }
+
+        /** Full notification rebuilds so far (the battery test counts them). */
+        static int posts;
+
         void post() {
             Player.Track t = Player.track;
             if (t == null) return;
+            posts++;
             Bitmap art = Img.cached(t.art);
             if (art == null && t.art != null) Img.load(t.art, b -> { if (b != null && Player.track == t) post(); });
-            holdWake(Player.playing && (inApp() || YouTubeMusic.isYtm(Player.track) || Tidal.isTidal(Player.track)));
+            shownKey = shownKeyFor(t, art);
+            holdWake(wantsWake());
             // keep local STREAM_MUSIC volume routing active when backgrounded during in-app Spotify playback
             String artistLine = publishSession(t, art);
             Notification n = buildNotification(t, artistLine, art);
@@ -1104,6 +1162,14 @@ final class LocalMusic {
                     .putString(MediaMetadata.METADATA_KEY_ALBUM, track.album)
                     .putLong(MediaMetadata.METADATA_KEY_DURATION, track.duration)
                     .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art).build());
+            publishState();
+            return artistLine;
+        }
+
+        private void publishState() {
+            shownPos = Player.position();
+            shownAt = SystemClock.elapsedRealtime();
+            shownPlaying = Player.playing;
             session.setPlaybackState(new PlaybackState.Builder()
                     .setActions(PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
                             | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO
@@ -1114,7 +1180,6 @@ final class LocalMusic {
                     .addCustomAction(new PlaybackState.CustomAction.Builder(A_SHUFFLE, shuffleLabel(), shuffleIcon()).build())
                     .addCustomAction(new PlaybackState.CustomAction.Builder(A_REPEAT, repeatLabel(), repeatIcon()).build())
                     .build());
-            return artistLine;
         }
 
         private Notification buildNotification(Player.Track track, String artistLine, Bitmap art) {

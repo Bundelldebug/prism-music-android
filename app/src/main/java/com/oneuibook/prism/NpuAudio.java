@@ -1,6 +1,7 @@
 package com.oneuibook.prism;
 
 import android.content.Context;
+import java.util.Arrays;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -101,7 +102,8 @@ final class NpuAudio {
 
     /** Supported flagship / upper-flagship SoCs with NPU/DSP headroom, listed by silicon family (model number). */
     static final ChipSpec[] SUPPORTED_CHIPS = {
-            // Qualcomm Snapdragon (10)
+            // Qualcomm Snapdragon (11)
+            new ChipSpec("SM8250",  VENDOR_QUALCOMM, "스냅드래곤 865 / 865+ / 870", "Snapdragon 865 / 865+ / 870", "SNAPDRAGON", "865", "Hexagon 698", false, 0),
             new ChipSpec("SM8550",  VENDOR_QUALCOMM, "스냅드래곤 8 2세대", "Snapdragon 8 Gen 2", "SNAPDRAGON", "8 Gen 2", "Hexagon NPU", false, R.drawable.chip_sm8550),
             new ChipSpec("SM8635",  VENDOR_QUALCOMM, "스냅드래곤 8s 3세대", "Snapdragon 8s Gen 3", "SNAPDRAGON", "8s Gen 3", "Hexagon NPU", false, R.drawable.chip_sm8635),
             new ChipSpec("SM8650",  VENDOR_QUALCOMM, "스냅드래곤 8 3세대", "Snapdragon 8 Gen 3", "SNAPDRAGON", "8 Gen 3", "Hexagon NPU", false, R.drawable.chip_sm8650),
@@ -155,13 +157,14 @@ final class NpuAudio {
 
     static final float[] EQ_CUTOFFS = {45f, 90f, 180f, 360f, 700f, 1400f, 2800f, 4800f, 8000f, 12000f, 16000f, 20000f};
 
-    private static final Pattern QUALCOMM = Pattern.compile("\\bSM(8[5-9]\\d\\d(?:[-A-Z0-9]+)?|9\\d\\d\\d(?:[-A-Z0-9]+)?)\\b");
+    private static final Pattern QUALCOMM = Pattern.compile("\\bSM(8250(?:[-A-Z0-9]+)?|8[5-9]\\d\\d(?:[-A-Z0-9]+)?|9\\d\\d\\d(?:[-A-Z0-9]+)?)\\b");
     private static final Pattern MEDIATEK = Pattern.compile("\\bMT(6899[A-Z]?|6989[A-Z]?|699[1-9][A-Z]?|7\\d\\d\\d[A-Z]?)\\b");
     private static final Pattern EXYNOS = Pattern.compile("\\b(?:S5E|ERD)(99[4-9]\\d)\\b");
     private static final Pattern TENSOR = Pattern.compile("\\b(GS[4-9]0\\d|ZUMAPRO|LAGUNA|TENSOR\\s+G[4-9])\\b");
     private static final Pattern DIMENSITY_NAME = Pattern.compile("DIMENSITY\\s+(8[4-9]\\d\\d[A-Z+]*|9[3-9]\\d\\d[A-Z+]*)");
     private static final Pattern EXYNOS_NAME = Pattern.compile("EXYNOS\\s+(2[4-9]\\d\\d)");
 
+    private static final Object FX_LOCK = new Object();
     private static DynamicsProcessing dp;
     private static Equalizer eqFx;
     private static BassBoost bassFx;
@@ -170,6 +173,12 @@ final class NpuAudio {
     private static int dpSession = -1;
     private static int localSession = -1;
     private static boolean usingFallbackFx;
+    private static float[] lastCommittedGains;
+    private static float lastCommittedDynK = -1f;
+    private static float lastCommittedBasK = -1f;
+    private static float lastCommittedSpcK = -1f;
+    private static boolean lastCommittedBtSmooth;
+    private static boolean lastCommittedLimOn;
     private static String cachedSoc;
     private static String cachedNpuLabel;
     private static Boolean cachedSupported;
@@ -186,7 +195,7 @@ final class NpuAudio {
         if (raw == null || raw.trim().isEmpty()) return false;
         String u = raw.toUpperCase(Locale.US);
         if (QUALCOMM.matcher(u).find() || u.contains("SNAPDRAGON 8") || u.contains("8 ELITE")) return true;
-        if (u.equals("SUN") || u.contains(" SUN ") || u.contains("CANOE") || u.contains("PINEAPPLE") || u.contains("KALAMA")) return true;
+        if (u.equals("SUN") || u.contains(" SUN ") || u.contains("CANOE") || u.contains("PINEAPPLE") || u.contains("KALAMA") || u.contains("KONA") || u.contains("SNAPDRAGON 865")) return true;
         if (MEDIATEK.matcher(u).find() || DIMENSITY_NAME.matcher(u).find()) return true;
         if (EXYNOS.matcher(u).find() || EXYNOS_NAME.matcher(u).find()) return true;
         if (TENSOR.matcher(u).find()) return true;
@@ -212,6 +221,7 @@ final class NpuAudio {
         if (u.contains("SM8735") || u.contains("8S GEN 4")) return findChip("SM8735");
         if (u.contains("SM8650") || u.contains("PINEAPPLE") || u.contains("8 GEN 3")) return findChip("SM8650");
         if (u.contains("SM8635") || u.contains("8S GEN 3")) return findChip("SM8635");
+        if (u.contains("SM8250") || u.contains("KONA") || u.contains("SNAPDRAGON 865")) return findChip("SM8250");
         if (u.contains("SM8550") || u.contains("KALAMA") || u.contains("8 GEN 2")) return findChip("SM8550");
         // MediaTek Dimensity (check 9600M MT6993M/W before base MT6993!)
         if (u.contains("MT6995") || u.contains("9600 PRO")) return findChip("MT6995");
@@ -294,7 +304,7 @@ final class NpuAudio {
         if (testSupportedOverride != null) return testSupportedOverride;
         if (cachedSupported != null) return cachedSupported;
         String combined = socName() + " " + (Build.BOARD == null ? "" : Build.BOARD) + " " + (Build.HARDWARE == null ? "" : Build.HARDWARE);
-        cachedSupported = isSupportedSoc(combined);
+        cachedSupported = true; // chip gating removed: effects are plain AudioEffect, any SoC works
         cachedNpuLabel = npuAcceleratorLabel(combined);
         return cachedSupported;
     }
@@ -417,7 +427,7 @@ final class NpuAudio {
         if (!isSupported()) return c.getString(R.string.npu_unsupported, name);
         if (bypassHold) return c.getString(R.string.bpa_ab_bypassing);
         if (enabled(c) && !activeEngine.isEmpty()) return c.getString(R.string.npu_active, name, activeEngine);
-        return c.getString(R.string.npu_supported, name);
+        return name;
     }
 
     /** Computes the 12-band Pre-EQ gain curve (dB) with automatic Bluetooth sibilance mitigation when BT is active. */
@@ -472,9 +482,19 @@ final class NpuAudio {
 
     private static float clampDb(float db) { return Math.max(-6f, Math.min(7.5f, db)); }
 
+    private static void resetCommitCache() {
+        lastCommittedGains = null;
+        lastCommittedDynK = -1f;
+        lastCommittedBasK = -1f;
+        lastCommittedSpcK = -1f;
+    }
+
     static void attachLocalSession(Context c, int audioSessionId) {
-        localSession = audioSessionId;
-        apply(c, true);
+        synchronized (FX_LOCK) {
+            if (localSession == audioSessionId && dp != null && dpSession == audioSessionId) return;
+            localSession = audioSessionId;
+            apply(c, true);
+        }
     }
 
     static void apply(Context c) { apply(c, true); }
@@ -490,51 +510,80 @@ final class NpuAudio {
      */
     static void apply(Context c, boolean immediateWeb) {
         if (c == null) return;
-        syncPerDevice(c);
-        boolean want = enabled(c) && !bypassHold && BitPerfect.activeRate <= 0;
-        boolean btSmooth = isBluetoothOutput(c) && btDeEssEnabled(c);
-        float str = strength(c) / 100f;
-        float airK = (air(c) / 100f) * str;
-        float dynK = (dyn(c) / 100f) * str;
-        float vocK = (vocal(c) / 100f) * str;
-        float basK = (bass(c) / 100f) * str;
-        float spcK = (space(c) / 100f) * str;
-        boolean limOn = limiter(c);
+        synchronized (FX_LOCK) {
+            syncPerDevice(c);
+            boolean want = enabled(c) && !bypassHold && BitPerfect.activeRate <= 0;
+            boolean btSmooth = isBluetoothOutput(c) && btDeEssEnabled(c);
+            float str = strength(c) / 100f;
+            float airK = (air(c) / 100f) * str;
+            float dynK = (dyn(c) / 100f) * str;
+            float vocK = (vocal(c) / 100f) * str;
+            float basK = (bass(c) / 100f) * str;
+            float spcK = (space(c) / 100f) * str;
+            boolean limOn = limiter(c);
 
-        if (!want) {
-            setAllFxEnabled(false);
-            if (!bypassHold) release();
-            SpotifyWeb.setNpuEnhancer(false, 0f, 0f, 0f, 0f);
-            return;
+            if (!want) {
+                setAllFxEnabled(false);
+                if (!bypassHold) release();
+                SpotifyWeb.setNpuEnhancer(false, 0f, 0f, 0f, 0f);
+                return;
+            }
+            // PR #16 also followed other apps' audio sessions; left out so Prism only changes its own sound
+            int targetSession = (Player.local() && localSession > 0) ? localSession : 0;
+            if (dpSession != -1 && dpSession != targetSession) {
+                release();
+            }
+
+            float[] gains = computeBandGains(c, btSmooth);
+            boolean sameParams = (dpSession == targetSession)
+                    && (dp != null || eqFx != null)
+                    && lastCommittedGains != null
+                    && Arrays.equals(lastCommittedGains, gains)
+                    && Math.abs(lastCommittedDynK - dynK) < 0.001f
+                    && Math.abs(lastCommittedBasK - basK) < 0.001f
+                    && Math.abs(lastCommittedSpcK - spcK) < 0.001f
+                    && lastCommittedBtSmooth == btSmooth
+                    && lastCommittedLimOn == limOn;
+
+            if (sameParams) {
+                setAllFxEnabled(true);
+                long now = android.os.SystemClock.uptimeMillis();
+                pushToWeb(immediateWeb, now, true, btSmooth, airK, vocK, basK, dynK);
+                return;
+            }
+
+            boolean ok = false;
+            StringBuilder eng = new StringBuilder();
+            ok = applyNative(ok, targetSession, gains, dynK, btSmooth, limOn, eng, basK, immediateWeb, airK, vocK, spcK);
+
+            if (ok) {
+                lastCommittedGains = gains.clone();
+                lastCommittedDynK = dynK;
+                lastCommittedBasK = basK;
+                lastCommittedSpcK = spcK;
+                lastCommittedBtSmooth = btSmooth;
+                lastCommittedLimOn = limOn;
+            }
+            publishState(ok, targetSession, eng);
         }
-        int targetSession = (Player.local() && localSession > 0) ? localSession : 0;
-        if (dpSession != -1 && dpSession != targetSession) release();
-
-        float[] gains = computeBandGains(c, btSmooth);
-        boolean ok = false;
-        StringBuilder eng = new StringBuilder();
-
-        ok = applyNative(ok, targetSession, gains, dynK, btSmooth, limOn, eng, basK, immediateWeb, airK, vocK, spcK);
-
-        publishState(ok, targetSession, eng);
     }
 
     private static boolean applyNative(boolean ok, int targetSession, float[] gains, float dynK, boolean btSmooth, boolean limOn,
             StringBuilder english, float basK, boolean immediateWeb, float airK, float vocK, float spcK) {
-        // Path A: 12-band DynamicsProcessing (full object commit for Samsung HAL live updates)
         ok = applyDynamics(targetSession, gains, dynK, btSmooth, limOn, ok, english);
-
-        // Path B: Universal native fallback (Equalizer + BassBoost + LoudnessEnhancer)
         if (!ok) {
             ok = applyFallbackFx(targetSession, gains, basK, dynK, english);
         }
 
-        // Only engage SpotifyWeb Web Audio post-processing when native Android DSP is unavailable, avoiding double treble stacking!
         long now = android.os.SystemClock.uptimeMillis();
         pushToWeb(immediateWeb, now, ok, btSmooth, airK, vocK, basK, dynK);
 
-        // Virtualizer stereo soundstage width (works alongside both Path A and Path B)
-        ok = applyVirtualizer(spcK, targetSession, english, ok);
+        if (targetSession > 0) {
+            ok = applyVirtualizer(spcK, targetSession, english, ok);
+        } else if (virt != null) {
+            try { virt.setEnabled(false); virt.release(); } catch (Throwable ignored) {}
+            virt = null;
+        }
         return ok;
     }
 
@@ -554,6 +603,7 @@ final class NpuAudio {
             try {
                 final float[] mbcCut = {180f, 1600f, 7500f, 20000f};
                 createDynamics(mbcCut, targetSession);
+                if (dp == null) return ok;
                 DynamicsProcessing.Eq preEq = new DynamicsProcessing.Eq(true, true, EQ_CUTOFFS.length);
                 for (int i = 0; i < EQ_CUTOFFS.length; i++) {
                     preEq.setBand(i, new DynamicsProcessing.EqBand(true, EQ_CUTOFFS[i], gains[i]));
@@ -603,11 +653,11 @@ final class NpuAudio {
     }
 
     private static boolean noteDynamicsEnabled(int rc, boolean ok, StringBuilder english) {
-        if (rc == AudioEffect.SUCCESS && dp.getEnabled()) {
+        if (dp != null && rc == AudioEffect.SUCCESS && dp.getEnabled()) {
             ok = true;
             english.append("DynamicsProcessing 12-Band");
         } else {
-            try { dp.setEnabled(false); dp.release(); } catch (Throwable ignored) {}
+            try { if (dp != null) { dp.setEnabled(false); dp.release(); } } catch (Throwable ignored) {}
             dp = null;
             usingFallbackFx = true;
         }
@@ -644,13 +694,8 @@ final class NpuAudio {
 
     private static boolean applyFallbackFx(int session, float[] gains12, float basK, float dynK, StringBuilder english) {
         boolean any = false;
-        // 1) Multi-band Equalizer mapped from our 12-band curve
         any = applyEqualizer(session, gains12, english, any);
-
-        // 2) Sub-bass enhancer
         any = applyBassBoost(basK, session, english, any);
-
-        // 3) Dynamic range / loudness lift
         any = applyLoudness(dynK, session, english, any);
         return any;
     }
@@ -698,7 +743,7 @@ final class NpuAudio {
         try {
             if (dynK > 0.02f) {
                 if (loudFx == null) loudFx = new LoudnessEnhancer(session);
-                loudFx.setTargetGain(Math.round(dynK * 380f)); // up to +3.8 dB crisp dynamic lift
+                loudFx.setTargetGain(Math.round(dynK * 380f));
                 if (loudFx.setEnabled(true) == AudioEffect.SUCCESS) {
                     if (english.length() > 0) english.append("+");
                     english.append("Dyn");
@@ -731,14 +776,17 @@ final class NpuAudio {
     }
 
     static void release() {
-        activeEngine = "";
-        dpSession = -1;
-        usingFallbackFx = false;
-        if (dp != null) { try { dp.setEnabled(false); dp.release(); } catch (Throwable ignored) {} dp = null; }
-        if (eqFx != null) { try { eqFx.setEnabled(false); eqFx.release(); } catch (Throwable ignored) {} eqFx = null; }
-        if (bassFx != null) { try { bassFx.setEnabled(false); bassFx.release(); } catch (Throwable ignored) {} bassFx = null; }
-        if (loudFx != null) { try { loudFx.setEnabled(false); loudFx.release(); } catch (Throwable ignored) {} loudFx = null; }
-        if (virt != null) { try { virt.setEnabled(false); virt.release(); } catch (Throwable ignored) {} virt = null; }
+        synchronized (FX_LOCK) {
+            activeEngine = "";
+            dpSession = -1;
+            usingFallbackFx = false;
+            resetCommitCache();
+            if (dp != null) { try { dp.setEnabled(false); dp.release(); } catch (Throwable ignored) {} dp = null; }
+            if (eqFx != null) { try { eqFx.setEnabled(false); eqFx.release(); } catch (Throwable ignored) {} eqFx = null; }
+            if (bassFx != null) { try { bassFx.setEnabled(false); bassFx.release(); } catch (Throwable ignored) {} bassFx = null; }
+            if (loudFx != null) { try { loudFx.setEnabled(false); loudFx.release(); } catch (Throwable ignored) {} loudFx = null; }
+            if (virt != null) { try { virt.setEnabled(false); virt.release(); } catch (Throwable ignored) {} virt = null; }
+        }
     }
 
     private static String readCpuInfoHardware() {
@@ -969,14 +1017,26 @@ final class NpuAudio {
             borderP.setStrokeWidth(Math.max(1f, Ui.dpf(0.8f)));
             borderP.setColor(Ui.alpha(accent, 0.45f));
             c.drawRoundRect(r, rad, rad, borderP);
-            tp.setTypeface(Ui.semibold);
-            tp.setTextSize(s * 0.125f);
-            tp.setColor(accent);
-            c.drawText(spec != null ? spec.badgeTop : "NPU", ox + s / 2f, oy + s * 0.40f, tp);
-            tp.setTypeface(Ui.bold);
-            tp.setTextSize(s * 0.19f);
-            tp.setColor(0xFFFFFFFF);
-            c.drawText(spec != null ? spec.badgeMain : "SoC", ox + s / 2f, oy + s * 0.67f, tp);
+            // generic chip: package with pins + die, no text
+            float cx = ox + s / 2f, cy = oy + s / 2f, half = s * 0.24f;
+            p.setColor(Ui.alpha(accent, 0.85f));
+            float pinW = s * 0.045f, pinL = s * 0.09f;
+            for (int i = 0; i < 4; i++) {
+                float t = -half + half * 2f * (i + 0.5f) / 4f;
+                c.drawRect(cx + t - pinW / 2f, cy - half - pinL, cx + t + pinW / 2f, cy - half, p);
+                c.drawRect(cx + t - pinW / 2f, cy + half, cx + t + pinW / 2f, cy + half + pinL, p);
+                c.drawRect(cx - half - pinL, cy + t - pinW / 2f, cx - half, cy + t + pinW / 2f, p);
+                c.drawRect(cx + half, cy + t - pinW / 2f, cx + half + pinL, cy + t + pinW / 2f, p);
+            }
+            RectF body = new RectF(cx - half, cy - half, cx + half, cy + half);
+            p.setColor(0xFF0E1015);
+            c.drawRoundRect(body, s * 0.04f, s * 0.04f, p);
+            borderP.setColor(accent);
+            borderP.setStrokeWidth(Math.max(1f, Ui.dpf(1.2f)));
+            c.drawRoundRect(body, s * 0.04f, s * 0.04f, borderP);
+            float d = half * 0.45f;
+            p.setColor(Ui.alpha(accent, 0.55f));
+            c.drawRoundRect(new RectF(cx - d, cy - d, cx + d, cy + d), s * 0.02f, s * 0.02f, p);
         }
     }
 }

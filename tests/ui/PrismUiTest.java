@@ -779,7 +779,7 @@ public class PrismUiTest {
         assertEquals("USB DAC icon", Icons.DAC, AudioInfo.deviceIconForName("FiiO KA13", false, true, false));
 
         // Friendly SoC marketing names & exact 27 supported chipsets check (9.5.31: + Dimensity 8500 / 8600) (including MT6993M for Dimensity 9600M)
-        assertEquals("27 supported chipsets", 27, NpuAudio.SUPPORTED_CHIPS.length);
+        assertEquals("28 supported chipsets (B1B5: + Snapdragon 865, PR #16)", 28, NpuAudio.SUPPORTED_CHIPS.length);
         for (NpuAudio.ChipSpec cs : NpuAudio.SUPPORTED_CHIPS) {
             assertTrue("chip supported: " + cs.id, NpuAudio.isSupportedSoc(cs.id));
         }
@@ -1248,7 +1248,7 @@ public class PrismUiTest {
         // (10) All 24 released chipsets (13 existing + 10 newly added; Exynos 2700 unreleased) have official front drawable resources
         int withArt = 0;
         for (NpuAudio.ChipSpec cs : NpuAudio.SUPPORTED_CHIPS) {
-            if ("S5E9975".equals(cs.id) || "MT6899Z".equals(cs.id) || "D8600".equals(cs.id)) continue;   // 9.5.31: no official art yet (generated badge)
+            if ("S5E9975".equals(cs.id) || "MT6899Z".equals(cs.id) || "D8600".equals(cs.id) || "SM8250".equals(cs.id)) continue;   // 9.5.31 / B1B5 (PR #16): no official art yet (generated badge)
             assertTrue("Official chip drawable present for " + cs.id, cs.drawableRes != 0);
             android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeResource(app.getResources(), cs.drawableRes);
             assertNotNull("Decoded bitmap for " + cs.id, bmp);
@@ -2166,9 +2166,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B4", MainActivity.version());
-        assertEquals("9.5 B1B5", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1B5", MainActivity.version()));
+        assertEquals("9.5 B1B5", MainActivity.version());
+        assertEquals("9.5 B1B6", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B6", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2921,8 +2921,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1B4", MainActivity.version());
-        assertEquals("9.5 B1B4", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1B5", MainActivity.version());
+        assertEquals("9.5 B1B5", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3108,8 +3108,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B4", MainActivity.version());
-        assertEquals("9.5 B1B5", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1B5", MainActivity.version());
+        assertEquals("9.5 B1B6", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4091,7 +4091,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B4", MainActivity.version());
+        assertEquals("9.5 B1B5", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4166,7 +4166,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1B5", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B6", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -4957,6 +4957,68 @@ public class PrismUiTest {
         assertEquals("recent|local:1", TvHome.mediaIdOf(new android.content.Intent(TvHome.ACTION_PLAY).putExtra(TvHome.EXTRA_MEDIA, "recent|local:1")));
         assertNull(TvHome.mediaIdOf(new android.content.Intent(TvHome.ACTION_PLAY).putExtra(TvHome.EXTRA_MEDIA, "https://example.com")));
         assertNull(TvHome.mediaIdOf(new android.content.Intent("other").putExtra(TvHome.EXTRA_MEDIA, "recent|local:1")));
+    }
+
+    /** B1B5 battery: repeated state reports change nothing on screen, so nothing is sent again. */
+    /** B1B5: the phone answers the watch even when only the watch link woke it, and tells which cover it has. */
+    @Test public void b1b5_watchCoverFollowsPhone() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        Img.appContext = null;
+        Img.dir = null;
+        Player.Track t = new Player.Track();
+        t.id = "w1"; t.uri = "local:w1"; t.name = "Song"; t.artist = "Artist"; t.duration = 200000;
+        t.art = "https://i.example.test/a.jpg";
+        Player.track = t;
+        org.json.JSONObject[] got = new org.json.JSONObject[1];
+        WatchHost.answer(app, "node", new org.json.JSONObject().put("cmd", "state"), r -> got[0] = r);
+        assertNotNull("image loader ready for the watch", Img.appContext);
+        assertNotNull(Img.dir);
+        String cover = got[0].optString("art");
+        assertFalse("state names the cover", cover.isEmpty());
+        // the watch keys the cover by song and picture, so a cover found later is asked for again
+        WatchRemote.take("node", got[0]);
+        String first = WatchRemote.artOf;
+        assertTrue(first.endsWith("|" + cover));
+        t.art = "https://i.example.test/b.jpg";
+        WatchHost.answer(app, "node", new org.json.JSONObject().put("cmd", "state"), r -> got[0] = r);
+        WatchRemote.take("node", got[0]);
+        assertNotEquals("new cover, new request", first, WatchRemote.artOf);
+        Player.track = null;
+    }
+
+    @Test public void b1b5_backgroundReportsStayQuiet() throws Exception {
+        launch("ko-w393dp-h852dp-mdpi");
+        try {
+            playQaSongs(3);
+            LocalMusic.PlaybackService svc = org.robolectric.Robolectric.buildService(LocalMusic.PlaybackService.class).create().get();
+            svc.post();
+            int before = LocalMusic.PlaybackService.posts;
+            // the same song keeps playing: twenty reports, as YouTube Music sends every 1.5 s
+            for (int i = 0; i < 20; i++) { LocalMusic.PlaybackService.update(RuntimeEnvironment.getApplication()); idle(5); }
+            assertEquals("no rebuild while nothing shown changed", before, LocalMusic.PlaybackService.posts);
+            // something shown changes: one rebuild
+            Player.shuffle = !Player.shuffle;
+            LocalMusic.PlaybackService.update(RuntimeEnvironment.getApplication());
+            assertEquals("a change is shown at once", before + 1, LocalMusic.PlaybackService.posts);
+            Player.shuffle = !Player.shuffle;
+            LocalMusic.PlaybackService.update(RuntimeEnvironment.getApplication());
+            assertEquals("and changed back", before + 2, LocalMusic.PlaybackService.posts);
+            // a jump in position (seek) only sends the playback state, with the new position
+            Player.progress += 60_000; Player.stamp = android.os.SystemClock.elapsedRealtime();
+            LocalMusic.PlaybackService.update(RuntimeEnvironment.getApplication());
+            assertTrue("seek reaches the media controls: " + svc.shownPos, Math.abs(svc.shownPos - Player.position()) < 1500);
+            assertEquals("and needs no rebuild", before + 2, LocalMusic.PlaybackService.posts);
+            // the widget waits while the screen is off and is brought up to date when it comes on
+            PrismWidget.placed = null;
+            Shadows.shadowOf(RuntimeEnvironment.getApplication().getSystemService(android.os.PowerManager.class)).turnScreenOn(false);
+            PrismWidget.staleWhileOff = false;
+            PrismWidget.refreshThrottled(RuntimeEnvironment.getApplication());
+            assertTrue("screen off: widget refresh waits", PrismWidget.staleWhileOff);
+            Shadows.shadowOf(RuntimeEnvironment.getApplication().getSystemService(android.os.PowerManager.class)).turnScreenOn(true);
+            RuntimeEnvironment.getApplication().sendBroadcast(new android.content.Intent(android.content.Intent.ACTION_SCREEN_ON));
+            idle(50);
+            assertFalse("screen on: the waiting refresh ran", PrismWidget.staleWhileOff);
+        } finally { stopQaSongs(); }
     }
 
     @Test public void b1b4_wearTileAndComplication() {

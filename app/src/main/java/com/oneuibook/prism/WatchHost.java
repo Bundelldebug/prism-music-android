@@ -34,6 +34,7 @@ final class WatchHost {
 
     static void answer(Context c, String node, JSONObject q, Consumer<JSONObject> reply) {
         app = c.getApplicationContext();
+        if (Img.appContext == null) Img.init(app);
         hook();
         String cmd = q.optString("cmd");
         switch (cmd) {
@@ -82,7 +83,8 @@ final class WatchHost {
                     .put("album", t.album == null ? "" : t.album).put("dur", t.duration).put("pos", Player.position())
                     .put("playing", Player.playing).put("loading", Player.loading()).put("liked", Player.liked)
                     .put("shuffle", Player.shuffle).put("repeat", Player.repeat).put("volume", Player.volume01(app))
-                    .put("output", Player.outputName(app));
+                    .put("output", Player.outputName(app))
+                    .put("art", t.art == null ? "" : Integer.toHexString(t.art.hashCode()));
         } catch (JSONException e) {
             return WatchCatalog.ok(false);
         }

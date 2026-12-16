@@ -1337,11 +1337,6 @@ final class Settings {
             hcol.setOrientation(LinearLayout.VERTICAL);
             hcol.setPadding(Ui.dp(14), 0, 0, 0);
             hcol.addView(Ui.text(m, NpuAudio.displaySoc(m), 16f, Ui.bold, Ui.text()), Widgets.MW);
-            TextView stTv = Ui.text(m, NpuAudio.status(m), 12.5f, Ui.regular, supported ? Ui.ACCENT : Ui.text2());
-            stTv.setSingleLine(false);
-            LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            stLp.topMargin = Ui.dp(3);
-            hcol.addView(stTv, stLp);
             hero.addView(hcol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             mg.card.addView(hero, Widgets.MW);
 
@@ -1356,7 +1351,6 @@ final class Settings {
                 r.setAlpha(0.55f);
             }
             toggleRow(mg, Icons.APPEARANCE, m.getString(R.string.bpa_hires_glow), NpuAudio.PREF_HIRES_GLOW, true, Player::notifyAll0);
-            mg.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.bpa_supported_socs), m.getString(R.string.bpa_supported_socs_sub, NpuAudio.SUPPORTED_CHIPS.length), true, v -> m.push(new SupportedChipsetsPage(m)));
             content.addView(mg, Widgets.MW);
         }
 
@@ -1369,7 +1363,6 @@ final class Settings {
             String tuneSub = supported ? (active ? (NpuAudio.strength(m) + "%") : m.getString(R.string.eq_state_off)) : m.getString(R.string.bpa_sub_unsupported);
             subG.row(Icons.WAVE, Ui.ACCENT, m.getString(R.string.bpa_tuning_page), tuneSub, true, v -> m.push(new BitPerfectTuningPage(m)));
             content.addView(subG, Widgets.MW);
-            content.addView(Widgets.caption(m, m.getString(R.string.npu_note)));
         }
 
         private static String formatDspSummary(Context c) {
