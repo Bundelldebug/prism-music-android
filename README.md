@@ -48,9 +48,22 @@ Android · Android TV · Wear OS (Java · API 31+) · Windows PC (WinForms · We
 
 ## Contents
 
-[What's New in 9.5 B1B3](#whats-new-in-95-b1b3) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
+[What's New in 9.5 B1B4](#whats-new-in-95-b1b4) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
 
-## What's New in 9.5 B1B3
+## What's New in 9.5 B1B4
+
+- **New home for music on your device: Cover Showcase.** Swipe through big album covers; the top of the screen takes the colour of the cover in front. Play or shuffle right under it, then your smart playlists, recently played, most played and artists.
+- **Smart playlists**: playlists that fill themselves from rules — plays, last played, date added, length, title, artist or album — with match all/any, sort order and a song limit. Four come ready: Most played, Recently added, Forgotten favourites and Never played. They use what you listened to in Prism.
+- **Move playlists between services**: copy a playlist to Spotify, YouTube Music, TIDAL, a shared Prism playlist or music on this device. Prism looks up each song by title, artist and length and lists the ones it could not find.
+- **Gapless playback and crossfade** for music on your device: the next song is loaded in advance and starts without a gap, or the two overlap for up to 12 seconds. Songs from the same album can stay gapless.
+- **Android Auto**: browse recently played, smart playlists, albums, artists and shared playlists in the car, and ask for a song by voice.
+- **Wear OS tile and watch-face complication**: the song playing with its cover, and previous / play / next, one swipe from the watch face; a complication shows the song on the watch face itself.
+- **Android TV home screen**: a Prism row with recently played songs, smart playlists and albums, and a "continue listening" card for a song you stopped part-way. The remote's microphone key searches by voice, and "play … on Prism" plays the best match.
+- **Override on the PC**: a phone on another network finds the PC over Bluetooth alone and can send it songs (the PC now answers over Bluetooth too), and the PC no longer treats its own addresses as another device's.
+
+**Not yet tried on real hardware:** the tile, complication and TV voice keys were checked on emulators; Android Auto, the TV home row on a real Google TV, crossfade on a real phone, Bluetooth Override between a real phone and the PC, and creating playlists on the music services (no signed-in account here) are untested.
+
+## Previously in 9.5 B1B3
 
 Prism now runs on your phone, TV, watch, Windows PC and Linux PC, and Override moves the music between all of them.
 
@@ -242,12 +255,14 @@ Requires JDK 21 and Android SDK Build-Tools 35 (`aapt2`, `d8`, `zipalign`, `apks
 
 The connection between phone and watch needs these files from [Google's Maven repository](https://maven.google.com) in `<toolchain>\gms`: `play-services-wearable-20.0.1.aar`, `play-services-base-18.5.0.aar`, `play-services-basement-18.9.0.aar`, `play-services-tasks-18.2.0.aar`, `collection-1.0.0.jar`.
 
+The Wear OS tile and complication need AndroidX libraries in `<toolchain>\wear`; `python getwear.py` in the toolchain folder fetches them from Google's Maven repository and Maven Central (Wear Tiles 1.1.0, Wear watch-face complications 1.3.0 and what they depend on).
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
 powershell -ExecutionPolicy Bypass -File tests\ui\run.ps1
 ```
 
-Outputs `dist/PrismMusic_Android.apk` and executes 61 Robolectric UI/unit checks.
+Outputs `dist/PrismMusic_Android.apk` and executes 66 Robolectric UI/unit checks.
 
 ### Windows PC
 Requires Windows .NET Framework 4.8 (`csc.exe` bundled with Windows) and PowerShell 5.1+:
