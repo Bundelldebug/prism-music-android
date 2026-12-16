@@ -234,8 +234,10 @@ class Override {
       trackId: str(about.info, 'tid'), trackTitle: str(about.info, 'title'), trackArtist: str(about.info, 'artist'), trackArt: safeArt(str(about.info, 'art')),
       posMs: Math.max(0, int(about.info, 'posMs')), durMs: Math.max(0, int(about.info, 'durMs')),
     });
+    // B1B4: an address of this computer is never another device's (a shared VPN range, or one that moved here)
+    const own = ownAddresses();
     const told = list(about.info, 'ips').map(cleanIpv4).filter(isPrivateAddress);
-    const hosts = [...new Set([address, ...peer.hosts, ...told].filter(Boolean))].slice(0, MAX_PEER_HOSTS);
+    const hosts = [...new Set([address, ...peer.hosts, ...told].filter((h) => h && !own.includes(h)))].slice(0, MAX_PEER_HOSTS);
     const moved = !known || hosts.join() !== peer.hosts.join();
     peer.hosts = hosts;
     this.peers.set(peerId, peer);
@@ -510,7 +512,8 @@ class Override {
   }
 
   async sendOverNetwork(letter, host, port) {
-    const hosts = [...new Set([host, ...(letter.peer ? letter.peer.hosts : [])])];
+    const own = ownAddresses();
+    const hosts = [...new Set([host, ...(letter.peer ? letter.peer.hosts : [])])].filter((h) => h && !own.includes(h));
     const ports = [...new Set([port, letter.peer ? letter.peer.port : port, TCP_PORT])].filter((item) => item > 0);
     let candidates = ports.flatMap((item) => hosts.map((address) => ({ host: address, port: item })));
     while (candidates.length) {
