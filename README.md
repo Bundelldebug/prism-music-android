@@ -48,7 +48,13 @@ Android · Android TV · Wear OS (Java · API 31+) · Windows PC (WinForms · We
 
 ## Contents
 
-[What's New in 9.5 B1B4](#whats-new-in-95-b1b4) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
+[What's New in 9.5 B1B5](#whats-new-in-95-b1b5) · [9.5 B1B4](#whats-new-in-95-b1b4) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
+
+## What's New in 9.5 B1B5
+
+- **Much less battery in the background.** Prism no longer rebuilds its notification, lock-screen controls and home-screen widgets every second while a song plays; they change only when something on them changes. Widgets wait while the screen is off. Hidden web players for YouTube Music, Spotify and TIDAL rest 30 seconds after you pause from the notification or lock screen, and crossfade checks run only near the end of a song. Everything works as before.
+- **Wear OS**: album covers show on the watch while it controls the phone, also when the phone app was closed or the cover arrived late. The watch's ongoing activity (watch face, recents) is now Prism, and tapping it opens Prism's player.
+- **Bit-perfect assist** (from a pull request by ssch71): effects are not rebuilt when nothing changed, the equalizer steps aside while the assist is on, and Snapdragon 865/870 is supported.
 
 ## What's New in 9.5 B1B4
 
