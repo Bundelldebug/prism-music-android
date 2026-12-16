@@ -67,6 +67,9 @@ final class Img {
 
     static Bitmap cached(String url) { return url == null ? null : MEM.get(url); }
 
+    /** Puts a picture in the memory cache as if it had been downloaded (screen tests). */
+    static void remember(String url, Bitmap b) { if (url != null && b != null) MEM.put(url, b); }
+
     /** Shape of a YouTube video's own picture. */
     static final float VIDEO_ASPECT = 16f / 9f;
     private static final java.util.regex.Pattern YT_FRAME = java.util.regex.Pattern.compile(

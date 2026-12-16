@@ -326,6 +326,7 @@ final class TvPages {
         void run(String raw) {
             String q = raw.trim();
             if (q.isEmpty()) return;
+            if (field != null && !q.equals(field.getText().toString().trim())) field.setText(q);
             removeCallbacks(suggest);
             final int mine = ++load;
             while (column.content.getChildCount() > 2) column.content.removeViewAt(2);

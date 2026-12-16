@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.oneuibook.prism"
-    android:versionCode="298"
-    android:versionName="9.5 B1B3">
+    android:versionCode="299"
+    android:versionName="9.5 B1B4">
 
     <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="38" />
 
@@ -35,6 +35,8 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- B1B4: Prism's own row and Watch Next card on the Android TV home screen -->
+    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
 
     <queries>
         <package android:name="com.spotify.music" />
@@ -121,6 +123,10 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <!-- Wear OS; the launcher icon opens MainActivity, which hands over to this one on a watch -->
@@ -191,6 +197,40 @@
             android:name=".LocalMusic$PlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <!-- B1B4: library and voice search for Android Auto and other media browsers (PrismBrowser.CALLERS) -->
+        <service
+            android:name=".PrismBrowser"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <!-- B1B4: Wear OS tile and watch-face complication (now playing) -->
+        <service
+            android:name=".WatchTile"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:icon="@mipmap/ic_launcher"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
+        <service
+            android:name=".WatchComplication"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:icon="@mipmap/ic_launcher"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SHORT_TEXT,LONG_TEXT,SMALL_IMAGE" />
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="0" />
+        </service>
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <!-- Override listener: a frozen/cached app loses its network on Android 15+, so it could not receive -->
         <service
             android:name=".OverrideKeepAliveService"
@@ -251,6 +291,11 @@
             android:exported="false" />
 
         <!-- Update APK hand-off: read-only content provider over cache/updates, never exported -->
+        <!-- B1B4: covers of the TV home-screen cards, read-only (TvArtProvider) -->
+        <provider
+            android:name=".TvArtProvider"
+            android:authorities="com.oneuibook.prism.tvart"
+            android:exported="true" />
         <provider
             android:name=".UpdateProvider"
             android:authorities="com.oneuibook.prism.updates"

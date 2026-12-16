@@ -1383,6 +1383,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             else if (p instanceof Pages.YtmDetailPage) ((Pages.YtmDetailPage) p).openMenu(anchor);
             else if (p instanceof Pages.LocalListPage) ((Pages.LocalListPage) p).openMenu(anchor);
             else if (p instanceof Pages.UnifiedPlaylistDetailPage) ((Pages.UnifiedPlaylistDetailPage) p).openMenu(anchor);
+            else if (p instanceof Pages.MenuPage) ((Pages.MenuPage) p).openMenu(anchor);
         }
     }
 

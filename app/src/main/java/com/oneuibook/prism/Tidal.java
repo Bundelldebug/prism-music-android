@@ -736,6 +736,25 @@ final class Tidal {
         }
     }
 
+    /** B1B4: makes a private playlist with these TIDAL track ids (v2 JSON:API); its id. Worker thread, throws on failure. */
+    static String createPlaylistSync(String name, String description, List<String> trackIds) throws Exception {
+        JSONObject attrs = new JSONObject().put("name", name).put("description", description == null ? "" : description)
+                .put("accessType", "UNLISTED");
+        JSONObject body = new JSONObject().put("data", new JSONObject().put("type", "playlists").put("attributes", attrs));
+        JSONObject res = apiSync("POST", "/playlists?countryCode=" + country, body.toString());
+        JSONObject data = res.optJSONObject("data");
+        String id = data == null ? "" : data.optString("id", "");
+        if (id.isEmpty()) throw new IllegalStateException("TIDAL playlist not created");
+        for (int i = 0; i < trackIds.size(); i += 20) {
+            JSONArray part = new JSONArray();
+            for (String t : trackIds.subList(i, Math.min(trackIds.size(), i + 20)))
+                part.put(new JSONObject().put("type", "tracks").put("id", t));
+            apiSync("POST", "/playlists/" + id + "/relationships/items?countryCode=" + country,
+                    new JSONObject().put("data", part).toString());
+        }
+        return id;
+    }
+
     static void loadProfileSync() {
         try {
             JSONObject response = apiSync("GET", "/users/me", null);

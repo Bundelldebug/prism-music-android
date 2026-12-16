@@ -24,6 +24,6 @@ public final class WatchLinkService extends WearableListenerService {
     @Override public void onMessageReceived(MessageEvent e) {
         JSONObject state = WatchBridge.json(e.getData());
         if (state != null && WatchBridge.STATE.equals(e.getPath()) && FormFactor.isWatch(this))
-            Spotify.MAIN.post(() -> WatchRemote.take(e.getSourceNodeId(), state));
+            Spotify.MAIN.post(() -> { WatchTile.watchState(getApplicationContext()); WatchRemote.take(e.getSourceNodeId(), state); });
     }
 }

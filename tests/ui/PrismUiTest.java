@@ -26,6 +26,13 @@ import java.lang.reflect.Method;
 import java.time.Duration;
 
 import static org.junit.Assert.assertEquals;
+import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.ArrayList;
+import android.graphics.Paint;
+import android.widget.TextView;
+import android.content.Context;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotEquals;
@@ -2159,9 +2166,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B3", MainActivity.version());
-        assertEquals("9.5 B1B4", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1B4", MainActivity.version()));
+        assertEquals("9.5 B1B4", MainActivity.version());
+        assertEquals("9.5 B1B5", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B5", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2914,8 +2921,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1B3", MainActivity.version());
-        assertEquals("9.5 B1B3", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1B4", MainActivity.version());
+        assertEquals("9.5 B1B4", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3101,8 +3108,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B3", MainActivity.version());
-        assertEquals("9.5 B1B4", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1B4", MainActivity.version());
+        assertEquals("9.5 B1B5", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4084,7 +4091,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B3", MainActivity.version());
+        assertEquals("9.5 B1B4", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4159,7 +4166,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1B4", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B5", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -4479,6 +4486,8 @@ public class PrismUiTest {
     /** When no song can be played the queue gives up instead of running on for ever. */
     @Test public void fix_aQueueOfBrokenSongsStops() throws Exception {
         launch("ko-w393dp-h852dp-mdpi");
+        // B1B4: this counts tries; the test player prepares every song at once, so gapless would also open the next one
+        Spotify.prefs.edit().putBoolean(LocalMusic.PREF_GAPLESS, false).commit();
         try {
             playQaSongs(3);
             Player.repeat = "context";
@@ -4811,5 +4820,232 @@ public class PrismUiTest {
                 picture.compress(Bitmap.CompressFormat.PNG, 100, out);
             }
         }
+    }
+
+    // ================================================================== B1B4
+    private static List<Player.Track> b1b4Library() {
+        String[][] albums = {{"Northern Lights", "Aurora Field", "FF2D6CDF"}, {"Summer Tape", "Sunny Day", "FFE8792B"},
+                {"Green Hours", "Moss Garden", "FF2E9E5B"}, {"Velvet", "Rose Avenue", "FFC2185B"}, {"Night Drive", "Neon City", "FF5E35B1"}};
+        List<Player.Track> l = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        for (int a = 0; a < albums.length; a++) {
+            String url = "test://b1b4/cover/" + a;
+            Bitmap bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+            int col = (int) Long.parseLong(albums[a][2], 16);
+            new Canvas(bmp).drawColor(col);
+            Paint p = new Paint();
+            p.setColor(0x55FFFFFF);
+            new Canvas(bmp).drawCircle(40, 24, 18, p);
+            Img.remember(url, bmp);
+            for (int n = 1; n <= 3; n++) {
+                Player.Track t = new Player.Track();
+                t.id = "local:" + (a * 10 + n);
+                t.uri = "content://media/external/audio/media/" + (a * 10 + n);
+                t.name = albums[a][0] + " " + n;
+                t.artist = albums[a][1];
+                t.album = albums[a][0];
+                t.albumUri = "lalbum:" + a;
+                t.artistUri = "lartist:" + albums[a][1];
+                t.art = url; t.artSmall = url;
+                t.duration = 180_000 + n * 20_000;
+                t.trackNo = n;
+                t.added = now - (a * 12L + n) * 24L * 3600 * 1000;
+                l.add(t);
+            }
+        }
+        return l;
+    }
+
+    @Test public void b1b4_smartRules() {
+        List<Player.Track> lib = b1b4Library();
+        long now = System.currentTimeMillis();
+        Map<String, long[]> stats = new HashMap<>();
+        stats.put("local:1", new long[]{9, now - 2L * 86400000});
+        stats.put("local:2", new long[]{4, now - 90L * 86400000});
+        stats.put("local:11", new long[]{1, now - 86400000});
+        SmartPlaylist top = SmartPlaylist.builtins().get(0);
+        List<Player.Track> t = top.evaluate(lib, stats, now);
+        assertEquals(1, t.size());
+        assertEquals("local:1", t.get(0).id);
+        SmartPlaylist forgotten = SmartPlaylist.builtins().get(2);
+        assertEquals("local:2", forgotten.evaluate(lib, stats, now).get(0).id);
+        SmartPlaylist unplayed = SmartPlaylist.builtins().get(3);
+        assertEquals(lib.size() - 3, unplayed.evaluate(lib, stats, now).size());
+        SmartPlaylist recent = SmartPlaylist.builtins().get(1);
+        for (Player.Track x : recent.evaluate(lib, stats, now)) assertTrue(now - x.added <= 30L * 86400000);
+        SmartPlaylist own = new SmartPlaylist();
+        own.id = "t"; own.matchAll = false; own.sort = SmartPlaylist.S_TITLE;
+        own.rules.add(new SmartPlaylist.Rule(SmartPlaylist.F_ARTIST, SmartPlaylist.O_IS, "sunny day"));
+        own.rules.add(new SmartPlaylist.Rule(SmartPlaylist.F_TITLE, SmartPlaylist.O_CONTAINS, "velvet 2"));
+        List<Player.Track> any = own.evaluate(lib, stats, now);
+        assertEquals(4, any.size());
+        own.matchAll = true;
+        assertEquals(0, own.evaluate(lib, stats, now).size());
+        own.rules.clear();
+        own.rules.add(new SmartPlaylist.Rule(SmartPlaylist.F_LENGTH, SmartPlaylist.O_GTE, "4"));
+        for (Player.Track x : own.evaluate(lib, stats, now)) assertTrue(x.duration >= 240_000);
+        own.limit = 2;
+        assertEquals(2, own.evaluate(lib, stats, now).size());
+    }
+
+    @Test public void b1b4_transferMatching() {
+        Widgets.Item it = new Widgets.Item();
+        Player.Track t = new Player.Track();
+        t.id = "spotify:x"; t.uri = "spotify:track:x"; t.name = "Hype Boy (feat. Someone) - 2023 Remaster";
+        t.artist = "NewJeans, Someone"; t.duration = 179_000;
+        it.track = t; it.uri = t.uri;
+        PlaylistTransfer.Song s = PlaylistTransfer.Song.of(it);
+        assertEquals("hype boy", PlaylistTransfer.norm(s.title));
+        List<PlaylistTransfer.Hit> hits = new ArrayList<>();
+        hits.add(new PlaylistTransfer.Hit("a", "a", "Hype Boy", "Other Band", 179_000, null));
+        hits.add(new PlaylistTransfer.Hit("b", "b", "Hype Boy (Live)", "NewJeans", 260_000, null));
+        hits.add(new PlaylistTransfer.Hit("c", "c", "Hype Boy", "NewJeans", 180_000, null));
+        assertEquals("c", PlaylistTransfer.best(s, hits).id);
+        List<PlaylistTransfer.Hit> none = new ArrayList<>();
+        none.add(new PlaylistTransfer.Hit("d", "d", "Attention", "NewJeans", 180_000, null));
+        assertNull(PlaylistTransfer.best(s, none));
+        // to this device: found by title, artist and length, without any network
+        List<Player.Track> lib = b1b4Library();
+        PlaylistTransfer.Song want = new PlaylistTransfer.Song();
+        want.title = "Velvet 2"; want.artist = "Rose Avenue"; want.ms = 220_000;
+        PlaylistTransfer.Hit h = PlaylistTransfer.find(RuntimeEnvironment.getApplication(), want, PlaylistTransfer.T_LOCAL, lib);
+        assertNotNull(h);
+        assertEquals("local:32", h.id);
+        // never offered back to the one service the songs come from
+        List<PlaylistTransfer.Song> songs = new ArrayList<>();
+        songs.add(s);
+        assertFalse(PlaylistTransfer.targets(RuntimeEnvironment.getApplication(), songs).contains(PlaylistTransfer.T_SPOTIFY));
+    }
+
+    @Test public void b1b4_autoBrowseAndVoice() {
+        Context app = RuntimeEnvironment.getApplication();
+        List<Player.Track> lib = b1b4Library();
+        LocalMusic.songs.clear(); LocalMusic.songs.addAll(lib); LocalMusic.loaded = true;
+        LocalMusic.app = app;
+        // the car's top level, then an album in track order
+        List<android.media.browse.MediaBrowser.MediaItem> root = PrismBrowser.children(app, PrismBrowser.ROOT);
+        assertTrue(root.size() >= 5);
+        for (android.media.browse.MediaBrowser.MediaItem m : root) assertTrue(m.isBrowsable());
+        List<android.media.browse.MediaBrowser.MediaItem> albums = PrismBrowser.children(app, PrismBrowser.ALBUMS);
+        assertEquals(5, albums.size());
+        List<android.media.browse.MediaBrowser.MediaItem> songs = PrismBrowser.children(app, albums.get(2).getMediaId());
+        assertEquals(3, songs.size());
+        assertTrue(songs.get(0).isPlayable());
+        assertEquals("Green Hours 1", String.valueOf(songs.get(0).getDescription().getTitle()));
+        assertEquals("album:lalbum:2|local:21", songs.get(0).getMediaId());
+        assertEquals(5 * 3, PrismBrowser.children(app, PrismBrowser.SONGS).size());
+        // spoken requests: a song title, an artist, an album asked for by name
+        assertEquals("local:32", PrismBrowser.search("velvet 2", null).get(0).id);
+        List<Player.Track> artist = PrismBrowser.search("neon city", null);
+        assertEquals(3, artist.size());
+        android.os.Bundle ex = new android.os.Bundle();
+        ex.putString(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, android.provider.MediaStore.Audio.Albums.ENTRY_CONTENT_TYPE);
+        ex.putString(android.provider.MediaStore.EXTRA_MEDIA_ALBUM, "Summer Tape");
+        List<Player.Track> album = PrismBrowser.search("summer tape", ex);
+        assertEquals(3, album.size());
+        assertEquals(1, album.get(0).trackNo);
+        assertTrue(PrismBrowser.search("nothing like this", null).isEmpty());
+        // TV home cards: recent songs, smart playlists with songs, albums; only our own ids open from an intent
+        long now = System.currentTimeMillis();
+        Map<String, long[]> stats = new HashMap<>();
+        stats.put("local:1", new long[]{5, now - 1000});
+        List<TvHome.Card> cards = TvHome.cards(app, stats);
+        assertEquals("recent|local:1", cards.get(0).mediaId);
+        boolean smart = false, alb = false;
+        for (TvHome.Card k : cards) { smart |= k.mediaId.startsWith("smart:"); alb |= k.mediaId.startsWith("album:"); }
+        assertTrue(smart && alb);
+        assertEquals("recent|local:1", TvHome.mediaIdOf(new android.content.Intent(TvHome.ACTION_PLAY).putExtra(TvHome.EXTRA_MEDIA, "recent|local:1")));
+        assertNull(TvHome.mediaIdOf(new android.content.Intent(TvHome.ACTION_PLAY).putExtra(TvHome.EXTRA_MEDIA, "https://example.com")));
+        assertNull(TvHome.mediaIdOf(new android.content.Intent("other").putExtra(TvHome.EXTRA_MEDIA, "recent|local:1")));
+    }
+
+    @Test public void b1b4_wearTileAndComplication() {
+        Context app = RuntimeEnvironment.getApplication();
+        WatchTile.Shown s = new WatchTile.Shown();
+        s.any = true; s.playing = true; s.title = "Green Hours 1"; s.artist = "Moss Garden"; s.artKey = "k";
+        String proto = WatchTile.tile(app, s).getTimeline().toProto().toString();
+        assertTrue(proto.contains("Green Hours 1"));
+        assertTrue(proto.contains("Moss Garden"));
+        for (String id : new String[]{WatchTile.ID_PREV, WatchTile.ID_TOGGLE, WatchTile.ID_NEXT}) assertTrue(id, proto.contains("\"" + id + "\""));
+        // nothing playing: no buttons
+        WatchTile.Shown none = new WatchTile.Shown();
+        none.title = "x"; none.artist = "";
+        assertFalse(WatchTile.tile(app, none).getTimeline().toProto().toString().contains("\"" + WatchTile.ID_TOGGLE + "\""));
+        androidx.wear.watchface.complications.data.ComplicationData sh = WatchComplication.data(app, androidx.wear.watchface.complications.data.ComplicationType.SHORT_TEXT, s);
+        assertEquals(androidx.wear.watchface.complications.data.ComplicationType.SHORT_TEXT, sh.getType());
+        assertEquals(androidx.wear.watchface.complications.data.ComplicationType.LONG_TEXT,
+                WatchComplication.data(app, androidx.wear.watchface.complications.data.ComplicationType.LONG_TEXT, s).getType());
+        assertEquals(androidx.wear.watchface.complications.data.ComplicationType.SMALL_IMAGE,
+                WatchComplication.data(app, androidx.wear.watchface.complications.data.ComplicationType.SMALL_IMAGE, s).getType());
+    }
+
+    @Test public void b1b4_screens() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        MainActivity.prefs(app).edit().putString("source", "local").putInt(LocalMusic.PREF_CROSSFADE, 6).commit();
+        Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(LocalMusic.permission());
+        List<Player.Track> lib = b1b4Library();
+        LocalMusic.songs.clear(); LocalMusic.songs.addAll(lib); LocalMusic.loaded = true;
+        // plays are written on a worker; the album heard last leads the showcase
+        Recap.recordPlay(app, lib.get(10));
+        b1b4WaitPlays(app, lib.get(10).id, 1);
+        Thread.sleep(5);
+        for (int i = 0; i < 3; i++) Recap.recordPlay(app, lib.get(0));
+        b1b4WaitPlays(app, lib.get(0).id, 3);
+        Thread.sleep(5);
+        for (int i = 0; i < 5; i++) Recap.recordPlay(app, lib.get(6));
+        b1b4WaitPlays(app, lib.get(6).id, 5);
+        ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
+        MainActivity a = c.get();
+        LocalMusic.songs.clear(); LocalMusic.songs.addAll(lib); LocalMusic.loaded = true;
+        a.reloadAll();
+        idle(900);
+        shot(a, "b1b4_01_local_home");
+        LocalHome.Showcase sc = findView(a.getWindow().getDecorView(), LocalHome.Showcase.class);
+        assertNotNull(sc);
+        assertEquals("Green Hours", ((Widgets.Item) LocalHome.showcaseAlbums(Recap.statsById(app)).get(0)).title);
+        sc.go(1); idle(900);
+        assertEquals(1, sc.index());
+        shot(a, "b1b4_02_showcase_next");
+        a.currentPage().scroll.scrollTo(0, Ui.dp(560)); idle(300);
+        shot(a, "b1b4_03_local_rows");
+        a.currentPage().scroll.scrollTo(0, Ui.dp(1300)); idle(300);
+        shot(a, "b1b4_04_local_rows2");
+        a.push(new SmartPlaylist.ListPage(a)); idle(800); shot(a, "b1b4_05_smart_list");
+        a.push(new SmartPlaylist.DetailPage(a, "top")); idle(800); shot(a, "b1b4_06_smart_top");
+        a.push(new SmartPlaylist.EditPage(a, (String) null)); idle(800); shot(a, "b1b4_07_smart_edit");
+        Settings.PlaybackPage pb = new Settings.PlaybackPage(a);
+        a.push(pb); idle(800);
+        View group = findText(pb, a.getString(R.string.set_transitions));
+        assertNotNull(group);
+        pb.scroll.scrollTo(0, 99999); idle(300);
+        shot(a, "b1b4_08_transitions");
+    }
+
+    private static void b1b4WaitPlays(Context c, String id, long plays) throws InterruptedException {
+        for (int i = 0; i < 200; i++) {
+            long[] v = Recap.statsById(c).get(id);
+            if (v != null && v[0] >= plays) return;
+            Thread.sleep(10);
+        }
+        throw new AssertionError("plays not written: " + id);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends View> T findView(View v, Class<T> cls) {
+        if (cls.isInstance(v)) return (T) v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) { T f = findView(g.getChildAt(i), cls); if (f != null) return f; }
+        }
+        return null;
+    }
+
+    private static View findText(View v, String text) {
+        if (v instanceof TextView && text.contentEquals(((TextView) v).getText())) return v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) { View f = findText(g.getChildAt(i), text); if (f != null) return f; }
+        }
+        return null;
     }
 }

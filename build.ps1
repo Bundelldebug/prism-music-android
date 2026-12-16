@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
 # Pure Java + aapt2/d8 build (no Gradle).
 $ProjectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -52,6 +52,32 @@ foreach ($name in $GmsNames) {
     if (Test-Path "$lib\res") { $GmsResDirs += $lib }
 }
 
+# B1B4: AndroidX libraries for the Wear OS tile and complication, in <toolchain>\wear (getwear.py, see README)
+$WearDir = Join-Path $ToolchainBase "wear"
+$WearAars = @("tiles-1.1.0.aar", "watchface-complications-data-source-1.3.0.aar", "watchface-complications-data-1.3.0.aar",
+    "watchface-complications-1.3.0.aar", "protolayout-expression-1.0.0.aar", "protolayout-expression-pipeline-1.0.0.aar")
+$WearJars = @("tiles-proto-1.1.0.jar", "listenablefuture-1.0.jar", "protolayout-proto-1.0.0.jar", "concurrent-futures-1.1.0.jar",
+    "kotlin-stdlib-2.0.21.jar", "kotlinx-coroutines-core-jvm-1.9.0.jar", "kotlinx-coroutines-android-1.9.0.jar", "annotation-jvm-1.8.0.jar")
+$ExtraPackages = @("com.google.android.gms.base", "com.google.android.gms.common")
+foreach ($name in $WearJars) {
+    $jar = Join-Path $WearDir $name
+    if (-not (Test-Path -LiteralPath $jar)) { throw "Missing $jar - run getwear.py (see README)" }
+    $GmsJars += $jar
+}
+foreach ($name in $WearAars) {
+    $aar = Join-Path $WearDir $name
+    if (-not (Test-Path -LiteralPath $aar)) { throw "Missing $aar - run getwear.py (see README)" }
+    $lib = Join-Path "$BuildDir\gms" ($name -replace '\.aar$', '')
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($aar, $lib)
+    $GmsJars += Join-Path $lib "classes.jar"
+    if (Test-Path "$lib\proguard.txt") { $ShrinkRules += @("--pg-conf", "$lib\proguard.txt") }
+    if (Test-Path "$lib\res") {
+        $GmsResDirs += $lib
+        $pkg = ([xml](Get-Content -LiteralPath "$lib\AndroidManifest.xml" -Raw)).manifest.package
+        if ($pkg) { $ExtraPackages += $pkg }
+    }
+}
+
 Write-Host "[1/5] aapt2 compile + link"
 $ResZip = Join-Path $BuildDir "compiled_res\res.zip"
 & $Aapt2 compile --dir "$AppDir\res" -o $ResZip
@@ -66,7 +92,7 @@ foreach ($lib in $GmsResDirs) {
 }
 $UnsignedApk = Join-Path $BuildDir "unsigned.apk"
 & $Aapt2 link -I $AndroidJar --manifest "$AppDir\AndroidManifest.xml" --java "$BuildDir\gen" -c en,ko,ja `
-    --extra-packages com.google.android.gms.base:com.google.android.gms.common -o $UnsignedApk $GmsRes $ResZip
+    --extra-packages ($ExtraPackages -join ':') -o $UnsignedApk $GmsRes $ResZip
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
 
 Write-Host "[2/5] javac"

@@ -3421,6 +3421,26 @@ final class YouTubeMusic {
         }
     }
 
+    /** B1B4: makes a private playlist on the signed-in account with these songs; its id, or null. Worker thread. */
+    static String createPlaylistSync(String title, String description, List<String> videoIds) {
+        if (app == null || !signedIn(app) || title == null || title.trim().isEmpty()) return null;
+        try {
+            JSONArray ids = new JSONArray();
+            for (String v : videoIds) if (v != null && v.length() == 11) ids.put(v);
+            JSONObject body = new JSONObject()
+                    .put("context", webRemixContext())
+                    .put("title", title.trim())
+                    .put("description", description == null ? "" : description)
+                    .put("privacyStatus", "PRIVATE")
+                    .put("videoIds", ids);
+            JSONObject res = postJson(API_BASE + "playlist/create?prettyPrint=false", body, null, true);
+            String id = res == null ? "" : res.optString("playlistId", "");
+            return id.isEmpty() ? null : id;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     /** The song's radio ("RDAMVM" + id): YouTube Music's own endless mix of similar songs. Worker thread. */
     static List<Player.Track> radio(String videoId) {
         List<Player.Track> out = new ArrayList<>();

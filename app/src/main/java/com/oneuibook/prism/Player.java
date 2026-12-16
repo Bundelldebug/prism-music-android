@@ -671,7 +671,7 @@ final class Player {
     }
 
     /** An override can start the app from the background: make sure the services know their context. */
-    private static void adoptContext(android.content.Context app) {
+    static void adoptContext(android.content.Context app) {
         LocalMusic.app = app;
         YouTubeMusic.app = app;
         if (Spotify.prefs == null) Spotify.init(MainActivity.prefs(app));
@@ -1867,5 +1867,9 @@ final class Player {
 
     static void toast(int res) {
         if (activity != null) Toast.makeText(activity, res, Toast.LENGTH_SHORT).show();
+    }
+
+    static void toast(CharSequence text) {
+        if (activity != null) Toast.makeText(activity, text, Toast.LENGTH_SHORT).show();
     }
 }

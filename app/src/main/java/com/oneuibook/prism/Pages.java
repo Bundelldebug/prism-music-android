@@ -59,6 +59,9 @@ final class Pages {
         return l;
     }
 
+    /** A page whose header "more" button opens its own menu. */
+    interface MenuPage { void openMenu(RectF anchor); }
+
     // ------------------------------------------------------------------ on-device music
     static List<Widgets.Item> localSongs() {
         List<Widgets.Item> l = new ArrayList<>();
@@ -95,6 +98,7 @@ final class Pages {
         MainActivity m = page.main;
         LinearLayout c = page.content;
         if (localBlocked(page, c)) return;
+        if (!"classic".equals(MainActivity.prefs(m).getString("local_home", "showcase"))) { LocalHome.build(page); return; }
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         c.addView(greetingHeader(m, m.getString(h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening))));
         if (Settings.pref(m, "home_recap", true)) c.addView(recapBanner(m, 2), Widgets.MW);
@@ -242,6 +246,10 @@ final class Pages {
         void openMenu(RectF anchor) {
             List<GlassMenu.Entry> e = new ArrayList<>();
             e.add(new GlassMenu.Entry(main.getString(R.string.cover_set), Icons.APPEARANCE, false, () -> main.pickCover(group.uri)));
+            List<Widgets.Item> groupSongs = new ArrayList<>();
+            for (Player.Track t : LocalMusic.tracksFor(group.uri)) groupSongs.add(LocalMusic.item(t));
+            if (!groupSongs.isEmpty()) e.add(new GlassMenu.Entry(main.getString(R.string.xfer_action), Icons.SHARE, false,
+                    () -> PlaylistTransfer.start(main, group.title, groupSongs)));
             if (LocalMusic.hasCover(group.uri))
                 e.add(new GlassMenu.Entry(main.getString(R.string.cover_reset), Icons.CLOSE, false, () -> LocalMusic.clearCover(group.uri)));
             GlassMenu.show(main, anchor, e);
@@ -839,6 +847,7 @@ final class Pages {
 
         @Override void build() {
             MainActivity m = main;
+            LocalHome.clearWash(this);
             if (m.isLocalSource()) { localHome(this); return; }
             if (m.isYtmSource()) { ytmHome(this); return; }
             if (m.isTidalSource()) { tidalHome(this); return; }
@@ -2081,6 +2090,8 @@ final class Pages {
                 entries.add(new GlassMenu.Entry(main.getString(R.string.shuffle), Icons.SHUFFLE, false, () -> UnifiedPlaylist.play(playlist, (int) (Math.random() * playlist.tracks.size()), true)));
             }
             entries.add(new GlassMenu.Entry(main.getString(R.string.pl_edit), Icons.APPEARANCE, false, () -> main.editUnifiedPlaylistDialog(playlist, this::rebuild)));
+            if (!songs.isEmpty()) entries.add(new GlassMenu.Entry(main.getString(R.string.xfer_action), Icons.SHARE, false,
+                    () -> PlaylistTransfer.start(main, playlist.name, new ArrayList<>(songs))));
             entries.add(new GlassMenu.Entry(main.getString(R.string.upl_delete), Icons.CLOSE, false, () -> {
                 UnifiedPlaylist.delete(main, playlist.id);
                 main.pop();
@@ -2405,6 +2416,8 @@ final class Pages {
                     try { main.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(webUrl))); } catch (Exception ignored) {}
                 }));
             }
+            if (!tracks.isEmpty()) entries.add(new GlassMenu.Entry(main.getString(R.string.xfer_action), Icons.SHARE, false,
+                    () -> PlaylistTransfer.start(main, title, new ArrayList<>(tracks))));
             if (!entries.isEmpty()) GlassMenu.show(main, anchor, entries);
         }
     }
@@ -3653,6 +3666,8 @@ final class Pages {
             }
             entries.add(new GlassMenu.Entry(main.getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(item.uri)));
             entries.add(new GlassMenu.Entry(main.getString(R.string.shuffle), Icons.SHUFFLE, false, () -> playAt(0, true)));
+            if (!"artist".equals(item.type) && !tracks.isEmpty()) entries.add(new GlassMenu.Entry(main.getString(R.string.xfer_action), Icons.SHARE, false,
+                    () -> PlaylistTransfer.start(main, title, new ArrayList<>(tracks))));
             GlassMenu.show(main, anchor, entries);
         }
 

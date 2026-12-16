@@ -28,6 +28,12 @@ final class Widgets {
     static final LinearLayout.LayoutParams MW = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 
     /** Generic list entity (playlist / album / artist / track / custom). */
+    /** Where a view is on screen, for menus that open from it. */
+    static RectF rectOf(View v) {
+        float[] o = Glass.abs(v);
+        return new RectF(o[0], o[1], o[0] + v.getWidth(), o[1] + v.getHeight());
+    }
+
     static final class Item {
         String type, id, uri, title, subtitle, caption, image;
         int count = -1;

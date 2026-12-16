@@ -74,6 +74,7 @@ public final class WatchActivity extends Activity {
             Context app = getApplicationContext();
             Player.listeners.add(() -> LocalMusic.PlaybackService.update(app));
             Player.listeners.add(WatchRemote::changed);
+            WatchTile.watchState(app);
         }
         build();
         WatchRemote.listeners.add(changed);

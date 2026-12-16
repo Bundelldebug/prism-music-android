@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 # Robolectric native-graphics screenshots. Reuses the dependency cache of OneUI_Viewer_Android/tests/ui.
 # Run build.ps1 first (uses its staged classes + resource APK). Not a substitute for a real device.
 $UiRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -17,6 +17,9 @@ New-Item -ItemType Directory -Force -Path "$Work\test-classes", "$Work\out", "$W
 $Deps = @(Get-ChildItem (Join-Path $ViewerCache 'dependencies') -Filter '*.jar' | ForEach-Object FullName)
 # androidx.test aars (monitor, core…) were extracted next to the dependency folder by the viewer harness
 $Deps += @(Get-ChildItem $ViewerCache -Directory | ForEach-Object { Join-Path $_.FullName 'classes.jar' } | Where-Object { Test-Path $_ })
+# B1B4: the Wear tile / complication libraries, last so the test framework's own copies win
+$Deps += @(Get-ChildItem (Join-Path $Stage 'build\gms') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike 'play-services*' } | ForEach-Object { Join-Path $_.FullName 'classes.jar' } | Where-Object { Test-Path $_ })
+$Deps += @(Get-ChildItem (Join-Path $Toolchain 'wear') -Filter '*.jar' -ErrorAction SilentlyContinue | Where-Object { $Deps -notcontains $_.FullName } | ForEach-Object FullName)
 $AndroidJar = Join-Path $Toolchain 'platforms-android-35/android-35/android.jar'
 $AppClasses = Join-Path $Stage 'build\classes'
 $Manifest = Join-Path $Stage 'app\src\main\AndroidManifest.xml'

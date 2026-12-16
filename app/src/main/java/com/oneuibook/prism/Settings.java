@@ -1018,6 +1018,7 @@ final class Settings {
             content.addView(sp);
             loadAccount(sp, g, m);
             addPlayerRows(m);
+            addTransitionGroup(m);
             addOverrideGroup(m);
             addAodGroup(m);
             addAudioGroups(m);
@@ -1052,6 +1053,31 @@ final class Settings {
             fx.row(Icons.WAVE, Ui.ACCENT, m.getString(R.string.eq_title), m.getString(Eq.on(m) ? R.string.eq_state_on : R.string.eq_state_off), true, v -> m.push(new EqPage(m)));
             content.addView(fx, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.media_notif_source_icon_note)));
+        }
+
+        /** B1B4: gapless playback and crossfade for music on this device. */
+        private void addTransitionGroup(MainActivity m) {
+            Widgets.Group g = new Widgets.Group(m, m.getString(R.string.set_transitions));
+            toggleRow(g, Icons.WAVE, m.getString(R.string.gapless_title), LocalMusic.PREF_GAPLESS, true, LocalMusic.Transitions::arm);
+            int secs = LocalMusic.crossfadeSeconds();
+            View row = g.row(Icons.SHUFFLE, Ui.ACCENT, m.getString(R.string.crossfade_title), crossfadeLabel(m, secs), false, null);
+            Widgets.GlassSlider sl = new Widgets.GlassSlider(m, secs / (float) LocalMusic.CROSSFADE_MAX_S, LocalMusic.CROSSFADE_MAX_S);
+            sl.change = v -> {
+                int s = Math.round(v * LocalMusic.CROSSFADE_MAX_S);
+                if (s == LocalMusic.crossfadeSeconds()) return;
+                MainActivity.prefs(m).edit().putInt(LocalMusic.PREF_CROSSFADE, s).apply();
+                Object tv = row.getTag();
+                if (tv instanceof TextView) ((TextView) tv).setText(crossfadeLabel(m, s));
+                LocalMusic.Transitions.arm();
+            };
+            g.card.addView(sl, Widgets.MW);
+            toggleRow(g, Icons.ALBUM, m.getString(R.string.crossfade_album), LocalMusic.PREF_CROSSFADE_ALBUM, true, LocalMusic.Transitions::arm);
+            content.addView(g, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.transitions_note)));
+        }
+
+        static String crossfadeLabel(MainActivity m, int secs) {
+            return secs <= 0 ? m.getString(R.string.crossfade_off) : m.getString(R.string.crossfade_secs, secs);
         }
 
         private void addOverrideGroup(MainActivity m) {

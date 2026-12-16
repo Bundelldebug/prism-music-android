@@ -527,6 +527,21 @@ final class Recap {
         saveEventsLocked(c);
     }
 
+    /** Per song id: {plays, last played (ms since 1970)} over all months — what smart playlists sort and filter by. */
+    static Map<String, long[]> statsById(Context c) {
+        Map<String, long[]> out = new java.util.HashMap<>();
+        synchronized (LOCK) {
+            for (Entry e : loadLocked(c)) {
+                if (e.id == null) continue;
+                long[] v = out.get(e.id);
+                if (v == null) { v = new long[2]; out.put(e.id, v); }
+                v[0] += e.plays;
+                v[1] = Math.max(v[1], e.lastPlayedAt);
+            }
+        }
+        return out;
+    }
+
     /** How many times this song was played (all months, all services). */
     static int playsOf(Context c, String id) {
         if (id == null) return 0;

@@ -81,6 +81,7 @@ public final class TvActivity extends Activity implements PlayerHost, TvUi.TabHo
         root.post(() -> { if (root.findFocus() == null) tabs.tab(0).requestFocus(); });
         handleIntent(getIntent());
         if (state == null) root.postDelayed(() -> Updater.autoCheck(this), 4000);
+        root.postDelayed(() -> TvHome.sync(this, true), 6000);
     }
 
     private void build() {
@@ -184,6 +185,9 @@ public final class TvActivity extends Activity implements PlayerHost, TvUi.TabHo
     @Override protected void onStop() {
         super.onStop();
         stopped = true;
+        // B1B4: the home screen's Prism row and "continue listening" card
+        TvHome.updateContinue(this);
+        TvHome.sync(this, false);
         YouTubeMusic.setBackground(true);
         SpotifyWeb.setBackground(true);
         TidalWeb.setBackground(true);
@@ -223,8 +227,35 @@ public final class TvActivity extends Activity implements PlayerHost, TvUi.TabHo
         if (query != null && !query.trim().isEmpty()) {
             showTab(SEARCH);
             ((TvPages.Search) pages[SEARCH]).run(query);
+            // B1B4: "play … on Prism" from the remote's microphone plays the best song on this TV straight away
+            PrismBrowser.playFromSearch(this, query.trim(), i.getExtras(), false);
+        }
+        String media = TvHome.mediaIdOf(i);
+        if (media != null) {
+            PrismBrowser.playMediaId(this, media, Math.max(0L, i.getLongExtra("seek_ms", 0L)));
+            root.postDelayed(player::open, 400);
         }
     }
+
+    /** B1B4: the remote's search / microphone key asks for words when the TV can listen, else opens the search tab. */
+    private void voiceSearch() {
+        Intent ask = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, getString(R.string.tv_search_hint));
+        try { startActivityForResult(ask, REQ_VOICE); }
+        catch (Exception e) { tabs.tab(SEARCH).requestFocus(); }
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != REQ_VOICE || result != RESULT_OK || data == null) return;
+        java.util.ArrayList<String> said = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+        if (said == null || said.isEmpty() || said.get(0).trim().isEmpty()) return;
+        showTab(SEARCH);
+        ((TvPages.Search) pages[SEARCH]).run(said.get(0));
+    }
+
+    private static final int REQ_VOICE = 61;
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
@@ -421,7 +452,7 @@ public final class TvActivity extends Activity implements PlayerHost, TvUi.TabHo
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: if (down) Player.seek(Player.position() + 10_000); return true;
             case KeyEvent.KEYCODE_MEDIA_REWIND: if (down) Player.seek(Math.max(0, Player.position() - 10_000)); return true;
             case KeyEvent.KEYCODE_SEARCH:
-                if (down) { closeOverlay(); player.close(); showTab(SEARCH); tabs.tab(SEARCH).requestFocus(); }
+                if (down) { closeOverlay(); player.close(); showTab(SEARCH); voiceSearch(); }
                 return true;
             default: return false;
         }
