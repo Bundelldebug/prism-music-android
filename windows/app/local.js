@@ -15,6 +15,14 @@
   var onEndedCb = null;
   var onStateCb = null;
   var pendingSeekSec = 0;
+  // B1B4: a second <audio> takes the next song for gapless playback and crossfade
+  var spareEl = null;
+  var onAdvanceCb = null;
+  var peekNextCb = null;
+  var prepared = null;      // { track, el } — the next song loaded on the spare element
+  var handedOver = '';      // id of a song this module already started itself
+  var fading = null;        // { el, end } — the old song fading out
+  var watchTimer = 0;
   var coverVer = Date.now();
 
   function stripDiscSuffix(album) {
@@ -131,22 +139,14 @@
   function init(callbacks) {
     onEndedCb = callbacks && callbacks.onEnded;
     onStateCb = callbacks && callbacks.onState;
+    onAdvanceCb = callbacks && callbacks.onAdvance;
+    peekNextCb = callbacks && callbacks.peekNext;
     audioEl = document.getElementById('local-audio');
     if (audioEl) {
-      audioEl.addEventListener('timeupdate', emitState);
-      audioEl.addEventListener('play', emitState);
-      audioEl.addEventListener('pause', emitState);
-      audioEl.addEventListener('loadedmetadata', function () {
-        if (pendingSeekSec > 0 && isFinite(audioEl.duration) && audioEl.duration > 0) {
-          var target = Math.max(0, Math.min(audioEl.duration - 0.25, pendingSeekSec));
-          pendingSeekSec = 0;
-          try { audioEl.currentTime = target; } catch (_) {}
-        }
-        emitState();
-      });
-      audioEl.addEventListener('ended', function () {
-        if (onEndedCb) onEndedCb();
-      });
+      spareEl = audioEl.cloneNode(false);
+      spareEl.id = 'local-audio-2';
+      audioEl.parentNode.appendChild(spareEl);
+      [audioEl, spareEl].forEach(wireElement);
     }
 
     // Instant cached load, then background scan
@@ -198,7 +198,13 @@
 
   function playTrack(track, seekMs) {
     if (!audioEl || !track) return;
+    if (handedOver && track.id === handedOver && !(seekMs > 800)) { handedOver = ''; emitState(); return; }
+    handedOver = '';
+    dropPrepared();
+    finishFade();
+    currentTrackRef = track;
     window.DSP.attachAudio(audioEl);
+    setGain(audioEl, 1);
     pendingSeekSec = (seekMs && Number(seekMs) > 800) ? (Number(seekMs) / 1000) : 0;
     var token = (window.Bridge.info && window.Bridge.info.token) ? ('?t=' + encodeURIComponent(window.Bridge.info.token)) : '';
     var url = track.shareUrl || (window.Bridge.mediaBase() + '/audio/' + encodeURIComponent(track.rawId || track.id.replace(/^local:/, '')) + token);
@@ -209,11 +215,162 @@
     });
   }
 
-  function pause() { if (audioEl) audioEl.pause(); }
+  function pause() { finishFade(); if (audioEl) audioEl.pause(); }
   function resume() { if (audioEl) { window.DSP.attachAudio(audioEl); audioEl.play().catch(function () {}); } }
-  function stop() { if (audioEl) { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load(); } }
-  function seek(ms) { if (audioEl && isFinite(audioEl.duration)) audioEl.currentTime = Math.max(0, Math.min(audioEl.duration, ms / 1000)); }
-  function setVolume(v) { if (audioEl) audioEl.volume = Math.max(0, Math.min(1, v)); }
+  function stop() { finishFade(); dropPrepared(); handedOver = ''; if (audioEl) { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load(); } }
+  function seek(ms) {
+    finishFade();
+    if (audioEl && isFinite(audioEl.duration)) audioEl.currentTime = Math.max(0, Math.min(audioEl.duration, ms / 1000));
+    if (prepared && prepared.el) prepared.el.currentTime = 0;
+  }
+  function setVolume(v) {
+    v = Math.max(0, Math.min(1, v));
+    [audioEl, spareEl].forEach(function (el) { if (el) el.volume = v; });
+  }
+
+  // ------------------------------------------------------------------ B1B4: gapless + crossfade
+  function wireElement(el) {
+    el.addEventListener('timeupdate', function () { if (el === audioEl) emitState(); });
+    el.addEventListener('play', function () { if (el === audioEl) { emitState(); startWatch(); } });
+    el.addEventListener('pause', function () { if (el === audioEl) emitState(); });
+    el.addEventListener('loadedmetadata', function () {
+      if (el !== audioEl) return;
+      if (pendingSeekSec > 0 && isFinite(el.duration) && el.duration > 0) {
+        var target = Math.max(0, Math.min(el.duration - 0.25, pendingSeekSec));
+        pendingSeekSec = 0;
+        try { el.currentTime = target; } catch (_) {}
+      }
+      emitState();
+    });
+    el.addEventListener('ended', function () {
+      if (el !== audioEl) return;
+      if (prepared && prepared.ready && gaplessOn()) { handOver(false); return; }
+      if (onEndedCb) onEndedCb();
+    });
+    el.addEventListener('error', function () { if (prepared && el === prepared.el) dropPrepared(); });
+  }
+
+  function gaplessOn() { return window.Bridge.prefs.gapless !== false; }
+  function fadeSeconds() { return Math.max(0, Math.min(12, Number(window.Bridge.prefs.crossfade || 0))); }
+  function sameAlbum(a, b) { return !!a && !!b && a.album === b.album && a.albumArtist === b.albumArtist; }
+
+  function urlFor(track) {
+    var token = (window.Bridge.info && window.Bridge.info.token) ? ('?t=' + encodeURIComponent(window.Bridge.info.token)) : '';
+    return track.shareUrl || (window.Bridge.mediaBase() + '/audio/' + encodeURIComponent(track.rawId || track.id.replace(/^local:/, '')) + token);
+  }
+
+  function setGain(el, g) {
+    var node = window.DSP.elementGain ? window.DSP.elementGain(el) : null;
+    if (node) { node.gain.cancelScheduledValues(0); node.gain.value = g; }
+    else if (el) el.volume = Math.max(0, Math.min(1, g * Number(window.Bridge.prefs.volume || 0.85)));
+  }
+
+  /** Equal-power ramp of one element's gain over {@code secs} (Web Audio), or its volume when there is none. */
+  function ramp(el, from, to, secs) {
+    var node = window.DSP.elementGain ? window.DSP.elementGain(el) : null;
+    var steps = 24, curve = new Float32Array(steps);
+    for (var i = 0; i < steps; i++) {
+      var x = i / (steps - 1);
+      curve[i] = to > from ? Math.sin(x * Math.PI / 2) : Math.cos(x * Math.PI / 2);
+    }
+    if (node && window.DSP.context) {
+      node.gain.cancelScheduledValues(0);
+      try { node.gain.setValueCurveAtTime(curve, window.DSP.context.currentTime, Math.max(0.05, secs)); } catch (_) { node.gain.value = to; }
+      return;
+    }
+    var t0 = performance.now(), base = Number(window.Bridge.prefs.volume || 0.85);
+    (function step() {
+      var x = Math.min(1, (performance.now() - t0) / (secs * 1000));
+      var g = to > from ? Math.sin(x * Math.PI / 2) : Math.cos(x * Math.PI / 2);
+      el.volume = Math.max(0, Math.min(1, g * base));
+      if (x < 1) requestAnimationFrame(step);
+    })();
+  }
+
+  function startWatch() {
+    if (watchTimer) return;
+    watchTimer = setInterval(watch, 40);
+  }
+
+  function stopWatch() { if (watchTimer) { clearInterval(watchTimer); watchTimer = 0; } }
+
+  /** Loads the next song a little before it is needed, then starts it at the right moment. */
+  function watch() {
+    if (!audioEl || audioEl.paused) { stopWatch(); return; }
+    var dur = audioEl.duration;
+    if (!isFinite(dur) || dur <= 0) return;
+    var left = dur - audioEl.currentTime;
+    var fade = fadeSeconds();
+    if (!gaplessOn() && fade <= 0) return;
+    var next = peekNextCb ? peekNextCb() : null;
+    if (!next || next.source !== 'local') { dropPrepared(); return; }
+    if (prepared && prepared.track.id !== next.id) dropPrepared();
+    if (!prepared && left <= fade + 8) prepare(next);
+    if (!prepared || !prepared.ready) return;
+    var useFade = fade > 0 && dur > fade * 3 && !(window.Bridge.prefs.crossfadeKeepAlbum !== false && sameAlbum(currentOf(), next));
+    if (useFade && left <= fade) handOver(true);
+    else if (!useFade && gaplessOn() && left <= 0.05) handOver(false);
+  }
+
+  var currentTrackRef = null;
+  function currentOf() { return currentTrackRef; }
+
+  function prepare(track) {
+    var el = spareEl === audioEl ? null : spareEl;
+    if (!el) return;
+    prepared = { track: track, el: el, ready: false };
+    window.DSP.attachAudio(el);
+    setGain(el, 0);
+    el.src = urlFor(track);
+    el.volume = Math.max(0, Math.min(1, Number(window.Bridge.prefs.volume || 0.85)));
+    el.preload = 'auto';
+    var mine = prepared;
+    el.addEventListener('canplaythrough', function ok() {
+      el.removeEventListener('canplaythrough', ok);
+      if (prepared === mine) mine.ready = true;
+    });
+    el.load();
+  }
+
+  function dropPrepared() {
+    if (!prepared) return;
+    var el = prepared.el;
+    prepared = null;
+    if (el && el !== audioEl) { el.pause(); el.removeAttribute('src'); el.load(); }
+  }
+
+  /** The spare element becomes the playing one; the player is told the next song has begun. */
+  function handOver(fade) {
+    var p = prepared;
+    if (!p) return;
+    prepared = null;
+    var old = audioEl, secs = fadeSeconds();
+    audioEl = p.el;
+    spareEl = old;
+    var left = isFinite(old.duration) ? Math.max(0.05, old.duration - old.currentTime) : secs;
+    if (fade) {
+      setGain(audioEl, 0);
+      ramp(audioEl, 0, 1, left);
+      ramp(old, 1, 0, left);
+      fading = { el: old, end: performance.now() + left * 1000 };
+      setTimeout(function () { if (fading && fading.el === old) finishFade(); }, left * 1000 + 80);
+    } else {
+      setGain(audioEl, 1);
+      old.pause();
+    }
+    audioEl.play().catch(function () {});
+    handedOver = p.track.id;
+    currentTrackRef = p.track;
+    if (onAdvanceCb) onAdvanceCb(p.track); else if (onEndedCb) onEndedCb();
+  }
+
+  function finishFade() {
+    if (!fading) return;
+    var el = fading.el;
+    fading = null;
+    if (el && el !== audioEl) { el.pause(); el.removeAttribute('src'); el.load(); setGain(el, 1); }
+    if (audioEl) setGain(audioEl, 1);
+  }
 
   function setCustomAlbumCover(album) {
     return window.Bridge.invoke('lib.pickImage').then(function (imgPath) {

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
@@ -27,7 +27,7 @@ namespace PrismPC
         static BluetoothLEAdvertisementWatcher watcher;
         static BluetoothLEAdvertisementPublisher wakePublisher;
         static readonly Dictionary<string, ulong> TagToBleAddr = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
-        static Action<string, ulong> onPeerDiscovered;
+        static Action<string, string, ulong> onPeerDiscovered;
 
         public static byte[] EncodeMfgPayload(string tagHex, string deviceId, bool playing, bool wakeReq, bool gattReady)
         {
@@ -49,6 +49,26 @@ namespace PrismPC
             outBuf[12] = (byte)flags;
             outBuf[13] = ProtoVer;
             return outBuf;
+        }
+
+        /// <summary>Bytes 8..11 of an advert: the first four bytes of SHA-256(deviceId), the same as Android's bleDevHash.</summary>
+        public static string DecodeDevHash(byte[] raw)
+        {
+            if (raw == null || raw.Length < 14 || raw[13] != ProtoVer) return "";
+            StringBuilder sb = new StringBuilder(8);
+            for (int i = 8; i < 12; i++) sb.Append(raw[i].ToString("x2"));
+            return sb.ToString();
+        }
+
+        public static string DevHash(string deviceId)
+        {
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes(deviceId ?? ""));
+                StringBuilder sb = new StringBuilder(8);
+                for (int i = 0; i < 4; i++) sb.Append(h[i].ToString("x2"));
+                return sb.ToString();
+            }
         }
 
         public static string DecodeTagHex(byte[] raw)
@@ -135,7 +155,7 @@ namespace PrismPC
             }
         }
 
-        public static void StartWatcher(Action<string, ulong> discoveredCb)
+        public static void StartWatcher(Action<string, string, ulong> discoveredCb)
         {
             lock (LockObj)
             {
@@ -156,9 +176,10 @@ namespace PrismPC
                                 byte[] raw = ReadIBuffer(data.Data);
                                 string tag = DecodeTagHex(raw);
                                 if (string.IsNullOrEmpty(tag)) continue;
+                                if (args.BluetoothAddress == ownAddress) continue;
                                 lock (LockObj) { TagToBleAddr[tag] = args.BluetoothAddress; }
-                                Action<string, ulong> discovered = onPeerDiscovered;
-                                if (discovered != null) discovered(tag, args.BluetoothAddress);
+                                Action<string, string, ulong> discovered = onPeerDiscovered;
+                                if (discovered != null) discovered(tag, DecodeDevHash(raw), args.BluetoothAddress);
                             }
                         }
                         catch { }
@@ -286,6 +307,133 @@ namespace PrismPC
             return true;
         }
 
+        // ------------------------------------------------------------------ B1B4: receiving over Bluetooth
+        // A phone on another network finds this PC by its advert alone, says hello through this GATT service and
+        // sends Override commands the same way (Android: BleOverride.openServer / OverrideService.handleExternalEnvelope).
+        static GattServiceProvider server;
+        static GattLocalCharacteristic notifyChar;
+        static BluetoothLEAdvertisementPublisher presencePublisher;
+        static string presenceKey = "";
+        static ulong ownAddress;
+        static Func<string, ulong, string> envelopeHandler;
+        static readonly Dictionary<string, ChunkRx> ServerRx = new Dictionary<string, ChunkRx>(StringComparer.Ordinal);
+
+        /// <summary>Opens the GATT service (once) and keeps a low-power advert with this PC's tag and device hash.
+        /// handler gets a whole envelope and the sender's Bluetooth address and returns the answer (or null). Any thread.</summary>
+        public static void StartServer(string tagHex, string deviceId, bool playing, Func<string, ulong, string> handler)
+        {
+            if (string.IsNullOrEmpty(tagHex)) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                lock (LockObj)
+                {
+                    envelopeHandler = handler;
+                    try
+                    {
+                        if (ownAddress == 0)
+                        {
+                            BluetoothAdapter adapter = AwaitWinRt(BluetoothAdapter.GetDefaultAsync(), 3000);
+                            if (adapter == null || !adapter.IsLowEnergySupported || !adapter.IsPeripheralRoleSupported) return;
+                            ownAddress = adapter.BluetoothAddress;
+                        }
+                        if (server == null) OpenServer();
+                        string key = tagHex + "|" + deviceId + "|" + playing;
+                        if (presencePublisher != null && key == presenceKey) return;
+                        if (presencePublisher != null) { try { presencePublisher.Stop(); } catch { } presencePublisher = null; }
+                        DataWriter writer = new DataWriter();
+                        writer.WriteBytes(EncodeMfgPayload(tagHex, deviceId, playing, false, server != null));
+                        BluetoothLEAdvertisement advertisement = new BluetoothLEAdvertisement();
+                        advertisement.ManufacturerData.Add(new BluetoothLEManufacturerData(ManufacturerId, writer.DetachBuffer()));
+                        presencePublisher = new BluetoothLEAdvertisementPublisher(advertisement);
+                        presencePublisher.Start();
+                        presenceKey = key;
+                    }
+                    catch { presencePublisher = null; presenceKey = ""; }
+                }
+            });
+        }
+
+        /// <summary>The service with a write characteristic (chunks in) and a notify one (chunks of the answer out).
+        /// Its own connectable advert carries the service UUID; the manufacturer advert above carries who we are.</summary>
+        static void OpenServer()
+        {
+            GattServiceProviderResult made = AwaitWinRt(GattServiceProvider.CreateAsync(ServiceUuid), 4000);
+            if (made == null || made.Error != BluetoothError.Success) return;
+            GattServiceProvider provider = made.ServiceProvider;
+            GattLocalCharacteristicResult writeMade = AwaitWinRt(provider.Service.CreateCharacteristicAsync(CharWriteUuid,
+                new GattLocalCharacteristicParameters
+                {
+                    CharacteristicProperties = GattCharacteristicProperties.Write | GattCharacteristicProperties.WriteWithoutResponse,
+                    WriteProtectionLevel = GattProtectionLevel.Plain
+                }), 3000);
+            GattLocalCharacteristicResult notifyMade = AwaitWinRt(provider.Service.CreateCharacteristicAsync(CharNotifyUuid,
+                new GattLocalCharacteristicParameters
+                {
+                    CharacteristicProperties = GattCharacteristicProperties.Notify,
+                    ReadProtectionLevel = GattProtectionLevel.Plain
+                }), 3000);
+            if (writeMade == null || writeMade.Error != BluetoothError.Success || notifyMade == null || notifyMade.Error != BluetoothError.Success) return;
+            writeMade.Characteristic.WriteRequested += OnWriteRequested;
+            notifyChar = notifyMade.Characteristic;
+            provider.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = true });
+            server = provider;
+        }
+
+        static void OnWriteRequested(GattLocalCharacteristic sender, GattWriteRequestedEventArgs args)
+        {
+            Deferral deferral = args.GetDeferral();
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    GattWriteRequest request = AwaitWinRt(args.GetRequestAsync(), 3000);
+                    if (request == null) return;
+                    byte[] chunk = ReadIBuffer(request.Value);
+                    if (request.Option == GattWriteOption.WriteWithResponse) request.Respond();
+                    string from = args.Session.DeviceId.Id;
+                    string whole;
+                    lock (LockObj)
+                    {
+                        ChunkRx rx;
+                        if (!ServerRx.TryGetValue(from, out rx)) ServerRx[from] = rx = new ChunkRx();
+                        whole = rx.Feed(chunk);
+                    }
+                    if (whole != null) Answer(args.Session, whole);
+                }
+                catch { }
+                finally { deferral.Complete(); }
+            });
+        }
+
+        static void Answer(GattSession session, string envelope)
+        {
+            Func<string, ulong, string> handler = envelopeHandler;
+            string answer = handler == null ? null : handler(envelope, AddressOf(session.DeviceId.Id));
+            GattLocalCharacteristic notify = notifyChar;
+            if (string.IsNullOrEmpty(answer) || notify == null) return;
+            GattSubscribedClient client = null;
+            foreach (GattSubscribedClient c in notify.SubscribedClients) if (c.Session.DeviceId.Id == session.DeviceId.Id) client = c;
+            if (client == null) return;
+            int room = Math.Max(20, client.Session.MaxPduSize - 3 - 6);
+            // one notification at a time, each waited for, as Android does with onNotificationSent
+            foreach (byte[] packet in SplitChunks(Encoding.UTF8.GetBytes(answer), room))
+            {
+                DataWriter writer = new DataWriter();
+                writer.WriteBytes(packet);
+                GattClientNotificationResult sent = AwaitWinRt(notify.NotifyValueAsync(writer.DetachBuffer(), client), 3000);
+                if (sent == null || sent.Status != GattCommunicationStatus.Success) return;
+            }
+        }
+
+        /// <summary>"BluetoothLE#BluetoothLEaa:bb:..-11:22:33:44:55:66" → 0x112233445566; 0 when it does not parse.</summary>
+        public static ulong AddressOf(string deviceId)
+        {
+            if (string.IsNullOrEmpty(deviceId) || deviceId.Length < 17) return 0;
+            string mac = deviceId.Substring(deviceId.Length - 17).Replace(":", "");
+            ulong value;
+            return ulong.TryParse(mac, System.Globalization.NumberStyles.HexNumber, null, out value) ? value : 0;
+        }
+
         public static void Stop()
         {
             lock (LockObj)
@@ -294,6 +442,13 @@ namespace PrismPC
                 watcher = null;
                 try { if (wakePublisher != null) wakePublisher.Stop(); } catch { }
                 wakePublisher = null;
+                try { if (presencePublisher != null) presencePublisher.Stop(); } catch { }
+                presencePublisher = null;
+                presenceKey = "";
+                try { if (server != null) server.StopAdvertising(); } catch { }
+                server = null;
+                notifyChar = null;
+                ServerRx.Clear();
             }
         }
     }

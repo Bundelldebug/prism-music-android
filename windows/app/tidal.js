@@ -451,6 +451,23 @@
     });
   }
 
+  /** B1B4: a playlist with these TIDAL track ids (v2 JSON:API); resolves to its id. */
+  function createPlaylist(name, desc, trackIds) {
+    var body = { data: { type: 'playlists', attributes: { name: name, description: desc || '', accessType: 'UNLISTED' } } };
+    return api('POST', '/playlists?countryCode=' + encodeURIComponent(country), body).then(function (doc) {
+      var id = doc && doc.data && doc.data.id;
+      if (!id) throw new Error('TIDAL playlist not created');
+      var parts = [];
+      for (var i = 0; i < trackIds.length; i += 20) parts.push(trackIds.slice(i, i + 20));
+      return parts.reduce(function (p, part) {
+        return p.then(function () {
+          return api('POST', '/playlists/' + encodeURIComponent(id) + '/relationships/items?countryCode=' + encodeURIComponent(country),
+            { data: part.map(function (t) { return { type: 'tracks', id: String(t) }; }) });
+        });
+      }, Promise.resolve()).then(function () { return String(id); });
+    });
+  }
+
   function loadProfile() {
     if (!connected) return Promise.resolve(null);
     return api('GET', '/users/me').then(function (doc) {
@@ -1218,6 +1235,7 @@
 
   window.Tidal = {
     init: init,
+    createPlaylist: createPlaylist,
     login: login,
     logout: logout,
     isConnected: function () { return connected; },

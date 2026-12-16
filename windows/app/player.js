@@ -160,7 +160,16 @@
         endLoadingFrom(state);
         syncTransportUI();
       },
-      onEnded: handleTrackEnded
+      onEnded: handleTrackEnded,
+      // B1B4: the song that will follow on its own (none for repeat-one or the end of the queue)
+      peekNext: function () {
+        if (!currentTrack || currentTrack.source !== 'local' || overrideRemote) return null;
+        var repeatMode = Number(window.Bridge.prefs.repeat || 0);
+        if (repeatMode === 2) return null;
+        if (!window.Bridge.prefs.shuffle && queueIdx + 1 >= queue.length && repeatMode !== 1) return null;
+        return neighbour(true);
+      },
+      onAdvance: function () { next(true); }
     });
   }
 

@@ -255,6 +255,7 @@
     listYears: listYears,
     storyStats: storyStats,
     openStory: openStory,
-    seedForTest: seedForTest
+    seedForTest: seedForTest,
+    get events() { return events; }
   };
 })();

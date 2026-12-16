@@ -1015,6 +1015,15 @@
       .catch(function () { return false; });
   }
 
+  /** B1B4: a private playlist on the signed-in account with these songs (videoIds); resolves to its id or ''. */
+  function createPlaylist(title, desc, videoIds) {
+    if (!signedIn || !title) return Promise.resolve('');
+    var ids = (videoIds || []).filter(function (v) { return /^[\w-]{11}$/.test(v); });
+    return post('playlist/create', { title: title, description: desc || '', privacyStatus: 'PRIVATE', videoIds: ids })
+      .then(function (r) { cache.clear(); return (r && r.playlistId) || ''; })
+      .catch(function () { return ''; });
+  }
+
   function likeTrack(videoId, like) {
     if (!videoId || !signedIn) return Promise.resolve(false);
     return post(like ? 'like/like' : 'like/removelike', { target: { videoId: videoId } })
@@ -1090,6 +1099,7 @@
   window.YouTubeMusic = {
     init: init,
     subscribe: subscribe,
+    createPlaylist: createPlaylist,
     login: login,
     logout: logout,
     isSignedIn: function () { return signedIn; },

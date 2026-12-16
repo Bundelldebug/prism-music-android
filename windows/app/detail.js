@@ -233,6 +233,14 @@
 
   window.Detail = {
     open: function (container, spec) { return new Page(container, spec); },
-    clearWash: clearWash
+    clearWash: clearWash,
+    /** B1B4: washes the page in this picture's colour while {@code stillWanted()} says so (home showcase). */
+    washFrom: function (url, stillWanted) {
+      if (!url) return;
+      var probe = new Image();
+      probe.crossOrigin = 'anonymous';
+      probe.onload = function () { if (!stillWanted || stillWanted()) applyWash(vividColour(probe)); };
+      probe.src = url;
+    }
   };
 })();

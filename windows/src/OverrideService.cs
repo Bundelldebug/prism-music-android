@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -457,7 +457,7 @@ namespace PrismPC
                 peersChanged = shouldRun ? RefreshPeersLocked() : Peers.Count > 0;
                 if (!shouldRun) Peers.Clear();
             }
-            if (shouldRun) StartListeners();
+            if (shouldRun) { StartListeners(); StartBleServer(); }
             else { Stop(); DeleteTaskbarState(); }
             if (peersChanged) NotifyPeersChanged();
         }
@@ -679,8 +679,9 @@ namespace PrismPC
             foreach (object item in Json.Arr(saved, "hosts"))
             {
                 string host = CleanIpv4(Convert.ToString(item));
-                if (IsAllowedPeerAdvertisedIp(host) && !peer.Hosts.Contains(host)) peer.Hosts.Add(host);
+                if (IsAllowedPeerAdvertisedIp(host) && !peer.Hosts.Contains(host) && !IsOwnHost(host) && peer.Hosts.Count < MaxPeerHosts) peer.Hosts.Add(host);
             }
+            if (IsOwnHost(peer.Host)) peer.Host = "";
             if (!string.IsNullOrEmpty(peer.Host) && !peer.Hosts.Contains(peer.Host)) peer.Hosts.Insert(0, peer.Host);
             return peer;
         }
@@ -969,16 +970,8 @@ namespace PrismPC
 
                 beaconTimer = new Timer(delegate { OnBeaconTimer(); }, null, 250, Timeout.Infinite);
                 WriteTaskbarState();
-                BleOverride.StartWatcher(delegate(string tagHex, ulong bleAddr)
-                {
-                    lock (Sync)
-                    {
-                        foreach (PeerInfo p in Peers.Values)
-                        {
-                            if (p.MatchTag == tagHex && p.BleAddr == 0) p.BleAddr = bleAddr;
-                        }
-                    }
-                });
+                BleOverride.StartWatcher(OnBleAdvert);
+                StartBleServer();
             }
         }
 
@@ -1024,6 +1017,118 @@ namespace PrismPC
             try { if (running && beaconTimer != null) beaconTimer.Change(nextMs, Timeout.Infinite); } catch { }
         }
 
+        // ------------------------------------------------------------------ B1B4: Bluetooth without a shared network
+        static readonly Dictionary<ulong, long> BleHelloAt = new Dictionary<ulong, long>();
+
+        /// <summary>An advert of a Prism device: a known one (same device hash) gets its Bluetooth address; an unknown one
+        /// whose key we hold is greeted over GATT, and its answer makes it a device here (Android: OverrideService.bleHello).</summary>
+        static void OnBleAdvert(string tagHex, string devHash, ulong bleAddr)
+        {
+            if (string.IsNullOrEmpty(devHash) || bleAddr == 0 || devHash == BleOverride.DevHash(deviceId)) return;
+            bool known = false, changed = false;
+            lock (Sync)
+            {
+                if (!enabled || !KeysByTag.ContainsKey(tagHex)) return;
+                foreach (PeerInfo p in Peers.Values)
+                {
+                    if (BleOverride.DevHash(p.Id) != devHash) continue;
+                    known = true;
+                    if (p.BleAddr != bleAddr) { p.BleAddr = bleAddr; changed = true; }
+                }
+                if (!known)
+                {
+                    long at;
+                    long now = NowMs();
+                    if (BleHelloAt.TryGetValue(bleAddr, out at) && now - at < 45000) return;
+                    BleHelloAt[bleAddr] = now;
+                }
+            }
+            if (changed) NotifyPeersChanged();
+            if (!known) ThreadPool.QueueUserWorkItem(delegate { BleHello(tagHex, bleAddr); });
+        }
+
+        static void BleHello(string tagHex, ulong bleAddr)
+        {
+            try
+            {
+                DerivedKey key;
+                HelloRound round = new HelloRound();
+                lock (Sync)
+                {
+                    if (!enabled || !KeysByTag.TryGetValue(tagHex, out key)) return;
+                    round.Name = deviceName; round.Source = activeSource; round.Playing = activePlaying; round.Port = tcpPort;
+                }
+                round.OwnIps = GetLocalIpv4s();
+                round.KnownHosts = ShareableHosts();
+                string raw = BleOverride.SendGattEnvelopeBlocking(bleAddr, EncryptEnvelope(key, BuildHello(round)));
+                if (string.IsNullOrEmpty(raw)) return;
+                DerivedKey answerKey;
+                Dictionary<string, object> answer = DecryptEnvelope(raw, out answerKey);
+                if (answer == null || !Json.Bool(answer, "ok")) return;
+                LearnHosts(Json.Arr(answer, "knownHosts"));
+                string peerId = Json.Str(answer, "deviceId");
+                UpsertPeer(peerId, Json.Str(answer, "deviceName", "Prism"), Json.Str(answer, "platform", "android"), Json.Str(answer, "ff", ""),
+                    "", Json.Int(answer, "port", DefaultTcpPort), key.Tag,
+                    Json.Str(answer, "src"), Json.Bool(answer, "playing"), Json.Str(answer, "ver"), Json.Arr(answer, "ips"), answer);
+                SetBleAddress(peerId, bleAddr);
+            }
+            catch { }
+        }
+
+        static void SetBleAddress(string peerId, ulong bleAddr)
+        {
+            if (string.IsNullOrEmpty(peerId) || bleAddr == 0) return;
+            lock (Sync)
+            {
+                PeerInfo p;
+                if (Peers.TryGetValue(peerId, out p)) { p.BleAddr = bleAddr; p.Online = true; p.LastSeenMs = NowMs(); }
+            }
+        }
+
+        static void StartBleServer()
+        {
+            string tag;
+            bool playing;
+            lock (Sync)
+            {
+                if (!enabled || KeysByTag.Count == 0) return;
+                tag = SharedOrPrimaryTagLocked();
+                playing = activePlaying;
+            }
+            BleOverride.StartServer(tag, deviceId, playing, HandleBleEnvelope);
+        }
+
+        /// <summary>A whole envelope that arrived over Bluetooth; the encrypted answer, or null. Song data (local_*) needs a
+        /// network: a Bluetooth answer holds at most 64 KB.</summary>
+        static string HandleBleEnvelope(string raw, ulong bleAddr)
+        {
+            try
+            {
+                lock (Sync) { if (!enabled) return null; }
+                DerivedKey key;
+                Dictionary<string, object> msg = DecryptEnvelope(raw, out key);
+                if (msg == null || key == null) return null;
+                Dictionary<string, object> resp = NewReply();
+                string meantFor = Json.Str(msg, "to");
+                string cmd = Json.Str(msg, "cmd");
+                if (Json.Str(msg, "senderId") == deviceId || (meantFor.Length > 0 && meantFor != deviceId))
+                {
+                    resp["ok"] = false;
+                    resp["error"] = "wrong_device";
+                }
+                else if (cmd.StartsWith("local_", StringComparison.Ordinal))
+                {
+                    resp["ok"] = false;
+                    resp["error"] = "needs_network";
+                }
+                else if (!RunPeerCommand(msg, resp, key.Tag, "")) return null;
+                SetBleAddress(Json.Str(msg, "senderId"), bleAddr);
+                string answer = EncryptEnvelope(key, resp);
+                return answer.Length > 60000 ? null : answer;
+            }
+            catch { return null; }
+        }
+
         public static void Stop()
         {
             running = false;
@@ -1053,6 +1158,32 @@ namespace PrismPC
             }
             return list;
         }
+
+        static HashSet<string> ownIpCache = new HashSet<string>();
+        static long ownIpCacheAt;
+
+        /// <summary>B1B4: every IPv4 of this PC (all adapters, VPN and virtual ones too), cached for 15 s. Such an address
+        /// is never another device's: a phone may list one (a shared VPN or host-only range, or an address that moved to us).</summary>
+        static HashSet<string> OwnIpSet()
+        {
+            long now = NowMs();
+            lock (ownIpCache)
+            {
+                if (now - ownIpCacheAt < 15000) return new HashSet<string>(ownIpCache);
+            }
+            HashSet<string> fresh = new HashSet<string>(GetLocalIpv4s());
+            fresh.Add("127.0.0.1");
+            lock (ownIpCache)
+            {
+                ownIpCache = fresh;
+                ownIpCacheAt = now;
+                return new HashSet<string>(fresh);
+            }
+        }
+
+        static bool IsOwnHost(string host) { return !string.IsNullOrEmpty(host) && (host.StartsWith("127.", StringComparison.Ordinal) || OwnIpSet().Contains(host)); }
+
+        const int MaxPeerHosts = 8;
 
         static List<string> GetLocalIpv4s()
         {
@@ -1137,7 +1268,7 @@ namespace PrismPC
 
         static void RememberHost(string host)
         {
-            if (string.IsNullOrEmpty(host) || host.StartsWith("127.", StringComparison.Ordinal)) return;
+            if (string.IsNullOrEmpty(host) || IsOwnHost(host)) return;
             try
             {
                 List<string> cur = ParseHostList(Vault.GetSecret("override_known_hosts"));
@@ -1205,6 +1336,7 @@ namespace PrismPC
             }
             foreach (string host in ParseHostList(Vault.GetSecret("override_known_hosts"))) if (!hosts.Contains(host)) hosts.Add(host);
             foreach (string host in GetTailscaleIps()) if (!hosts.Contains(host)) hosts.Add(host);
+            hosts.RemoveAll(delegate(string h) { return IsOwnHost(HostPart(h)); });
             return hosts;
         }
 
@@ -1338,6 +1470,9 @@ namespace PrismPC
         static bool RememberPeerHosts(PeerInfo peer, string primaryHost, ArrayList otherHosts)
         {
             bool added = false;
+            HashSet<string> mine = OwnIpSet();
+            peer.Hosts.RemoveAll(delegate(string h) { return mine.Contains(h); });
+            if (mine.Contains(primaryHost ?? "")) primaryHost = "";
             if (!string.IsNullOrEmpty(primaryHost))
             {
                 if (!peer.Hosts.Contains(primaryHost)) { peer.Hosts.Insert(0, primaryHost); added = true; }
@@ -1347,10 +1482,12 @@ namespace PrismPC
             foreach (object item in otherHosts)
             {
                 string ip = CleanIpv4(Convert.ToString(item));
-                if (!IsAllowedPeerAdvertisedIp(ip) || peer.Hosts.Contains(ip)) continue;
+                if (!IsAllowedPeerAdvertisedIp(ip) || peer.Hosts.Contains(ip) || mine.Contains(ip) || peer.Hosts.Count >= MaxPeerHosts) continue;
                 peer.Hosts.Add(ip);
                 added = true;
             }
+            // the current address first, then the newest; old ones fall off the end
+            if (peer.Hosts.Count > MaxPeerHosts) peer.Hosts.RemoveRange(MaxPeerHosts, peer.Hosts.Count - MaxPeerHosts);
             return added;
         }
 
@@ -2071,6 +2208,7 @@ namespace PrismPC
                     foreach (string other in peer.Hosts) if (!string.IsNullOrEmpty(other) && !hosts.Contains(other)) hosts.Add(other);
                 }
             }
+            hosts.RemoveAll(IsOwnHost);
             mail.SharedTried = mail.SharedKey == null || mail.SharedKey == mail.Key;
             mail.Body = AddressBody(payload);
             if (mail.TargetId.Length > 0) mail.Body["to"] = mail.TargetId;
@@ -2164,6 +2302,8 @@ namespace PrismPC
                     Dictionary<string, object> answer = string.IsNullOrEmpty(rawResp) ? null : DecryptEnvelope(rawResp, out answerKey);
                     if (answer != null && IsFromOtherDevice(answer, mail.TargetId))
                     {
+                        // that address belongs to someone else now: stop trying it for this device
+                        ForgetPeerHost(mail.TargetId, link.Host);
                         mail.LastError = new ApiException("대상 기기에 연결하지 못했어요");
                         return null;
                     }
@@ -2184,6 +2324,22 @@ namespace PrismPC
             }
             catch (Exception ex) { mail.LastError = ex; }
             return null;
+        }
+
+        static void ForgetPeerHost(string peerId, string host)
+        {
+            if (string.IsNullOrEmpty(peerId) || string.IsNullOrEmpty(host)) return;
+            bool removed = false;
+            lock (Sync)
+            {
+                PeerInfo peer;
+                if (Peers.TryGetValue(peerId, out peer))
+                {
+                    removed = peer.Hosts.Remove(host);
+                    if (peer.Host == host) { peer.Host = peer.Hosts.Count > 0 ? peer.Hosts[0] : ""; removed = true; }
+                }
+            }
+            if (removed) SaveKnownPeersAsync();
         }
 
         static bool IsFromOtherDevice(Dictionary<string, object> answer, string targetId)

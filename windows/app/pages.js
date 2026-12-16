@@ -290,7 +290,17 @@
     wrap.appendChild(body);
     container.appendChild(wrap);
 
-    if (src === 'local') renderLocalHome(body);
+    if (src === 'local') {
+      renderLocalHome(body);
+      // B1B4: the covers lead the showcase home; the recap card moves under the smart playlists
+      var sc = body.querySelector('.showcase');
+      if (sc) {
+        greet.remove();
+        var rc = wrap.querySelector('.recap-card');
+        var firstShelf = body.querySelector('.sec-block');
+        if (rc && firstShelf) firstShelf.after(rc); else if (rc) sc.after(rc);
+      }
+    }
     else if (src === 'spotify') renderSpotifyHome(body);
     else if (src === 'tidal') renderTidalHome(body);
     else renderYtmHome(body);
@@ -309,6 +319,8 @@
       body.querySelector('#empty-add-dir').onclick = addLocalFolderAndScan;
       return;
     }
+
+    if (prefs.localHome !== 'classic' && tracks.length) { renderShowcaseHome(body); return; }
 
     var order = Array.isArray(prefs.homeOrder) && prefs.homeOrder.length ? prefs.homeOrder : ['posters', 'foryou', 'unified', 'artists'];
     var descs = [];
@@ -329,6 +341,173 @@
       }
     });
     appendAdaptiveShelves(body, descs);
+  }
+
+  // ------------------------------------------------------------------ B1B4: cover showcase home
+  /** Per song id: plays and last played, from the recap history. */
+  function localStats() { return window.Smart ? window.Smart.stats() : {}; }
+
+  /** Albums heard most lately first, then the newest, at most eight. */
+  function showcaseAlbums(st) {
+    var lastOf = function (album) {
+      return album.tracks.reduce(function (m, t) { return Math.max(m, st[t.id] ? st[t.id].last : 0); }, 0);
+    };
+    var addedOf = function (album) { return album.tracks.reduce(function (m, t) { return Math.max(m, t.added || 0); }, album.added || 0); };
+    return window.LocalMusic.albums.slice().sort(function (a, b) {
+      return (lastOf(b) - lastOf(a)) || (addedOf(b) - addedOf(a));
+    }).slice(0, 8);
+  }
+
+  function renderShowcaseHome(body) {
+    var st = localStats();
+    var albums = showcaseAlbums(st);
+    if (albums.length) body.appendChild(makeShowcase(albums));
+    var descs = [];
+    addSmartShelf(descs, st);
+    if (window.Unified.list.length) addUnifiedShelf(descs);
+    var tracks = window.LocalMusic.tracks;
+    var recent = tracks.filter(function (t) { return st[t.id] && st[t.id].last; })
+      .sort(function (a, b) { return st[b.id].last - st[a.id].last; }).slice(0, 12);
+    if (recent.length) descs.push({ title: '최근 재생', count: recent.length, canPair: false, makeNodes: function () { return makeGroupedTrackColumns(recent, '최근 재생'); } });
+    var most = tracks.filter(function (t) { return st[t.id] && st[t.id].plays; })
+      .sort(function (a, b) { return (st[b.id].plays - st[a.id].plays) || (st[b.id].last - st[a.id].last); }).slice(0, 12);
+    if (most.length) descs.push({ title: '많이 들은 곡', count: most.length, canPair: false, makeNodes: function () { return makeGroupedTrackColumns(most, '많이 들은 곡'); } });
+    if (!recent.length && !most.length) {
+      descs.push({ title: '최근 추가한 곡', count: Math.min(12, tracks.length), canPair: false, makeNodes: function () {
+        return makeGroupedTrackColumns(tracks.slice().sort(function (a, b) { return (b.added || 0) - (a.added || 0); }).slice(0, 12), '최근 추가한 곡');
+      } });
+    }
+    var playsOfArtist = function (ar) { return ar.tracks.reduce(function (n, t) { return n + (st[t.id] ? st[t.id].plays : 0); }, 0); };
+    var artists = window.LocalMusic.artists.slice().sort(function (a, b) { return (playsOfArtist(b) - playsOfArtist(a)) || (b.tracks.length - a.tracks.length); });
+    if (window.Bridge.prefs.homeArtists !== false && artists.length) addArtistShelf(artists, descs);
+    appendAdaptiveShelves(body, descs);
+  }
+
+  function addSmartShelf(descs, st) {
+    if (!window.Smart) return;
+    var now = Date.now();
+    var lists = window.Smart.all().map(function (p) { return { p: p, songs: window.Smart.evaluate(p, null, st, now) }; });
+    descs.push({
+      title: '스마트 플레이리스트',
+      count: lists.length,
+      canPair: false,
+      makeNodes: function () {
+        var nodes = lists.map(function (x) {
+          return makeMediaCard(window.Smart.cardItem(x.p, x.songs), { kind: 'playlist', sub: x.songs.length + '곡', onOpen: function () { window.App.pushView('smart', { id: x.p.id, name: x.p.name }); } });
+        });
+        var all = makeMediaCard({ id: 'smart:all', title: '모두 보기', name: '모두 보기', art: '' }, { kind: 'playlist', sub: '새로 만들기 · 편집', onOpen: function () { window.App.pushView('smart', { name: '스마트 플레이리스트' }); } });
+        nodes.push(all);
+        return nodes;
+      }
+    });
+  }
+
+  /** Big covers to swipe (or click / arrow-key) through; the page takes the middle cover's colour. */
+  function makeShowcase(albums) {
+    var box = document.createElement('section');
+    box.className = 'showcase';
+    box.tabIndex = 0;
+    var stageEl = document.createElement('div');
+    stageEl.className = 'sc-stage';
+    var covers = albums.map(function (album, i) {
+      var c = document.createElement('button');
+      c.className = 'sc-cover';
+      c.innerHTML = album.art ? '<img decoding="async" src="' + esc(album.art) + '" alt="">' : '<div class="sc-ph">' + window.Icons.svg('album') + '</div>';
+      c.onclick = function () { if (i === at) window.App.pushView('album', { source: 'local', item: album }); else go(i); };
+      stageEl.appendChild(c);
+      return c;
+    });
+    var meta = document.createElement('div');
+    meta.className = 'sc-meta';
+    meta.innerHTML = '<div class="sc-title"></div><div class="sc-artist"></div>';
+    var btns = document.createElement('div');
+    btns.className = 'sc-buttons';
+    var play = document.createElement('button'); play.className = 'btn btn-primary sc-play'; play.innerHTML = window.Icons.svg('play') + '<span>재생</span>';
+    var shuf = document.createElement('button'); shuf.className = 'btn btn-soft sc-shuffle'; shuf.innerHTML = window.Icons.svg('shuffle') + '<span>셔플</span>';
+    btns.appendChild(play); btns.appendChild(shuf);
+    var dots = document.createElement('div');
+    dots.className = 'sc-dots';
+    albums.forEach(function (_, i) { var d = document.createElement('i'); d.onclick = function () { go(i); }; dots.appendChild(d); });
+    var prevBtn = document.createElement('button'); prevBtn.className = 'sc-nav sc-prev'; prevBtn.innerHTML = window.Icons.svg('chevronLeft'); prevBtn.onclick = function () { go(at - 1); };
+    var nextBtn = document.createElement('button'); nextBtn.className = 'sc-nav sc-next'; nextBtn.innerHTML = window.Icons.svg('chevronRight'); nextBtn.onclick = function () { go(at + 1); };
+    stageEl.appendChild(prevBtn); stageEl.appendChild(nextBtn);
+    box.appendChild(stageEl); box.appendChild(meta); box.appendChild(btns); box.appendChild(dots);
+
+    var at = 0, drag = null;
+    function sortedTracks(album) {
+      return album.tracks.slice().sort(function (a, b) { return (a.disc || 0) - (b.disc || 0) || (a.trackNo || 999) - (b.trackNo || 999); });
+    }
+    play.onclick = function () { window.Bridge.prefs.shuffle = false; window.Player.playQueue(sortedTracks(albums[at]), 0, albums[at].title); };
+    shuf.onclick = function () {
+      var list = sortedTracks(albums[at]);
+      window.Bridge.prefs.shuffle = true;
+      window.Player.playQueue(list, Math.floor(Math.random() * list.length), albums[at].title);
+    };
+    function place(offset) {
+      covers.forEach(function (c, i) {
+        var d = i - at - (offset || 0), ad = Math.min(Math.abs(d), 2.2);
+        var scale = 1 - 0.16 * Math.min(ad, 1) - 0.06 * Math.max(0, ad - 1);
+        c.style.transform = 'translateX(calc(-50% + ' + (d * 78).toFixed(2) + '%)) scale(' + scale.toFixed(3) + ')';
+        c.style.opacity = ad > 2.1 ? '0' : String(1 - 0.42 * Math.min(ad, 1));
+        c.style.zIndex = String(10 - Math.round(ad * 3));
+        c.classList.toggle('is-current', i === at && !offset);
+      });
+    }
+    function go(i) {
+      at = Math.max(0, Math.min(albums.length - 1, i));
+      box.classList.remove('is-dragging');
+      place(0);
+      var a = albums[at];
+      meta.querySelector('.sc-title').textContent = a.title || '';
+      meta.querySelector('.sc-artist').textContent = a.artist || '';
+      Array.prototype.forEach.call(dots.children, function (d, k) { d.classList.toggle('is-on', k === at); });
+      prevBtn.disabled = at === 0; nextBtn.disabled = at === albums.length - 1;
+      var want = a.art;
+      window.Detail.washFrom(want, function () { return document.body.contains(box) && albums[at].art === want; });
+    }
+    stageEl.addEventListener('pointerdown', function (e) {
+      if (e.target.closest('.sc-nav')) return;
+      drag = { x: e.clientX, w: covers[0].offsetWidth * 0.78 || 240, moved: false };
+    });
+    function gone() {
+      if (document.body.contains(box)) return false;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      return true;
+    }
+    function onMove(e) {
+      if (gone() || !drag) return;
+      var dx = e.clientX - drag.x;
+      if (Math.abs(dx) > 6) { drag.moved = true; box.classList.add('is-dragging'); }
+      if (drag.moved) place(-dx / drag.w);
+    }
+    function onUp(e) {
+      if (gone() || !drag) return;
+      var dx = e.clientX - drag.x, moved = drag.moved;
+      var steps = Math.round(-dx / drag.w);
+      drag = null;
+      if (moved) {
+        stageEl.addEventListener('click', function swallow(ev) { ev.stopPropagation(); ev.preventDefault(); stageEl.removeEventListener('click', swallow, true); }, true);
+        go(at + (steps || (Math.abs(dx) > 40 ? (dx < 0 ? 1 : -1) : 0)));
+      }
+    }
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    box.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowLeft') { go(at - 1); e.preventDefault(); }
+      else if (e.key === 'ArrowRight') { go(at + 1); e.preventDefault(); }
+    });
+    box.addEventListener('wheel', function (e) {
+      if (Math.abs(e.deltaX) < 30 || Math.abs(e.deltaX) < Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      var now = Date.now();
+      if (now - (box._wheelTs || 0) < 380) return;
+      box._wheelTs = now;
+      go(at + (e.deltaX > 0 ? 1 : -1));
+    }, { passive: false });
+    setTimeout(function () { go(0); }, 0);
+    box.go = go;
+    return box;
   }
 
   function addPosters(albums, descs) {
@@ -1499,6 +1678,7 @@
       moreMenu: function () {
         return [
           { icon: 'edit', label: '플레이리스트 편집', onClick: rename },
+          { icon: 'share', label: '다른 서비스로 옮기기', onClick: function () { window.Transfer.start(playlist.name, playlist.tracks.slice()); } },
           { icon: 'trash', label: '공용 플레이리스트 삭제', danger: true, onClick: function () { window.Unified.remove(playlist.id); window.App.popView(); } }
         ];
       },
@@ -1582,7 +1762,11 @@
     var page = window.Detail.open(container, {
       kind: how.kind, phIcon: how.phIcon, numbered: how.numbered, title: name, sub: how.subOf(known), art: known.art || params.art,
       ctxLabel: name, ctxNav: { view: how.view, params: Object.assign({}, params, { rawId: rawId }) },
-      onSub: how.view === 'album' ? function () { openArtistOf(latest, params.source); } : null
+      onSub: how.view === 'album' ? function () { openArtistOf(latest, params.source); } : null,
+      moreMenu: function () {
+        var list = page.tracks || [];
+        return list.length ? [{ icon: 'share', label: '다른 서비스로 옮기기', onClick: function () { window.Transfer.start(page.spec.ctxLabel || name, list.slice()); } }] : [];
+      }
     });
     var show = function (data, finished) {
       if (!page.alive()) return;
@@ -2574,6 +2758,22 @@
     wrap.appendChild(gR);
   }
 
+  /** B1B4: gapless playback and crossfade for music on this device. */
+  function addTransitionOptions(prefs, wrap) {
+    var g = makeGroup('곡 전환');
+    g.appendChild(makeToggleRow('wave', '끊김 없는 재생', '', prefs.gapless !== false, function (v) {
+      prefs.gapless = v; window.Bridge.savePrefs();
+    }));
+    g.appendChild(makeFullSlider('shuffle', '크로스페이드', 0, 12, Number(prefs.crossfade || 0), function (v) {
+      return v <= 0 ? '끔' : v + '초';
+    }, function (v) { prefs.crossfade = v; window.Bridge.savePrefs(); }));
+    g.appendChild(makeToggleRow('album', '같은 앨범 곡끼리는 페이드 없이 잇기', '', prefs.crossfadeKeepAlbum !== false, function (v) {
+      prefs.crossfadeKeepAlbum = v; window.Bridge.savePrefs();
+    }));
+    wrap.appendChild(g);
+    wrap.appendChild(makeCaption('기기 음악에 적용돼요. 다음 곡을 미리 불러 두었다가 바로 이어서 재생합니다.'));
+  }
+
   function fillPlayback(wrap, prefs, rebuild) {
     var dsp = prefs.dsp;
     var gDev = makeGroup('Spotify Connect 기기');
@@ -2585,6 +2785,7 @@
     wrap.appendChild(gOpen);
 
     addPlayerOptions(prefs, dsp, wrap);
+    addTransitionOptions(prefs, wrap);
 
     var gOv = makeGroup('기기 간 이어듣기');
     var keyRow = makeOverrideKeyRow();

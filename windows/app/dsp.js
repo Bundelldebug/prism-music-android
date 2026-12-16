@@ -37,6 +37,9 @@
 
   var ctx = null;
   var srcNode = null;
+  var busNode = null;
+  /** B1B4: every <audio> that plays through the chain, each with its own gain (crossfade). */
+  var feeds = [];
   var voiceFilters = [];
   var eqFilters = [];
   var shaper = null;
@@ -61,6 +64,23 @@
     });
   }
 
+  /** The element's own source and gain into the chain (made once per element). */
+  function feedFor(el) {
+    if (!ctx || !el) return null;
+    for (var i = 0; i < feeds.length; i++) if (feeds[i].el === el) return feeds[i];
+    var f = { el: el, src: ctx.createMediaElementSource(el), gain: ctx.createGain() };
+    f.src.connect(f.gain);
+    f.gain.connect(busNode);
+    feeds.push(f);
+    return f;
+  }
+
+  /** GainNode of an element already attached, or null (no Web Audio yet). */
+  function elementGain(el) {
+    var f = ctx ? feedFor(el) : null;
+    return f ? f.gain : null;
+  }
+
   function makeLimiter() {
     var brake = ctx.createDynamicsCompressor();
     brake.threshold.value = -0.8;
@@ -74,12 +94,15 @@
   function ensureContext(audioEl) {
     if (ctx) {
       if (ctx.state === 'suspended') ctx.resume().catch(function () {});
+      feedFor(audioEl);
       return;
     }
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!AC || !audioEl) return;
     ctx = new AC();
-    srcNode = ctx.createMediaElementSource(audioEl);
+    busNode = ctx.createGain();
+    srcNode = busNode;
+    feedFor(audioEl);
 
     voiceFilters = chainPeaks(VOICE_FREQS, 1.15, srcNode);
     eqFilters = chainPeaks(EQ_FREQS, 1.4, voiceFilters[voiceFilters.length - 1]);
@@ -386,6 +409,8 @@
     EQ_PRESETS: EQ_PRESETS,
     PROFILES: PROFILES,
     attachAudio: ensureContext,
+    elementGain: elementGain,
+    get context() { return ctx; },
     apply: applySettings,
     applyProfile: applyProfile,
     applyEqPreset: applyEqPreset,

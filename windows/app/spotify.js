@@ -934,6 +934,18 @@
       .then(function () { invalidateCachePrefix('/me/playlists', '/playlists/' + encodeURIComponent(raw)); return true; });
   }
 
+  /** B1B4: adds many songs at once (100 per request). */
+  function addTracksToPlaylist(plId, uris) {
+    var raw = stripSpPrefix(plId), parts = [];
+    for (var i = 0; i < uris.length; i += 100) parts.push(uris.slice(i, i + 100));
+    return parts.reduce(function (p, part) {
+      return p.then(function () {
+        return api('POST', '/playlists/' + encodeURIComponent(raw) + '/items', { uris: part }, { noCache: true })
+          .catch(function () { return api('POST', '/playlists/' + encodeURIComponent(raw) + '/tracks', { uris: part }, { noCache: true }); });
+      });
+    }, Promise.resolve()).then(function () { invalidateCachePrefix('/me/playlists'); return true; });
+  }
+
   function isYearEndWrappedName(nm) {
     var s = String(nm || '');
     return /(your top songs|wrapped|내 최애 곡|연말\s*결산|トップソング)/i.test(s)
@@ -1235,6 +1247,7 @@
     getArtist: getArtist,
     toggleFollowArtist: toggleFollowArtist,
     createPlaylist: createPlaylist,
+    addTracksToPlaylist: addTracksToPlaylist,
     updatePlaylist: updatePlaylist,
     uploadPlaylistCover: uploadPlaylistCover,
     addTrackToPlaylist: addTrackToPlaylist,

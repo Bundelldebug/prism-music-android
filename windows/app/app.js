@@ -491,6 +491,7 @@
       if (current.view === 'unified') return window.Pages.renderUnifiedDetail(host, current.params);
       if (current.view === 'artist') return window.Pages.renderArtistDetail(host, current.params);
       if (current.view === 'recap') return window.Pages.renderRecap(host);
+      if (current.view === 'smart') return current.params.id ? window.Smart.renderDetail(host, current.params) : window.Smart.renderList(host);
       if (current.view === 'settings_sub') return window.Pages.renderSettingsSub(host, current.params.key);
     }
     if (currentTab === 'recent') return window.Pages.renderRecent(host, filterQuery);
@@ -1004,7 +1005,8 @@
       return Promise.all([
         window.LocalMusic.scan(false).catch(function () {}),
         window.Unified.load().catch(function () {}),
-        window.Recap.load().catch(function () {})
+        window.Recap.load().catch(function () {}),
+        window.Smart.load().catch(function () {})
       ]);
     }).then(function () {
       startSpotify();
