@@ -35,12 +35,66 @@ final class LocalHome {
     static final int SHOWCASE_MAX = 8;
     static final int ROW_SONGS = 12;
 
+    /** What the play / shuffle buttons under the middle cover do with it. */
+    interface Play { void play(Widgets.Item album, boolean shuffle); }
+
+    /**
+     * B1B6: the cover showcase is the home of every service (unless {@code local_home} = classic): Spotify, YouTube Music
+     * and TIDAL put their albums and playlists in it too.
+     */
+    static boolean showcaseOn(Context c) { return !"classic".equals(MainActivity.prefs(c).getString("local_home", "showcase")); }
+
+    /** Play / shuffle for a streaming album or playlist: its songs are fetched first, then played like on its page. */
+    static Play streamPlay(Page page) {
+        return (album, shuffle) -> TvCatalog.detail(page.main, album, d -> {
+            if (d == null || d.songs.isEmpty()) { Player.toast(R.string.load_failed); return; }
+            d.play(shuffle ? (int) (Math.random() * d.songs.size()) : 0, shuffle);
+        });
+    }
+
+    /** Albums and playlists (not songs, artists or videos) that can stand in the showcase. */
+    static boolean showcaseable(Widgets.Item i) {
+        if (i == null || i.track != null || i.image == null || i.image.isEmpty()) return false;
+        String type = i.type == null ? "" : i.type, uri = i.uri == null ? "" : i.uri;
+        if (type.contains("artist") || type.contains("track") || "episode".equals(type) || "video".equals(type)) return false;
+        if (uri.startsWith("ytm:browse:UC") || uri.startsWith("spotify:artist:") || uri.startsWith("tidal:artist:")) return false;
+        return type.contains("album") || type.contains("playlist") || uri.startsWith("ytm:browse:");
+    }
+
+    /** Up to {@link #SHOWCASE_MAX} showcaseable entries from these lists, in order, each once. */
+    @SafeVarargs
+    static List<Widgets.Item> pickShowcase(List<Widgets.Item>... lists) {
+        List<Widgets.Item> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (List<Widgets.Item> l : lists) {
+            if (l == null) continue;
+            for (Widgets.Item i : l) {
+                if (out.size() >= SHOWCASE_MAX) return out;
+                String key = Widgets.nonEmpty(i == null ? null : i.uri, i == null ? "" : Widgets.nonEmpty(i.id, i.title));
+                if (showcaseable(i) && seen.add(key)) out.add(i);
+            }
+        }
+        return out;
+    }
+
+    /** A sharper copy of a service's small cover for the big showcase card. */
+    static String bigArt(Widgets.Item i) {
+        String u = i.image == null ? "" : i.image;
+        if (i.raw != null && i.raw.optJSONArray("images") != null) {
+            String sp = Spotify.image(i.raw, 640);
+            if (sp != null && !sp.isEmpty()) return sp;
+        }
+        if (u.contains("googleusercontent.com") || u.contains("ggpht.com")) return u.replaceAll("=w\\d+-h\\d+", "=w640-h640");
+        if (u.contains("resources.tidal.com")) return u.replaceAll("/\\d+x\\d+\\.jpg", "/640x640.jpg");
+        return u;
+    }
+
     static void build(Page page) {
         MainActivity m = page.main;
         LinearLayout c = page.content;
         Map<String, long[]> stats = Recap.statsById(m);
         List<Widgets.Item> albums = showcaseAlbums(stats);
-        if (!albums.isEmpty()) c.addView(new Showcase(page, albums), Widgets.MW);
+        if (!albums.isEmpty()) c.addView(new Showcase(page, albums, null), Widgets.MW);
         addSmartRow(m, c, stats);
         if (Settings.pref(m, "home_recap", true)) c.addView(Pages.recapBanner(m, 2), Widgets.MW);
         addSongRow(m, c, R.string.home_recent, recentlyPlayed(stats));
@@ -189,14 +243,17 @@ final class LocalHome {
         private final TextView title, artist;
         private final Dots dots;
         private final Ui.Spring pos = new Ui.Spring(300f, 0.86f, 0.0005f);
+        /** Null = albums on this device. */
+        private final Play player;
         private int current = -1;
         private int washColor;
         private ValueAnimator washFade;
 
-        Showcase(Page page, List<Widgets.Item> albums) {
+        Showcase(Page page, List<Widgets.Item> albums, Play player) {
             super(page.main);
             this.page = page;
             this.albums = albums;
+            this.player = player;
             MainActivity m = page.main;
             setOrientation(VERTICAL);
             setGravity(Gravity.CENTER_HORIZONTAL);
@@ -220,7 +277,7 @@ final class LocalHome {
                     @Override public void getOutline(View view, android.graphics.Outline o) { o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Ui.dpf(22)); }
                 });
                 v.onBitmap = b -> onCover(at, b);
-                v.setUrl(albums.get(i).image);
+                v.setUrl(player == null ? albums.get(i).image : bigArt(albums.get(i)));
                 stage.addView(v, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
                 covers[i] = v;
             }
@@ -275,6 +332,7 @@ final class LocalHome {
 
         void play(boolean shuffle) {
             Widgets.Item album = albums.get(index());
+            if (player != null) { player.play(album, shuffle); return; }
             List<Widgets.Item> songs = new ArrayList<>();
             List<Player.Track> tracks = new ArrayList<>(LocalMusic.tracksFor(album.uri));
             Collections.sort(tracks, (a, b) -> a.disc != b.disc ? Integer.compare(a.disc, b.disc)

@@ -338,8 +338,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     private int headerHeight() {
         int W = root != null && root.getWidth() > 0 ? root.getWidth() : Ui.screenW;
         int H = root != null && root.getHeight() > 0 ? root.getHeight() : Ui.screenH;
-        if (Dock.coverRailFor(W, H)) return Ui.statusInset + Ui.dp(196);
-        return Ui.statusInset + Ui.dp(Dock.railFor(W, H) ? 216 : 88);
+        // B1B6: tall enough for the 3-button vertical pill plus the back button under it (it was cut off below 196 / 216dp)
+        if (Dock.coverRailFor(W, H)) return Ui.statusInset + Ui.dp(248);
+        return Ui.statusInset + Ui.dp(Dock.railFor(W, H) ? 264 : 88);
     }
 
     private void fitHeader() {
@@ -1129,7 +1130,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (searchPage != null) searchPage.query(q, submit);
     }
 
-    private void updateScrollChrome(Page p) {
+    void updateScrollChrome(Page p) {
         float t = p.titleProgress();
         header.setStage(p.stage);
         header.setScroll(t, p.blurProgress());
@@ -1851,6 +1852,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (WrappedStory.dismissAny(root)) return;
         if (np.getVisibility() == View.VISIBLE && playerP > 0.5f) { np.close(); return; }
         if (searching) { onExitSearch(); return; }
+        DetailPanel openDetail = currentPage().detail;
+        if (openDetail != null && openDetail.isSearching()) { openDetail.closeSearch(); return; }
         if (tabs[tab].pop()) return;
         if (tab != 0) { dock.select(0, true); switchTab(0); return; }
         super.onBackPressed();

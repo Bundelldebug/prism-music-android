@@ -281,12 +281,12 @@ final class NowPlaying extends FrameLayout {
 
     private void addActionButtons() {
         shuffleBtn = icon(Icons.SHUFFLE, 23, 0xCCFFFFFF, v -> {
-            if (!oneui && !wide) actionPill.pulseAt(v);
+            if (railed || (!oneui && !wide)) actionPill.pulseAt(v);
             popButton(v);
             Player.toggleShuffle();
         });
         repeatBtn = icon(Icons.REPEAT, 23, 0xCCFFFFFF, v -> {
-            if (!oneui && !wide) actionPill.pulseAt(v);
+            if (railed || (!oneui && !wide)) actionPill.pulseAt(v);
             popButton(v);
             Player.cycleRepeat();
             Player.toast("track".equals(Player.repeat) ? R.string.repeat_one : ("context".equals(Player.repeat) ? R.string.repeat_all : R.string.repeat_off));
@@ -646,12 +646,30 @@ final class NowPlaying extends FrameLayout {
     private float sideK = 1f;
     private ValueAnimator sideAnim;
     private boolean centreWhenClosed(int W, int H) { return Dock.wideRailFor(W, H); }
+
+    /**
+     * B1B6: foldables with the right-hand safe column (the one the home screen keeps for its pills): the player keeps
+     * its cover and controls left of it and puts lyrics · shuffle · repeat · queue in a vertical pill inside it,
+     * folded or unfolded, with or without the lyrics / queue pane open. 0 = no such column.
+     */
+    private int railW(int W, int H) {
+        if (Ui.desktopUi || W <= 0 || H <= 0) return 0;
+        if (Dock.coverRailFor(W, H)) return Ui.dp(12 + 54 + 10);
+        return Dock.railFor(W, H) ? Ui.dp(20 + 64 + 12) : 0;   // the same column as MainActivity.sideInset()
+    }
+
+    private boolean coverRail;
+    /** Width of the safe column taken off the player's width; the two-pane choice still goes by the whole screen. */
+    private int railNow;
+
+    /** True while the 4 small buttons live in the right-hand safe column. */
+    private boolean railed;
     private int baseTitleW;
 
     private void computeSlots(int W, int H) {
         float top = Math.max(Ui.statusInset, Ui.captionInset);
         boolean wasWide = wide;
-        wide = W / Ui.density >= 600 && H / Ui.density >= 480;
+        wide = (W + railNow) / Ui.density >= 600 && H / Ui.density >= 480;
         // shuffle / repeat leave the action pill in the two-pane layout: drop their pill highlights (else a stray ring stays)
         if (wasWide != wide) post(() -> { syncPanelForShape(); syncActionButtons(false); });
         if (wide) {
@@ -745,7 +763,7 @@ final class NowPlaying extends FrameLayout {
     private void coverBox(RectF out) {
         float bw = artBig.width(), bh = artBig.height();
         if (wideK > 0f) {
-            float full = wide ? colW : getWidth() - Ui.dpf(28) * 2f;
+            float full = wide ? colW : getWidth() - railW(getWidth(), getHeight()) - Ui.dpf(28) * 2f;
             float ww = Math.min(full, bh * Img.VIDEO_ASPECT);
             bw = Ui.lerp(bw, ww, wideK);
             bh = Ui.lerp(bh, ww / Img.VIDEO_ASPECT, wideK);
@@ -775,6 +793,13 @@ final class NowPlaying extends FrameLayout {
         @Override protected void onMeasure(int ws, int hs) {
             int W = MeasureSpec.getSize(ws), H = MeasureSpec.getSize(hs);
             setMeasuredDimension(W, H);
+            int rail = railW(W, H);
+            coverRail = Dock.coverRailFor(W, H);
+            railNow = rail;
+            boolean wasRailed = railed;
+            railed = rail > 0;
+            if (wasRailed != railed) post(() -> syncActionButtons(false));
+            W -= rail;
             computeSlots(W, H);
             for (int i = 0; i < getChildCount(); i++) {
                 View v = getChildAt(i);
@@ -799,6 +824,7 @@ final class NowPlaying extends FrameLayout {
             audioBadge.measure(MeasureSpec.makeMeasureSpec(badgeMaxW, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(Ui.dp(22), MeasureSpec.EXACTLY));
             measureOneUiControls(colWi);
             measureActionButtons(colWi, W);
+            if (railed) measureRail();
             float immExtra = wide ? 0f : immK * Math.max(0f, H - Ui.navInset - Ui.dpf(10) - panelRect.bottom);
             exact(panelHost, wide ? (int) panelRect.width() : W, (int) (panelRect.height() + immExtra));
         }
@@ -839,18 +865,59 @@ final class NowPlaying extends FrameLayout {
             }
         }
 
+        /** The vertical pill in the safe column: as thick as the home screen's pills there. */
+        private void measureRail() {
+            boolean cover = coverRail;
+            int thick = Ui.dp(cover ? 54 : 60);
+            int btn = Ui.dp(cover ? 42 : 46);
+            for (View v : new View[]{lyricsBtn, shuffleBtn, repeatBtn, queueBtn}) exact(v, btn, btn);
+            exact(actionPill, thick, railPillLength(btn));
+        }
+
+        private int railPillLength(int btn) { return btn * 4 + Ui.dp(8) * 3 + Ui.dp(10) * 2; }
+
         private void exact(View v, int w, int h) {
             v.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
         }
 
         @Override protected void onLayout(boolean ch, int l, int t, int r, int b) {
-            int W = r - l, H = b - t;
+            int fullW = r - l, H = b - t;
+            int rail = railW(fullW, H);
+            coverRail = Dock.coverRailFor(fullW, H);
+            railNow = rail;
+            railed = rail > 0;
+            int W = fullW - rail;
             computeSlots(W, H);
             outBtn.setVisibility(GONE);
             aodBtn.setVisibility(oneui ? VISIBLE : GONE);
             desktopCloseBtn.setVisibility(Ui.desktopUi ? VISIBLE : GONE);
-            if (wide) { layoutWide(W); applyMode(); return; }
-            if (oneui) { layoutOneUi(W); applyMode(); return; }
+            if (wide) layoutWide(W);
+            else if (oneui) layoutOneUi(W);
+            else layoutCardStyle(W);
+            if (railed) placeRail(fullW, H);
+            applyMode();
+        }
+
+        /** B1B6: lyrics · shuffle · repeat · queue stacked in the right-hand safe column, low enough for the thumb. */
+        private void placeRail(int fullW, int H) {
+            boolean cover = coverRail;
+            int pw = actionPill.getMeasuredWidth(), ph = actionPill.getMeasuredHeight();
+            int px = fullW - Ui.dp(cover ? 12 : 20) - pw;
+            int bottom = Math.min(H - Ui.navInset - Ui.dp(16), (int) bottomY + pw / 2);
+            int py = Math.max(Math.max(Ui.statusInset, Ui.captionInset) + Ui.dp(60), bottom - ph);
+            actionPill.setVisibility(VISIBLE);
+            place(actionPill, px, py);
+            View[] btns = {lyricsBtn, shuffleBtn, repeatBtn, queueBtn};
+            int btn = lyricsBtn.getMeasuredWidth();
+            int y = py + Ui.dp(10);
+            for (View v : btns) {
+                place(v, px + (pw - btn) / 2, y);
+                y += btn + Ui.dp(8);
+            }
+        }
+
+        /** Prism (A) look on a phone-shaped screen. */
+        private void layoutCardStyle(int W) {
             int side = Ui.dp(28);
             place(handle, (W - handle.getMeasuredWidth()) / 2, Ui.statusInset + Ui.dp(Ui.cover() ? 7 : 14));
             place(title, side, (int) titleBigY);
@@ -867,7 +934,6 @@ final class NowPlaying extends FrameLayout {
             int pillT = placeControls(W);
             placeVolume(side, (int) (ctrlY + Ui.dpf(46)), pillT - Ui.dp(4));
             place(panelHost, 0, (int) panelRect.top);
-            applyMode();
         }
 
         private int placeControls(int W) {
@@ -1203,6 +1269,7 @@ final class NowPlaying extends FrameLayout {
     // ---------------------------------------------------------------- B1A1: lyrics immersion
     /** Controls under the lyrics: slid down and faded together while the lyrics pane takes the whole screen. */
     private View[] immersiveViews() {
+        if (railed) return new View[]{strip, seek, elapsed, remain, prev, play, next, vol};   // the safe column stays put
         return new View[]{strip, seek, elapsed, remain, prev, play, next, vol, actionPill, lyricsBtn, shuffleBtn, repeatBtn, queueBtn};
     }
 
@@ -1934,7 +2001,7 @@ final class NowPlaying extends FrameLayout {
         seek.oneui = o;
         outBtn.setVisibility(GONE);
         aodBtn.setVisibility(o ? VISIBLE : GONE);
-        actionPill.setVisibility(o ? GONE : VISIBLE);
+        actionPill.setVisibility(o && !railed ? GONE : VISIBLE);
         applyButtonLook(changed, o);
         // E style: the play button sits on a morphing blob; the other styles get their own look back
         applyExpressiveColors(o);
@@ -2051,8 +2118,8 @@ final class NowPlaying extends FrameLayout {
         int bgInactiveFg = el ? 0xB81F1F1F : 0xB8FFFFFF;
 
         boolean rep = !"off".equals(Player.repeat);
-        boolean shufInPill = !o && !wide;
-        boolean lyrInPill = !o;
+        boolean shufInPill = railed || (!o && !wide);
+        boolean lyrInPill = railed || !o;
 
         tintShuffleAndRepeat(shufInPill, pillActiveFg, pillInactiveFg, rep, bgActiveFg, bgInactiveFg, bgActiveTint);
 
@@ -4661,11 +4728,15 @@ final class NowPlaying extends FrameLayout {
             glideVis.onUpdate = this::invalidate;
         }
 
+        /** B1B6: standing upright in the foldable's safe column; the highlights then move up and down. */
+        private boolean vertical() { return isActionPill && getHeight() > getWidth() * 1.3f; }
+
         void pulseAt(View btn) {
             if (btn == null) return;
-            float cx = (btn.getLeft() + btn.getRight()) * 0.5f - getLeft();
-            pulseX = cx;
-            pulseY = getHeight() * 0.5f;
+            boolean v = vertical();
+            float cx = v ? (btn.getTop() + btn.getBottom()) * 0.5f - getTop() : (btn.getLeft() + btn.getRight()) * 0.5f - getLeft();
+            pulseX = v ? getWidth() * 0.5f : cx;
+            pulseY = v ? cx : getHeight() * 0.5f;
             if (!glideInit) { glideInit = true; glideX.snap(cx); }
             else glideX.to(cx);
             glideVis.to(1f);
@@ -4692,7 +4763,7 @@ final class NowPlaying extends FrameLayout {
             int w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
             bounds.set(0, 0, w, h);
-            float r = h / 2f;
+            float r = Math.min(w, h) / 2f;
             float p = isActionPill ? Ui.clamp(pulse.value, 0f, 1f) : 0f;
             pill.shapes(bounds, r, null, 0, null, 0);
             tintActionPill(p);
@@ -4757,8 +4828,9 @@ final class NowPlaying extends FrameLayout {
             int baseFill = eLight() ? Ui.alpha(GFx.base(GFx.BLUE), 0.16f) : 0x34FFFFFF;
             int baseRim = eLight() ? Ui.alpha(GFx.deep(), 0.25f) : 0x72FFFFFF;
             float insetY = Ui.dpf(5.5f);
-            float capH = Math.max(Ui.dpf(32), h - insetY * 2f);
-            float segW = w / (float) Math.max(1, visCount);
+            boolean v = vertical();
+            float capH = Math.max(Ui.dpf(32), (v ? w : h) - insetY * 2f);
+            float segW = (v ? h : w) / (float) Math.max(1, visCount);
             float capBaseW = Math.max(capH, Math.min(Ui.dpf(60), segW - Ui.dpf(8)));
 
             // 1) Active per-option snug horizontal capsules (critically damped, zero bounce)
@@ -4775,12 +4847,14 @@ final class NowPlaying extends FrameLayout {
                 if (k <= 0.01f) continue;
                 View b = btns[i];
                 if (b == null || b.getVisibility() != VISIBLE) continue;
-                float cx = (b.getLeft() + b.getRight()) * 0.5f - getLeft();
-                if (cx < 0 || cx > w) continue;   // button lives outside the pill (two-pane layout)
-                float cy = h * 0.5f;
-                float cw = Math.max(capH * 0.92f, capBaseW * Ui.lerp(0.86f, 1.0f, k));
-                float ch = capH * Ui.lerp(0.88f, 1.0f, k);
-                float cr = ch * 0.5f;
+                boolean v = vertical();
+                float cx = v ? w * 0.5f : (b.getLeft() + b.getRight()) * 0.5f - getLeft();
+                float cy = v ? (b.getTop() + b.getBottom()) * 0.5f - getTop() : h * 0.5f;
+                if (cx < 0 || cx > w || cy < 0 || cy > h) continue;   // button lives outside the pill (two-pane layout)
+                float along = Math.max(capH * 0.92f, capBaseW * Ui.lerp(0.86f, 1.0f, k));
+                float across = capH * Ui.lerp(0.88f, 1.0f, k);
+                float cw = v ? across : along, ch = v ? Math.min(along, across * 1.1f) : across;
+                float cr = Math.min(cw, ch) * 0.5f;
                 capRect.set(cx - cw * 0.5f, cy - ch * 0.5f, cx + cw * 0.5f, cy + ch * 0.5f);
                 capFill.setColor(Ui.alpha(baseFill, ((baseFill >>> 24) / 255f) * k));
                 c.drawRoundRect(capRect, cr, cr, capFill);
@@ -4792,25 +4866,28 @@ final class NowPlaying extends FrameLayout {
         private void drawGlideLens(float gVis, float capBaseW, float p, float capH, int h, Canvas c) {
             if (glideInit && gVis > 0.01f) {
                 float stretch = Ui.clamp(Math.abs(glideX.velocity) * 0.014f, 0f, Ui.dpf(14));
-                float lw = capBaseW + stretch + Ui.dpf(6) * p;
-                float lh = capH - stretch * 0.16f + Ui.dpf(2) * p;
-                float cy = h * 0.5f;
-                lensRect.set(glideX.value - lw * 0.5f, cy - lh * 0.5f, glideX.value + lw * 0.5f, cy + lh * 0.5f);
+                float along = capBaseW + stretch + Ui.dpf(6) * p;
+                float across = capH - stretch * 0.16f + Ui.dpf(2) * p;
+                boolean v = vertical();
+                float lw = v ? across : along, lh = v ? along : across;
+                float cx = v ? getWidth() * 0.5f : glideX.value, cy = v ? glideX.value : h * 0.5f;
+                lensRect.set(cx - lw * 0.5f, cy - lh * 0.5f, cx + lw * 0.5f, cy + lh * 0.5f);
+                float lr = Math.min(lw, lh) * 0.5f;
                 if (bgRecorded && c.isHardwareAccelerated() && Glass.shadersOk && Ui.glass) {
-                    lens.shapes(lensRect, lh * 0.5f, null, 0, null, 0);
+                    lens.shapes(lensRect, lr, null, 0, null, 0);
                     lens.alpha = gVis;
                     lens.tint = Ui.dark ? 0x26FFFFFF : 0x20FFFFFF;
                     lens.mag = 1f + 0.08f * gVis;
-                    lens.magX = glideX.value;
+                    lens.magX = cx;
                     lens.magY = cy;
                     lens.strokeColor = Ui.alpha(0x66FFFFFF, gVis);
                     lens.extra = localBg;
                     lens.draw(c, this, null);
                 } else {
                     capFill.setColor(Ui.alpha(0x38FFFFFF, 0.35f * gVis));
-                    c.drawRoundRect(lensRect, lh * 0.5f, lh * 0.5f, capFill);
+                    c.drawRoundRect(lensRect, lr, lr, capFill);
                     capStroke.setColor(Ui.alpha(0x78FFFFFF, 0.6f * gVis));
-                    c.drawRoundRect(lensRect, lh * 0.5f, lh * 0.5f, capStroke);
+                    c.drawRoundRect(lensRect, lr, lr, capStroke);
                 }
             }
         }

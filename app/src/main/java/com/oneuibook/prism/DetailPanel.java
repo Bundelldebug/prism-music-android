@@ -74,6 +74,12 @@ final class DetailPanel {
     private TextView subView, metaView;
     private FrameLayout searchBox;
     private EditText searchField;
+    /** The cover, title and buttons: folded away while searching so only the songs are left. */
+    private LinearLayout head;
+    /** B1B6: 0 = cover and buttons shown, 1 = search bar open and the cover folded away. */
+    private final Ui.Spring reveal = new Ui.Spring(380f, 0.8f, 0.001f);
+    private int headHeight;
+    private boolean searching;
     private LinearLayout listSlot;
     private RowWindow rows;
     private int accent = Ui.text2();
@@ -87,7 +93,7 @@ final class DetailPanel {
 
     // ---------------------------------------------------------------- header
     void build(String title, String subtitle, String smallArt, String bigArt) {
-        LinearLayout head = new LinearLayout(main);
+        head = new LinearLayout(main);
         head.setOrientation(LinearLayout.VERTICAL);
         head.setGravity(Gravity.CENTER_HORIZONTAL);
         head.addView(buildCover(), coverParams());
@@ -98,8 +104,8 @@ final class DetailPanel {
         metaView = centred(kind, 12.5f, Ui.semibold, Ui.text2(), 1);
         head.addView(metaView, textParams(6));
         head.addView(buildButtons(), buttonsParams());
-        page.content.addView(head, Widgets.MW);
-        page.content.addView(buildSearch(), Widgets.MW);
+        page.content.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        page.content.addView(buildSearch(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));   // own params: its height animates
         listSlot = page.slot();
         if (!Ui.eStyle && !Ui.dark) page.setStage(NEUTRAL_WASH);   // the white play button must stand out before the cover's colour is known
         setArt(smallArt, bigArt);
@@ -252,14 +258,16 @@ final class DetailPanel {
 
     /** 0 while the large title is in sight, 1 once it has gone under the header. */
     float titleProgress(int scrollY) {
-        if (titleView == null || titleView.getHeight() == 0) return 0f;
-        View head = (View) titleView.getParent();
+        float folded = Ui.clamp(reveal.value, 0f, 1f);   // the small title takes over while the cover folds away
+        if (titleView == null || titleView.getHeight() == 0) return folded;
         float gone = head.getTop() + titleView.getBottom() - Ui.statusInset - Ui.dpf(40);
-        return Ui.clamp((scrollY - gone) / Ui.dpf(22), 0f, 1f);
+        float scrolled = Ui.clamp((scrollY - gone) / Ui.dpf(22), 0f, 1f);
+        return Math.max(scrolled, folded);
     }
 
     // ---------------------------------------------------------------- songs
     void loading() {
+        if (rows != null && page.window == rows) page.window = null;
         rows = null;
         listSlot.removeAllViews();
         listSlot.addView(new Skeleton(main), Widgets.MW);
@@ -267,6 +275,8 @@ final class DetailPanel {
 
     /** Something else in place of the songs (an error card, an empty note). */
     LinearLayout clearList() {
+        // B1B6: the page kept scrolling the removed list, whose rows then read past the shorter result and crashed
+        if (rows != null && page.window == rows) page.window = null;
         rows = null;
         listSlot.removeAllViews();
         return listSlot;
@@ -355,7 +365,16 @@ final class DetailPanel {
         if (page.detail == this) page.window = rows;
         cells.clear();
         fillCells(0);
-        rows.show(cells.size(), row -> cells.get(row) instanceof String ? heading((String) cells.get(row)) : song((Integer) cells.get(row)));
+        rows.show(cells.size(), this::cell);
+    }
+
+    /** One row of the list; a row the list no longer has (a stale scroll) comes back empty instead of crashing. */
+    private View cell(int row) {
+        if (row < 0 || row >= cells.size()) return new View(main);
+        Object c = cells.get(row);
+        if (c instanceof String) return heading((String) c);
+        int position = (Integer) c;
+        return position < shown.size() ? song(position) : new View(main);
     }
 
     private void fillCells(int from) {
@@ -375,7 +394,8 @@ final class DetailPanel {
 
     private View song(int position) {
         Widgets.Item it = shown.get(position);
-        int index = natural() ? position : tracks.indexOf(it);
+        int found = natural() ? position : tracks.indexOf(it);
+        int index = found < 0 ? position : found;
         View.OnClickListener more = host.hasMenu() ? v -> host.menu(it, index, v) : null;
         return new SongRow(main, it, host.numbered() ? host.number(it, index) : 0, accent, host.badge(it), durationOf(it),
                 v -> host.play(shown, position, false, natural()), more);
@@ -418,7 +438,9 @@ final class DetailPanel {
 
     private View buildSearch() {
         searchBox = new FrameLayout(main);
-        searchBox.setPadding(Ui.dp(16), 0, Ui.dp(16), Ui.dp(10));
+        searchBox.setPadding(Ui.dp(16), Ui.dp(6), Ui.dp(16), Ui.dp(10));
+        searchBox.setClipChildren(false);
+        searchBox.setClipToPadding(false);
         searchField = new EditText(main);
         searchField.setHint(R.string.detail_search_hint);
         searchField.setSingleLine(true);
@@ -434,9 +456,18 @@ final class DetailPanel {
             @Override public void onTextChanged(CharSequence s, int start, int before, int after) {}
             @Override public void afterTextChanged(Editable s) { setFilter(s.toString().trim()); }
         });
+        searchField.setOnEditorActionListener((v, action, event) -> { keyboard().hideSoftInputFromWindow(v.getWindowToken(), 0); return true; });
         searchBox.addView(searchField, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(44)));
         searchBox.setVisibility(View.GONE);
+        reveal.onUpdate = () -> applyReveal(reveal.value);
+        reveal.onEnd = this::revealSettled;
         return searchBox;
+    }
+
+    private static int searchHeight() { return Ui.dp(6 + 44 + 10); }
+
+    private android.view.inputmethod.InputMethodManager keyboard() {
+        return (android.view.inputmethod.InputMethodManager) main.getSystemService(Context.INPUT_METHOD_SERVICE);
     }
 
     private void setFilter(String text) {
@@ -445,19 +476,76 @@ final class DetailPanel {
         if (!tracks.isEmpty()) arrange();
     }
 
+    boolean isSearching() { return searching; }
+
     void toggleSearch() {
-        boolean open = searchBox.getVisibility() != View.VISIBLE;
-        android.view.inputmethod.InputMethodManager keyboard =
-                (android.view.inputmethod.InputMethodManager) main.getSystemService(Context.INPUT_METHOD_SERVICE);
-        searchBox.setVisibility(open ? View.VISIBLE : View.GONE);
-        if (!open) {
-            searchField.setText("");
-            keyboard.hideSoftInputFromWindow(searchField.getWindowToken(), 0);
-            return;
-        }
+        if (searching) closeSearch(); else openSearch();
+    }
+
+    /** B1B6: the search bar grows in under the header while the cover, title and buttons fold away. */
+    private void openSearch() {
+        searching = true;
+        if (reveal.value <= 0.001f) headHeight = head.getHeight();
+        searchBox.setVisibility(View.VISIBLE);
+        page.scroll.smoothScrollTo(0, 0);
+        reveal.stiffness = 380f;
+        reveal.damping = 0.8f;
+        reveal.to(1f);
         searchField.requestFocus();
-        keyboard.showSoftInput(searchField, 0);
-        page.scroll.post(() -> page.scroll.smoothScrollTo(0, Math.max(0, searchBox.getTop() - Ui.statusInset - Ui.dp(72))));
+        searchField.postDelayed(() -> { if (searching) keyboard().showSoftInput(searchField, 0); }, 60);
+    }
+
+    void closeSearch() {
+        if (!searching) return;
+        searching = false;
+        keyboard().hideSoftInputFromWindow(searchField.getWindowToken(), 0);
+        searchField.clearFocus();
+        searchField.setText("");
+        if (headHeight <= 0) headHeight = measureHead();
+        reveal.stiffness = 380f;
+        reveal.damping = 0.9f;
+        reveal.to(0f);
+    }
+
+    private int measureHead() {
+        head.measure(View.MeasureSpec.makeMeasureSpec(page.content.getWidth() > 0 ? page.content.getWidth() : Ui.screenW, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        return head.getMeasuredHeight();
+    }
+
+    private void applyReveal(float p) {
+        float shut = Ui.clamp(p, 0f, 1f);
+        if (headHeight > 0) setHeight(head, Math.max(0, Math.round(headHeight * (1f - shut))));
+        head.setAlpha(Ui.clamp(1f - shut * 1.6f, 0f, 1f));
+        head.setPivotY(head.getHeight());
+        float shrink = 1f - 0.08f * shut;
+        head.setScaleX(shrink);
+        head.setScaleY(shrink);
+        setHeight(searchBox, Math.max(0, Math.round(searchHeight() * p)));
+        searchField.setAlpha(Ui.clamp(p * 1.5f - 0.2f, 0f, 1f));
+        searchField.setPivotX(searchField.getWidth() / 2f);
+        searchField.setScaleX(0.9f + 0.1f * p);
+        searchField.setTranslationY(-Ui.dpf(12) * (1f - p));
+        page.invalidate();
+        if (page == main.currentPage()) main.updateScrollChrome(page);
+    }
+
+    private void revealSettled() {
+        if (searching) return;
+        head.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        head.setAlpha(1f);
+        head.setScaleX(1f);
+        head.setScaleY(1f);
+        searchBox.setVisibility(View.GONE);
+        headHeight = 0;
+        if (page == main.currentPage()) main.updateScrollChrome(page);
+    }
+
+    private static void setHeight(View v, int h) {
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp == null || lp.height == h) return;
+        lp.height = h;
+        v.setLayoutParams(lp);
     }
 
     // ---------------------------------------------------------------- one song

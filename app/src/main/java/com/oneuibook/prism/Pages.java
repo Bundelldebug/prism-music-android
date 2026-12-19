@@ -463,7 +463,16 @@ final class Pages {
         MainActivity m = page.main;
         LinearLayout c = page.content;
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        c.addView(greetingHeader(m, m.getString(h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening))));
+        String greeting = m.getString(h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening));
+        // B1B6: the cover showcase on top, like on-device music; the greeting only in the classic home
+        LinearLayout showcaseSlot = null;
+        if (LocalHome.showcaseOn(m)) {
+            showcaseSlot = new LinearLayout(m);
+            showcaseSlot.setOrientation(LinearLayout.VERTICAL);
+            c.addView(showcaseSlot, Widgets.MW);
+        } else {
+            c.addView(greetingHeader(m, greeting));
+        }
         if (Settings.pref(m, "home_recap", true)) c.addView(recapBanner(m, 1), Widgets.MW);
         // Show user's cross-platform Shared Playlists right on Home if created
         List<UnifiedPlaylist.Playlist> upls = UnifiedPlaylist.list(m);
@@ -475,7 +484,7 @@ final class Pages {
         c.addView(ipBannerSlot, Widgets.MW);
         // Proactively check whether the user is on a Korean IP without Premium/VPN so we can guide them accurately
         warnAboutKoreaIp(m, page, ipBannerSlot);
-        YtmHomeFeed feed = new YtmHomeFeed(page, sp, ipBannerSlot);
+        YtmHomeFeed feed = new YtmHomeFeed(page, sp, ipBannerSlot, showcaseSlot, greeting);
         c.addView(feed, Widgets.MW);
         YouTubeMusic.savedHome(feed::showSaved);
         YouTubeMusic.fetchHomeSteps(feed::add, feed::finish);
@@ -517,17 +526,32 @@ final class Pages {
         private final MainActivity main;
         private final View spinner;
         private final LinearLayout notice;
+        /** B1B6: where the cover showcase goes (top of the page); null = classic home with poster cards. */
+        private final LinearLayout showcaseSlot;
+        private final String greeting;
         private int sectionCount;
         private boolean posterUsed, gotFresh, keepSaved;
         private String savedKey = "";
 
-        YtmHomeFeed(Page page, View spinner, LinearLayout notice) {
+        YtmHomeFeed(Page page, View spinner, LinearLayout notice, LinearLayout showcaseSlot, String greeting) {
             super(page.main);
             setOrientation(VERTICAL);
             this.page = page;
             this.main = page.main;
             this.spinner = spinner;
             this.notice = notice;
+            this.showcaseSlot = showcaseSlot;
+            this.greeting = greeting;
+        }
+
+        /** The first section of albums / playlists becomes the cover showcase. */
+        private boolean showcase(List<Widgets.Item> items) {
+            if (showcaseSlot == null) return false;
+            List<Widgets.Item> pick = LocalHome.pickShowcase(items);
+            if (pick.size() < 3) return false;
+            showcaseSlot.removeAllViews();
+            showcaseSlot.addView(new LocalHome.Showcase(page, pick, LocalHome.streamPlay(page)), Widgets.MW);
+            return true;
         }
 
         void showSaved(Map<String, List<Widgets.Item>> sections) {
@@ -556,6 +580,7 @@ final class Pages {
             boolean empty = sectionCount == 0;
             if (empty || !gotFresh) ytmHomeFailed(page, notice);
             if (!empty) addTiles();
+            if (showcaseSlot != null && showcaseSlot.getChildCount() == 0) showcaseSlot.addView(greetingHeader(main, greeting));
         }
 
         private static String keyOf(Map<String, List<Widgets.Item>> sections) {
@@ -587,6 +612,7 @@ final class Pages {
             for (Widgets.Item x : items) if (x != null && x.track != null) songs.add(x);
             boolean mostlySongs = !songs.isEmpty() && songs.size() * 2 >= items.size();
             boolean poster = !posterUsed && !mostlySongs && items.size() >= 2;
+            if (poster && showcase(items)) { posterUsed = true; return; }
             if (!poster || sectionCount > 0) addView(Widgets.section(main, title));
             if (poster) addPosters(title, items, songs);
             else if (mostlySongs) Widgets.trackColumns(this, songs.subList(0, Math.min(18, songs.size())), i -> main.playList(songs, i, title));
@@ -744,7 +770,8 @@ final class Pages {
         LinearLayout content = page.content;
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         int greet = h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening);
-        content.addView(greetingHeader(m, m.getString(greet)));
+        boolean showcase = LocalHome.showcaseOn(m) && Tidal.loggedIn();
+        if (!showcase) content.addView(greetingHeader(m, m.getString(greet)));
         if (addTidalSignInHint(content, m)) return;
         LinearLayout slot = new LinearLayout(m);
         slot.setOrientation(LinearLayout.VERTICAL);
@@ -775,6 +802,12 @@ final class Pages {
             slot.addView(Widgets.messageCard(m, Icons.TIDAL, m.getString(R.string.load_failed),
                     m.getString(R.string.retry), v -> page.rebuild()));
             return;
+        }
+        if (LocalHome.showcaseOn(m)) {
+            List<Widgets.Item> pick = LocalHome.pickShowcase(sections.get("albums_love"), sections.get("playlists_love"),
+                    sections.get("albums"), sections.get("playlists"));
+            if (pick.size() >= 2) slot.addView(new LocalHome.Showcase(page, pick, LocalHome.streamPlay(page)), Widgets.MW);
+            else slot.addView(greetingHeader(m, m.getString(R.string.tab_home)));
         }
         showTidalPicks(sections, slot, m);
         showTidalCollection(sections, slot, m);
@@ -859,11 +892,14 @@ final class Pages {
             for (String k : homeOrder(m)) slots.put(k, slot());
             LinearLayout s1 = slots.get("recent"), s2 = slots.get("playlists"), s3 = slots.get("foryou"),
                     s4 = slots.get("artists"), s5 = slots.get("charts");
-            s1.addView(greetingHeader(m, m.getString(greet)));
-            if (Settings.pref(m, "home_recap", true)) s1.addView(recapBanner(m, false), Widgets.MW);
+            boolean showcase = LocalHome.showcaseOn(m);
+            if (!showcase) {
+                s1.addView(greetingHeader(m, m.getString(greet)));
+                if (Settings.pref(m, "home_recap", true)) s1.addView(recapBanner(m, false), Widgets.MW);
+            }
             View sp = Widgets.spinner(m, 192);
             s1.addView(sp);
-            loadRecent(s1, sp, m);
+            loadRecent(s1, sp, m, showcase, m.getString(greet));
 
             loadRail(s2, R.string.home_playlists, "/me/playlists?limit=50", "items", 92);
 
@@ -877,7 +913,16 @@ final class Pages {
             addCharts(s5, m);
         }
 
-        private void loadRecent(LinearLayout s1, View sp, MainActivity m) {
+        /** B1B6: the recently played albums become the cover showcase, with the Recap card under it. */
+        private boolean showcaseRecent(LinearLayout s1, List<Widgets.Item> albums, String greeting) {
+            List<Widgets.Item> pick = LocalHome.pickShowcase(albums);
+            if (pick.size() >= 2) s1.addView(new LocalHome.Showcase(this, pick, LocalHome.streamPlay(this)), Widgets.MW);
+            else s1.addView(greetingHeader(main, greeting));
+            if (Settings.pref(main, "home_recap", true)) s1.addView(recapBanner(main, false), Widgets.MW);
+            return pick.size() >= 2;
+        }
+
+        private void loadRecent(LinearLayout s1, View sp, MainActivity m, boolean showcase, String greeting) {
             Spotify.get("/me/player/recently-played?limit=50", new Spotify.Cb() {
                 @Override public void ok(JSONObject json) {
                     s1.removeView(sp);
@@ -899,12 +944,18 @@ final class Pages {
                         x.icon = Icons.CLOCK;
                         albums.put(al.optString("id"), x);
                     }
-                    if (albums.isEmpty()) { s1.setVisibility(GONE); return; }
+                    if (showcase && showcaseRecent(s1, new ArrayList<>(albums.values()), greeting)) return;
+                    if (albums.isEmpty()) { if (!showcase) s1.setVisibility(GONE); return; }
+                    if (showcase) s1.addView(Widgets.section(m, m.getString(R.string.home_recent)));
                     LinearLayout row = Widgets.rail(s1, 8);
                     for (Widgets.Item x : albums.values())
                         Widgets.addToRail(row, Widgets.posterCard(m, x, v -> m.openItem(x)), Widgets.posterW());
                 }
-                @Override public void err(int code, String msg) { s1.setVisibility(GONE); }
+                @Override public void err(int code, String msg) {
+                    if (!showcase) { s1.setVisibility(GONE); return; }
+                    s1.removeView(sp);
+                    showcaseRecent(s1, new ArrayList<>(), greeting);
+                }
             });
         }
 

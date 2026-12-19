@@ -39,6 +39,7 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.fail;
+import static org.junit.Assert.assertSame;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
@@ -984,7 +985,8 @@ public class PrismUiTest {
             apF.setAccessible(true);
             View ap = (View) apF.get(a.np);
             assertEquals("A-style Liquid Glass pill visible", View.VISIBLE, ap.getVisibility());
-            assertTrue("A-style wide pill has width (" + ap.getWidth() + ")", ap.getWidth() > Ui.dp(90));
+            // B1B6: on a right-rail screen (this activity now sits on the w690dp foldable display) the pill stands upright
+            assertTrue("A-style pill has length (" + ap.getWidth() + "x" + ap.getHeight() + ")", Math.max(ap.getWidth(), ap.getHeight()) > Ui.dp(90));
         } catch (Exception e) { throw new RuntimeException(e); }
 
         a.np.close(); idle(500);
@@ -2166,9 +2168,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B5", MainActivity.version());
-        assertEquals("9.5 B1B6", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1B6", MainActivity.version()));
+        assertEquals("9.5 B1B6", MainActivity.version());
+        assertEquals("9.5 B1B7", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B7", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2921,8 +2923,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1B5", MainActivity.version());
-        assertEquals("9.5 B1B5", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1B6", MainActivity.version());
+        assertEquals("9.5 B1B6", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3108,8 +3110,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B5", MainActivity.version());
-        assertEquals("9.5 B1B6", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1B6", MainActivity.version());
+        assertEquals("9.5 B1B7", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4091,7 +4093,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B5", MainActivity.version());
+        assertEquals("9.5 B1B6", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4166,7 +4168,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1B6", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B7", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -5081,6 +5083,134 @@ public class PrismUiTest {
         assertNotNull(group);
         pb.scroll.scrollTo(0, 99999); idle(300);
         shot(a, "b1b4_08_transitions");
+    }
+
+    // ---------------------------------------------------------------- B1B6
+    private static View npField(MainActivity a, String name) throws Exception {
+        java.lang.reflect.Field f = NowPlaying.class.getDeclaredField(name);
+        f.setAccessible(true);
+        return (View) f.get(a.np);
+    }
+
+    private static void assertInRail(MainActivity a, String what) throws Exception {
+        int railLeft = a.np.getWidth() - a.sideInset();
+        for (String n : new String[]{"lyricsBtn", "shuffleBtn", "repeatBtn", "queueBtn"}) {
+            View v = npField(a, n);
+            assertTrue(what + ": " + n + " sits in the right safe column (" + v.getLeft() + " >= " + railLeft + ")", v.getLeft() >= railLeft);
+            assertTrue(what + ": " + n + " stays on screen", v.getBottom() <= a.np.getHeight());
+        }
+        for (String n : new String[]{"play", "prev", "next", "title"}) {
+            View v = npField(a, n);
+            assertTrue(what + ": " + n + " stays left of the safe column", v.getRight() <= railLeft + Ui.dp(2));
+        }
+    }
+
+    private static String revealOf(DetailPanel d) throws Exception {
+        java.lang.reflect.Field f = DetailPanel.class.getDeclaredField("reveal");
+        f.setAccessible(true);
+        Ui.Spring sp = (Ui.Spring) f.get(d);
+        return sp.value + "/" + sp.target + "/" + sp.running;
+    }
+
+    @Test public void b1b6_showcasePicksAlbumsAndSharpCovers() {
+        Widgets.Item song = new Widgets.Item(); song.type = "ytm_track"; song.image = "x"; song.track = new Player.Track();
+        Widgets.Item artist = new Widgets.Item(); artist.type = "ytm_artist"; artist.uri = "ytm:browse:UCabc"; artist.image = "x";
+        Widgets.Item album = new Widgets.Item(); album.type = "ytm_album"; album.uri = "ytm:browse:MPREb_1"; album.image = "https://lh3.googleusercontent.com/a=w226-h226-l90-rj";
+        Widgets.Item list = new Widgets.Item(); list.type = "tidal_playlist"; list.uri = "tidal:playlist:9"; list.image = "https://resources.tidal.com/images/a/b/320x320.jpg";
+        Widgets.Item noArt = new Widgets.Item(); noArt.type = "album"; noArt.uri = "spotify:album:1";
+        List<Widgets.Item> pick = LocalHome.pickShowcase(java.util.Arrays.asList(song, artist, album, noArt), java.util.Arrays.asList(album, list));
+        assertEquals("only albums / playlists with a cover, each once", java.util.Arrays.asList(album, list), pick);
+        assertEquals("https://lh3.googleusercontent.com/a=w640-h640-l90-rj", LocalHome.bigArt(album));
+        assertEquals("https://resources.tidal.com/images/a/b/640x640.jpg", LocalHome.bigArt(list));
+    }
+
+    @Test public void b1b6_coverRailSearchAndPlayer() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        MainActivity.prefs(app).edit().putString("source", "local").putBoolean("cover_right_rail", true).commit();
+        Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(LocalMusic.permission());
+        try {
+            List<Player.Track> lib = b1b4Library();
+            LocalMusic.songs.clear(); LocalMusic.songs.addAll(lib); LocalMusic.loaded = true;
+            ActivityController<MainActivity> c = launch("ko-w420dp-h840dp-xxhdpi");
+            MainActivity a = c.get();
+            assertTrue("set-up: cover screen right rail", Dock.coverRailFor(Ui.screenW, Ui.screenH));
+            LocalMusic.songs.clear(); LocalMusic.songs.addAll(lib); LocalMusic.loaded = true;
+            a.reloadAll();
+            idle(900);
+
+            // 2) the back button under the 3-button pill is no longer cut off by the header's height
+            UnifiedPlaylist.Playlist pl = UnifiedPlaylist.create(app, "B1B6 Mix", "");
+            List<UnifiedPlaylist.Entry> es = new ArrayList<>();
+            for (Player.Track t : lib) es.add(UnifiedPlaylist.Entry.fromTrack(t));
+            UnifiedPlaylist.addEntries(app, pl.id, es);
+            Pages.UnifiedPlaylistDetailPage page = new Pages.UnifiedPlaylistDetailPage(a, pl.id);
+            a.push(page);
+            idle(1000);
+            RectF pill = a.header.pillInRoot();
+            assertTrue("header holds the back button under the pill", a.header.getHeight() >= pill.bottom + Ui.dp(10 + 54));
+            shot(a, "b1b6_01_cover_shared_playlist");
+
+            // 4) / 5) / 6) search: the cover folds away with an animation, a no-match filter and scrolling do not crash
+            page.detail.toggleSearch();
+            String start = revealOf(page.detail);
+            assertTrue("the search bar animates in, it does not just appear (" + start + ")", start.startsWith("0.0/1.0/true"));
+            idle(48);
+            shot(a, "b1b6_02_search_opening");
+            idle(900);
+            assertTrue(page.detail.isSearching());
+            assertEquals("only the songs are left", 1f, page.detail.titleProgress(0), 0.001f);
+            android.widget.EditText field = findView(page, android.widget.EditText.class);
+            assertNotNull(field);
+            field.setText(lib.get(0).name.substring(0, 4));
+            idle(200);
+            shot(a, "b1b6_03_search_results");
+            field.setText("zzzz no such song");
+            idle(100);
+            for (int y = 0; y <= Ui.dp(900); y += Ui.dp(60)) { page.scroll.scrollTo(0, y); idle(16); }
+            field.setText("");
+            idle(100);
+            for (int y = Ui.dp(900); y >= 0; y -= Ui.dp(60)) { page.scroll.scrollTo(0, y); idle(16); }
+            a.onBackPressed();
+            idle(900);
+            assertFalse("back closes the search first", page.detail.isSearching());
+            assertSame(page, a.currentPage());
+            assertTrue("the cover is back", page.detail.titleProgress(0) < 0.01f);
+            shot(a, "b1b6_04_search_closed");
+
+            // 3) the expanded player keeps the safe column and puts its small buttons in it
+            playQaSongs(3);
+            a.np.open();
+            idle(1400);
+            shot(a, "b1b6_05_player_cover_rail");
+            assertInRail(a, "cover player");
+            a.np.openPanel(1);
+            idle(1200);
+            shot(a, "b1b6_06_player_cover_rail_lyrics");
+            assertInRail(a, "cover lyrics");
+            a.np.close();
+            idle(900);
+        } finally {
+            MainActivity.prefs(app).edit().putBoolean("cover_right_rail", false).commit();
+            Ui.coverRightRail = false;
+        }
+    }
+
+    @Test public void b1b6_unfoldedPlayerRail() throws Exception {
+        ActivityController<MainActivity> c = launch("ko-w690dp-h841dp-xhdpi");
+        MainActivity a = c.get();
+        assertTrue("set-up: unfolded right rail", Dock.railFor(Ui.screenW, Ui.screenH));
+        playQaSongs(3);
+        a.np.open();
+        idle(1400);
+        shot(a, "b1b6_07_player_unfolded_rail");
+        assertInRail(a, "unfolded player");
+        assertTrue("unfolded keeps the two-pane player (lyrics / queue beside the cover)", a.np.wide);
+        a.np.openPanel(2);
+        idle(1200);
+        shot(a, "b1b6_08_player_unfolded_queue");
+        assertInRail(a, "unfolded queue");
+        a.np.close();
+        idle(900);
     }
 
     private static void b1b4WaitPlays(Context c, String id, long plays) throws InterruptedException {
