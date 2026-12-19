@@ -110,6 +110,9 @@ final class NowPlaying extends FrameLayout {
     private Icons.IconView desktopCloseBtn;
     private Seek seek;
     private Icons.IconView outBtn;
+    /** B1B7: like · output · more stacked in a second pill at the top of the safe column. */
+    private GlassChip topPill;
+    private boolean railLocal;
     private final VolumeBar vol;
     /** Player style setting: false = A style (glass, default), true = G style (flat card look). */
     private boolean oneui;
@@ -299,8 +302,15 @@ final class NowPlaying extends FrameLayout {
         for (View v : new View[]{prev, play, next}) Ui.press(v, 0.82f);
         for (View v : new View[]{lyricsBtn, shuffleBtn, repeatBtn, queueBtn}) Ui.press(v, 0.86f);
         // One UI style: output-device button at the end of the device row
-        outBtn = icon(Icons.OUTPUT, 24, 0xE6FFFFFF, v -> deviceMenu(chip));
+        outBtn = icon(Icons.OUTPUT, 24, 0xE6FFFFFF, v -> deviceMenu(railed ? v : chip));
         outBtn.setVisibility(GONE);
+        Ui.press(outBtn, 0.86f);
+        topPill = new GlassChip(getContext());
+        topPill.railTop = true;
+        topPill.setClickable(false);
+        topPill.setFocusable(false);
+        topPill.setVisibility(GONE);
+        content.addView(topPill, content.indexOfChild(star));   // under the buttons it holds
     }
 
     private void addPanels(MainActivity m) {
@@ -808,7 +818,7 @@ final class NowPlaying extends FrameLayout {
             int side = Ui.dp(28);
             int colWi = wide ? (int) colW : W - side * 2;
             exact(handle, Ui.dp(36), Ui.dp(5));
-            int titleW = oneui ? colWi : Math.max(Ui.dp(80), colWi - Ui.dp(88));
+            int titleW = oneui || railed ? colWi : Math.max(Ui.dp(80), colWi - Ui.dp(88));
             baseTitleW = titleW;
             exact(title, titleW, Ui.dp(30));
             exact(sourceBadge, Ui.dp(19), Ui.dp(19));
@@ -825,6 +835,7 @@ final class NowPlaying extends FrameLayout {
             measureOneUiControls(colWi);
             measureActionButtons(colWi, W);
             if (railed) measureRail();
+            else exact(topPill, 0, 0);
             float immExtra = wide ? 0f : immK * Math.max(0f, H - Ui.navInset - Ui.dpf(10) - panelRect.bottom);
             exact(panelHost, wide ? (int) panelRect.width() : W, (int) (panelRect.height() + immExtra));
         }
@@ -872,6 +883,14 @@ final class NowPlaying extends FrameLayout {
             int btn = Ui.dp(cover ? 42 : 46);
             for (View v : new View[]{lyricsBtn, shuffleBtn, repeatBtn, queueBtn}) exact(v, btn, btn);
             exact(actionPill, thick, railPillLength(btn));
+            int n = topButtons().length;
+            for (View v : new View[]{star, more, outBtn}) exact(v, btn, btn);
+            exact(topPill, thick, btn * n + Ui.dp(8) * (n - 1) + Ui.dp(10) * 2);
+        }
+
+        /** Top of the safe column, top to bottom: like (not for device music), output device, more. */
+        private View[] topButtons() {
+            return Player.local() ? new View[]{outBtn, more} : new View[]{star, outBtn, more};
         }
 
         private int railPillLength(int btn) { return btn * 4 + Ui.dp(8) * 3 + Ui.dp(10) * 2; }
@@ -889,6 +908,7 @@ final class NowPlaying extends FrameLayout {
             int W = fullW - rail;
             computeSlots(W, H);
             outBtn.setVisibility(GONE);
+            topPill.setVisibility(GONE);
             aodBtn.setVisibility(oneui ? VISIBLE : GONE);
             desktopCloseBtn.setVisibility(Ui.desktopUi ? VISIBLE : GONE);
             if (wide) layoutWide(W);
@@ -914,6 +934,37 @@ final class NowPlaying extends FrameLayout {
                 place(v, px + (pw - btn) / 2, y);
                 y += btn + Ui.dp(8);
             }
+            placeRailTop(fullW, px, pw, py);
+        }
+
+        /** Like · output · more at the top of the column, level with the cover; the output chip under the cover goes. */
+        private void placeRailTop(int fullW, int px, int pw, int bottomPillTop) {
+            View[] btns = topButtons();
+            int th = topPill.getMeasuredHeight();
+            int ty = Math.max(Math.max(Ui.statusInset, Ui.captionInset) + Ui.dp(16), (int) artBig.top);
+            ty = Math.min(ty, bottomPillTop - Ui.dp(12) - th);
+            topPill.setVisibility(VISIBLE);
+            place(topPill, px, ty);
+            int btn = outBtn.getMeasuredWidth();
+            int y = ty + Ui.dp(10);
+            for (View v : btns) {
+                if (v != star || !Player.local()) v.setVisibility(VISIBLE);
+                place(v, px + (pw - btn) / 2, y);
+                y += btn + Ui.dp(8);
+            }
+            if (Player.local()) place(star, px + (pw - btn) / 2, ty);   // invisible; kept out of the title's way
+            chip.setVisibility(INVISIBLE);
+            syncOutIcon(false);
+            if (oneui && !wide) {
+                int side = Ui.dp(28), W = fullW - railNow;
+                int devY = (int) (artBig.bottom + Ui.dpf(Ui.cover() ? 20 : 26));
+                place(sourceBadge, side, devY - Ui.dp(10));
+                place(aodBtn, W - side - aodBtn.getMeasuredWidth(), devY - aodBtn.getMeasuredHeight() / 2);
+            } else if (oneui) {
+                int devY = (int) (artBig.bottom + Ui.dpf(22));
+                place(sourceBadge, (int) colX, devY - Ui.dp(10));
+                place(aodBtn, (int) (colX + colW) - aodBtn.getMeasuredWidth(), devY - aodBtn.getMeasuredHeight() / 2);
+            }
         }
 
         /** Prism (A) look on a phone-shaped screen. */
@@ -932,7 +983,7 @@ final class NowPlaying extends FrameLayout {
             place(chip, (W - chip.getMeasuredWidth()) / 2, (int) timesY - Ui.dp(2));
             // A style: place codec / Bit-Perfect Assist badge cleanly centred right below the album cover (original 9.5.16 position)
             int pillT = placeControls(W);
-            placeVolume(side, (int) (ctrlY + Ui.dpf(46)), pillT - Ui.dp(4));
+            placeVolume(side, (int) (ctrlY + Ui.dpf(46)), railed ? (int) bottomY + Ui.dp(16) : pillT - Ui.dp(4));
             place(panelHost, 0, (int) panelRect.top);
         }
 
@@ -1182,7 +1233,7 @@ final class NowPlaying extends FrameLayout {
             title.setTranslationY(titleRise);
             artist.setTranslationY(artistRise);
             sourceBadge.setAlpha(1f); sourceBadge.setVisibility(VISIBLE);
-            if (!GlassMenu.isSourceHidden(chip)) { chip.setAlpha(1f); chip.setVisibility(VISIBLE); }
+            if (!railed && !GlassMenu.isSourceHidden(chip)) { chip.setAlpha(1f); chip.setVisibility(VISIBLE); }
             if (!GlassMenu.isSourceHidden(aodBtn)) aodBtn.setAlpha(1f);
             panelHost.setTranslationY(0);
             panelHost.setAlpha(panel == 0 ? 0f : 1f);
@@ -1195,7 +1246,7 @@ final class NowPlaying extends FrameLayout {
     }
 
     private void fadeDeviceRow(float rowA, float k) {
-        if (!GlassMenu.isSourceHidden(chip)) {
+        if (!railed && !GlassMenu.isSourceHidden(chip)) {
             chip.setAlpha(rowA);
             chip.setVisibility(rowA < 0.02f ? INVISIBLE : VISIBLE);
         }
@@ -1210,7 +1261,7 @@ final class NowPlaying extends FrameLayout {
             audioBadge.setAlpha(badgeA);
             audioBadge.setVisibility(badgeA < 0.02f ? INVISIBLE : VISIBLE);
         }
-        outBtn.setAlpha(rowA);
+        outBtn.setAlpha(railed ? 1f : rowA);
         if (!GlassMenu.isSourceHidden(aodBtn)) aodBtn.setAlpha(rowA);
         int curGrav = (oneui && k < 0.35f) ? Gravity.CENTER : (Gravity.START | Gravity.CENTER_VERTICAL);
         if (title.getGravity() != curGrav) {
@@ -1223,7 +1274,7 @@ final class NowPlaying extends FrameLayout {
         if (baseTitleW > 0 && W > 0) {
             int targetW = baseTitleW;
             if (!oneui) {
-                float rightBtnLeft = (!Player.local() && star.getLeft() > 0)
+                float rightBtnLeft = railed ? W - railNow : (!Player.local() && star.getLeft() > 0)
                         ? star.getLeft()
                         : (more.getLeft() > 0 ? more.getLeft() : (W - Ui.dpf(64)));
                 float rightLimit = rightBtnLeft - Ui.dpf(10);
@@ -1248,11 +1299,12 @@ final class NowPlaying extends FrameLayout {
             sourceBadge.setScaleX(s); sourceBadge.setScaleY(s);
             sourceBadge.setTranslationX(tx);
             sourceBadge.setTranslationY(ty - Ui.dpf(6) * k);
-            star.setTranslationY(ty + Ui.dpf(2) * k);
-            more.setTranslationY(ty + Ui.dpf(2) * k);
+            star.setTranslationY(railed ? 0f : ty + Ui.dpf(2) * k);
+            more.setTranslationY(railed ? 0f : ty + Ui.dpf(2) * k);
         } else {
-            if (!GlassMenu.isSourceHidden(star)) star.setAlpha(rowA);
-            if (!GlassMenu.isSourceHidden(more)) more.setAlpha(rowA);
+            float a = railed ? 1f : rowA;
+            if (!GlassMenu.isSourceHidden(star)) star.setAlpha(a);
+            if (!GlassMenu.isSourceHidden(more)) more.setAlpha(a);
             star.setTranslationY(0);
             more.setTranslationY(0);
         }
@@ -2171,6 +2223,7 @@ final class NowPlaying extends FrameLayout {
         star.set(Player.liked ? Icons.HEART_FILL : Icons.HEART, getVisibility() == VISIBLE);
         repeatBtn.set("track".equals(Player.repeat) ? Icons.REPEAT_ONE : Icons.REPEAT, getVisibility() == VISIBLE);
         star.setVisibility(Player.local() ? INVISIBLE : VISIBLE);
+        if (railed && railLocal != Player.local()) { railLocal = Player.local(); content.requestLayout(); }   // 2 or 3 buttons up top
         if (!wide && mode > 0.01f) applyMode();
         if (Player.track != null) {
             String adLbl = Player.adStatusText(getContext());
@@ -2228,6 +2281,15 @@ final class NowPlaying extends FrameLayout {
         if ((SystemClock.uptimeMillis() / 100) % 20 == 0) refreshAudioBadge();
     }
 
+    /** Icon of the device the sound goes to (phone, earbuds, BT, USB, PC…), as on the output chip. */
+    private int devIcon = -1;
+
+    /** B1B7: in the safe column the output button stands in for the chip, so it shows that device; elsewhere the generic output icon. */
+    private void syncOutIcon(boolean animate) {
+        int want = railed && devIcon >= 0 ? devIcon : Icons.OUTPUT;
+        outBtn.set(want, animate && getVisibility() == VISIBLE);
+    }
+
     private void refreshAudioBadge() {
         AudioInfo.OutputSpec spec = AudioInfo.current(getContext());
         int tier = AudioInfo.hiResTier(getContext(), spec);
@@ -2241,6 +2303,8 @@ final class NowPlaying extends FrameLayout {
                         ? AudioInfo.deviceIcon(spec)
                         : AudioInfo.connectDeviceIcon(Player.deviceName, Player.deviceType, ""));
         chipIcon.set(devIco, false);
+        devIcon = devIco;
+        syncOutIcon(true);
         String adLbl = Player.adStatusText(getContext());
         if (showAdBadge(adLbl)) return;
         String fmt = spec.formatLine();
@@ -3404,7 +3468,22 @@ final class NowPlaying extends FrameLayout {
         e.add(new GlassMenu.Entry(c.getString(R.string.menu_sleep), Icons.SLEEP, sleep != null, () -> sleepMenu(v)).sub(sleep).group());
         addExtraEntries(ytm, c, e, t, sp);
         e.add(new GlassMenu.Entry(c.getString(R.string.eq_title), Icons.WAVE, false, () -> { close(); main.push(new Settings.EqPage(main)); }));
-        GlassMenu.rich(main, anchorOf(v), tiles, e, v);
+        // B1B7: in the safe column the whole like · output · more pill grows into the menu and shrinks back into it
+        View src = railed && v == more && topPill.getVisibility() == VISIBLE ? topPill : v;
+        GlassMenu gm = GlassMenu.rich(main, anchorOf(src), tiles, e, src);
+        if (src == topPill) hideRailTopWhile(gm);
+    }
+
+    /** The pill's buttons go with it while the menu is open, and come back when it has shrunk into the pill again. */
+    private void hideRailTopWhile(GlassMenu gm) {
+        View[] btns = {star, outBtn, more};
+        for (View b : btns) { b.animate().cancel(); b.animate().alpha(0f).setDuration(90).start(); }
+        gm.addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View x) {}
+            @Override public void onViewDetachedFromWindow(View x) {
+                for (View b : btns) { b.animate().cancel(); b.animate().alpha(1f).setDuration(160).start(); }
+            }
+        });
     }
 
     private List<GlassMenu.Entry> likeTiles(boolean local, Context c, boolean ytm, Player.Track track) {
@@ -4691,6 +4770,8 @@ final class NowPlaying extends FrameLayout {
         private final Paint capStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.RenderNode localBg = new android.graphics.RenderNode("chip-bg");
         boolean isActionPill;
+        /** The like · output · more pill in the safe column: looks like the action pill, has no option highlights. */
+        boolean railTop;
 
         // Critically-damped (dampingRatio = 1.0f -> ZERO bounce!) fluid Liquid Glass springs
         private final Ui.Spring[] actSprings = {
@@ -4783,7 +4864,7 @@ final class NowPlaying extends FrameLayout {
         }
 
         private void tintActionPill(float p) {
-            if (isActionPill) {
+            if (isActionPill || railTop) {
                 // Crystal-clear transparent Liquid Glass over the vivid blurred player backdrop
                 pill.tint = Ui.alpha(0xFFFFFFFF, Ui.dark ? 0.06f : 0.12f);
                 pill.blurDp = 5.5f;

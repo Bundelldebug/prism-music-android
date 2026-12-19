@@ -2168,9 +2168,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B6", MainActivity.version());
-        assertEquals("9.5 B1B7", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1B7", MainActivity.version()));
+        assertEquals("9.5 B1B7", MainActivity.version());
+        assertEquals("9.5 B1B8", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B8", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2923,8 +2923,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1B6", MainActivity.version());
-        assertEquals("9.5 B1B6", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1B7", MainActivity.version());
+        assertEquals("9.5 B1B7", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3110,8 +3110,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B6", MainActivity.version());
-        assertEquals("9.5 B1B7", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1B7", MainActivity.version());
+        assertEquals("9.5 B1B8", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4093,7 +4093,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B6", MainActivity.version());
+        assertEquals("9.5 B1B7", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4168,7 +4168,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1B7", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B8", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -5103,6 +5103,18 @@ public class PrismUiTest {
             View v = npField(a, n);
             assertTrue(what + ": " + n + " stays left of the safe column", v.getRight() <= railLeft + Ui.dp(2));
         }
+        // B1B7: output · more (and like when streaming) in a second pill at the top of the column
+        View top = npField(a, "topPill"), low = npField(a, "actionPill");
+        assertEquals(what + ": top pill shown", View.VISIBLE, top.getVisibility());
+        assertTrue(what + ": top pill above the button pill", top.getBottom() <= low.getTop());
+        for (String n : new String[]{"outBtn", "more"}) {
+            View v = npField(a, n);
+            assertEquals(what + ": " + n + " shown", View.VISIBLE, v.getVisibility());
+            assertTrue(what + ": " + n + " inside the top pill", v.getLeft() >= top.getLeft() && v.getBottom() <= top.getBottom() && v.getTop() >= top.getTop());
+        }
+        assertTrue(what + ": the output chip under the cover is gone", npField(a, "chip").getVisibility() != View.VISIBLE);
+        assertEquals(what + ": the output button shows the device's own icon, like the chip did",
+                ((Icons.IconView) npField(a, "chipIcon")).icon, ((Icons.IconView) npField(a, "outBtn")).icon);
     }
 
     private static String revealOf(DetailPanel d) throws Exception {
@@ -5183,6 +5195,10 @@ public class PrismUiTest {
             idle(1400);
             shot(a, "b1b6_05_player_cover_rail");
             assertInRail(a, "cover player");
+            View vol = npField(a, "vol");
+            assertEquals("B1B7: the volume bar fills the bottom", View.VISIBLE, vol.getVisibility());
+            assertTrue("volume stays left of the safe column", vol.getRight() <= a.np.getWidth() - a.sideInset() + Ui.dp(2));
+            assertTrue("volume under the controls", vol.getTop() >= npField(a, "play").getBottom());
             a.np.openPanel(1);
             idle(1200);
             shot(a, "b1b6_06_player_cover_rail_lyrics");
@@ -5205,6 +5221,19 @@ public class PrismUiTest {
         shot(a, "b1b6_07_player_unfolded_rail");
         assertInRail(a, "unfolded player");
         assertTrue("unfolded keeps the two-pane player (lyrics / queue beside the cover)", a.np.wide);
+        // B1B7: "more" grows out of the whole top pill, which hides while the menu is open and comes back after
+        View top = npField(a, "topPill");
+        npField(a, "more").performClick();
+        idle(60);
+        shot(a, "b1b7_01_more_from_pill_opening");
+        idle(900);
+        assertTrue("the pill is the menu's source", GlassMenu.isSourceHidden(top));
+        assertTrue("its buttons left with it", npField(a, "outBtn").getAlpha() < 0.05f);
+        shot(a, "b1b7_02_more_open");
+        assertTrue(GlassMenu.dismissAny(a.root));
+        idle(1400);
+        assertFalse("the pill is back", GlassMenu.isSourceHidden(top));
+        assertEquals("its buttons are back", 1f, npField(a, "outBtn").getAlpha(), 0.01f);
         a.np.openPanel(2);
         idle(1200);
         shot(a, "b1b6_08_player_unfolded_queue");

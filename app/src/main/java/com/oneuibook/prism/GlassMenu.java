@@ -244,7 +244,7 @@ final class GlassMenu extends FrameLayout {
             }
         };
         cur.set(anchor);
-        blobRadius = anchor.height() / 2f;
+        blobRadius = Math.min(anchor.width(), anchor.height()) / 2f;   // an upright pill keeps its round ends
         // in G style the header pill stays visible while the One UI popup card scales cleanly from its corner
         fromHeader = !Ui.gStyle && RectF.intersects(anchor, headerPillInRoot(m));
         if (fromHeader) m.header.setPillHidden(true);
