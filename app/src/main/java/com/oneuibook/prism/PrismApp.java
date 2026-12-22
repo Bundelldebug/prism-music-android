@@ -11,6 +11,7 @@ public final class PrismApp extends Application {
         super.onCreate();
         LocalMusic.app = this;
         YouTubeMusic.app = this;
+        Power.init(this);
         try { Spotify.init(MainActivity.prefs(this)); } catch (Throwable ignored) {}
         try { AudioInfo.init(this); } catch (Throwable ignored) {}
         OverrideKeepAliveService.clearLegacyNotifications(this);

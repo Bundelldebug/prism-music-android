@@ -883,11 +883,23 @@ html[data-theme="dark"] .dt-round:hover { background: rgba(255, 255, 255, 0.20);
 .dt-tools button:hover { background: var(--hover); }
 .dt-tools svg { width: 18px; height: 18px; }
 .dt-search {
-  display: block; width: min(420px, 100%); height: 40px; margin: 0 auto 14px; padding: 0 18px; border: 0; outline: none; border-radius: 999px;
+  display: block; box-sizing: border-box; width: 100%; height: 42px; padding: 0 18px; border: 0; outline: none; border-radius: 999px;
   font: inherit; font-size: 14px; color: var(--fg); background: rgba(255, 255, 255, 0.6); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
 }
 html[data-theme="dark"] .dt-search { background: rgba(255, 255, 255, 0.12); box-shadow: none; }
-.dt-search.is-hidden, .dt-sub.is-hidden { display: none; }
+.dt-sub.is-hidden { display: none; }
+/* B1B8: searching folds the header away; the field grows into its place, left of the round buttons */
+.dt-fold { display: grid; grid-template-rows: minmax(0, 1fr); transition: grid-template-rows 0.42s var(--ease-emp), opacity 0.22s ease, transform 0.42s var(--ease-emp); transform-origin: 50% 0; }
+.dt-fold > .dt-hero { min-height: 0; overflow: hidden; overflow: clip; overflow-clip-margin: 40px; }
+.dt-find { box-sizing: border-box; height: 0; padding-right: 148px; opacity: 0; transform: scale(0.72, 0.6); transform-origin: calc(100% - 120px) 50%; pointer-events: none;
+  transition: height 0.42s var(--ease-emp), opacity 0.2s ease, transform 0.46s var(--ease-spring); }
+.dt-page.is-searching .dt-fold { grid-template-rows: minmax(0, 0fr); opacity: 0; transform: scale(0.94); pointer-events: none; }
+.dt-page.is-searching .dt-fold > .dt-hero { overflow: hidden; padding: 0; }
+.dt-page.is-searching .dt-find { height: 62px; padding-top: 6px; opacity: 1; transform: none; pointer-events: auto; }
+.dt-page.is-searching { min-height: 70vh; }
+/* the entrance animation must not hold on to opacity and transform */
+.dt-page.page-enter > .dt-find { animation: none; }
+.dt-page.page-enter > .dt-fold { animation-fill-mode: backwards; }
 .dt-list .t-row { position: relative; min-height: 60px; content-visibility: auto; contain-intrinsic-size: auto 60px; }
 .dt-list .t-row::after { content: ""; position: absolute; left: 68px; right: 0; bottom: 0; height: 1px; background: color-mix(in srgb, var(--tone, var(--fg-2)) 16%, transparent); }
 .dt-list .t-row.is-numbered::after { left: 44px; }
@@ -2666,6 +2678,7 @@ button.np-prov-badge { cursor: pointer; }
 .sc-buttons { display: flex; gap: 12px; margin-top: 16px; width: min(360px, 80%); }
 .sc-buttons .btn { flex: 1; height: 44px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; }
 .sc-buttons .btn svg { width: 17px; height: 17px; }
+.showcase.is-loading .sc-buttons .btn { opacity: 0.55; pointer-events: none; }
 .sc-dots { display: flex; gap: 7px; margin-top: 14px; height: 8px; align-items: center; }
 .sc-dots i { width: 7px; height: 7px; border-radius: 4px; background: var(--fg-3); cursor: pointer; transition: width 0.3s var(--ease-emp), background-color 0.3s ease; }
 .sc-dots i.is-on { width: 20px; background: var(--fg); }

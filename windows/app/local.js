@@ -37,6 +37,12 @@
     return '';
   }
 
+  /** The Windows host counts from the year 1: "added in the last 30 days" was true for every song until B1B8. */
+  function unixMs(added) {
+    var n = Number(added || 0);
+    return n > 62135596800000 ? n - 62135596800000 : n;
+  }
+
   function normalizeTrack(raw) {
     var t = {
       id: 'local:' + raw.id,
@@ -50,7 +56,9 @@
       year: Number(raw.year || 0),
       genre: raw.genre || '',
       duration: Number(raw.duration || 0),
-      added: Number(raw.added || 0),
+      added: unixMs(raw.added),
+      rgTrack: typeof raw.rgTrack === 'number' ? raw.rgTrack : null,
+      rgAlbum: typeof raw.rgAlbum === 'number' ? raw.rgAlbum : null,
       hasArt: !!raw.hasArt,
       art: '',
       ext: raw.ext || '',
@@ -202,8 +210,9 @@
     handedOver = '';
     dropPrepared();
     finishFade();
-    currentTrackRef = track;
     window.DSP.attachAudio(audioEl);
+    setLevel(audioEl, track, currentTrackRef);
+    currentTrackRef = track;
     setGain(audioEl, 1);
     pendingSeekSec = (seekMs && Number(seekMs) > 800) ? (Number(seekMs) / 1000) : 0;
     var token = (window.Bridge.info && window.Bridge.info.token) ? ('?t=' + encodeURIComponent(window.Bridge.info.token)) : '';
@@ -259,8 +268,37 @@
     return track.shareUrl || (window.Bridge.mediaBase() + '/audio/' + encodeURIComponent(track.rawId || track.id.replace(/^local:/, '')) + token);
   }
 
+  // ------------------------------------------------------------------ B1B8: volume leveling (ReplayGain)
+  /** Average gain of the songs that have one: what a song without values gets, so it does not stick out. */
+  function typicalDb() {
+    var sum = 0, n = 0;
+    tracks.forEach(function (t) { if (t.rgTrack !== null) { sum += t.rgTrack; n++; } });
+    return n ? Math.max(-12, Math.min(0, sum / n)) : -1.3;
+  }
+
+  /** Album values only while the album plays in order; songs are only ever turned down, like on Android. */
+  function levelOf(track, before) {
+    if (!window.DSP.leveling || !track) return 1;
+    var next = peekNextCb ? peekNextCb() : null;
+    var inOrder = !window.Bridge.prefs.shuffle && (sameAlbum(before, track) || (next && next.id !== track.id && sameAlbum(track, next)));
+    var own = typeof track.rgTrack === 'number' ? track.rgTrack : null, album = typeof track.rgAlbum === 'number' ? track.rgAlbum : null;
+    var db = inOrder ? (album !== null ? album : own) : (own !== null ? own : album);
+    return Math.min(1, Math.pow(10, Math.max(-24, db !== null ? db : typicalDb()) / 20));
+  }
+
+  function setLevel(el, track, before) { el._track = track; el._before = before; el._level = levelOf(track, before); }
+
+  /** Leveling was switched, or bit-perfect took over: the playing song moves to its level at once. */
+  function relevel() {
+    if (!audioEl || !audioEl._track) return;
+    setLevel(audioEl, audioEl._track, audioEl._before);
+    if (!fading) setGain(audioEl, 1);
+  }
+
+  /** {@code g} is the share of a fade; the song's own level comes on top. */
   function setGain(el, g) {
     var node = window.DSP.elementGain ? window.DSP.elementGain(el) : null;
+    if (el && el._level) g *= el._level;
     if (node) { node.gain.cancelScheduledValues(0); node.gain.value = g; }
     else if (el) el.volume = Math.max(0, Math.min(1, g * Number(window.Bridge.prefs.volume || 0.85)));
   }
@@ -268,35 +306,42 @@
   /** Equal-power ramp of one element's gain over {@code secs} (Web Audio), or its volume when there is none. */
   function ramp(el, from, to, secs) {
     var node = window.DSP.elementGain ? window.DSP.elementGain(el) : null;
-    var steps = 24, curve = new Float32Array(steps);
+    var steps = 24, curve = new Float32Array(steps), level = el._level || 1;
     for (var i = 0; i < steps; i++) {
       var x = i / (steps - 1);
-      curve[i] = to > from ? Math.sin(x * Math.PI / 2) : Math.cos(x * Math.PI / 2);
+      curve[i] = level * (to > from ? Math.sin(x * Math.PI / 2) : Math.cos(x * Math.PI / 2));
     }
     if (node && window.DSP.context) {
       node.gain.cancelScheduledValues(0);
-      try { node.gain.setValueCurveAtTime(curve, window.DSP.context.currentTime, Math.max(0.05, secs)); } catch (_) { node.gain.value = to; }
+      try { node.gain.setValueCurveAtTime(curve, window.DSP.context.currentTime, Math.max(0.05, secs)); } catch (_) { node.gain.value = to * level; }
       return;
     }
     var t0 = performance.now(), base = Number(window.Bridge.prefs.volume || 0.85);
     (function step() {
       var x = Math.min(1, (performance.now() - t0) / (secs * 1000));
       var g = to > from ? Math.sin(x * Math.PI / 2) : Math.cos(x * Math.PI / 2);
-      el.volume = Math.max(0, Math.min(1, g * base));
+      el.volume = Math.max(0, Math.min(1, g * base * level));
       if (x < 1) requestAnimationFrame(step);
     })();
   }
 
   function startWatch() {
-    if (watchTimer) return;
-    watchTimer = setInterval(watch, 40);
+    if (!watchTimer) watch();
   }
 
-  function stopWatch() { if (watchTimer) { clearInterval(watchTimer); watchTimer = 0; } }
+  function stopWatch() { clearTimeout(watchTimer); watchTimer = 0; }
 
   /** Loads the next song a little before it is needed, then starts it at the right moment. */
   function watch() {
-    if (!audioEl || audioEl.paused) { stopWatch(); return; }
+    clearTimeout(watchTimer);
+    if (!audioEl || audioEl.paused) { watchTimer = 0; return; }
+    // B1B8: exact only near the end of the song, once a second before that
+    var togo = audioEl.duration - audioEl.currentTime;
+    watchTimer = setTimeout(watch, togo > fadeSeconds() + 10 ? 1000 : 40);
+    watchSong();
+  }
+
+  function watchSong() {
     var dur = audioEl.duration;
     if (!isFinite(dur) || dur <= 0) return;
     var left = dur - audioEl.currentTime;
@@ -320,6 +365,7 @@
     if (!el) return;
     prepared = { track: track, el: el, ready: false };
     window.DSP.attachAudio(el);
+    setLevel(el, track, currentOf());
     setGain(el, 0);
     el.src = urlFor(track);
     el.volume = Math.max(0, Math.min(1, Number(window.Bridge.prefs.volume || 0.85)));
@@ -420,6 +466,7 @@
     setVolume: setVolume,
     setCustomAlbumCover: setCustomAlbumCover,
     search: search,
+    relevel: relevel,
     get tracks() { return tracks; },
     get albums() { return albums; },
     get artists() { return artists; },

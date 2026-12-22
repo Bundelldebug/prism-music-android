@@ -48,7 +48,17 @@ Android · Android TV · Wear OS (Java · API 31+) · Windows PC (WinForms · We
 
 ## Contents
 
-[What's New in 9.5 B1B5](#whats-new-in-95-b1b5) · [9.5 B1B4](#whats-new-in-95-b1b4) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
+[What's New in 9.5 B1B8](#whats-new-in-95-b1b8) · [9.5 B1B5](#whats-new-in-95-b1b5) · [9.5 B1B4](#whats-new-in-95-b1b4) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
+
+## What's New in 9.5 B1B8
+
+- **Less battery while the app is open** (Android). Moving parts are redrawn only while they are on screen, and only as often as needed. Measured on an emulator, CPU use while playing is about a third or less on the home screen and less than half on the lyrics screen. Settings has a new battery saver (automatic / always / off).
+- **Volume leveling uses the ReplayGain and R128 values stored in your files** (music on your device): album values when an album plays in order, song values otherwise. Songs without values are only turned down by the average, so they are not matched to each other.
+- **Backup and restore** (Android): settings, playlists, recap, saved lyrics and your own covers in one file. Sign-ins are not included.
+- **Windows and Linux**: Spotify, YouTube Music and TIDAL homes also show the large covers, and searching inside an album or playlist folds the header away.
+- Fixed the "Recently added" smart playlist, which was empty or listed every song.
+
+**Not yet tried:** battery savings on a real phone, the play buttons on signed-in service homes, and running the Linux build.
 
 ## What's New in 9.5 B1B5
 

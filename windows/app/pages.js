@@ -361,7 +361,7 @@
   function renderShowcaseHome(body) {
     var st = localStats();
     var albums = showcaseAlbums(st);
-    if (albums.length) body.appendChild(makeShowcase(albums));
+    if (albums.length) body.appendChild(makeShowcase(albums, playLocalAlbum));
     var descs = [];
     addSmartShelf(descs, st);
     if (window.Unified.list.length) addUnifiedShelf(descs);
@@ -402,8 +402,60 @@
     });
   }
 
+  function playLocalAlbum(album) {
+    return Promise.resolve(album.tracks.slice().sort(function (a, b) { return (a.disc || 0) - (b.disc || 0) || (a.trackNo || 999) - (b.trackNo || 999); }));
+  }
+
+  // ------------------------------------------------------------------ B1B8: the same home for Spotify, YouTube Music and TIDAL
+  /** At most eight albums and playlists, each cover once. */
+  function showcaseOf(lists) {
+    var seen = {}, out = [];
+    if (window.Bridge.prefs.localHome === 'classic') return out;
+    lists.forEach(function (list) {
+      (list || []).forEach(function (item) {
+        var id = item && (item.rawId || item.id);
+        if (!id || !item.art || seen[id] || out.length >= 8) return;
+        seen[id] = true;
+        out.push(item);
+      });
+    });
+    return out.length >= 2 ? out : [];
+  }
+
+  /** The albums of songs heard lately: Spotify lists songs, not albums. */
+  function albumsOfTracks(tracks) {
+    return (tracks || []).filter(function (t) { return t.albumId; }).map(function (t) {
+      return { kind: 'album', source: t.source, rawId: t.albumId, title: t.album, artist: t.artist, art: t.art };
+    });
+  }
+
+  function songsOfCollection(item) {
+    var id = stripEntityPrefix(item.rawId || item.id), playlist = item.kind === 'playlist', load;
+    if (item.source === 'spotify') load = playlist ? window.Spotify.getPlaylist(id) : window.Spotify.getAlbum(id);
+    else if (item.source === 'tidal') load = playlist ? window.Tidal.getPlaylist(id) : window.Tidal.getAlbum(id);
+    else load = window.YouTubeMusic.getAlbumOrPlaylist(id, { title: item.title || '', art: item.art || '' });
+    return Promise.resolve(load).then(function (full) { return (full && full.tracks) || []; });
+  }
+
+  function withKind(items, kind, source) {
+    return (items || []).map(function (x) { return Object.assign({}, x, { kind: x.kind || kind, source: x.source || source }); });
+  }
+
+  function addShowcase(body, items) {
+    if (items.length) body.appendChild(makeShowcase(items, songsOfCollection));
+    return items.length > 0;
+  }
+
+  /** A stored home and the fresh one are mostly the same: painting it again would only make the covers jump. */
+  function samePainting(body, data) {
+    var now = JSON.stringify(data);
+    if (body._painted === now && body.firstChild) return true;
+    body._painted = now;
+    return false;
+  }
+
   /** Big covers to swipe (or click / arrow-key) through; the page takes the middle cover's colour. */
-  function makeShowcase(albums) {
+  function makeShowcase(albums, songsOf) {
     var box = document.createElement('section');
     box.className = 'showcase';
     box.tabIndex = 0;
@@ -413,7 +465,9 @@
       var c = document.createElement('button');
       c.className = 'sc-cover';
       c.innerHTML = album.art ? '<img decoding="async" src="' + esc(album.art) + '" alt="">' : '<div class="sc-ph">' + window.Icons.svg('album') + '</div>';
-      c.onclick = function () { if (i === at) window.App.pushView('album', { source: 'local', item: album }); else go(i); };
+      c.onclick = function () { if (i !== at) return go(i);
+        window.App.pushView(album.kind === 'playlist' ? 'playlist' : 'album', { source: album.source || 'local', rawId: album.rawId, item: album });
+      };
       stageEl.appendChild(c);
       return c;
     });
@@ -434,15 +488,19 @@
     box.appendChild(stageEl); box.appendChild(meta); box.appendChild(btns); box.appendChild(dots);
 
     var at = 0, drag = null;
-    function sortedTracks(album) {
-      return album.tracks.slice().sort(function (a, b) { return (a.disc || 0) - (b.disc || 0) || (a.trackNo || 999) - (b.trackNo || 999); });
+    function start(shuffle) {
+      var item = albums[at];
+      if (box.classList.contains('is-loading')) return;
+      box.classList.add('is-loading');
+      songsOf(item).then(function (list) {
+        if (!list.length) { window.Bridge.toast('재생할 곡을 불러오지 못했어요.'); return; }
+        window.Bridge.prefs.shuffle = shuffle;
+        window.Player.playQueue(list, shuffle ? Math.floor(Math.random() * list.length) : 0, item.title);
+      }).catch(function () { window.Bridge.toast('재생할 곡을 불러오지 못했어요.'); })
+        .then(function () { box.classList.remove('is-loading'); });
     }
-    play.onclick = function () { window.Bridge.prefs.shuffle = false; window.Player.playQueue(sortedTracks(albums[at]), 0, albums[at].title); };
-    shuf.onclick = function () {
-      var list = sortedTracks(albums[at]);
-      window.Bridge.prefs.shuffle = true;
-      window.Player.playQueue(list, Math.floor(Math.random() * list.length), albums[at].title);
-    };
+    play.onclick = function () { start(false); };
+    shuf.onclick = function () { start(true); };
     function place(offset) {
       covers.forEach(function (c, i) {
         var d = i - at - (offset || 0), ad = Math.min(Math.abs(d), 2.2);
@@ -459,7 +517,7 @@
       place(0);
       var a = albums[at];
       meta.querySelector('.sc-title').textContent = a.title || '';
-      meta.querySelector('.sc-artist').textContent = a.artist || '';
+      meta.querySelector('.sc-artist').textContent = a.artist || a.owner || a.sub || a.desc || '';
       Array.prototype.forEach.call(dots.children, function (d, k) { d.classList.toggle('is-on', k === at); });
       prevBtn.disabled = at === 0; nextBtn.disabled = at === albums.length - 1;
       var want = a.art;
@@ -564,13 +622,15 @@
   }
 
   function paintSpotifyHome(body, data) {
+    if (samePainting(body, data)) return;
     body.innerHTML = '';
     if (!data) return;
     var descs = [];
+    var shown = addShowcase(body, showcaseOf([albumsOfTracks(data.recent), withKind(data.playlists, 'playlist', 'spotify')]));
     if (data.playlists && data.playlists.length) {
       var playlists = data.playlists.slice(0, 12);
       descs.push({
-        title: '',
+        title: shown ? '내 플레이리스트' : '',
         count: playlists.length,
         canPair: false,
         makeNodes: function () {
@@ -632,6 +692,7 @@
   }
 
   function paintYtmHome(body, data) {
+    if (samePainting(body, data)) return;
     body.innerHTML = '';
     if (!data) return;
     if (data.authError || (!data.shelves || !data.shelves.length)) {
@@ -648,6 +709,10 @@
       body.querySelector('#ytm-relogin-home').onclick = function () { window.YouTubeMusic.login().then(function () { renderYtmHome(body); }); };
       return;
     }
+    var big = data.shelves.map(function (shelf) {
+      return shelf.items.filter(function (x) { return x.kind === 'album' || x.kind === 'playlist'; });
+    }).find(function (items) { return items.length >= 2; });
+    addShowcase(body, showcaseOf([withKind(big, 'playlist', 'ytm')]));
     var descs = describeYtmShelves(data);
     appendAdaptiveShelves(body, descs);
   }
@@ -682,9 +747,11 @@
     body.innerHTML = '';
     if (!data) return;
     var descs = [];
+    var shown = addShowcase(body, showcaseOf([withKind(data.recommendedAlbums, 'album', 'tidal'), withKind(data.albums, 'album', 'tidal'),
+      withKind(data.recommendedPlaylists, 'playlist', 'tidal'), withKind(data.playlists, 'playlist', 'tidal')]));
     if (data.playlists && data.playlists.length) {
       descs.push({
-        title: '',
+        title: shown ? '내 플레이리스트' : '',
         count: data.playlists.length,
         canPair: false,
         makeNodes: function () {
@@ -2999,7 +3066,7 @@
 
     var gDsp = makeGroup('사운드 세부 조정');
     gDsp.appendChild(makeToggleRow('sparkle', '블루투스 이어폰 치찰음 완화', '5~8 kHz 대역의 날카로운 고역 피크를 부드럽게 다듬어요', dsp.sibilanceSmooth !== false, function (v) { dsp.sibilanceSmooth = v; window.Bridge.savePrefs(); window.DSP.apply(); }));
-    gDsp.appendChild(makeToggleRow('eq', '음량 평준화 (ReplayGain)', '', !!dsp.replayGain, function (v) { dsp.replayGain = v; window.Bridge.savePrefs(); window.DSP.apply(); }));
+    gDsp.appendChild(makeToggleRow('eq', '음량 평준화 (ReplayGain)', '파일에 저장된 값으로 곡마다 음량을 맞춰요(기기 음악만). 값이 없는 곡은 평균만큼 맞춰요.', !!dsp.replayGain, function (v) { dsp.replayGain = v; window.Bridge.savePrefs(); window.DSP.apply(); }));
     gDsp.appendChild(makeToggleRow('sparkle', '헤드폰 크로스피드', '', !!dsp.crossfeed, function (v) { dsp.crossfeed = v; window.Bridge.savePrefs(); window.DSP.apply(); }));
     gDsp.appendChild(makeToggleRow('volume', '모노 다운믹스', '', !!dsp.mono, function (v) { dsp.mono = v; window.Bridge.savePrefs(); window.DSP.apply(); }));
     gDsp.appendChild(makeFullSlider('eq', '좌/우 채널 밸런스', -100, 100, Number(dsp.balance || 0), formatBalance, function (v) {

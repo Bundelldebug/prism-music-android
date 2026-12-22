@@ -1173,6 +1173,33 @@ final class OverrideService {
     }
 
     /**
+     * B1B8 battery: hidden with nobody else around, each beacon doubles the wait for the next one up to a minute. A
+     * device that turns up is answered at once and brings the usual pace back (see {@link #peerTurnedUp}).
+     */
+    static final long BEACON_ALONE_MS = 60_000L;
+    private static volatile int aloneBeacons;
+
+    static long aloneSpacing(int beacons, boolean saving) {
+        long ms = BEACON_BACKGROUND_MS << Math.min(3, Math.max(0, beacons / (saving ? 1 : 3)));
+        return Math.min(BEACON_ALONE_MS, ms);
+    }
+
+    private static boolean anyoneOnline() {
+        synchronized (LOCK) { for (Peer p : PEERS.values()) if (p.online) return true; }
+        return false;
+    }
+
+    /** Spacing with the app hidden and the screen on. */
+    private static long hiddenSpacing() { return anyoneOnline() ? BEACON_BACKGROUND_MS : aloneSpacing(aloneBeacons, Power.saving()); }
+
+    private static void peerTurnedUp() {
+        aloneBeacons = 0;
+        if (!running || MainActivity.isForeground) return;
+        lastBeaconTickMs = 0L;
+        scheduleNextTick(300L);
+    }
+
+    /**
      * Discovery follows what the user can see. On screen nothing changes. Hidden, beacons and the TCP sweep of known
      * hosts are spaced out; with the screen off the Wi-Fi multicast filter is let go as well. The TCP server and BLE
      * wake stay up, so an Override sent to this phone arrives just as fast.
@@ -1205,7 +1232,7 @@ final class OverrideService {
             if (pm != null) screenOn = pm.isInteractive();
         } catch (Throwable ignored) {}
         if (foreground && screenOn) return 6000L;
-        if (screenOn) return BEACON_BACKGROUND_MS;
+        if (screenOn) return hiddenSpacing();
         return activePlaying ? BEACON_SCREEN_OFF_MS : 120_000L;
     }
 
@@ -1248,9 +1275,11 @@ final class OverrideService {
         // Screen off and nothing playing: TCP server + BLE passive wake stay listening with zero periodic wakeups.
         if (!foreground && !screenOn && !activePlaying) return;
         long now = android.os.SystemClock.elapsedRealtime();
-        long spacing = beaconSpacing(foreground && screenOn, screenOn);
+        boolean shown = foreground && screenOn;
+        long spacing = !shown && screenOn ? hiddenSpacing() : beaconSpacing(shown, screenOn);
         if (spacing > 0 && now - lastBeaconTickMs < spacing - 500L) return;
         lastBeaconTickMs = now;
+        aloneBeacons = shown || anyoneOnline() ? 0 : aloneBeacons + 1;
         sendBeacon();
         // B1A6 battery: knocking on addresses and sweeping the Wi-Fi subnet only help the phone that is looking for
         // others. Hidden with the screen on: a light probe every few minutes; screen off: none (the TCP server and
@@ -2018,6 +2047,7 @@ final class OverrideService {
     private static Peer addPeerLocked(String pid) {
         Peer peer = new Peer();
         peer.id = pid;
+        peer.online = false;   // until updatePeer notes that it turned up
         PEERS.put(pid, peer);
         return peer;
     }
@@ -2034,6 +2064,7 @@ final class OverrideService {
     private static boolean updatePeer(OverrideService.Peer existing, String resolvedName, String plat, String ff, String primaryHost,
             int pPort, String effectiveTag, String src, boolean isPlaying, boolean streamable, String tid, String tTitle, String tArtist,
             String tArt, long posMs, long durMs, String ver, boolean persist, JSONArray ipsArr, Set<String> ownIps) {
+        if (!existing.online) peerTurnedUp();
         existing.online = true;
         existing.name = resolvedName;
         existing.platform = plat;

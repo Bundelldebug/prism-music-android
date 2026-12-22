@@ -140,14 +140,14 @@ final class NowPlaying extends FrameLayout {
     private String lastBadgeLabel = null;
     private int lastBadgeTier = -1;
     private boolean tickerRunning;
-    private int volTick;
+    private long volSyncAt, badgeAt;
 
     /** With the app in the background (or the screen off while music plays) nobody sees the counters: stop them. */
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         if (ticker == null) return;
         if (visibility == VISIBLE) {
-            volTick = 0;
+            volSyncAt = 0L;
             ensureTicker();
         } else {
             removeCallbacks(ticker);
@@ -160,12 +160,27 @@ final class NowPlaying extends FrameLayout {
             tick();
             if (isOpen() || openP > 0f) {
                 tickerRunning = true;
-                postDelayed(this, 100);
+                postDelayed(this, tickDelay());
             } else {
                 tickerRunning = false;
             }
         }
     };
+
+    /** Power saver switched: every moving part draws once more and keeps still, or finds its beat again. */
+    void powerChanged() {
+        invalidate();
+        seek.invalidate();
+        lyrics.invalidate();
+        lastBadgeLabel = null;   // the badge restarts its shimmer
+        if (isOpen()) refreshAudioBadge();
+    }
+
+    /** Synced lyrics change lines to the tenth of a second; without them only the seconds and the bar move. */
+    private long tickDelay() {
+        boolean lines = Player.playing && (panel == 1 ? lyrics.res != null && lyrics.res.synced : strip.synced());
+        return Power.next(lines ? Power.SLOW : 250L);
+    }
 
     private void ensureTicker() {
         if (!tickerRunning && (isOpen() || openP > 0f)) {
@@ -387,14 +402,14 @@ final class NowPlaying extends FrameLayout {
 
     /** Freezes the moving background in place and fades live controls out while full-screen AOD is active. */
     void setAodFreeze(boolean freeze, float hideControls) {
-        if (freeze && !aodFrozen) aodFrozenMs = SystemClock.uptimeMillis();
+        if (freeze && !aodFrozen) aodFrozenMs = Power.motionMs();
         aodFrozen = freeze;
         aodHideControls = Ui.clamp(hideControls, 0f, 1f);
         content.setAlpha(1f - aodHideControls);
         invalidate();
     }
 
-    private long bgClockMs() { return aodFrozen ? aodFrozenMs : SystemClock.uptimeMillis(); }
+    private long bgClockMs() { return aodFrozen ? aodFrozenMs : Power.motionMs(); }
 
     // ---------------------------------------------------------------- open / close
     void openFromOverrideReceive(String senderName, int senderIcon) {
@@ -1439,7 +1454,8 @@ final class NowPlaying extends FrameLayout {
         // morphing: every frame; fully open: freeze when AOD is open, paused, or hidden to save GPU/battery
         if (p > 0 && p < 1 || dragY > 0 || ovDragActive || ovSucking || ovEatActive || ovHoverSpring.running
                 || (ovWaveP > 0.01f && ovWaveP < 0.99f) || ovRecvBadgeP > 0.01f) postInvalidateOnAnimation();
-        else if (bgMix > 0 && !aodFrozen && isShown() && (Player.playing || palMix < 0.999f)) postInvalidateDelayed(90);
+        else if (bgMix > 0 && !aodFrozen && isShown() && ((Player.playing && !Power.saving()) || palMix < 0.999f))
+            postInvalidateDelayed(Power.next(Power.SLOW));
     }
 
     private void drawBarSurface(float bgMix, float radius, boolean fl, Canvas c) {
@@ -2255,11 +2271,11 @@ final class NowPlaying extends FrameLayout {
         if (t == null) return;
         // hardware volume keys change the level too: follow it while the player is open
         // volume changes arrive by broadcast; this is only a safety net, so it need not ask the system 10 times a second
-        if (vol != null && (volTick++ % 8) == 0) vol.sync();
+        long nowMs = SystemClock.uptimeMillis();
+        if (vol != null && nowMs - volSyncAt >= 1000L) { volSyncAt = nowMs; vol.sync(); }
         long pos = Player.position();
         if (!seek.scrubbing) {
-            seek.frac = t.duration > 0 ? pos / (float) t.duration : 0f;
-            seek.invalidate();
+            seek.progress(t.duration > 0 ? pos / (float) t.duration : 0f);
             long elSec = pos / 1000L;
             long remVal = showTotal ? t.duration : Math.max(0L, t.duration - pos);
             long remSec = remVal / 1000L;
@@ -2277,8 +2293,8 @@ final class NowPlaying extends FrameLayout {
             if (!immOn && !wide && openP > 0.98f && Player.playing && lyrics.res != null && lyrics.res.synced
                     && SystemClock.uptimeMillis() - lyricActiveMs > 4500L) setImmersive(true);
         }
-        strip.invalidate();
-        if ((SystemClock.uptimeMillis() / 100) % 20 == 0) refreshAudioBadge();
+        strip.follow(pos);
+        if (nowMs - badgeAt >= 2000L) { badgeAt = nowMs; refreshAudioBadge(); }
     }
 
     /** Icon of the device the sound goes to (phone, earbuds, BT, USB, PC…), as on the output chip. */
@@ -3043,8 +3059,9 @@ final class NowPlaying extends FrameLayout {
         private final Runnable frame = new Runnable() {
             @Override public void run() {
                 if (!running || !isAttachedToWindow()) { running = false; return; }
-                invalidate();
-                if (Player.playing) postDelayed(this, 33);
+                boolean move = !Power.saving() && Power.onScreen(QueueWaveView.this);
+                if (move) invalidate();
+                if (Player.playing) postDelayed(this, Power.next(move ? Power.SMOOTH : 264L));
                 else running = false;
             }
         };
@@ -3100,7 +3117,7 @@ final class NowPlaying extends FrameLayout {
             float maxH = Math.min(h * 0.72f, Ui.dpf(15f));
             float minH = Ui.dpf(3.2f);
             float cy = h * 0.5f;
-            double t = SystemClock.uptimeMillis() / 1000.0;
+            double t = Power.motionMs() / 1000.0;
             float[] freqs = {5.4f, 7.1f, 6.2f, 4.9f};
             float[] phases = {0.0f, 1.4f, 2.7f, 0.8f};
             float[] idle = {0.32f, 0.55f, 0.42f, 0.28f};
@@ -4678,13 +4695,13 @@ final class NowPlaying extends FrameLayout {
             float w = getWidth(), h = getHeight(), rad = h / 2f;
             float pad = Ui.dpf(1);
             r.set(pad, pad, w - pad, h - pad);
-            double t = SystemClock.uptimeMillis() / 1000.0;
+            double t = Power.motionMs() / 1000.0;
             drawMasterBadge(c, rad, w, t);
             String drawText = TextUtils.ellipsize(text, tp, Math.max(0, w - Ui.dpf(14)), TextUtils.TruncateAt.END).toString();
             Paint.FontMetrics fm = tp.getFontMetrics();
             float ty = h / 2f - (fm.ascent + fm.descent) / 2f;
             c.drawText(drawText, w / 2f, ty, tp);
-            if (tier > AudioInfo.TIER_NONE && isShown()) postInvalidateDelayed(50);
+            if (tier > AudioInfo.TIER_NONE && isShown() && !Power.saving()) postInvalidateDelayed(Power.next(Power.SMOOTH * 2));
         }
 
         private void drawMasterBadge(Canvas c, float rad, float w, double t) {
@@ -4982,6 +4999,13 @@ final class NowPlaying extends FrameLayout {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
         NowPlaying np;
+        private float drawnFrac = -1f;
+
+        /** Follows the song; redraws only once the head moved by a visible step. */
+        void progress(float f) {
+            frac = f;
+            if (Math.abs(f - drawnFrac) * getWidth() >= 0.5f) invalidate();
+        }
 
         Seek(Context c) {
             super(c);
@@ -4991,17 +5015,19 @@ final class NowPlaying extends FrameLayout {
         boolean oneui;
 
         @Override protected void onDraw(Canvas c) {
+            drawnFrac = frac;
             if (Ui.eStyle) {
                 float pad0 = Ui.dpf(8), f = Ui.clamp(frac, 0f, 1f), cy = getHeight() / 2f;
                 float right = getWidth() - pad0;
                 AiBar.wavy(c, pad0, right, cy, f, Player.playing && !scrubbing ? 1f : 0f, Ui.dpf(5.5f + 2.5f * thick.value),
-                        GFx.colors(GFx.BLUE), eLight() ? 0x261F1F1F : 0x52FFFFFF, (SystemClock.uptimeMillis() % 100000) / 1000f, 1f);
+                        GFx.colors(GFx.BLUE), eLight() ? 0x261F1F1F : 0x52FFFFFF, (Power.motionMs() % 100000) / 1000f, 1f);
                 // Material 3 Expressive slider handle: an upright bar that stretches while held
                 float hx = pad0 + (right - pad0) * f, hh = Ui.dpf(11 + 4 * thick.value), hw = Ui.dpf(2.4f);
                 p.setShader(null);
                 p.setColor(eLight() ? GFx.deep() : 0xFFFFFFFF);
                 c.drawRoundRect(hx - hw, cy - hh, hx + hw, cy + hh, hw, hw, p);
-                if (Player.playing && !scrubbing && isShown() && android.animation.ValueAnimator.areAnimatorsEnabled()) postInvalidateDelayed(33);
+                if (Player.playing && !scrubbing && isShown() && !Power.saving() && android.animation.ValueAnimator.areAnimatorsEnabled())
+                    postInvalidateDelayed(Power.next(Power.SMOOTH));
                 return;
             }
             if (oneui) { drawOneUi(c); return; }
@@ -5048,7 +5074,7 @@ final class NowPlaying extends FrameLayout {
         // ---- G style: wave seek bar (port of OneTaskBar 9.0 MediaWave) ----
         private float waveK;                 // wave strength 0..1, eases with play / pause (0.26 s)
         private long waveLast;
-        private final long waveT0 = SystemClock.uptimeMillis();
+        private final long waveT0 = Power.motionMs();
         private final Path wavePath = new Path();
 
         /** Height of one wave layer at t (0..1 along the played part) and its slope, as in MediaWave.Height. */
@@ -5100,7 +5126,7 @@ final class NowPlaying extends FrameLayout {
             r.set(pad, y - Ui.dpf(1.6f), pad + span, y + Ui.dpf(1.6f));
             c.drawRoundRect(r, Ui.dpf(1.6f), Ui.dpf(1.6f), p);
             // waves over the played part
-            drawWave(len, now, light, acc, y, pad, c);
+            drawWave(len, Power.motionMs(), light, acc, y, pad, c);
             if (len > 0) {
                 p.setColor(acc);
                 r.set(pad, y - Ui.dpf(1.8f), x, y + Ui.dpf(1.8f));
@@ -5111,8 +5137,10 @@ final class NowPlaying extends FrameLayout {
             drawThumb(acc, c, x, y, grow);
             // keep rolling while playing (or while the waves settle), only when on screen
             if ((waveK > 0.001f || target > 0) && isShown()) {
-                // settling in or out runs at the panel's rate, the steady roll at 60fps
-                if (waveK == target) postInvalidateDelayed(13); else postInvalidateOnAnimation();
+                // settling in or out runs at the panel's rate, the steady roll at 30fps on the shared beat
+                if (waveK != target) postInvalidateOnAnimation();
+                else if (!Power.saving()) postInvalidateDelayed(Power.next(Power.SMOOTH));
+                else waveLast = 0;
             } else waveLast = 0;
         }
 
@@ -5343,6 +5371,17 @@ final class NowPlaying extends FrameLayout {
             return idx;
         }
 
+        boolean synced() { return res != null && res.synced; }
+
+        /** The song went on: only another line is worth a frame (a long line glides on its own). */
+        void follow(long pos) {
+            if (!synced() || !enabled || srcMode || !isShown()) return;
+            if (lineAt(pos) != curIdx || gliding && Player.playing && SystemClock.uptimeMillis() > glideDue + 60L) invalidate();
+        }
+
+        private boolean gliding;
+        private long glideDue;
+
         private String textFor(int idx) {
             if (res == null) return "";
             if (!res.synced) return getContext().getString(R.string.lyrics_view);
@@ -5417,11 +5456,17 @@ final class NowPlaying extends FrameLayout {
                     tp.setColor(Ui.alpha(ink, 0.55f * (1f - e) * a1));
                     drawLine(c, prev, prevDx, base - rise * e, avail, h);
                 }
+                gliding = false;
                 if (!cur.isEmpty()) {
                     float over = tp.measureText(cur) - avail;
                     if (over > 0f && res != null && res.synced) {
                         curDx = scrollFor(over);
-                        if (Player.playing) postInvalidateDelayed(33);
+                        gliding = true;
+                        if (Player.playing) {
+                            long wait = Power.next(Power.SMOOTH);
+                            glideDue = SystemClock.uptimeMillis() + wait;
+                            postInvalidateDelayed(wait);
+                        }
                     } else if (over > 0f) {
                         curDx = 0f;
                     }
@@ -5439,7 +5484,7 @@ final class NowPlaying extends FrameLayout {
                     c.drawCircle(Ui.dpf(4 + d * 11), cy, Ui.dpf(2.6f), pp);
                 }
                 pp.setStyle(Paint.Style.STROKE);
-                postInvalidateDelayed(32);
+                postInvalidateDelayed(Power.next(Power.SMOOTH));
             }
         }
 
@@ -5638,8 +5683,34 @@ final class NowPlaying extends FrameLayout {
                 current = idx;
                 ensureLayouts();
                 if (SystemClock.uptimeMillis() > manualUntil) { manual = 0; offset.to(targetOffset()); }
+                invalidate();
             }
-            invalidate();
+            // the filling line and the interlude dots ask for their own frames while they move (see frameDelay)
+            else if (SystemClock.uptimeMillis() > frameDue + 60L
+                    && (frameDelay(pos) > 0L || current >= 0 && lineProgress(res.lines.get(current), current, pos) != drawnProgress)) invalidate();
+        }
+
+        private long frameDue;
+        private float drawnProgress;
+        /** Looks a little further ahead than one beat, so a word that starts between two beats is seen coming. */
+        private static final long AHEAD_MS = 140L;
+
+        /**
+         * How soon the next frame shows something new: as long as the fill takes to cross about a pixel, so a slow line
+         * is not drawn 60 times a second. 0 = nothing moves until the next word or line.
+         */
+        private long frameDelay(long pos) {
+            if (current < 0 || current >= res.lines.size() || current >= layouts.size()) return 0L;
+            Lyrics.Line line = res.lines.get(current);
+            if (current + 1 < res.lines.size() && line.endTime > line.time && pos >= line.endTime
+                    && res.lines.get(current + 1).time - line.endTime >= 1800L) return Power.next(Power.saving() ? 264L : Power.GLOW);
+            StaticLayout l = layouts.get(current);
+            float width = 0f;
+            for (int r = 0; r < l.getLineCount(); r++) width += l.getLineWidth(r);
+            float px = width * (lineProgress(line, current, pos + AHEAD_MS) - lineProgress(line, current, pos));
+            if (px <= 0f) return 0L;
+            if (px >= Ui.dpf(6) && !Power.saving()) return 13L;
+            return Power.next(px < Ui.dpf(0.7f) ? Power.SLOW : Power.saving() ? Power.GLOW : Power.SMOOTH);
         }
 
         /** Computes 0..1 progress along {@code line} at {@code pos}, using word timestamps when available. */
@@ -5788,8 +5859,9 @@ final class NowPlaying extends FrameLayout {
                     new float[]{0f, 0.08f, 0.85f, 1f}, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, getWidth(), getHeight(), fade);
             c.restoreToCount(sc);
-            // 60fps is all the sweep needs; 120Hz panels would otherwise redraw the lyrics twice as often
-            if (res.synced && Player.playing && isShown()) postInvalidateDelayed(13);
+            long again = res.synced && Player.playing && isShown() ? frameDelay(pos) : 0L;
+            drawnProgress = current >= 0 ? lineProgress(res.lines.get(current), current, pos) : 0f;
+            if (again > 0L) { frameDue = SystemClock.uptimeMillis() + again; postInvalidateDelayed(again); }
         }
 
         private void drawBlocks(float y, Canvas c, long pos) {
@@ -5864,7 +5936,7 @@ final class NowPlaying extends FrameLayout {
                 if (curLine.endTime > curLine.time && pos >= curLine.endTime && pos < nextTime && gapLen >= 1800L) {
                     float interP = Ui.clamp((pos - curLine.endTime) / (float) gapLen, 0f, 1f);
                     float dotY = y - gap * 0.45f;
-                    double tSec = SystemClock.uptimeMillis() / 1000.0;
+                    double tSec = Power.motionMs() / 1000.0;
                     tp.setShader(null);
                     for (int d = 0; d < 3; d++) {
                         float seg = Ui.clamp((interP * 3f) - d, 0f, 1f);

@@ -2067,10 +2067,66 @@ final class Lyrics {
         }
     }
 
+    /** Lyrics the user wrote or picked for a song. */
+    static final String LOCAL_DIR = "local_lyrics";
+
+    // ---------------------------------------------------------------- backup
+    /** The file name of a song's own lyrics. */
+    static String ownName(String id) { return sha256Hex("id:" + id.trim()) + ".json"; }
+
+    /** The user's own lyrics from a backup, unless this phone has newer ones. */
+    static void restoreOwn(Context c, String name, File f, Backup.Songs songs) throws java.io.IOException {
+        JSONObject o = readJson(f);
+        if (o == null) return;
+        Player.Track t = songs.owner(name);
+        if (t != null) name = ownName(t.id);
+        else if (songs.knew(name)) {
+            // an on-device song that is not here: found by title and artist if it arrives later
+            Player.Track later = new Player.Track();
+            later.name = o.optString("title");
+            later.artist = o.optString("artist");
+            List<String> meta = localTrackKeys(later);
+            if (meta.isEmpty()) return;
+            name = sha256Hex(meta.get(0)) + ".json";
+        }
+        File out = new File(localLyricsDir(c), name);
+        JSONObject mine = out.exists() ? readJson(out) : null;
+        if (mine == null || mine.optLong("updatedAt") < o.optLong("updatedAt")) Backup.move(f, out);
+    }
+
+    /** Lyrics that were found online before the backup. */
+    static void restoreSaved(Context c, File f, Backup.Songs songs) throws java.io.IOException {
+        JSONObject o = readJson(f);
+        String id = o == null ? "" : o.optString("id");
+        if (id.isEmpty()) return;
+        if (Backup.isLocalId(id)) {
+            Player.Track t = songs.here.get(id);
+            if (t == null) return;
+            id = t.id;
+            try { o.put("id", id); } catch (org.json.JSONException impossible) { return; }
+            java.nio.file.Files.write(f.toPath(), o.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        File out = new File(new File(c.getFilesDir(), KEEP_DIR), Integer.toHexString(id.hashCode()) + "_" + id.length() + ".json");
+        if (!out.exists()) Backup.move(f, out);
+    }
+
+    private static JSONObject readJson(File f) {
+        try { return new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)); }
+        catch (Exception unreadable) { return null; }
+    }
+
+    static void restored() {
+        synchronized (CACHE) {
+            CACHE.clear();
+            MISSING.clear();
+            generation++;
+        }
+    }
+
     private static File localLyricsDir(Context ctx) {
         if (ctx == null) ctx = Img.appContext;
         if (ctx == null) return null;
-        File d = new File(ctx.getFilesDir(), "local_lyrics");
+        File d = new File(ctx.getFilesDir(), LOCAL_DIR);
         if (!d.exists()) d.mkdirs();
         return d;
     }

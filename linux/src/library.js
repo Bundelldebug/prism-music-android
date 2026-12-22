@@ -97,7 +97,8 @@ class Library {
     if (info.size < 128) return null;
     const id = idOf(file), modified = Math.round(info.mtimeMs);
     this.paths.set(id, file);
-    if (known && known.mtime === modified) return known;
+    // library files written before 9.5 B1B8 do not have the loudness values yet
+    if (known && known.mtime === modified && 'rgTrack' in known) return known;
 
     const tags = await readTags(file);
     const hasArt = await this.saveArt(file, this.artPath(id), tags.picture);
@@ -109,7 +110,7 @@ class Library {
       album: tags.album || path.basename(path.dirname(file)) || '알 수 없는 앨범',
       albumArtist: tags.albumArtist || artist,
       trackNo: tags.trackNo, year: tags.year, genre: tags.genre, duration: tags.duration,
-      hasArt,
+      hasArt, rgTrack: tags.rgTrack, rgAlbum: tags.rgAlbum,
       ext: typeOf(file),
       ...await soundFormat(file, tags.bitrate),
     };
@@ -233,11 +234,11 @@ function isUsableImage(file) {
 }
 
 async function readTags(file) {
-  const tags = { title: '', artist: '', album: '', albumArtist: '', trackNo: 0, year: 0, genre: '', duration: 0, bitrate: 0, picture: null };
+  const tags = { title: '', artist: '', album: '', albumArtist: '', trackNo: 0, year: 0, genre: '', duration: 0, bitrate: 0, picture: null, rgTrack: null, rgAlbum: null };
   try {
     const { parseFile } = await import('music-metadata');
-    let { common, format } = await parseFile(file, { duration: false });
-    if (!format.duration) ({ common, format } = await parseFile(file, { duration: true }));
+    let { common, format, native } = await parseFile(file, { duration: false });
+    if (!format.duration) ({ common, format, native } = await parseFile(file, { duration: true }));
     const text = (value) => (value || '').trim();
     const picture = (common.picture || []).find((item) => /front/i.test(item.type || '')) || (common.picture || [])[0];
     Object.assign(tags, {
@@ -245,9 +246,21 @@ async function readTags(file) {
       trackNo: (common.track && common.track.no) || 0, year: common.year || 0, genre: text((common.genre || [])[0]),
       duration: Math.round((format.duration || 0) * 1000), bitrate: Math.round((format.bitrate || 0) / 1000),
       picture: picture ? Buffer.from(picture.data) : null,
+      rgTrack: gainOf('track', common, native), rgAlbum: gainOf('album', common, native),
     });
   } catch {}
   return tags;
+}
+
+/** ReplayGain in dB, or null. Opus writes R128 values instead: 1/256 dB towards -23 LUFS, where ReplayGain aims at -18. */
+function gainOf(kind, common, native) {
+  const said = common[`replaygain_${kind}_gain`];
+  let db = said && typeof said.dB === 'number' ? said.dB : null;
+  if (db === null) {
+    const r128 = Object.values(native || {}).flat().find((tag) => String(tag.id).toUpperCase() === `R128_${kind.toUpperCase()}_GAIN`);
+    if (r128) db = Number(r128.value) / 256 + 5;
+  }
+  return db !== null && Math.abs(db) <= 60 ? db : null;
 }
 
 /** Bit depth and sample rate as written in the file itself. */

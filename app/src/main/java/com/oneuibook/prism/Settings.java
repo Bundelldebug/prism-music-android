@@ -446,6 +446,17 @@ final class Settings {
                 m.recreate();
             });
             content.addView(g, Widgets.MW);
+            addBatteryGroup(m);
+        }
+
+        /** B1B8: follows the phone's power saver unless the user decides otherwise. */
+        private void addBatteryGroup(MainActivity m) {
+            Widgets.Group g = new Widgets.Group(m, m.getString(R.string.battery_title));
+            String[][] opts = {{Power.AUTO, m.getString(R.string.battery_auto)}, {Power.ON, m.getString(R.string.battery_on)},
+                    {Power.OFF, m.getString(R.string.battery_off)}};
+            for (String[] o : opts) g.option(o[1], o[0].equals(Power.mode()), v -> { Power.setMode(m, o[0]); rebuild(); });
+            content.addView(g, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.battery_note)));
         }
     }
 
@@ -1572,10 +1583,7 @@ final class Settings {
             content.addView(filtG, Widgets.MW);
 
             Widgets.Group dspG = new Widgets.Group(m, m.getString(R.string.bpa_dsp_section));
-            toggleRow(dspG, Icons.WAVE, m.getString(R.string.bpa_replaygain), BitPerfect.PREF_REPLAYGAIN, false, () -> {
-                LocalMusic.applyChannelBalance();
-                YouTubeMusic.applyChannelBalance();
-            });
+            toggleRow(dspG, Icons.WAVE, m.getString(R.string.bpa_replaygain), BitPerfect.PREF_REPLAYGAIN, false, LocalMusic::levelingChanged);
             toggleRow(dspG, Icons.HEADPHONES, m.getString(R.string.bpa_crossfeed), BitPerfect.PREF_CROSSFEED, false, () -> NpuAudio.apply(m, true));
             toggleRow(dspG, Icons.VOLUME, m.getString(R.string.bpa_mono), BitPerfect.PREF_MONO, false, () -> NpuAudio.apply(m, true));
             int curBal = BitPerfect.balance(m);
@@ -1592,6 +1600,7 @@ final class Settings {
             };
             dspG.card.addView(balSl, Widgets.MW);
             content.addView(dspG, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.replaygain_note)));
         }
     }
 
@@ -1988,6 +1997,11 @@ final class Settings {
                 Toast.makeText(m, R.string.cleared, Toast.LENGTH_SHORT).show();
             });
             content.addView(group, Widgets.MW);
+            Widgets.Group b = new Widgets.Group(m, m.getString(R.string.backup_title));
+            b.row(Icons.DOWNLOAD, Ui.ACCENT, m.getString(R.string.backup_save), null, true, v -> m.saveBackup());
+            b.row(Icons.STORAGE, Ui.ACCENT, m.getString(R.string.backup_restore), null, true, v -> m.restoreBackup());
+            content.addView(b, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.backup_note)));
         }
 
         static String size(File dir) {

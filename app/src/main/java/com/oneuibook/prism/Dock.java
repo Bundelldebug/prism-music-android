@@ -121,7 +121,23 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     private final Paint cdArtPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Matrix cdArtM = new Matrix();
     private final CdDiscView cdDiscView;
-    private android.animation.ObjectAnimator cdSpinAnim;
+    private boolean cdSpinning;
+    /** One turn in 9 s, ~30 steps a second on the shared beat instead of every frame of a 120 Hz panel. */
+    private final Runnable cdSpin = new Runnable() {
+        @Override public void run() {
+            if (!cdSpinning) return;
+            if (!Power.saving()) cdDiscView.setRotation(Power.motionMs() % 9000L / 9000f * 360f);
+            postDelayed(this, Power.next(Power.saving() ? 1000L : Power.SMOOTH));
+        }
+    };
+
+    private void spinCd(boolean on) {
+        on &= android.animation.ValueAnimator.areAnimatorsEnabled() && !"robolectric".equals(android.os.Build.FINGERPRINT);
+        if (on == cdSpinning) return;
+        cdSpinning = on;
+        removeCallbacks(cdSpin);
+        if (on) post(cdSpin);
+    }
 
     EditText field;
     private boolean miniVisible;
@@ -1050,7 +1066,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         float k = remoteCdShow;
         boolean show = k > 0.01f && !miniHidden && remoteCdPeer != null && cdRect.width() > Ui.dpf(12);
         if (!show) {
-            if (cdSpinAnim != null && cdSpinAnim.isRunning()) cdSpinAnim.cancel();
+            spinCd(false);
             if (cdDiscView.getVisibility() != GONE) cdDiscView.setVisibility(GONE);
             return;
         }
@@ -1061,18 +1077,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         cdDiscView.setAlpha(k);
         if (cdDiscView.getVisibility() != VISIBLE) cdDiscView.setVisibility(VISIBLE);
         boolean activeVis = isAttachedToWindow() && getWindowVisibility() == VISIBLE;
-        if (activeVis) {
-            if (cdSpinAnim == null) {
-                cdSpinAnim = android.animation.ObjectAnimator.ofFloat(cdDiscView, View.ROTATION, 0f, 360f);
-                cdSpinAnim.setDuration(9000L);
-                cdSpinAnim.setRepeatCount(ValueAnimator.INFINITE);
-                cdSpinAnim.setInterpolator(new android.view.animation.LinearInterpolator());
-            }
-            if (!cdSpinAnim.isStarted()) cdSpinAnim.start();
-            else if (cdSpinAnim.isPaused()) cdSpinAnim.resume();
-        } else if (cdSpinAnim != null && cdSpinAnim.isRunning() && !cdSpinAnim.isPaused()) {
-            cdSpinAnim.pause();
-        }
+        spinCd(activeVis);
     }
 
     private void layoutCdDisc() {
@@ -1642,7 +1647,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     @Override protected void onDetachedFromWindow() {
         Energy.Driver.I.remove(this);
         super.onDetachedFromWindow();
-        if (cdSpinAnim != null && cdSpinAnim.isRunning()) cdSpinAnim.cancel();
+        spinCd(false);
         Player.listeners.remove(playerListener);
     }
 

@@ -44,7 +44,6 @@
   var eqFilters = [];
   var shaper = null;
   var comp = null;
-  var rgGain = null;
   var panner = null;
   var limiter = null;
   var bypassActive = false;
@@ -117,10 +116,6 @@
     chain.connect(comp);
     chain = comp;
 
-    rgGain = ctx.createGain();
-    chain.connect(rgGain);
-    chain = rgGain;
-
     panner = ctx.createStereoPanner();
     chain.connect(panner);
     chain = panner;
@@ -176,6 +171,8 @@
     return curve;
   }
 
+  var leveling = false;
+
   function applySettings() {
     var dsp = window.Bridge.prefs.dsp;
     if (!ctx) return;
@@ -211,9 +208,9 @@
       comp.release.value = 0.16;
     }
 
-    if (rgGain) {
-      rgGain.gain.setTargetAtTime(!bpBypass && dsp.replayGain ? 0.86 : 1.0, ctx.currentTime, 0.02);
-    }
+    // B1B8: volume leveling is per song, on the song's own gain
+    leveling = !bpBypass && !!dsp.replayGain;
+    if (window.LocalMusic && window.LocalMusic.relevel) window.LocalMusic.relevel();
 
     if (panner) {
       var bal = !bpBypass ? Math.max(-1, Math.min(1, Number(dsp.balance || 0) / 100)) : 0;
@@ -410,6 +407,7 @@
     PROFILES: PROFILES,
     attachAudio: ensureContext,
     elementGain: elementGain,
+    get leveling() { return leveling; },
     get context() { return ctx; },
     apply: applySettings,
     applyProfile: applyProfile,

@@ -67,14 +67,13 @@ final class BitPerfect {
     static boolean mono(Context c) { return MainActivity.prefs(c).getBoolean(PREF_MONO, false); }
     static int balance(Context c) { return Math.max(-100, Math.min(100, MainActivity.prefs(c).getInt(PREF_BALANCE, 0))); }
 
-    /** Computes [left, right] MediaPlayer volume gains from channel balance (-100..+100) + ReplayGain headroom. */
+    /** Computes [left, right] MediaPlayer volume gains from channel balance (-100..+100). Volume leveling is per song: {@link ReplayGain}. */
     static float[] channelGains(Context c) {
         if (c == null) return new float[]{1f, 1f};
         float bal = balance(c) / 100f;
-        float rg = replayGain(c) ? 0.86f : 1.0f;
         float l = bal > 0f ? (1f - bal) : 1f;
         float r = bal < 0f ? (1f + bal) : 1f;
-        return new float[]{l * rg, r * rg};
+        return new float[]{l, r};
     }
 
     /** Human-readable hardware capability summary of the connected USB DAC (for Bit-Perfect Assist diagnostics). */

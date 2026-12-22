@@ -603,6 +603,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         OverrideKeepAliveService.sync(this);
         maybeAskLocalNetworkForOverride(false);
         maybeAskBatteryForOverride();
+        Power.listeners.remove(powerChanged);
+        Power.listeners.add(powerChanged);
         Player.activity = this;
         Player.start(this);
         root.post(() -> {
@@ -701,6 +703,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         mainStopped = true;
         restWebPlayers();
     }
+
+    /** The power saver was switched: still surfaces stop where they are, or move on. */
+    private final Runnable powerChanged = () -> {
+        Energy.Driver.I.retune();
+        if (np != null) np.powerChanged();
+    };
 
     /** The hidden web players go quiet: paused pages stop, and with nothing playing their timers stop too. */
     private static void restWebPlayers() {
@@ -1506,6 +1514,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             try { unregisterReceiver(autoAodScreenOffRx); } catch (Throwable ignored) {}
             autoAodRxRegistered = false;
         }
+        Power.listeners.remove(powerChanged);
         if (Player.activity == this) Player.activity = null;
         if (activeInstance == this) activeInstance = null;
         isForeground = false;
@@ -1591,6 +1600,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (exportSharedPlaylists(code, data)) return;
         if (importSharedPlaylists(code, data)) return;
         if (receiveLyricsFile(code, data)) return;
+        if (backupPicked(code, data.getData())) return;
         if (code != 77 || coverAlbum == null) return;
         String album = coverAlbum;
         Uri img = data.getData();
@@ -1665,6 +1675,71 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             return true;
         }
         return false;
+    }
+
+    void saveBackup() {
+        String day = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
+                .putExtra(Intent.EXTRA_TITLE, "Prism_" + day + ".zip");
+        try { startActivityForResult(i, 82); } catch (Exception e) { Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show(); }
+    }
+
+    private boolean askedForRestore;
+
+    void restoreBackup() {
+        // songs are matched by name with the library here, so Prism should be able to see it first
+        if (!LocalMusic.hasPermission(this) && !askedForRestore) {
+            askedForRestore = true;
+            Toast.makeText(this, R.string.backup_need_music, Toast.LENGTH_LONG).show();
+            LocalMusic.requestPermission(this);
+            return;
+        }
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        try { startActivityForResult(i, 83); } catch (Exception e) { Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show(); }
+    }
+
+    private boolean backupPicked(int code, Uri file) {
+        if (code != 82 && code != 83) return false;
+        LocalMusic.load(this, () -> {
+            List<Player.Track> songs = new ArrayList<>(LocalMusic.songs);
+            Spotify.IO.execute(() -> {
+                if (code == 82) writeBackup(songs, file);
+                else readBackup(songs, file);
+            });
+        });
+        return true;
+    }
+
+    private void writeBackup(List<Player.Track> songs, Uri file) {
+        boolean ok = false;
+        try (java.io.OutputStream os = getContentResolver().openOutputStream(file, "wt")) {
+            if (os != null) {
+                Backup.write(this, songs, os);
+                ok = true;
+            }
+        } catch (Exception e) { android.util.Log.w("Prism", "backup", e); }
+        final int text = ok ? R.string.backup_saved : R.string.backup_save_failed;
+        Spotify.MAIN.post(() -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show());
+    }
+
+    private void readBackup(List<Player.Track> songs, Uri file) {
+        int missing = -1;
+        try (java.io.InputStream in = getContentResolver().openInputStream(file)) {
+            if (in != null) missing = Backup.restore(this, songs, in);
+        } catch (Exception e) { android.util.Log.w("Prism", "restore", e); }
+        final int n = missing;
+        Spotify.MAIN.post(() -> {
+            String text = n < 0 ? getString(R.string.backup_restore_failed) : n == 0 ? getString(R.string.backup_restored)
+                    : getString(R.string.backup_restored_missing, n);
+            Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+            if (n < 0) return;
+            Power.setMode(this, prefs(this).getString(Power.PREF, Power.AUTO));
+            // covers and disc merging may differ now
+            LocalMusic.load(this, () -> {
+                LocalMusic.applyChannelBalance();
+                if (!isDestroyed()) recreate();
+            });
+        });
     }
 
     private boolean receiveLyricsFile(int code, Intent data) {

@@ -114,7 +114,7 @@ final class LocalMusic {
                 t.albumId = cur.getLong(4);
                 t.artistUri = "lartist:" + t.artist;
                 t.duration = cur.getLong(5);
-                t.added = cur.getLong(6);
+                t.added = cur.getLong(6) * 1000L; // MediaStore counts in seconds
                 int tr = cur.isNull(7) ? 0 : cur.getInt(7);
                 t.disc = tr >= 1000 ? tr / 1000 : 0;     // MediaStore packs disc × 1000 + track
                 t.trackNo = tr % 1000;
@@ -518,9 +518,14 @@ final class LocalMusic {
         }
         mp.setOnPreparedListener(p -> {
             if (seekTo > 0) p.seekTo((int) seekTo);
-            if (requestFocus()) p.start();
-            sync();
-            Transitions.arm();
+            // the song starts at its own level instead of dropping to it a moment later
+            ReplayGain.whenKnown(app, current(), () -> {
+                if (p != mp) return;
+                applyChannelBalance();
+                if (requestFocus()) p.start();
+                sync();
+                Transitions.arm();
+            });
         });
         listen(mp);
         return false;
@@ -567,8 +572,27 @@ final class LocalMusic {
     static void applyChannelBalance() {
         if (mp == null || app == null) return;
         if (BitPerfect.enabled(app) && BitPerfect.isActive()) return;
-        float[] lr = BitPerfect.channelGains(app);
-        try { mp.setVolume(lr[0], lr[1]); } catch (Throwable ignored) {}
+        level(mp, current(), 1f);
+    }
+
+    private static Player.Track current() { return index >= 0 && index < queue.size() ? queue.get(index) : Player.track; }
+
+    /** Channel balance and the song's own volume leveling, times {@code g} (a crossfade under way). */
+    private static void level(MediaPlayer p, Player.Track t, float g) {
+        if (p == null) return;
+        float[] lr = app == null ? new float[]{1f, 1f} : BitPerfect.channelGains(app);
+        float k = g * ReplayGain.factor(app, t, inAlbumOrder(t));
+        try { p.setVolume(lr[0] * k, lr[1] * k); } catch (Throwable ignored) {}
+    }
+
+    /** Volume leveling was switched: the song that plays now has to be read first. */
+    static void levelingChanged() { ReplayGain.whenKnown(app, current(), LocalMusic::applyChannelBalance); }
+
+    /** Played next to another song of its album, unshuffled: the album's own differences in loudness stay. */
+    private static boolean inAlbumOrder(Player.Track t) {
+        int i = queue.indexOf(t);
+        if (Player.shuffle || i < 0) return false;
+        return i > 0 && Transitions.sameAlbum(queue.get(i - 1), t) || i + 1 < queue.size() && Transitions.sameAlbum(t, queue.get(i + 1));
     }
 
     private static void onComplete() {
@@ -741,6 +765,7 @@ final class LocalMusic {
         private static int nextIndex = -1;
         private static boolean nextReady, linked, fadeMode;
         private static MediaPlayer fading;
+        private static Player.Track fadingTrack;
         private static long fadeStart;
         private static int fadeMs;
         private static final long TICK_MS = 200;
@@ -758,8 +783,8 @@ final class LocalMusic {
                 if (fading == null || mp == null) return;
                 float k = Math.min(1f, (SystemClock.elapsedRealtime() - fadeStart) / (float) Math.max(1, fadeMs));
                 // equal-power curve: the overall loudness stays even through the cross
-                setGain(mp, (float) Math.sin(k * Math.PI / 2));
-                setGain(fading, (float) Math.cos(k * Math.PI / 2));
+                level(mp, current(), (float) Math.sin(k * Math.PI / 2));
+                level(fading, fadingTrack, (float) Math.cos(k * Math.PI / 2));
                 if (k >= 1f) finishFade();
                 else Spotify.MAIN.postDelayed(this, 40);
             }
@@ -821,6 +846,8 @@ final class LocalMusic {
             p.setOnPreparedListener(ready -> {
                 if (ready != next) return;
                 nextReady = true;
+                // Android starts it on its own: its level has to be right before that
+                ReplayGain.whenKnown(app, nxt, () -> { if (ready == next) level(ready, nxt, 1f); });
                 if (fadeMode) return;
                 try { mp.setNextMediaPlayer(ready); linked = true; } catch (Exception e) { linked = false; }
             });
@@ -862,13 +889,14 @@ final class LocalMusic {
 
         private static void beginFade(int ms) {
             fading = mp;
+            fadingTrack = current();
             fading.setOnCompletionListener(done -> finishFade());
             mp = next;
             next = null;
             index = nextIndex;
             fadeMs = ms;
             fadeStart = SystemClock.elapsedRealtime();
-            setGain(mp, 0f);
+            level(mp, current(), 0f);
             try { mp.start(); } catch (IllegalStateException e) { finishFade(); return; }
             OutputSheet.applyRoute(mp);
             becameCurrent();
@@ -882,7 +910,7 @@ final class LocalMusic {
             MediaPlayer old = fading;
             fading = null;
             try { old.release(); } catch (Exception ignored) {}
-            if (mp != null) setGain(mp, 1f);
+            if (mp != null) level(mp, current(), 1f);
             arm();
         }
 
@@ -934,11 +962,6 @@ final class LocalMusic {
             Spotify.MAIN.removeCallbacks(RAMP);
             if (fading != null) { try { fading.release(); } catch (Exception ignored) {} fading = null; }
             dropNext();
-        }
-
-        private static void setGain(MediaPlayer p, float g) {
-            float[] lr = app == null ? new float[]{1f, 1f} : BitPerfect.channelGains(app);
-            try { p.setVolume(lr[0] * g, lr[1] * g); } catch (Throwable ignored) {}
         }
 
         static boolean fading() { return fading != null; }

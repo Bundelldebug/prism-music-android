@@ -200,7 +200,7 @@ final class AiStyle {
             float target = playing ? 1f : 0f;
             amount += (target - amount) * Math.min(1f, dt * 6f);
             if (Math.abs(amount - target) < 0.004f) amount = target;
-            if (playing) { phase += dt * 0.55f; spin += dt * 0.55f; }
+            if (playing && !Power.saving()) { phase += dt * 0.55f; spin += dt * 0.55f; }
             float cx = getBounds().exactCenterX(), cy = getBounds().exactCenterY();
             float rad = Math.min(getBounds().width(), getBounds().height()) * 0.47f;
             blobPath(path, cx, cy, rad * 0.94f, phase, spin, amount);
@@ -216,7 +216,7 @@ final class AiStyle {
             p.setShader(null);
             if ((playing || amount != target) && !scheduled && isVisible() && getCallback() != null && ValueAnimator.areAnimatorsEnabled()) {
                 scheduled = true;
-                scheduleSelf(this, now + 33);
+                scheduleSelf(this, now + Power.next(Power.saving() && amount == target ? 1000L : Power.SMOOTH));
             }
         }
 

@@ -164,24 +164,28 @@ final class Recap {
             for (int i = 0; i < array.length(); i++) {
                 JSONObject json = array.optJSONObject(i);
                 if (json == null) continue;
-                Entry entry = new Entry();
-                entry.id = json.optString("id");
-                entry.uri = json.optString("uri");
-                entry.name = json.optString("name");
-                entry.artist = json.optString("artist");
-                entry.album = json.optString("album");
-                entry.art = json.optString("art");
-                entry.durationMs = json.optLong("dur", 180_000L);
-                entry.plays = json.optInt("plays", 1);
-                entry.listenedMs = json.optLong("ms", entry.durationMs);
-                entry.lastPlayedAt = json.optLong("ts", 0L);
-                entry.ym = json.optString("ym", currentYm());
-                out.add(entry);
+                out.add(entry(json));
             }
         } catch (Exception unreadable) {
             UnifiedPlaylist.keepUnreadable(f);
         }
         return out;
+    }
+
+    private static Entry entry(JSONObject json) {
+        Entry entry = new Entry();
+        entry.id = json.optString("id");
+        entry.uri = json.optString("uri");
+        entry.name = json.optString("name");
+        entry.artist = json.optString("artist");
+        entry.album = json.optString("album");
+        entry.art = json.optString("art");
+        entry.durationMs = json.optLong("dur", 180_000L);
+        entry.plays = json.optInt("plays", 1);
+        entry.listenedMs = json.optLong("ms", entry.durationMs);
+        entry.lastPlayedAt = json.optLong("ts", 0L);
+        entry.ym = json.optString("ym", currentYm());
+        return entry;
     }
 
     private static void saveLocked(Context c) {
@@ -198,23 +202,27 @@ final class Recap {
             JSONArray array = new JSONArray();
             for (Entry entry : cache) {
                 if (month != null && !month.equals(entry.ym)) continue;
-                array.put(new JSONObject()
-                        .put("id", entry.id)
-                        .put("uri", entry.uri)
-                        .put("name", entry.name)
-                        .put("artist", entry.artist)
-                        .put("album", entry.album)
-                        .put("art", entry.art == null ? "" : entry.art)
-                        .put("dur", entry.durationMs)
-                        .put("plays", entry.plays)
-                        .put("ms", entry.listenedMs)
-                        .put("ts", entry.lastPlayedAt)
-                        .put("ym", entry.ym));
+                array.put(json(entry));
             }
             return replaceFile(f, array.toString());
         } catch (Exception ignored) {
             return false;
         }
+    }
+
+    private static JSONObject json(Entry entry) throws org.json.JSONException {
+        return new JSONObject()
+                .put("id", entry.id)
+                .put("uri", entry.uri)
+                .put("name", entry.name)
+                .put("artist", entry.artist)
+                .put("album", entry.album)
+                .put("art", entry.art == null ? "" : entry.art)
+                .put("dur", entry.durationMs)
+                .put("plays", entry.plays)
+                .put("ms", entry.listenedMs)
+                .put("ts", entry.lastPlayedAt)
+                .put("ym", entry.ym);
     }
 
     private static boolean replaceFile(File f, String text) throws java.io.IOException {
@@ -485,14 +493,7 @@ final class Recap {
             for (int i = 0; i < array.length(); i++) {
                 JSONArray o = array.optJSONArray(i);
                 if (o == null || o.length() < 6) continue;
-                Event e = new Event();
-                e.ts = o.optLong(0);
-                e.id = o.optString(1);
-                e.artist = o.optString(2);
-                e.album = o.optString(3);
-                e.src = o.optString(4);
-                e.ms = o.optLong(5);
-                events.add(e);
+                events.add(event(o));
             }
         } catch (Exception unreadable) {
             UnifiedPlaylist.keepUnreadable(f);
@@ -500,17 +501,99 @@ final class Recap {
         return events;
     }
 
+    private static Event event(JSONArray o) {
+        Event e = new Event();
+        e.ts = o.optLong(0);
+        e.id = o.optString(1);
+        e.artist = o.optString(2);
+        e.album = o.optString(3);
+        e.src = o.optString(4);
+        e.ms = o.optLong(5);
+        return e;
+    }
+
     private static void saveEventsLocked(Context c) {
         try {
             File f = eventsFile(c);
             if (f == null || events == null) return;
-            JSONArray a = new JSONArray();
-            for (Event e : events) {
-                a.put(new JSONArray().put(e.ts).put(e.id).put(e.artist == null ? "" : e.artist)
-                        .put(e.album == null ? "" : e.album).put(e.src).put(e.ms));
-            }
-            replaceFile(f, a.toString());
+            replaceFile(f, json(events).toString());
         } catch (Exception ignored) {}
+    }
+
+    private static JSONArray json(List<Event> l) {
+        JSONArray a = new JSONArray();
+        for (Event e : l) {
+            a.put(new JSONArray().put(e.ts).put(e.id).put(e.artist == null ? "" : e.artist)
+                    .put(e.album == null ? "" : e.album).put(e.src).put(e.ms));
+        }
+        return a;
+    }
+
+    // ------------------------------------------------------------------ backup
+    /** Id prefix of a restored on-device song that this phone does not have: it counts, but nothing can play it. */
+    static final String GONE = "gone:";
+
+    static JSONObject export(Context c) throws org.json.JSONException {
+        synchronized (LOCK) {
+            JSONArray songs = new JSONArray();
+            for (Entry e : loadLocked(c)) songs.put(json(e));
+            return new JSONObject().put("songs", songs).put("plays", json(eventsLocked(c)));
+        }
+    }
+
+    /** Adds a backup's history. A song and month in both keeps the higher count, a play in both counts once. */
+    static void merge(Context c, JSONObject backup, Backup.Songs songs) {
+        synchronized (LOCK) {
+            Map<String, Entry> all = new LinkedHashMap<>();
+            for (Entry e : loadLocked(c)) all.put(e.ym + "|" + e.id, e);
+            Map<String, String> gone = new java.util.HashMap<>();
+            JSONArray in = backup.optJSONArray("songs");
+            for (int i = 0; in != null && i < in.length(); i++) {
+                if (in.optJSONObject(i) == null) continue;
+                Entry e = entry(in.optJSONObject(i));
+                if (Backup.isLocalId(e.id)) toThisPhone(e, songs, gone, all);
+                Entry old = all.get(e.ym + "|" + e.id);
+                if (old == null || e.plays > old.plays) all.put(e.ym + "|" + e.id, e);
+            }
+            cache = new ArrayList<>(all.values());
+            dropOldestLocked(cache);
+            splitMonth = null;
+            saveLocked(c);
+            mergePlays(c, backup.optJSONArray("plays"), songs, gone);
+        }
+    }
+
+    private static void toThisPhone(Entry e, Backup.Songs songs, Map<String, String> gone, Map<String, Entry> all) {
+        String missing = GONE + Integer.toHexString((e.name + "\n" + e.artist).toLowerCase(Locale.ROOT).hashCode());
+        Player.Track t = songs.find(e.uri, e.name, e.artist, e.durationMs);
+        if (t == null) gone.put(e.id, missing);
+        else {
+            songs.here.put(e.id, t);
+            // restored earlier, when the song was not here yet
+            all.remove(e.ym + "|" + missing);
+        }
+        e.id = t == null ? missing : t.id;
+        e.uri = t == null ? "" : t.uri;
+        e.art = t == null ? "" : t.artSmall;
+    }
+
+    private static void mergePlays(Context c, JSONArray in, Backup.Songs songs, Map<String, String> gone) {
+        List<Event> l = eventsLocked(c);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Event e : l) seen.add(e.ts + "|" + e.artist);
+        for (int i = 0; in != null && i < in.length(); i++) {
+            JSONArray o = in.optJSONArray(i);
+            if (o == null || o.length() < 6) continue;
+            Event e = event(o);
+            if (Backup.isLocalId(e.id)) {
+                Player.Track t = songs.here.get(e.id);
+                e.id = t != null ? t.id : gone.getOrDefault(e.id, GONE + e.id);
+            }
+            if (seen.add(e.ts + "|" + e.artist)) l.add(e);
+        }
+        l.sort((x, y) -> Long.compare(x.ts, y.ts));
+        if (l.size() > MAX_EVENTS) l.subList(0, l.size() - MAX_EVENTS).clear();
+        saveEventsLocked(c);
     }
 
     private static void logEventLocked(Context c, Player.Track track, long now, long dur) {

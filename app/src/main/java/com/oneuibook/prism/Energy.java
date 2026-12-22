@@ -41,7 +41,7 @@ final class Energy {
 
     static float clock() {
         if (testClock >= 0f) return testClock;
-        return (SystemClock.uptimeMillis() - T0) / 1000f;
+        return (Power.motionMs() - T0) / 1000f;
     }
 
     /**
@@ -242,6 +242,14 @@ final class Energy {
 
         void remove(View v) { views.remove(v); }
 
+        /** Saving started or ended: the next frame picks the right pace. */
+        void retune() {
+            Choreographer.getInstance().removeFrameCallback(this);
+            posted = false;
+            for (int i = 0; i < views.size(); i++) views.get(i).invalidate();
+            post();
+        }
+
         private static boolean wants(View v) {
             return v.getVisibility() == View.VISIBLE && v.getWindowVisibility() == View.VISIBLE
                     && !(v instanceof Quiet && ((Quiet) v).quiet());
@@ -256,7 +264,8 @@ final class Energy {
             for (int i = 0; i < views.size(); i++) any |= wants(views.get(i));
             if (!any) return;   // the view calls add() again when it comes back
             posted = true;
-            Choreographer.getInstance().postFrameCallbackDelayed(this, 30);
+            // saving: the glow stands still, one frame a second moves the progress line
+            Choreographer.getInstance().postFrameCallbackDelayed(this, Power.next(Power.saving() ? 1000L : Power.GLOW));
         }
 
         @Override public void doFrame(long now) {

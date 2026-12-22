@@ -50,7 +50,7 @@ final class DeviceLink {
     // ------------------------------------------------------------------ what is handed over
     /** Settings worth having on the other screen too; nothing personal in here. */
     private static final String[] SHARED_PREFS = {"lang", "player_style", "accent_color", "e_color", "ytm_adblock", "source",
-            "lyrics", "lyrics_priority", "lyrics_mt_engine"};
+            "lyrics", "lyrics_priority", "lyr_mt_engine"};
 
     static JSONObject bundle(Context c) throws Exception {
         SharedPreferences p = MainActivity.prefs(c);

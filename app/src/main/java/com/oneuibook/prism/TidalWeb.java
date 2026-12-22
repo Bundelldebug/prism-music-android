@@ -290,7 +290,8 @@ final class TidalWeb {
             + "  dispatchRedux('playbackControls/SET_VOLUME', { volume: pct });\n"
             + "};\n"
             + "window.__tidalQuality = function(){};\n"
-            + "setInterval(() => {\n"
+            // B1B8 battery: hidden and well before the end of the song, looking every 2 s is enough
+            + "const watch = () => {\n"
             + "  try {\n"
             + "    if (navigator.mediaSession) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; }\n"
             + "  } catch(_) {}\n"
@@ -338,7 +339,15 @@ final class TidalWeb {
             + "    const playing = pbState ? (pbState === 'PLAYING') : (!!me && !me.paused && !me.ended && me.readyState >= 2);\n"
             + "    PrismTidal.onState(__N, curGen, playing, posMs, durMs);\n"
             + "  } catch(_) {}\n"
-            + "}, 500);\n"
+            + "};\n"
+            + "const pause = () => {\n"
+            + "  if (!window.__prismBg) return 500;\n"
+            + "  if (curGen <= 0 || !targetId) return 2000;\n"
+            + "  const me = getActivePlayer();\n"
+            + "  const left = sawTarget && endedGen !== curGen && me && Number.isFinite(me.duration) ? me.duration - me.currentTime : 0;\n"
+            + "  return left > 6 ? 2000 : 500;\n"
+            + "};\n"
+            + "(function loop(){ watch(); let ms = 500; try { ms = pause(); } catch(_) {} setTimeout(loop, ms); })();\n"
             + "PrismTidal.onReady(__N);\n"
             + "})();";
 
@@ -393,7 +402,7 @@ final class TidalWeb {
             + "    }\n"
             + "    ready = true;\n"
             + "    PrismTidal.onReady(__N);\n"
-            + "    setInterval(pushState, 600);\n"
+            + "    (function loop(){ pushState(); setTimeout(loop, window.__prismBg ? 2000 : 600); })();\n"
             + "  } catch(err) {\n"
             + "    PrismTidal.onError(__N, String(err && err.message || err));\n"
             + "  }\n"
@@ -594,6 +603,7 @@ final class TidalWeb {
     static void setBackground(boolean bg) {
         if (web == null) return;
         try {
+            web.evaluateJavascript("window.__prismBg=" + bg + ";", null);
             if (bg && !Player.playing) web.onPause();
             else if (!bg) { web.onResume(); web.resumeTimers(); }
         } catch (Throwable ignored) {}

@@ -936,4 +936,21 @@
     <string name="xfer_desc">Copied with Prism</string>
     <string name="home_most_played">Most played</string>
     <string name="voice_none">Nothing on this device matches \"%1$s\"</string>
+    <!-- B1B8 -->
+    <string name="battery_title">Battery saver</string>
+    <string name="battery_auto">Automatic (with the phone\'s power saving)</string>
+    <string name="battery_on">Always on</string>
+    <string name="battery_off">Off</string>
+    <string name="battery_note">While it is on, moving waves, glows and backgrounds stand still and other devices are looked for less often. Playback, progress and lyrics work as usual.</string>
+    <string name="replaygain_note">Volume leveling uses the ReplayGain values saved in your files (music on this device only). Albums played in order keep the album\'s own balance. Songs without values get the average level.</string>
+    <string name="backup_title">Backup</string>
+    <string name="backup_save">Save a backup file</string>
+    <string name="backup_restore">Restore from a backup file</string>
+    <string name="backup_note">Settings, Recap history, smart and shared playlists, lyrics and covers you chose go into one file. Sign-ins and keys are never included. Restoring merges the lists and history with what is on this phone.</string>
+    <string name="backup_saved">Backup saved</string>
+    <string name="backup_save_failed">Couldn\'t save the backup</string>
+    <string name="backup_restored">Backup restored</string>
+    <string name="backup_restored_missing">Backup restored. %1$d songs in it are not on this phone.</string>
+    <string name="backup_restore_failed">This file couldn\'t be restored</string>
+    <string name="backup_need_music">Allow access to your music first, then tap restore again</string>
 </resources>

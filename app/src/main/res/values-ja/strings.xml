@@ -906,4 +906,21 @@
     <string name="xfer_desc">Prismでコピー</string>
     <string name="home_most_played">よく聴く曲</string>
     <string name="voice_none">このデバイスに「%1$s」に合う曲がありません</string>
+    <!-- B1B8 -->
+    <string name="battery_title">バッテリー節約</string>
+    <string name="battery_auto">自動（端末の省電力モードに合わせる）</string>
+    <string name="battery_on">常にオン</string>
+    <string name="battery_off">オフ</string>
+    <string name="battery_note">オンの間は波や光、背景の動きを止め、ほかのデバイスを探す間隔を長くします。再生・進行・歌詞はそのままです。</string>
+    <string name="replaygain_note">音量均一化は、ファイルに保存された ReplayGain の値で曲ごとに音量をそろえます（端末の音楽のみ）。アルバムを順番に聴くときはアルバムの値を使います。値のない曲は平均の音量にします。</string>
+    <string name="backup_title">バックアップ</string>
+    <string name="backup_save">バックアップファイルを保存</string>
+    <string name="backup_restore">バックアップファイルから復元</string>
+    <string name="backup_note">設定、リキャップの記録、スマート・共有プレイリスト、歌詞、選んだカバーを 1 つのファイルに保存します。ログイン情報とキーは含まれません。復元すると、リストと記録はこの端末のものと統合されます。</string>
+    <string name="backup_saved">バックアップを保存しました</string>
+    <string name="backup_save_failed">バックアップを保存できませんでした</string>
+    <string name="backup_restored">バックアップを復元しました</string>
+    <string name="backup_restored_missing">バックアップを復元しました。この端末にない曲が %1$d 曲あります。</string>
+    <string name="backup_restore_failed">このファイルを復元できませんでした</string>
+    <string name="backup_need_music">先に音楽へのアクセスを許可してから、もう一度復元をタップしてください</string>
 </resources>

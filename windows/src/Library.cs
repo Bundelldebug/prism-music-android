@@ -207,7 +207,12 @@ namespace PrismPC
                 lock (PathLock) { Paths[id] = file; }
 
                 Dictionary<string, object> cached;
-                if (!force && cache.TryGetValue(file, out cached) && Json.Long(cached, "mtime") == modified) return cached;
+                if (!force && cache.TryGetValue(file, out cached) && Json.Long(cached, "mtime") == modified)
+                {
+                    // library files written before 9.5 B1B8 do not have the loudness values yet
+                    if (!cached.ContainsKey("rgTrack")) AddGains(cached, file);
+                    return cached;
+                }
 
                 TrackTags tags = new TrackTags { Title = Path.GetFileNameWithoutExtension(file) };
                 try { ReadTags(file, TrackArtPath(id), tags); } catch { }
@@ -274,7 +279,7 @@ namespace PrismPC
         static Dictionary<string, object> DescribeTrack(string file, string id, FileInfo info, long modified, TrackTags tags)
         {
             Dictionary<string, object> format = ReadAudioFormat(file, tags.Bitrate);
-            return new Dictionary<string, object>
+            Dictionary<string, object> track = new Dictionary<string, object>
             {
                 { "id", id },
                 { "path", file },
@@ -296,6 +301,16 @@ namespace PrismPC
                 { "codec", format["codec"] },
                 { "lossless", format["lossless"] }
             };
+            AddGains(track, file);
+            return track;
+        }
+
+        /// <summary>ReplayGain values in dB, null where the file has none.</summary>
+        static void AddGains(Dictionary<string, object> track, string file)
+        {
+            ReplayGain.Tags gains = ReplayGain.Read(file);
+            track["rgTrack"] = gains.Track;
+            track["rgAlbum"] = gains.Album;
         }
 
         static IEnumerable<string> EnumerateAudioFiles(string root)

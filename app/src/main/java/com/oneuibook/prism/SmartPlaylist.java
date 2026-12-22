@@ -42,7 +42,7 @@ final class SmartPlaylist {
         Rule() {}
         Rule(String field, String op, String value) { this.field = field; this.op = op; this.value = value; }
 
-        JSONObject json() throws Exception { return new JSONObject().put("f", field).put("o", op).put("v", value); }
+        JSONObject json() throws org.json.JSONException { return new JSONObject().put("f", field).put("o", op).put("v", value); }
 
         static Rule of(JSONObject o) {
             return new Rule(o.optString("f", F_ARTIST), o.optString("o", O_CONTAINS), o.optString("v", ""));
@@ -66,7 +66,7 @@ final class SmartPlaylist {
 
     String title(Context c) { return nameRes != 0 ? c.getString(nameRes) : name; }
 
-    JSONObject json() throws Exception {
+    JSONObject json() throws org.json.JSONException {
         JSONArray r = new JSONArray();
         for (Rule x : rules) r.put(x.json());
         return new JSONObject().put("id", id).put("name", name).put("all", matchAll).put("sort", sort)
@@ -163,10 +163,28 @@ final class SmartPlaylist {
         write(c);
     }
 
+    static synchronized JSONArray export(Context c) throws org.json.JSONException {
+        JSONArray a = new JSONArray();
+        for (SmartPlaylist p : mine(c)) a.put(p.json());
+        return a;
+    }
+
+    /** Adds the playlists of a backup; one with the same id is replaced. */
+    static synchronized void merge(Context c, JSONArray in) {
+        List<SmartPlaylist> l = mine(c);
+        for (int i = 0; i < Math.min(in.length(), 500); i++) {
+            if (in.optJSONObject(i) == null) continue;
+            SmartPlaylist p = of(in.optJSONObject(i));
+            if (p.id.isEmpty() || p.name.isEmpty()) continue;
+            l.removeIf(x -> x.id.equals(p.id));
+            l.add(p);
+        }
+        write(c);
+    }
+
     private static void write(Context c) {
         try {
-            JSONArray a = new JSONArray();
-            for (SmartPlaylist p : own) a.put(p.json());
+            JSONArray a = export(c);
             File f = file(c), tmp = new File(f.getPath() + ".tmp");
             java.nio.file.Files.write(tmp.toPath(), a.toString().getBytes(StandardCharsets.UTF_8));
             java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,

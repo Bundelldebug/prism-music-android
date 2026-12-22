@@ -386,8 +386,10 @@ final class Widgets {
         private final Runnable frame = new Runnable() {
             @Override public void run() {
                 if (!running || !activePlaying || !isAttachedToWindow() || getWindowVisibility() != VISIBLE) { running = false; return; }
-                invalidate();
-                postDelayed(this, 33);
+                // a row further down the page keeps still until it is scrolled into view
+                boolean move = !Power.saving() && Power.onScreen(RowWaveView.this);
+                if (move) invalidate();
+                postDelayed(this, Power.next(move ? Power.SMOOTH : 264L));
             }
         };
 
@@ -436,7 +438,7 @@ final class Widgets {
             float totalW = bars * bw + (bars - 1) * gap;
             float x0 = (w - totalW) * 0.5f;
             float maxH = Math.min(h * 0.85f, Ui.dpf(14f)), minH = Ui.dpf(3.2f), cy = h * 0.5f;
-            double t = android.os.SystemClock.uptimeMillis() / 1000.0;
+            double t = Power.motionMs() / 1000.0;
             float[] freqs = {5.4f, 7.1f, 6.2f, 4.9f};
             float[] phases = {0.0f, 1.4f, 2.7f, 0.8f};
             float[] idle = {0.35f, 0.62f, 0.44f, 0.30f};

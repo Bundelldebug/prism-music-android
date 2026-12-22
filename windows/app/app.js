@@ -377,6 +377,7 @@
   }
 
   function goBack() {
+    if (window.Detail.closeSearch()) return true;
     var now = Date.now();
     if (now - lastNavEvtTs < 140) return false;
     lastNavEvtTs = now;

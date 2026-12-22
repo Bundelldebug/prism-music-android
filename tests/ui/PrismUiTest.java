@@ -2168,9 +2168,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B7", MainActivity.version());
-        assertEquals("9.5 B1B8", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1B8", MainActivity.version()));
+        assertEquals("9.5 B1B8", MainActivity.version());
+        assertEquals("9.5 B1B9", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B9", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2923,8 +2923,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1B7", MainActivity.version());
-        assertEquals("9.5 B1B7", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1B8", MainActivity.version());
+        assertEquals("9.5 B1B8", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3110,8 +3110,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B7", MainActivity.version());
-        assertEquals("9.5 B1B8", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1B8", MainActivity.version());
+        assertEquals("9.5 B1B9", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4093,7 +4093,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B7", MainActivity.version());
+        assertEquals("9.5 B1B8", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4168,7 +4168,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1B8", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1B9", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -5240,6 +5240,271 @@ public class PrismUiTest {
         assertInRail(a, "unfolded queue");
         a.np.close();
         idle(900);
+    }
+
+    // ================================================================ 9.5 B1B8
+    @Test public void b1b8_batteryBeats() throws Exception {
+        ActivityController<MainActivity> c = launch("ko-w411dp-h891dp-xhdpi");
+        MainActivity a = c.get();
+        assertEquals("the slow beat falls on the smooth one", 0, Power.SLOW % Power.SMOOTH);
+        for (int i = 0; i < 50; i++) {
+            long left = Power.next(Power.SMOOTH), at = android.os.SystemClock.uptimeMillis();
+            assertTrue("never at once, never more than a beat late: " + left, left >= 9 && left < Power.SMOOTH + 9);
+            assertEquals("lands on the grid", 0, (at + left) % Power.SMOOTH);
+            idle(7);
+        }
+        int[] told = {0};
+        Runnable r = () -> told[0]++;
+        Power.listeners.add(r);
+        try {
+            Power.setMode(a, Power.ON);
+            assertTrue(Power.saving());
+            long held = Power.motionMs();
+            idle(500);
+            assertEquals("decoration stands still while saving", held, Power.motionMs());
+            Power.setMode(a, Power.OFF);
+            assertFalse(Power.saving());
+            assertTrue("and goes on without a jump", Power.motionMs() - held < 40);
+            assertEquals(2, told[0]);
+        } finally {
+            Power.listeners.remove(r);
+            Power.setMode(a, Power.AUTO);
+        }
+        // nobody answers: the signals spread out; saving gets there faster
+        assertEquals(12_000L, OverrideService.aloneSpacing(0, false));
+        assertEquals(OverrideService.BEACON_ALONE_MS, OverrideService.aloneSpacing(100, false));
+        assertTrue(OverrideService.aloneSpacing(2, true) > OverrideService.aloneSpacing(2, false));
+        long before = 0;
+        for (int n = 0; n < 30; n++) { long now = OverrideService.aloneSpacing(n, false); assertTrue(now >= before); before = now; }
+    }
+
+    private static byte[] join(Object... parts) throws Exception {
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        for (Object x : parts) o.write(x instanceof byte[] ? (byte[]) x : x instanceof Integer ? new byte[]{(byte) (int) (Integer) x} : ((String) x).getBytes("ISO-8859-1"));
+        return o.toByteArray();
+    }
+    private static byte[] be(int n) { return java.nio.ByteBuffer.allocate(4).putInt(n).array(); }
+    private static byte[] le(int n) { return java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(n).array(); }
+    private static byte[] sized(byte[] b) throws Exception { return join(le(b.length), b); }
+    private static byte[] atom(String type, Object... body) throws Exception { byte[] b = join(body); return join(be(b.length + 8), type, b); }
+    private static byte[] freeform(String name, String value) throws Exception {
+        return atom("----", atom("mean", be(0), "com.apple.iTunes"), atom("name", be(0), name), atom("data", be(1), be(0), value));
+    }
+    private static byte[] txxx(int enc, byte[] body, int ver) throws Exception {
+        int n = body.length + 1;
+        return join("TXXX", ver == 4 ? new byte[]{0, 0, (byte) (n >> 7), (byte) (n & 127)} : be(n), 0, 0, enc, body);
+    }
+    private static byte[] id3(int ver, byte[] frames) throws Exception {
+        int n = frames.length + 20;
+        return join("ID3", ver, 0, 0, new byte[]{0, 0, (byte) (n >> 7), (byte) (n & 127)}, frames, new byte[20]);
+    }
+    private static ReplayGain.Tags gain(byte[] file) throws Exception {
+        File f = File.createTempFile("gain", ".bin");
+        java.nio.file.Files.write(f.toPath(), file);
+        try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(f.toPath())) { return ReplayGain.read(ch); }
+        finally { f.delete(); }
+    }
+
+    @Test public void b1b8_replayGainTags() throws Exception {
+        byte[] audio = new byte[4000];
+        // ID3v2.4 latin + ID3v2.3 with UTF-16 and long frames before it
+        ReplayGain.Tags g = gain(join(id3(4, join(txxx(3, join("replaygain_track_gain", 0, "-7.25 dB"), 4),
+                txxx(0, join("REPLAYGAIN_ALBUM_GAIN", 0, "-6.00 dB"), 4))), audio));
+        assertEquals(-7.25f, g.track, 0.001f);
+        assertEquals(-6f, g.album, 0.001f);
+        g = gain(join(id3(3, join(txxx(0, join("other", 0, new byte[300]), 3), txxx(1, join("REPLAYGAIN_TRACK_GAIN".getBytes("UTF-16"), 0, 0, "+2,50 dB".getBytes("UTF-16")), 3))), audio));
+        assertEquals(2.5f, g.track, 0.001f);
+        assertTrue(Float.isNaN(g.album));
+        assertEquals("album falls back to the song's", 2.5f, g.db(true), 0.001f);
+        // FLAC: STREAMINFO, then the comments
+        byte[] comments = join(sized("ffmpeg".getBytes()), le(3), sized("TITLE=x".getBytes()), sized("REPLAYGAIN_TRACK_GAIN=-3.1 dB".getBytes()), sized("replaygain_album_gain=-4 dB".getBytes()));
+        g = gain(join("fLaC", 0, 0, 0, 34, new byte[34], 0x84, 0, 0, comments.length, comments, audio));
+        assertEquals(-3.1f, g.track, 0.001f);
+        assertEquals(-4f, g.album, 0.001f);
+        // Opus: comments cut over two pages, R128 in 1/256 dB towards -23 LUFS
+        byte[] opus = join("OpusTags", sized("lib".getBytes()), le(2), sized(("PAD=" + "z".repeat(240)).getBytes()), sized("R128_TRACK_GAIN=-1280".getBytes()));
+        byte[] head = new byte[]{0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        g = gain(join("OggS", head, 1, 19, "OpusHead", new byte[11],
+                "OggS", head, 1, 255, java.util.Arrays.copyOf(opus, 255),
+                "OggS", head, 1, opus.length - 255, java.util.Arrays.copyOfRange(opus, 255, opus.length), audio));
+        assertEquals(0f, g.track, 0.001f);
+        // MP4: iTunes freeform atoms, moov behind the audio
+        g = gain(join(atom("ftyp", "M4A ", be(0)), atom("mdat", audio), atom("moov", atom("mvhd", new byte[100]),
+                atom("udta", atom("meta", be(0), atom("hdlr", new byte[25]), atom("ilst", freeform("replaygain_track_gain", "-9.99 dB"), freeform("replaygain_album_gain", "-8 dB")))))));
+        assertEquals(-9.99f, g.track, 0.001f);
+        assertEquals(-8f, g.album, 0.001f);
+        // APEv2 in front of an ID3v1 tag
+        byte[] item = join(le(8), le(0), "REPLAYGAIN_TRACK_GAIN", 0, "-5.0 dB ");
+        byte[] foot = join("APETAGEX", le(2000), le(item.length + 32), le(1), le(0), new byte[8]);
+        g = gain(join(audio, item, foot, "TAG", new byte[125]));
+        assertEquals(-5f, g.track, 0.001f);
+        // nonsense never throws and never says anything
+        java.util.Random rnd = new java.util.Random(5);
+        for (String start : new String[]{"ID3\u0004", "fLaC", "OggS", "\0\0\0\u0010ftyp", "zzzz"}) for (int i = 0; i < 60; i++) {
+            byte[] noise = new byte[600];
+            rnd.nextBytes(noise);
+            assertFalse(gain(join(start, noise)).any());
+        }
+        assertFalse(gain(new byte[0]).any());
+        assertEquals("never louder than the file", 1f, ReplayGain.volume(6f), 0f);
+        assertEquals(0.5012f, ReplayGain.volume(-6f), 0.001f);
+    }
+
+    private static void forgetStores() throws Exception {
+        for (Object[] f : new Object[][]{{Recap.class, "cache"}, {Recap.class, "events"}, {Recap.class, "splitMonth"}, {SmartPlaylist.class, "own"}, {UnifiedPlaylist.class, "cache"}}) {
+            java.lang.reflect.Field x = ((Class<?>) f[0]).getDeclaredField((String) f[1]);
+            x.setAccessible(true);
+            x.set(null, null);
+        }
+        Lyrics.restored();
+    }
+
+    private static void wipe(File d) {
+        File[] fs = d.listFiles();
+        if (fs != null) for (File f : fs) { wipe(f); f.delete(); }
+    }
+
+    @Test public void b1b8_backupMovesToAnotherPhone() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        LocalMusic.app = c;
+        wipe(c.getFilesDir());
+        forgetStores();
+        android.content.SharedPreferences p = MainActivity.prefs(c);
+        p.edit().clear().putString("theme", "dark").putFloat("glass_t", 0.25f).putInt("crossfade_s", 6).putBoolean("gapless", false)
+                .putFloat("eq_g3", 4.5f).putLong("lyr_off_local:qa1", 300L).putLong("lyr_off_sp:9", -200L)
+                .putString("refresh_token", "enc:v1:SECRET").putString("ytm_cookie", "SAPISID=SECRET").putString("override_passkey", "SECRET1")
+                .putString("client_id", "SECRETID").putString("tidal_user_name", "SECRETNAME").putString("deepl_api_key", "SECRETKEY")
+                .putString("accent_color", "enc:v1:SECRET").commit();
+        Player.Track one = qaSong(1), two = qaSong(2), yt = qaSong(3);
+        yt.id = yt.uri = "ytm:abc";
+        yt.name = "Stream";
+        Recap.recordPlay(c, one);
+        Thread.sleep(5);
+        Recap.recordPlay(c, one);
+        Recap.recordPlay(c, two);
+        Recap.recordPlay(c, yt);
+        b1b4WaitPlays(c, "local:qa1", 2);
+        b1b4WaitPlays(c, "ytm:abc", 1);
+        SmartPlaylist sm = SmartPlaylist.of(new org.json.JSONObject().put("name", "My mix").put("limit", 20));
+        SmartPlaylist.save(c, sm);
+        UnifiedPlaylist.Playlist up = UnifiedPlaylist.create(c, "Shared", "");
+        UnifiedPlaylist.addEntry(c, up.id, UnifiedPlaylist.Entry.fromTrack(one));
+        assertTrue(Lyrics.saveLocalLyrics(c, one, "[00:01.00]my own line\n[00:05.00]second", "me"));
+        assertTrue(Lyrics.saveLocalLyrics(c, two, "[00:01.00]line of two\n[00:05.00]second", "me"));
+        File cover = LocalMusic.coverFile("lalbum:77");
+        cover.getParentFile().mkdirs();
+        java.nio.file.Files.write(cover.toPath(), new byte[]{1, 2, 3});
+
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        Backup.write(c, java.util.Arrays.asList(one, two), out);
+        byte[] zip = out.toByteArray();
+        try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip))) {
+            for (java.util.zip.ZipEntry e; (e = z.getNextEntry()) != null; ) {
+                assertFalse("no sign-in in " + e.getName(), new String(z.readAllBytes(), "UTF-8").contains("SECRET"));
+            }
+        }
+
+        // another phone: the first song has other ids there, the second does not exist, and its old id is a different song
+        wipe(c.getFilesDir());
+        forgetStores();
+        p.edit().clear().putString("refresh_token", "enc:v1:MINE").putString("theme", "light").commit();
+        Player.Track here = qaSong(1), other = qaSong(4);
+        here.id = "local:500"; here.uri = "content://media/external/audio/media/500"; here.albumId = 9; here.albumUri = "lalbum:9";
+        other.id = "local:qa2"; other.uri = two.uri;
+        List<Player.Track> library = java.util.Arrays.asList(here, other);
+        for (int round = 1; round <= 2; round++) {
+            assertEquals("round " + round, 1, Backup.restore(c, library, new java.io.ByteArrayInputStream(zip)));
+            forgetStores();
+            Map<String, long[]> plays = Recap.statsById(c);
+            assertEquals(2, plays.get("local:500")[0]);
+            assertEquals(1, plays.get("ytm:abc")[0]);
+            assertNull("the missing song's plays must not go to whoever has its id now", plays.get("local:qa2"));
+            assertEquals("but they still count", 4, Recap.summaryForSource(c, "all", "all").totalPlays);
+            assertEquals(4, Recap.export(c).getJSONArray("plays").length());
+            assertEquals(1, SmartPlaylist.mine(c).size());
+            assertEquals("My mix", SmartPlaylist.mine(c).get(0).name);
+            assertEquals(1, UnifiedPlaylist.list(c).size());
+            assertEquals(1, UnifiedPlaylist.list(c).get(0).tracks.size());
+        }
+        assertEquals("dark", p.getString("theme", ""));
+        assertEquals(0.25f, p.getFloat("glass_t", 0f), 0.0001f);
+        assertEquals(4.5f, p.getFloat("eq_g3", 0f), 0.0001f);
+        assertEquals(6, p.getInt("crossfade_s", 0));
+        assertFalse(p.getBoolean("gapless", true));
+        assertEquals(300L, p.getLong("lyr_off_local:500", 0L));
+        assertFalse(p.contains("lyr_off_local:qa1"));
+        assertEquals(-200L, p.getLong("lyr_off_sp:9", 0L));
+        assertEquals("this phone's sign-in stays", "enc:v1:MINE", p.getString("refresh_token", ""));
+        assertTrue(Lyrics.readLocalRaw(c, here).contains("my own line"));
+        assertEquals("not the other song's lyrics", "", Lyrics.readLocalRaw(c, other));
+        Player.Track later = qaSong(2);
+        later.id = "local:900";
+        assertTrue("found by name once the song arrives", Lyrics.readLocalRaw(c, later).contains("line of two"));
+        assertTrue(LocalMusic.hasCover("lalbum:9"));
+        assertFalse(LocalMusic.hasCover("lalbum:77"));
+
+        // a broken or foreign file changes nothing
+        p.edit().putString("theme", "light").commit();
+        for (byte[] bad : new byte[][]{new byte[0], "not a zip".getBytes(), java.util.Arrays.copyOf(zip, zip.length / 3)}) {
+            try { Backup.restore(c, library, new java.io.ByteArrayInputStream(bad)); fail("accepted"); } catch (java.io.IOException expected) { }
+        }
+        assertEquals("light", p.getString("theme", ""));
+        // settings of the wrong type or name in a tampered file are left out
+        java.io.ByteArrayOutputStream evil = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(evil)) {
+            z.putNextEntry(new java.util.zip.ZipEntry("prism-backup.json"));
+            z.write("{\"format\":1,\"prefs\":{\"theme\":5,\"gapless\":\"x\",\"refresh_token\":\"EVIL\",\"crossfade_s\":true}}".getBytes());
+            z.putNextEntry(new java.util.zip.ZipEntry("covers/../../shared_prefs/x.jpg"));
+            z.write(1);
+        }
+        Backup.restore(c, library, new java.io.ByteArrayInputStream(evil.toByteArray()));
+        assertEquals("light", p.getString("theme", ""));
+        assertFalse(p.getBoolean("gapless", true));
+        assertEquals(6, p.getInt("crossfade_s", 0));
+        assertEquals("enc:v1:MINE", p.getString("refresh_token", ""));
+        assertFalse(new File(c.getFilesDir().getParentFile(), "shared_prefs/x.jpg").exists());
+        p.edit().clear().commit();
+        wipe(c.getFilesDir());
+        forgetStores();
+    }
+
+    @Test public void b1b8_levelingPlaysAtTheSongsLevel() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        MainActivity.prefs(c).edit().putBoolean(BitPerfect.PREF_REPLAYGAIN, true).putFloat("rg_typical_db", -4f).commit();
+        try {
+            Player.Track t = qaSong(1);
+            assertEquals("a song without values gets the usual level", ReplayGain.volume(-4f), ReplayGain.factor(c, t, false), 0.001f);
+            File f = File.createTempFile("rgsong", ".mp3");
+            java.nio.file.Files.write(f.toPath(), join(id3(4, join(txxx(3, join("replaygain_track_gain", 0, "-10 dB"), 4), txxx(3, join("replaygain_album_gain", 0, "-7 dB"), 4))), new byte[500]));
+            t.id = "local:rg" + f.hashCode();
+            t.uri = android.net.Uri.fromFile(f).toString();
+            boolean[] then = {false};
+            ReplayGain.whenKnown(c, t, () -> then[0] = true);
+            for (int i = 0; i < 100 && ReplayGain.factor(c, t, false) > 0.32f; i++) Thread.sleep(10);
+            idle(500);
+            assertTrue(then[0]);
+            assertEquals(ReplayGain.volume(-10f), ReplayGain.factor(c, t, false), 0.001f);
+            assertEquals(ReplayGain.volume(-7f), ReplayGain.factor(c, t, true), 0.001f);
+            MainActivity.prefs(c).edit().putBoolean(BitPerfect.PREF_REPLAYGAIN, false).commit();
+            assertEquals("off", 1f, ReplayGain.factor(c, t, false), 0f);
+            f.delete();
+        } finally {
+            MainActivity.prefs(c).edit().clear().commit();
+        }
+    }
+
+    @Test public void b1b8_settingsPages() throws Exception {
+        ActivityController<MainActivity> c = launch("ko-w411dp-h891dp-xhdpi");
+        MainActivity a = c.get();
+        a.push(new Settings.StoragePage(a));
+        idle(1200);
+        assertNotNull(findText(a.root, a.getString(R.string.backup_save)));
+        assertNotNull(findText(a.root, a.getString(R.string.backup_restore)));
+        shot(a, "b1b8_01_backup");
+        a.push(new Settings.GeneralPage(a));
+        idle(1200);
+        assertNotNull(findText(a.root, a.getString(R.string.battery_auto)));
+        shot(a, "b1b8_02_battery");
     }
 
     private static void b1b4WaitPlays(Context c, String id, long plays) throws InterruptedException {

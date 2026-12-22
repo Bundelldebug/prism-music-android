@@ -936,4 +936,21 @@
     <string name="xfer_desc">프리즘으로 옮김</string>
     <string name="home_most_played">많이 들은 곡</string>
     <string name="voice_none">이 기기에서 \"%1$s\"에 맞는 곡을 찾지 못했어요</string>
+    <!-- B1B8 -->
+    <string name="battery_title">배터리 절약</string>
+    <string name="battery_auto">자동 (휴대폰 절전 모드를 따름)</string>
+    <string name="battery_on">항상 켜기</string>
+    <string name="battery_off">끄기</string>
+    <string name="battery_note">켜져 있으면 물결·빛·배경 움직임을 멈추고 다른 기기를 찾는 간격을 늘려요. 재생, 진행 시간, 가사는 그대로예요.</string>
+    <string name="replaygain_note">음량 평준화는 파일에 저장된 ReplayGain 값으로 곡마다 음량을 맞춰요(기기 음악만). 앨범을 순서대로 들을 때는 앨범 값을 써요. 값이 없는 곡은 평균만큼 맞춰요.</string>
+    <string name="backup_title">백업</string>
+    <string name="backup_save">백업 파일 저장</string>
+    <string name="backup_restore">백업 파일에서 복원</string>
+    <string name="backup_note">설정, 리캡 기록, 스마트·공용 플레이리스트, 가사, 직접 고른 커버를 파일 하나에 담아요. 로그인 정보와 키는 넣지 않아요. 복원하면 목록과 기록은 이 휴대폰의 것과 합쳐져요.</string>
+    <string name="backup_saved">백업을 저장했어요</string>
+    <string name="backup_save_failed">백업을 저장하지 못했어요</string>
+    <string name="backup_restored">백업을 복원했어요</string>
+    <string name="backup_restored_missing">백업을 복원했어요. 이 휴대폰에 없는 곡이 %1$d곡 있어요.</string>
+    <string name="backup_restore_failed">이 파일을 복원하지 못했어요</string>
+    <string name="backup_need_music">음악 접근을 먼저 허용한 뒤 복원을 다시 눌러 주세요</string>
 </resources>

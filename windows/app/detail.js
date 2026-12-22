@@ -87,12 +87,12 @@
       + '<button data-act="search" title="이 목록에서 찾기">' + icon('search') + '</button>'
       + '<button data-act="sort" title="정렬">' + icon('sortLines') + '</button>'
       + (spec.moreMenu ? '<button data-act="more" title="더 보기">' + icon('more') + '</button>' : '') + '</div>'
-      + '<div class="dt-hero"><div class="dt-art"></div><h1 class="dt-title"></h1>'
+      + '<div class="dt-fold"><div class="dt-hero"><div class="dt-art"></div><h1 class="dt-title"></h1>'
       + '<button class="dt-sub"></button><div class="dt-meta"></div>'
       + '<div class="dt-buttons"><button class="dt-round" data-act="shuffle" title="셔플">' + icon('shuffle') + '</button>'
       + '<button class="dt-play" data-act="play">' + icon('play') + '<span>재생</span></button>'
-      + '<button class="dt-round" data-act="add" title="' + esc(spec.addTitle || '공용 플레이리스트에 추가') + '">' + icon(spec.addIcon || 'plus') + '</button></div></div>'
-      + '<input class="dt-search is-hidden" placeholder="이 목록에서 찾기" spellcheck="false">'
+      + '<button class="dt-round" data-act="add" title="' + esc(spec.addTitle || '공용 플레이리스트에 추가') + '">' + icon(spec.addIcon || 'plus') + '</button></div></div></div>'
+      + '<div class="dt-find"><input class="dt-search" placeholder="이 목록에서 찾기" spellcheck="false" tabindex="-1"></div>'
       + '<div class="dt-list"></div></div>';
     this.root = this.container.firstChild;
     this.list = this.root.querySelector('.dt-list');
@@ -225,15 +225,26 @@
   };
 
   Page.prototype.toggleSearch = function () {
-    var open = this.search.classList.toggle('is-hidden') === false;
-    if (open) { this.search.focus(); return; }
+    // B1B8: cover, title and buttons fold away and the field takes their place
+    var open = this.root.classList.toggle('is-searching');
+    this.root.querySelector('.dt-fold').inert = open;
+    this.search.tabIndex = open ? 0 : -1;
+    this.root.querySelector('[data-act="search"]').innerHTML = icon(open ? 'close' : 'search');
+    if (open) { this.search.focus({ preventScroll: true }); document.getElementById('stage').scrollTo({ top: 0, behavior: 'smooth' }); return; }
     this.search.value = '';
+    this.search.blur();
     if (this.filter) { this.filter = ''; this.arrange(); }
   };
 
   window.Detail = {
     open: function (container, spec) { return new Page(container, spec); },
     clearWash: clearWash,
+    /** Going back leaves the search inside a list first; false when there is none to leave. */
+    closeSearch: function () {
+      if (!openPage || !openPage.alive() || !openPage.root.classList.contains('is-searching')) return false;
+      openPage.toggleSearch();
+      return true;
+    },
     /** B1B4: washes the page in this picture's colour while {@code stillWanted()} says so (home showcase). */
     washFrom: function (url, stillWanted) {
       if (!url) return;
