@@ -1,0 +1,269 @@
+package com.oneuibook.prism;
+
+import android.content.Context;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * B1C1: remembers the last playing song, position, queue, shuffle and repeat across app restarts.
+ * Always restores paused (never auto-plays); pressing play resumes from the saved position.
+ */
+final class SessionState {
+    private SessionState() {}
+
+    static final String FILE_NAME = "playback_session_v1.json";
+    private static final int FORMAT = 1;
+    private static final int MAX_QUEUE = 300;
+    private static Context appCtx;
+    private static boolean restoredOnce;
+    private static final Runnable SAVE_TASK = () -> {
+        if (appCtx != null) saveNow(appCtx);
+    };
+
+    private static File file(Context c) {
+        return new File(c.getFilesDir(), FILE_NAME);
+    }
+
+    static String sourceOf(Player.Track t) {
+        if (t == null) return "local";
+        if (LocalMusic.isLocal(t)) return "local";
+        if (YouTubeMusic.isYtm(t)) return "ytm";
+        if (Tidal.isTidal(t)) return "tidal";
+        return "spotify";
+    }
+
+    static void saveSoon(Context c) {
+        if (c == null) return;
+        appCtx = c.getApplicationContext();
+        Spotify.MAIN.removeCallbacks(SAVE_TASK);
+        Spotify.MAIN.postDelayed(SAVE_TASK, 800L);
+    }
+
+    static void saveNow(Context c) {
+        if (c == null) return;
+        Spotify.MAIN.removeCallbacks(SAVE_TASK);
+        Player.Track cur = Player.track;
+        if (cur == null || LocalShare.isSharedTrack(cur) || Player.overrideRemote != null) return;
+        try {
+            String src = sourceOf(cur);
+            List<Player.Track> srcQueue = currentQueueFor(src);
+            int idx = srcQueue.indexOf(cur);
+            if (idx < 0) {
+                for (int i = 0; i < srcQueue.size(); i++) {
+                    Player.Track q = srcQueue.get(i);
+                    if (q != null && cur.id != null && cur.id.equals(q.id)) { idx = i; break; }
+                }
+            }
+            if (srcQueue.isEmpty()) {
+                srcQueue = Collections.singletonList(cur);
+                idx = 0;
+            }
+            // Keep a window up to MAX_QUEUE centered on the current track
+            int start = 0;
+            int end = srcQueue.size();
+            if (end > MAX_QUEUE) {
+                start = Math.max(0, Math.min(idx - MAX_QUEUE / 3, end - MAX_QUEUE));
+                end = start + MAX_QUEUE;
+            }
+            JSONArray qArr = new JSONArray();
+            int savedIdx = -1;
+            for (int i = start; i < end; i++) {
+                Player.Track t = srcQueue.get(i);
+                if (t == null || LocalShare.isSharedTrack(t)) continue;
+                if (i == idx) savedIdx = qArr.length();
+                qArr.put(trackToJson(t));
+            }
+            if (savedIdx < 0) {
+                savedIdx = 0;
+                if (qArr.length() == 0) qArr.put(trackToJson(cur));
+            }
+            JSONObject root = new JSONObject()
+                    .put("v", FORMAT)
+                    .put("savedAt", System.currentTimeMillis())
+                    .put("source", src)
+                    .put("index", savedIdx)
+                    .put("posMs", Math.max(0L, Player.position()))
+                    .put("shuffle", Player.shuffle)
+                    .put("repeat", Player.repeat == null ? "off" : Player.repeat)
+                    .put("track", trackToJson(cur))
+                    .put("queue", qArr);
+            writeAtomic(file(c), root.toString());
+        } catch (Throwable ignored) {}
+    }
+
+    private static List<Player.Track> currentQueueFor(String src) {
+        if (UnifiedPlaylist.isActive()) return UnifiedPlaylist.fullQueue();
+        if ("local".equals(src)) return LocalMusic.fullQueue();
+        if ("ytm".equals(src)) return YouTubeMusic.fullQueue();
+        if ("tidal".equals(src)) return Tidal.fullQueue();
+        return new ArrayList<>(Player.activeQueue);
+    }
+
+    static boolean restore(Context c) {
+        if (c == null || Player.track != null || Player.overrideRemote != null) return false;
+        File f = file(c);
+        if (!f.isFile()) return false;
+        try {
+            String raw = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+            JSONObject root = new JSONObject(raw);
+            if (root.optInt("v", 0) != FORMAT) return false;
+            String src = root.optString("source", "local");
+            JSONObject curObj = root.optJSONObject("track");
+            if (curObj == null) return false;
+            if ("local".equals(src) && !LocalMusic.loaded) return false; // wait until library loads
+
+            List<Player.Track> q = new ArrayList<>();
+            JSONArray qArr = root.optJSONArray("queue");
+            int savedIdx = root.optInt("index", 0);
+            int restoredIdx = -1;
+            for (int i = 0; qArr != null && i < qArr.length() && i < MAX_QUEUE; i++) {
+                JSONObject jo = qArr.optJSONObject(i);
+                if (jo == null) continue;
+                Player.Track t = resolveTrack(jo, src);
+                if (t == null) continue;
+                if (i == savedIdx) restoredIdx = q.size();
+                q.add(t);
+            }
+            Player.Track cur = resolveTrack(curObj, src);
+            if (cur == null) {
+                if (!q.isEmpty()) {
+                    restoredIdx = Math.max(0, Math.min(restoredIdx, q.size() - 1));
+                    cur = q.get(restoredIdx);
+                } else return false;
+            }
+            if (q.isEmpty()) { q.add(cur); restoredIdx = 0; }
+            if (restoredIdx < 0) {
+                for (int i = 0; i < q.size(); i++) if (cur.id != null && cur.id.equals(q.get(i).id)) { restoredIdx = i; break; }
+                if (restoredIdx < 0) { q.add(0, cur); restoredIdx = 0; }
+            }
+
+            long posMs = Math.max(0L, root.optLong("posMs", 0L));
+            if (cur.duration > 0 && posMs > cur.duration - 1000L) posMs = 0L;
+
+            Player.track = cur;
+            Player.progress = posMs;
+            Player.stamp = android.os.SystemClock.elapsedRealtime();
+            Player.playing = false;
+            Player.shuffle = root.optBoolean("shuffle", false);
+            String rep = root.optString("repeat", "off");
+            Player.repeat = ("track".equals(rep) || "context".equals(rep)) ? rep : "off";
+            Player.activeQueue.clear();
+            Player.activeQueue.addAll(q);
+            if ("local".equals(src)) {
+                LocalMusic.queue.clear();
+                LocalMusic.queue.addAll(q);
+                LocalMusic.index = restoredIdx;
+            }
+            Player.restoredPending = true;
+            restoredOnce = true;
+            Player.notifyAll0();
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** Resumes a session restored after restart from its saved position. Returns true if handled. */
+    static boolean resumeRestored(Context c) {
+        if (!Player.restoredPending || Player.track == null) return false;
+        Player.restoredPending = false;
+        Player.Track cur = Player.track;
+        long posMs = Math.max(0L, Player.progress);
+        String src = sourceOf(cur);
+        List<Player.Track> q = new ArrayList<>(Player.activeQueue);
+        if (q.isEmpty()) q.add(cur);
+        int idx = 0;
+        for (int i = 0; i < q.size(); i++) if (cur.id != null && cur.id.equals(q.get(i).id)) { idx = i; break; }
+        if ("local".equals(src)) {
+            LocalMusic.play(q, idx, null, null, posMs);
+            return true;
+        }
+        if ("ytm".equals(src)) {
+            YouTubeMusic.play(q, idx, null, null);
+            if (posMs > 1000L) Spotify.MAIN.postDelayed(() -> YouTubeMusic.seek(posMs), 900L);
+            return true;
+        }
+        if ("tidal".equals(src)) {
+            Tidal.play(q, idx, null, null);
+            if (posMs > 1000L) Spotify.MAIN.postDelayed(() -> Tidal.seek(posMs), 900L);
+            return true;
+        }
+        List<String> uris = new ArrayList<>();
+        for (Player.Track t : q) if (t.uri != null && !t.uri.isEmpty()) uris.add(t.uri);
+        if (!uris.isEmpty()) {
+            Player.playUris(uris, Math.max(0, Math.min(idx, uris.size() - 1)), cur, posMs);
+            return true;
+        }
+        return false;
+    }
+
+    static boolean wasRestored() { return restoredOnce; }
+    static void resetForTest() { restoredOnce = false; }
+
+    static void clearForTest(Context c) {
+        Spotify.MAIN.removeCallbacks(SAVE_TASK);
+        restoredOnce = false;
+        if (c != null) try { file(c).delete(); } catch (Throwable ignored) {}
+    }
+
+    private static Player.Track resolveTrack(JSONObject o, String src) {
+        Player.Track t = trackFromJson(o);
+        if (t == null) return null;
+        if ("local".equals(src)) {
+            return LocalMusic.findSong(t.uri, t.name, t.artist, t.duration);
+        }
+        return t;
+    }
+
+    static JSONObject trackToJson(Player.Track t) throws Exception {
+        return new JSONObject()
+                .put("id", t.id == null ? "" : t.id)
+                .put("uri", t.uri == null ? "" : t.uri)
+                .put("name", t.name == null ? "" : t.name)
+                .put("artist", t.artist == null ? "" : t.artist)
+                .put("artistUri", t.artistUri == null ? "" : t.artistUri)
+                .put("album", t.album == null ? "" : t.album)
+                .put("albumUri", t.albumUri == null ? "" : t.albumUri)
+                .put("art", t.art == null ? "" : t.art)
+                .put("duration", t.duration)
+                .put("explicit", t.explicit);
+    }
+
+    static Player.Track trackFromJson(JSONObject o) {
+        if (o == null) return null;
+        String id = o.optString("id", "");
+        String uri = o.optString("uri", "");
+        if (id.isEmpty() && uri.isEmpty()) return null;
+        Player.Track t = new Player.Track();
+        t.id = id;
+        t.uri = uri;
+        t.name = o.optString("name", "");
+        t.artist = o.optString("artist", "");
+        t.artistUri = o.optString("artistUri", "");
+        t.album = o.optString("album", "");
+        t.albumUri = o.optString("albumUri", "");
+        t.art = o.optString("art", "");
+        t.duration = o.optLong("duration", 0L);
+        t.explicit = o.optBoolean("explicit", false);
+        return t;
+    }
+
+    private static void writeAtomic(File target, String content) throws Exception {
+        File tmp = new File(target.getParentFile(), target.getName() + ".tmp");
+        Files.write(tmp.toPath(), content.getBytes(StandardCharsets.UTF_8));
+        try {
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception e) {
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+}

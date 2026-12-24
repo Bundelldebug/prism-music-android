@@ -953,4 +953,32 @@
     <string name="backup_restored_missing">백업을 복원했어요. 이 휴대폰에 없는 곡이 %1$d곡 있어요.</string>
     <string name="backup_restore_failed">이 파일을 복원하지 못했어요</string>
     <string name="backup_need_music">음악 접근을 먼저 허용한 뒤 복원을 다시 눌러 주세요</string>
+    <!-- B1C1 -->
+    <string name="rg_analyze_title">태그 없는 곡 음량 분석</string>
+    <string name="rg_analyzing_running">측정 중… (누르면 중지)</string>
+    <string name="rg_measured_count">측정된 곡 %1$d곡</string>
+    <string name="rg_analyze_started">태그 없는 곡 음량을 분석하고 있어요…</string>
+    <string name="rg_analyze_progress">측정 완료 %1$d / %2$d</string>
+    <string name="rg_analyze_done">음량 분석이 끝났어요</string>
+    <string name="rg_analyze_stopped">음량 분석을 중지했어요</string>
+    <string name="lyr_embedded_source">파일 내장 가사</string>
+    <string name="lyr_sidecar_source">LRC 파일</string>
+    <string name="lib_folders">폴더</string>
+    <string name="folder_empty">표시할 음악 폴더가 없어요</string>
+    <string name="showcase_home_title">커버 쇼케이스 홈</string>
+    <string name="local_min_dur_title">최소 곡 길이 필터</string>
+    <string name="local_excluded_folders_title">제외할 폴더</string>
+    <string name="local_excluded_count">%1$d개 제외됨</string>
+    <string name="filter_off">끔</string>
+    <string name="filter_none">없음</string>
+    <string name="filter_seconds">%1$d초</string>
+    <string name="m3u_import_title">M3U/M3U8 가져오기</string>
+    <string name="m3u_export_title">M3U8로 내보내기</string>
+    <string name="m3u_imported">%1$d곡을 가져왔어요</string>
+    <string name="m3u_imported_missing">%1$d곡을 가져왔어요 (%2$d곡 못 찾음)</string>
+    <string name="m3u_import_failed">M3U 파일을 가져오지 못했어요</string>
+    <string name="m3u_exported">M3U8 파일로 내보냈어요</string>
+    <string name="m3u_export_failed">M3U8 파일을 저장하지 못했어요</string>
+    <string name="link_enter_code">연결 코드 입력</string>
+    <string name="link_enter_code_hint">prismmusic://pair?…</string>
 </resources>

@@ -1,0 +1,209 @@
+package com.oneuibook.prism;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.MediaStore;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * B1C1: M3U / M3U8 playlist import and export.
+ * Import matches paths, filenames and #EXTINF artist/title/duration against the on-device library
+ * and creates a new Unified Playlist. Export writes a standard UTF-8 #EXTM3U playlist.
+ */
+final class M3uPlaylist {
+    private M3uPlaylist() {}
+
+    private static final int MAX_BYTES = 4 * 1024 * 1024;
+
+    static final class Item {
+        String path = "";
+        String artist = "";
+        String title = "";
+        long durationMs;
+    }
+
+    static final class ImportResult {
+        UnifiedPlaylist.Playlist playlist;
+        int matched;
+        int missing;
+    }
+
+    static List<Item> parse(String text) {
+        List<Item> out = new ArrayList<>();
+        if (text == null || text.isEmpty()) return out;
+        String clean = text.replace("\uFEFF", "").replace("\r\n", "\n").replace('\r', '\n');
+        String pendingArtist = "", pendingTitle = "";
+        long pendingDurMs = 0L;
+        for (String rawLine : clean.split("\n")) {
+            String line = rawLine.trim();
+            if (line.isEmpty()) continue;
+            if (line.startsWith("#EXTINF:")) {
+                String rest = line.substring(8);
+                int comma = rest.indexOf(',');
+                if (comma >= 0) {
+                    try {
+                        long sec = Math.round(Double.parseDouble(rest.substring(0, comma).trim()));
+                        pendingDurMs = sec > 0 ? sec * 1000L : 0L;
+                    } catch (NumberFormatException ignored) { pendingDurMs = 0L; }
+                    String meta = rest.substring(comma + 1).trim();
+                    int dash = meta.indexOf(" - ");
+                    if (dash > 0) {
+                        pendingArtist = meta.substring(0, dash).trim();
+                        pendingTitle = meta.substring(dash + 3).trim();
+                    } else {
+                        pendingArtist = "";
+                        pendingTitle = meta;
+                    }
+                }
+                continue;
+            }
+            if (line.startsWith("#")) continue;
+            Item it = new Item();
+            it.path = line;
+            it.artist = pendingArtist;
+            it.title = pendingTitle.isEmpty() ? stemOf(line) : pendingTitle;
+            it.durationMs = pendingDurMs;
+            out.add(it);
+            pendingArtist = "";
+            pendingTitle = "";
+            pendingDurMs = 0L;
+        }
+        return out;
+    }
+
+    static String serialize(String name, List<UnifiedPlaylist.Entry> entries, java.util.function.Function<UnifiedPlaylist.Entry, String> pathFor) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("#EXTM3U\n");
+        if (name != null && !name.trim().isEmpty()) {
+            sb.append("#PLAYLIST:").append(name.trim().replace('\n', ' ').replace('\r', ' ')).append('\n');
+        }
+        if (entries != null) {
+            for (UnifiedPlaylist.Entry e : entries) {
+                if (e == null) continue;
+                long sec = e.durationMs > 0 ? Math.round(e.durationMs / 1000.0) : -1L;
+                String artist = e.artist == null ? "" : e.artist.replace('\n', ' ').trim();
+                String title = e.title == null ? "" : e.title.replace('\n', ' ').trim();
+                sb.append("#EXTINF:").append(sec).append(',');
+                if (!artist.isEmpty()) sb.append(artist).append(" - ");
+                sb.append(title).append('\n');
+                String target = pathFor != null ? pathFor.apply(e) : null;
+                if (target == null || target.isEmpty()) target = (e.uri != null && !e.uri.isEmpty()) ? e.uri : e.id;
+                sb.append(target).append('\n');
+            }
+        }
+        return sb.toString();
+    }
+
+    static ImportResult importToUnified(Context c, String playlistName, InputStream in) throws IOException {
+        byte[] data = readAllLimited(in);
+        String text = decode(data);
+        List<Item> items = parse(text);
+        List<Player.Track> matched = new ArrayList<>();
+        int missing = 0;
+        for (Item it : items) {
+            Player.Track hit = findInLibrary(it);
+            if (hit != null) matched.add(hit);
+            else if (it.path.startsWith("spotify:") || it.path.startsWith("ytm:") || it.path.startsWith("tidal:")) {
+                Player.Track st = new Player.Track();
+                st.id = it.path;
+                st.uri = it.path;
+                st.name = it.title;
+                st.artist = it.artist;
+                st.duration = it.durationMs;
+                matched.add(st);
+            } else {
+                missing++;
+            }
+        }
+        String cleanName = playlistName == null ? "M3U" : playlistName.replaceAll("\\.(?i)m3u8?$", "").trim();
+        if (cleanName.isEmpty()) cleanName = "M3U";
+        UnifiedPlaylist.Playlist pl = UnifiedPlaylist.create(c, cleanName, "");
+        for (Player.Track t : matched) {
+            UnifiedPlaylist.Entry e = UnifiedPlaylist.Entry.fromTrack(t);
+            if (e != null) UnifiedPlaylist.addEntry(c, pl.id, e);
+        }
+        ImportResult res = new ImportResult();
+        res.playlist = pl;
+        res.matched = matched.size();
+        res.missing = missing;
+        return res;
+    }
+
+    static void exportUnified(Context c, UnifiedPlaylist.Playlist pl, OutputStream out) throws IOException {
+        String text = serialize(pl == null ? "" : pl.name, pl == null ? null : pl.tracks, e -> {
+            if (!UnifiedPlaylist.SRC_LOCAL.equals(e.source)) return e.uri;
+            String p = audioPathOf(c, e.uri);
+            return p != null && !p.isEmpty() ? p : e.uri;
+        });
+        out.write(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static Player.Track findInLibrary(Item it) {
+        if (it.path.startsWith("content://")) {
+            Player.Track byUri = LocalMusic.findSong(it.path, it.title, it.artist, it.durationMs);
+            if (byUri != null) return byUri;
+        }
+        String wantStem = stemOf(it.path).toLowerCase(Locale.ROOT);
+        for (Player.Track t : LocalMusic.songs) {
+            if (t.name != null && t.artist != null
+                    && !it.artist.isEmpty()
+                    && t.name.equalsIgnoreCase(it.title)
+                    && t.artist.equalsIgnoreCase(it.artist)
+                    && (it.durationMs <= 0 || t.duration <= 0 || Math.abs(t.duration - it.durationMs) <= 3000L)) {
+                return t;
+            }
+        }
+        for (Player.Track t : LocalMusic.songs) {
+            String n = t.name == null ? "" : t.name.toLowerCase(Locale.ROOT);
+            if (!wantStem.isEmpty() && (n.equals(wantStem) || wantStem.endsWith(" - " + n))) return t;
+        }
+        return null;
+    }
+
+    private static String audioPathOf(Context c, String uriStr) {
+        if (c == null || uriStr == null || !uriStr.startsWith("content://")) return uriStr;
+        try (Cursor cur = c.getContentResolver().query(Uri.parse(uriStr), new String[]{MediaStore.Audio.Media.DATA}, null, null, null)) {
+            if (cur != null && cur.moveToFirst()) return cur.getString(0);
+        } catch (Throwable ignored) {}
+        return uriStr;
+    }
+
+    private static String stemOf(String path) {
+        String p = (path == null ? "" : path).replace('\\', '/');
+        int slash = p.lastIndexOf('/');
+        String file = slash >= 0 ? p.substring(slash + 1) : p;
+        int dot = file.lastIndexOf('.');
+        return dot > 0 ? file.substring(0, dot) : file;
+    }
+
+    private static byte[] readAllLimited(InputStream in) throws IOException {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) >= 0) {
+            if (bos.size() + n > MAX_BYTES) throw new IOException("M3U too large");
+            bos.write(buf, 0, n);
+        }
+        return bos.toByteArray();
+    }
+
+    private static String decode(byte[] data) {
+        try {
+            return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(data)).toString();
+        } catch (Exception e) {
+            try { return new String(data, Charset.forName("EUC-KR")); }
+            catch (Exception ex) { return new String(data, StandardCharsets.ISO_8859_1); }
+        }
+    }
+}

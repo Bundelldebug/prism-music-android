@@ -184,6 +184,108 @@
     return '<span class="src-dot src-local" title="기기 음악">' + window.Icons.svg('music') + '</span>';
   }
 
+  // ------------------------------------------------------------------ B1C1: M3U / M3U8 import & export
+  function parseM3u(text) {
+    var lines = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    var items = [], pendingArtist = '', pendingTitle = '', pendingDur = 0;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (!line) continue;
+      if (line.indexOf('#EXTINF:') === 0) {
+        var rest = line.slice(8);
+        var comma = rest.indexOf(',');
+        if (comma >= 0) {
+          var sec = Number(rest.slice(0, comma).trim());
+          pendingDur = isFinite(sec) && sec > 0 ? Math.round(sec * 1000) : 0;
+          var meta = rest.slice(comma + 1).trim();
+          var dash = meta.indexOf(' - ');
+          if (dash > 0) { pendingArtist = meta.slice(0, dash).trim(); pendingTitle = meta.slice(dash + 3).trim(); }
+          else { pendingArtist = ''; pendingTitle = meta; }
+        }
+        continue;
+      }
+      if (line.charAt(0) === '#') continue;
+      items.push({ path: line, artist: pendingArtist, title: pendingTitle || stemOf(line), duration: pendingDur });
+      pendingArtist = ''; pendingTitle = ''; pendingDur = 0;
+    }
+    return items;
+  }
+
+  function stemOf(p) {
+    var s = String(p || '').replace(/\\/g, '/');
+    var idx = s.lastIndexOf('/');
+    var fn = idx >= 0 ? s.slice(idx + 1) : s;
+    var dot = fn.lastIndexOf('.');
+    return dot > 0 ? fn.slice(0, dot) : fn;
+  }
+
+  function normPath(p) {
+    return String(p || '').replace(/\\/g, '/').toLowerCase();
+  }
+
+  function importM3u() {
+    return window.Bridge.invoke('playlist.pickM3u').then(function (picked) {
+      if (!picked || !picked.text) return null;
+      var items = parseM3u(picked.text);
+      var allTracks = (window.LocalMusic && window.LocalMusic.tracks) || [];
+      var byPath = new Map();
+      allTracks.forEach(function (t) { if (t.path) byPath.set(normPath(t.path), t); });
+      var matched = [], missing = 0;
+      var baseDir = String(picked.dir || '').replace(/\\/g, '/');
+      items.forEach(function (it) {
+        var norm = normPath(it.path);
+        var hit = byPath.get(norm) || (baseDir && byPath.get(normPath(baseDir + '/' + it.path)));
+        if (!hit && it.artist) {
+          var la = it.artist.toLowerCase(), lt = it.title.toLowerCase();
+          hit = allTracks.find(function (t) {
+            return t.title.toLowerCase() === lt && t.artist.toLowerCase() === la
+              && (!it.duration || !t.duration || Math.abs(t.duration - it.duration) <= 3000);
+          });
+        }
+        if (!hit) {
+          var st = stemOf(it.path).toLowerCase();
+          hit = allTracks.find(function (t) {
+            var tn = t.title.toLowerCase();
+            return st && (tn === st || st.endsWith(' - ' + tn));
+          });
+        }
+        if (hit) matched.push(hit);
+        else if (/^(spotify:|ytm:|tidal:)/.test(it.path)) {
+          matched.push({ id: it.path, uri: it.path, source: it.path.split(':')[0], title: it.title, artist: it.artist, duration: it.duration });
+        } else missing++;
+      });
+      var pl = create(picked.name || 'M3U', '');
+      if (matched.length) addTracks(pl.id, matched);
+      window.Bridge.toast(missing > 0
+        ? (matched.length + '곡을 가져왔어요 (' + missing + '곡 못 찾음)')
+        : (matched.length + '곡을 가져왔어요'));
+      return { playlist: pl, matched: matched.length, missing: missing };
+    }).catch(function (e) {
+      if (e && e.message) window.Bridge.toast('M3U 가져오기 실패: ' + e.message);
+      return null;
+    });
+  }
+
+  function exportM3u(id) {
+    var pl = get(id);
+    if (!pl) return Promise.resolve(false);
+    return window.Bridge.invoke('lib.paths').catch(function () { return {}; }).then(function (paths) {
+      var lines = ['#EXTM3U', '#PLAYLIST:' + String(pl.name || '').replace(/[\r\n]/g, ' ')];
+      pl.tracks.forEach(function (t) {
+        var sec = t.duration > 0 ? Math.round(t.duration / 1000) : -1;
+        var label = (t.artist ? (t.artist + ' - ') : '') + (t.title || '');
+        lines.push('#EXTINF:' + sec + ',' + label.replace(/[\r\n]/g, ' '));
+        var raw = t.rawId || String(t.id || '').replace(/^local:/, '');
+        var target = (t.source === 'local' && paths && paths[raw]) ? paths[raw] : (t.path || t.uri || t.id);
+        lines.push(target);
+      });
+      return window.Bridge.invoke('playlist.saveM3u', { name: pl.name, text: lines.join('\n') + '\n' }).then(function (r) {
+        if (r && r.ok) window.Bridge.toast('M3U8 파일로 내보냈어요');
+        return !!(r && r.ok);
+      });
+    });
+  }
+
   window.Unified = {
     load: load,
     create: create,
@@ -191,9 +293,12 @@
     rename: rename,
     remove: remove,
     addTrack: addTrack,
+    addTracks: addTracks,
     removeTrack: removeTrack,
     moveTrack: moveTrack,
     openAddSheet: openAddSheet,
+    importM3u: importM3u,
+    exportM3u: exportM3u,
     badgeHtml: badgeHtml,
     get list() { return playlists; }
   };

@@ -4,6 +4,7 @@
     recent: '최근 추가된 항목',
     artists: '아티스트',
     albums: '앨범',
+    folders: '폴더',
     songs: '노래',
     liked: '좋아요 표시한 곡',
     playlists: '모든 플레이리스트',
@@ -18,6 +19,7 @@
     recent: '최근 추가된 항목에서 찾기',
     artists: '아티스트에서 찾기',
     albums: '앨범에서 찾기',
+    folders: '폴더에서 찾기',
     songs: '노래에서 찾기',
     liked: '좋아요 표시한 곡에서 찾기',
     playlists: '플레이리스트에서 찾기',
@@ -231,6 +233,7 @@
         { k: 'liked', ico: 'heartFill', l: '좋아요 표시한 곡' },
         { k: 'artists', ico: 'artist', l: '아티스트' },
         { k: 'albums', ico: 'album', l: '앨범' },
+        { k: 'folders', ico: 'folder', l: '폴더' },
         { k: 'songs', ico: 'music', l: '노래' },
         { k: 'recap', ico: 'recap', l: '리캡' }
       ].forEach(function (item) {
@@ -300,7 +303,7 @@
   }
 
   function isLibraryFilterableTab(tab) {
-    return tab === 'recent' || tab === 'liked' || tab === 'artists' || tab === 'albums' || tab === 'songs' || tab === 'playlists';
+    return tab === 'recent' || tab === 'liked' || tab === 'artists' || tab === 'albums' || tab === 'folders' || tab === 'songs' || tab === 'playlists';
   }
 
   function cloneViewStack(vs) {
@@ -488,6 +491,7 @@
     var current = currentView();
     if (current) {
       if (current.view === 'album') return window.Pages.renderAlbumDetail(host, current.params);
+      if (current.view === 'folder') return window.Pages.renderFolderDetail(host, current.params);
       if (current.view === 'playlist') return window.Pages.renderPlaylistDetail(host, current.params);
       if (current.view === 'unified') return window.Pages.renderUnifiedDetail(host, current.params);
       if (current.view === 'artist') return window.Pages.renderArtistDetail(host, current.params);
@@ -499,6 +503,7 @@
     if (currentTab === 'liked') return window.Pages.renderLikedView(host, filterQuery);
     if (currentTab === 'artists') return window.Pages.renderArtistsSplit(host, filterQuery);
     if (currentTab === 'albums') return window.Pages.renderAlbumsView(host, filterQuery);
+    if (currentTab === 'folders') return window.Pages.renderFoldersView(host, filterQuery);
     if (currentTab === 'songs') return window.Pages.renderSongsTable(host, filterQuery);
     if (currentTab === 'playlists') return window.Pages.renderPlaylistsGrid(host, filterQuery);
     if (currentTab === 'home') return window.Pages.renderHome(host);

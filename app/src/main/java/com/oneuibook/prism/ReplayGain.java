@@ -2,20 +2,35 @@ package com.oneuibook.prism;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 
+import org.json.JSONObject;
+
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 
 /**
  * B1B8: real volume leveling for music on this device. Reads the ReplayGain values that taggers write into the files
@@ -39,6 +54,8 @@ final class ReplayGain {
 
     // ---------------------------------------------------------------- volume
     private static final String PREF_TYPICAL = "rg_typical_db";
+    private static final String MEASURED_FILE = "replaygain_measured_v1.json";
+    private static final float TARGET_LUFS = -18.0f;
     private static final float UNKNOWN_DB = -1.3f;
     private static final Map<String, Tags> CACHE = new LinkedHashMap<String, Tags>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Tags> e) { return size() > 400; }
@@ -48,15 +65,35 @@ final class ReplayGain {
         t.setDaemon(true);
         return t;
     });
+    private static final ExecutorService MEASURE_IO = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "prism-rg-measure");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY + 1);
+        return t;
+    });
+    private static final Object MEASURED_LOCK = new Object();
+    private static Map<String, float[]> measuredCache; // id -> [durationMs, gainDb]
+    private static final AtomicBoolean analyzing = new AtomicBoolean(false);
+    private static final AtomicBoolean cancelMeasure = new AtomicBoolean(false);
+    private static final java.util.Set<String> pendingMeasure = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
 
     static float volume(float db) { return Math.min(1f, (float) Math.pow(10, Math.max(-24f, db) / 20.0)); }
 
-    /** Volume for the song; one without values gets what this library's songs typically get, so it does not stick out. */
+    /** Gain (dB) to move an integrated LUFS measurement toward ReplayGain's -18 LUFS target. */
+    static float gainForLufs(float lufs) {
+        if (Float.isNaN(lufs) || Float.isInfinite(lufs)) return Float.NaN;
+        return Math.max(-18f, Math.min(6f, TARGET_LUFS - lufs));
+    }
+
+    /** Volume for the song; one without values uses a measured value if cached, else the library's typical level. */
     static float factor(Context c, Player.Track t, boolean wholeAlbum) {
         if (c == null || t == null || !BitPerfect.replayGain(c)) return 1f;
         Tags g;
         synchronized (CACHE) { g = CACHE.get(t.id); }
-        return volume(g != null && g.any() ? g.db(wholeAlbum) : MainActivity.prefs(c).getFloat(PREF_TYPICAL, UNKNOWN_DB));
+        if (g != null && g.any()) return volume(g.db(wholeAlbum));
+        float m = measuredDb(c, t);
+        if (!Float.isNaN(m)) return volume(m);
+        return volume(MainActivity.prefs(c).getFloat(PREF_TYPICAL, UNKNOWN_DB));
     }
 
     private static boolean known(String id) { synchronized (CACHE) { return CACHE.containsKey(id); } }
@@ -67,21 +104,55 @@ final class ReplayGain {
             then.run();
             return;
         }
+        final Context app = c.getApplicationContext();
         final String id = t.id;
         final Uri uri = Uri.parse(t.uri);
+        final long dur = t.duration;
         // a slow card must not keep the music waiting
         final boolean[] ran = {false};
         Runnable once = () -> { if (!ran[0]) { ran[0] = true; then.run(); } };
         Spotify.MAIN.postDelayed(once, 400L);
         READER.execute(() -> {
-            Tags g = new Tags();
-            try (ParcelFileDescriptor fd = c.getContentResolver().openFileDescriptor(uri, "r")) {
-                if (fd != null) try (FileInputStream in = new FileInputStream(fd.getFileDescriptor())) { g = read(in.getChannel()); }
-            } catch (Exception unreadable) { /* plays like a song without values */ }
+            Tags g = readTagsForUri(app, uri);
+            float measured = Float.NaN;
+            if (!g.any()) {
+                measured = measuredDb(app, t);
+                if (!Float.isNaN(measured)) g.track = measured;
+            }
             synchronized (CACHE) { CACHE.put(id, g); }
-            if (g.any()) learn(c, g.db(false));
+            if (g.any()) learn(app, g.db(false));
             Spotify.MAIN.post(once);
+            // Tagless & unmeasured: analyze in the background and re-level if still playing this track.
+            if (!g.any() && Float.isNaN(measured) && pendingMeasure.add(id)) {
+                MEASURE_IO.execute(() -> {
+                    try {
+                        float lufs = measureUri(app, uri, dur);
+                        float db = gainForLufs(lufs);
+                        if (!Float.isNaN(db)) {
+                            putMeasured(app, id, dur, db);
+                            Tags updated = new Tags();
+                            updated.track = db;
+                            synchronized (CACHE) { CACHE.put(id, updated); }
+                            learn(app, db);
+                            Spotify.MAIN.post(() -> {
+                                Player.Track cur = Player.track;
+                                if (cur != null && id.equals(cur.id)) LocalMusic.applyChannelBalance();
+                            });
+                        }
+                    } finally {
+                        pendingMeasure.remove(id);
+                    }
+                });
+            }
         });
+    }
+
+    private static Tags readTagsForUri(Context c, Uri uri) {
+        Tags g = new Tags();
+        try (ParcelFileDescriptor fd = c.getContentResolver().openFileDescriptor(uri, "r")) {
+            if (fd != null) try (FileInputStream in = new FileInputStream(fd.getFileDescriptor())) { g = read(in.getChannel()); }
+        } catch (Exception unreadable) { /* plays like a song without values */ }
+        return g;
     }
 
     private static void learn(Context c, float db) {
@@ -89,6 +160,313 @@ final class ReplayGain {
         float old = p.getFloat(PREF_TYPICAL, Float.NaN);
         float now = Float.isNaN(old) ? db : old + (db - old) * 0.1f;
         p.edit().putFloat(PREF_TYPICAL, Math.max(-12f, Math.min(0f, now))).apply();
+    }
+
+    // ---------------------------------------------------------------- B1C1: measured cache
+    private static File cacheFile(Context c) { return new File(c.getFilesDir(), MEASURED_FILE); }
+
+    private static Map<String, float[]> loadMeasuredLocked(Context c) {
+        if (measuredCache != null) return measuredCache;
+        measuredCache = new HashMap<>();
+        File f = cacheFile(c);
+        if (!f.isFile()) return measuredCache;
+        try {
+            String raw = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+            JSONObject root = new JSONObject(raw);
+            for (Iterator<String> it = root.keys(); it.hasNext(); ) {
+                String k = it.next();
+                JSONObject o = root.optJSONObject(k);
+                if (o == null) continue;
+                double d = o.optDouble("d", 0);
+                double g = o.optDouble("g", Double.NaN);
+                if (!Double.isNaN(g) && Math.abs(g) <= 30) measuredCache.put(k, new float[]{(float) d, (float) g});
+            }
+        } catch (Exception ignored) {}
+        return measuredCache;
+    }
+
+    private static void saveMeasuredLocked(Context c) {
+        if (measuredCache == null) return;
+        File f = cacheFile(c);
+        File tmp = new File(f.getParentFile(), MEASURED_FILE + ".tmp");
+        try {
+            JSONObject root = new JSONObject();
+            for (Map.Entry<String, float[]> e : measuredCache.entrySet()) {
+                float[] v = e.getValue();
+                root.put(e.getKey(), new JSONObject().put("d", Math.round(v[0])).put("g", Math.round(v[1] * 100f) / 100.0));
+            }
+            Files.write(tmp.toPath(), root.toString().getBytes(StandardCharsets.UTF_8));
+            Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception e) {
+            try { Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING); } catch (Exception ignored) {}
+        }
+    }
+
+    static float measuredDb(Context c, Player.Track t) {
+        if (c == null || t == null || t.id == null) return Float.NaN;
+        synchronized (MEASURED_LOCK) {
+            float[] v = loadMeasuredLocked(c).get(t.id);
+            if (v == null) return Float.NaN;
+            if (t.duration > 0 && v[0] > 0 && Math.abs(t.duration - v[0]) > 2000f) return Float.NaN;
+            return v[1];
+        }
+    }
+
+    static void putMeasured(Context c, String id, long durationMs, float gainDb) {
+        if (c == null || id == null || Float.isNaN(gainDb)) return;
+        synchronized (MEASURED_LOCK) {
+            loadMeasuredLocked(c).put(id, new float[]{(float) Math.max(0L, durationMs), gainDb});
+            saveMeasuredLocked(c);
+        }
+    }
+
+    static int measuredCount(Context c) {
+        if (c == null) return 0;
+        synchronized (MEASURED_LOCK) { return loadMeasuredLocked(c).size(); }
+    }
+
+    static boolean isAnalyzing() { return analyzing.get(); }
+
+    static void cancelAnalysis() { cancelMeasure.set(true); }
+
+    static void analyzeMissing(Context c, List<Player.Track> songs, BiConsumer<Integer, Integer> onProgress, Runnable onDone) {
+        if (c == null || songs == null || !analyzing.compareAndSet(false, true)) {
+            if (onDone != null) Spotify.MAIN.post(onDone);
+            return;
+        }
+        cancelMeasure.set(false);
+        final Context app = c.getApplicationContext();
+        final List<Player.Track> list = new ArrayList<>(songs);
+        MEASURE_IO.execute(() -> {
+            try {
+                int total = list.size();
+                int done = 0;
+                for (Player.Track t : list) {
+                    if (cancelMeasure.get()) break;
+                    done++;
+                    if (t == null || t.uri == null || LocalShare.isSharedTrack(t)) continue;
+                    Tags tags = readTagsForUri(app, Uri.parse(t.uri));
+                    if (tags.any() || !Float.isNaN(measuredDb(app, t))) {
+                        final int cur = done;
+                        if (onProgress != null && (cur == total || cur % 5 == 0)) Spotify.MAIN.post(() -> onProgress.accept(cur, total));
+                        continue;
+                    }
+                    float lufs = measureUri(app, Uri.parse(t.uri), t.duration);
+                    float db = gainForLufs(lufs);
+                    if (!Float.isNaN(db)) {
+                        putMeasured(app, t.id, t.duration, db);
+                        Tags updated = new Tags();
+                        updated.track = db;
+                        synchronized (CACHE) { CACHE.put(t.id, updated); }
+                        learn(app, db);
+                    }
+                    final int cur = done;
+                    if (onProgress != null) Spotify.MAIN.post(() -> onProgress.accept(cur, total));
+                }
+            } finally {
+                analyzing.set(false);
+                if (onDone != null) Spotify.MAIN.post(onDone);
+            }
+        });
+    }
+
+    /** Test/helper hook: clears in-memory measured cache so disk reload can be verified. */
+    static void resetMeasuredForTest() {
+        synchronized (MEASURED_LOCK) { measuredCache = null; }
+        synchronized (CACHE) { CACHE.clear(); }
+    }
+
+    // ---------------------------------------------------------------- B1C1: ITU-R BS.1770-4 / EBU R128 LUFS meter
+    static final class LoudnessMeter {
+        private final int channels;
+        private final int blockFrames;
+        private final double[] b0 = new double[2], b1 = new double[2], b2 = new double[2];
+        private final double[] a1 = new double[2], a2 = new double[2];
+        private final double[][] z1, z2;
+        private final List<Double> blockPower = new ArrayList<>();
+        private double blockSum;
+        private int blockCount;
+
+        LoudnessMeter(int sampleRate, int channels) {
+            double sr = Math.max(8000, sampleRate);
+            this.channels = Math.max(1, Math.min(8, channels));
+            this.blockFrames = Math.max(1, (int) Math.round(sr * 0.4));
+            this.z1 = new double[2][this.channels];
+            this.z2 = new double[2][this.channels];
+            computeKWeight(sr);
+        }
+
+        /** Two-stage K-weighting biquads (BS.1770-4 high-shelf + RLB high-pass) generalized for sample rate. */
+        private void computeKWeight(double sr) {
+            // Stage 1: pre-filter high shelf (+4 dB around 1682 Hz)
+            double f0 = 1681.974450955533;
+            double g = 3.999843853973347;
+            double q = 0.7071752369554196;
+            double k = Math.tan(Math.PI * f0 / sr);
+            double vh = Math.pow(10.0, g / 20.0);
+            double vb = Math.pow(vh, 0.4996667741545416);
+            double a0 = 1.0 + k / q + k * k;
+            b0[0] = (vh + vb * k / q + k * k) / a0;
+            b1[0] = 2.0 * (k * k - vh) / a0;
+            b2[0] = (vh - vb * k / q + k * k) / a0;
+            a1[0] = 2.0 * (k * k - 1.0) / a0;
+            a2[0] = (1.0 - k / q + k * k) / a0;
+
+            // Stage 2: RLB high-pass filter (38.135 Hz)
+            double f0hp = 38.13547087602444;
+            double qhp = 0.5003270373238773;
+            double khp = Math.tan(Math.PI * f0hp / sr);
+            double d = 1.0 + khp / qhp + khp * khp;
+            b0[1] = 1.0 / d;
+            b1[1] = -2.0 / d;
+            b2[1] = 1.0 / d;
+            a1[1] = 2.0 * (khp * khp - 1.0) / d;
+            a2[1] = (1.0 - khp / qhp + khp * khp) / d;
+        }
+
+        private double biquad(int stage, int ch, double x) {
+            double y = b0[stage] * x + z1[stage][ch];
+            z1[stage][ch] = b1[stage] * x - a1[stage] * y + z2[stage][ch];
+            z2[stage][ch] = b2[stage] * x - a2[stage] * y;
+            return y;
+        }
+
+        private double channelWeight(int ch) {
+            if (channels >= 5 && (ch == 3 || ch == 4)) return 1.41; // surround
+            return 1.0;
+        }
+
+        void feedPcm16(short[] pcm, int count) {
+            int frames = count / channels;
+            for (int f = 0; f < frames; f++) {
+                double frameEnergy = 0.0;
+                int base = f * channels;
+                for (int ch = 0; ch < channels; ch++) {
+                    double s = pcm[base + ch] / 32768.0;
+                    double y = biquad(1, ch, biquad(0, ch, s));
+                    frameEnergy += channelWeight(ch) * y * y;
+                }
+                blockSum += frameEnergy;
+                if (++blockCount >= blockFrames) {
+                    blockPower.add(blockSum / blockFrames);
+                    blockSum = 0.0;
+                    blockCount = 0;
+                }
+            }
+        }
+
+        void feedBytesLE(byte[] buf, int len) {
+            int samples = len / 2;
+            short[] pcm = new short[samples];
+            ByteBuffer.wrap(buf, 0, samples * 2).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm);
+            feedPcm16(pcm, samples);
+        }
+
+        /** Integrated loudness (LUFS) with -70 LUFS absolute gate and -10 LU relative gate. */
+        float finishLufs() {
+            if (blockCount >= blockFrames / 2) blockPower.add(blockSum / blockCount);
+            if (blockPower.isEmpty()) return Float.NaN;
+            double absGate = Math.pow(10.0, (-70.0 + 0.691) / 10.0);
+            double sum1 = 0.0;
+            int n1 = 0;
+            for (double p : blockPower) {
+                if (p > absGate) { sum1 += p; n1++; }
+            }
+            if (n1 == 0) return Float.NaN;
+            double relGate = (sum1 / n1) * 0.1; // -10 LU
+            double sum2 = 0.0;
+            int n2 = 0;
+            for (double p : blockPower) {
+                if (p > absGate && p > relGate) { sum2 += p; n2++; }
+            }
+            if (n2 == 0) return Float.NaN;
+            return (float) (-0.691 + 10.0 * Math.log10(sum2 / n2));
+        }
+    }
+
+    /** Decodes audio via MediaExtractor + MediaCodec and measures integrated LUFS (up to 3x15s windows for long files). */
+    static float measureUri(Context c, Uri uri, long hintDurationMs) {
+        MediaExtractor ex = new MediaExtractor();
+        MediaCodec codec = null;
+        try {
+            ex.setDataSource(c, uri, null);
+            int trackIdx = -1;
+            MediaFormat fmt = null;
+            for (int i = 0; i < ex.getTrackCount(); i++) {
+                MediaFormat f = ex.getTrackFormat(i);
+                String mime = f.getString(MediaFormat.KEY_MIME);
+                if (mime != null && mime.startsWith("audio/")) { trackIdx = i; fmt = f; break; }
+            }
+            if (trackIdx < 0 || fmt == null) return Float.NaN;
+            String mime = fmt.getString(MediaFormat.KEY_MIME);
+            int sr = fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE) ? fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) : 44100;
+            int ch = fmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT) ? fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 2;
+            long durUs = fmt.containsKey(MediaFormat.KEY_DURATION) ? fmt.getLong(MediaFormat.KEY_DURATION) : hintDurationMs * 1000L;
+            ex.selectTrack(trackIdx);
+
+            codec = MediaCodec.createDecoderByType(mime);
+            codec.configure(fmt, null, null, 0);
+            codec.start();
+
+            LoudnessMeter meter = new LoudnessMeter(sr, ch);
+            long[] startsUs = durUs > 45_000_000L
+                    ? new long[]{durUs / 5L, durUs / 2L, (durUs * 4L) / 5L}
+                    : new long[]{0L};
+            long windowUs = durUs > 45_000_000L ? 15_000_000L : 600_000_000L;
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            byte[] scratch = new byte[16384];
+
+            for (long startUs : startsUs) {
+                if (startUs > 0L) {
+                    ex.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
+                    codec.flush();
+                }
+                long endUs = startUs + windowUs;
+                boolean inDone = false, outDone = false;
+                while (!outDone) {
+                    if (!inDone) {
+                        int inIdx = codec.dequeueInputBuffer(5000);
+                        if (inIdx >= 0) {
+                            ByteBuffer inBuf = codec.getInputBuffer(inIdx);
+                            int read = inBuf != null ? ex.readSampleData(inBuf, 0) : -1;
+                            long pts = ex.getSampleTime();
+                            if (read < 0 || (pts >= endUs && startUs > 0L) || pts >= endUs) {
+                                codec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                                inDone = true;
+                            } else {
+                                codec.queueInputBuffer(inIdx, 0, read, pts, 0);
+                                ex.advance();
+                            }
+                        }
+                    }
+                    int outIdx = codec.dequeueOutputBuffer(info, 5000);
+                    if (outIdx >= 0) {
+                        ByteBuffer outBuf = codec.getOutputBuffer(outIdx);
+                        if (outBuf != null && info.size > 0) {
+                            outBuf.position(info.offset);
+                            outBuf.limit(info.offset + info.size);
+                            if (scratch.length < info.size) scratch = new byte[info.size];
+                            outBuf.get(scratch, 0, info.size);
+                            meter.feedBytesLE(scratch, info.size);
+                        }
+                        codec.releaseOutputBuffer(outIdx, false);
+                        if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outDone = true;
+                    } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        MediaFormat of = codec.getOutputFormat();
+                        if (of.containsKey(MediaFormat.KEY_SAMPLE_RATE)) sr = of.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                        if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) ch = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                    } else if (inDone && outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                        break;
+                    }
+                }
+            }
+            return meter.finishLufs();
+        } catch (Throwable ignored) {
+            return Float.NaN;
+        } finally {
+            try { if (codec != null) { codec.stop(); codec.release(); } } catch (Throwable ignored) {}
+            try { ex.release(); } catch (Throwable ignored) {}
+        }
     }
 
     // ---------------------------------------------------------------- reading

@@ -193,6 +193,77 @@ class Library {
     const full = path.resolve(file);
     return [this.artDir, this.coverDir].some((folder) => full.startsWith(folder + path.sep));
   }
+
+  /** B1C1: reads a sidecar .lrc next to the audio file or embedded lyrics tags. */
+  async readEmbeddedLyrics(id) {
+    const file = this.pathOf(id);
+    if (!file || !fileExists(file)) return { ok: false };
+    const parsed = path.parse(file);
+    for (const ext of ['.lrc', '.LRC']) {
+      const sidecar = path.join(parsed.dir, parsed.name + ext);
+      if (fileExists(sidecar)) {
+        try {
+          const stat = fs.statSync(sidecar);
+          if (stat.size > 0 && stat.size <= 512 * 1024) {
+            const raw = fs.readFileSync(sidecar);
+            const text = decodeLyricsBuffer(raw);
+            if (text && text.trim()) return { ok: true, text: text.trim(), kind: 'sidecar' };
+          }
+        } catch {}
+      }
+    }
+    try {
+      const { parseFile } = await import('music-metadata');
+      const { common, native } = await parseFile(file, { duration: false });
+      const text = extractEmbeddedLyrics(common, native);
+      if (text && text.trim()) return { ok: true, text: text.trim(), kind: 'embedded' };
+    } catch {}
+    return { ok: false };
+  }
+}
+
+function decodeLyricsBuffer(buf) {
+  if (!buf || !buf.length) return '';
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) return buf.subarray(2).toString('utf16le');
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+    const swapped = Buffer.from(buf.subarray(2));
+    swapped.swap16();
+    return swapped.toString('utf16le');
+  }
+  const text = buf.toString('utf8').replace(/^\uFEFF/, '');
+  return text;
+}
+
+function extractEmbeddedLyrics(common, native) {
+  if (common && Array.isArray(common.lyrics) && common.lyrics.length) {
+    const first = common.lyrics[0];
+    if (typeof first === 'string' && first.trim()) return first;
+    if (first && Array.isArray(first.syncText) && first.syncText.length) {
+      return first.syncText.map((s) => formatLrcLine(s.timestamp || 0, s.text || '')).join('\n');
+    }
+    if (first && typeof first.text === 'string' && first.text.trim()) return first.text;
+  }
+  const all = Object.values(native || {}).flat();
+  const wanted = ['SYLT', 'SYNCEDLYRICS', 'USLT', 'LYRICS', 'UNSYNCEDLYRICS', '\u00a9lyr', '©lyr'];
+  for (const want of wanted) {
+    const tag = all.find((t) => String(t.id || '').toUpperCase() === want.toUpperCase());
+    if (!tag || tag.value == null) continue;
+    const v = tag.value;
+    if (typeof v === 'string' && v.trim()) return v;
+    if (Array.isArray(v.syncText) && v.syncText.length) {
+      return v.syncText.map((s) => formatLrcLine(s.timestamp || 0, s.text || '')).join('\n');
+    }
+    if (typeof v.text === 'string' && v.text.trim()) return v.text;
+  }
+  return '';
+}
+
+function formatLrcLine(ms, text) {
+  const n = Math.max(0, Math.round(Number(ms) || 0));
+  const m = String(Math.floor(n / 60000)).padStart(2, '0');
+  const s = String(Math.floor((n / 1000) % 60)).padStart(2, '0');
+  const hs = String(Math.floor((n % 1000) / 10)).padStart(2, '0');
+  return `[${m}:${s}.${hs}]${String(text || '').replace(/\r?\n/g, ' ')}`;
 }
 
 const typeOf = (file) => path.extname(file).slice(1).toUpperCase();

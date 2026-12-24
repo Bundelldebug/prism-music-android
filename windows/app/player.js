@@ -23,6 +23,9 @@
   var ovRecvPillTimer = 0;
   var ovPopupTimer = 0;
   var playing = false;
+  var restoredPending = false;
+  var sessionSaveTimer = 0;
+  var sessionRestored = false;
   var posMs = 0;
   var durMs = 0;
   var lastTickTs = 0;
@@ -146,6 +149,82 @@
     }
     syncVolumeUI();
     syncTransportUI();
+    window.Bridge.on('local.updated', maybeRestoreSession);
+    window.addEventListener('beforeunload', function () { saveSessionNow(); });
+    setTimeout(maybeRestoreSession, 350);
+  }
+
+  // ------------------------------------------------------------------ B1C1: playback session & queue restore
+  function saveSessionSoon() {
+    if (restoredPending || overrideRemote || !currentTrack) return;
+    if (sessionSaveTimer) clearTimeout(sessionSaveTimer);
+    sessionSaveTimer = setTimeout(function () { sessionSaveTimer = 0; saveSessionNow(); }, 800);
+  }
+
+  function saveSessionNow() {
+    if (sessionSaveTimer) { clearTimeout(sessionSaveTimer); sessionSaveTimer = 0; }
+    if (overrideRemote || !currentTrack || currentTrack.shareUrl) return;
+    var q = queue.length ? queue : [currentTrack];
+    var start = 0, end = q.length;
+    if (end > 300) { start = Math.max(0, Math.min(queueIdx - 100, end - 300)); end = start + 300; }
+    var outQ = [], savedIdx = 0;
+    for (var i = start; i < end; i++) {
+      var t = q[i];
+      if (!t || t.shareUrl) continue;
+      if (i === queueIdx) savedIdx = outQ.length;
+      outQ.push(t);
+    }
+    var payload = {
+      v: 1, savedAt: Date.now(),
+      index: savedIdx,
+      posMs: Math.max(0, Math.round(posMs || 0)),
+      shuffle: !!window.Bridge.prefs.shuffle,
+      repeat: Number(window.Bridge.prefs.repeat || 0),
+      track: currentTrack,
+      queue: outQ
+    };
+    window.Bridge.invoke('store.write', { name: 'playback_session', data: JSON.stringify(payload) }).catch(function () {});
+  }
+
+  function maybeRestoreSession() {
+    if (sessionRestored || currentTrack || overrideRemote) return;
+    sessionRestored = true;
+    window.Bridge.invoke('store.read', { name: 'playback_session', fallback: '' }).then(function (raw) {
+      if (!raw || currentTrack || overrideRemote) return;
+      var s;
+      try { s = JSON.parse(raw); } catch (_) { return; }
+      if (!s || s.v !== 1 || !s.track) return;
+      var localList = (window.LocalMusic && window.LocalMusic.tracks) || [];
+      function resolve(t) {
+        if (!t) return null;
+        if (t.source !== 'local') return t;
+        var hit = localList.find(function (x) { return x.id === t.id; });
+        if (hit) return hit;
+        return localList.find(function (x) { return x.title === t.title && x.artist === t.artist && Math.abs((x.duration || 0) - (t.duration || 0)) < 3000; }) || null;
+      }
+      var cur = resolve(s.track);
+      var q = Array.isArray(s.queue) ? s.queue.map(resolve).filter(Boolean) : [];
+      if (!cur && q.length) cur = q[Math.max(0, Math.min(s.index || 0, q.length - 1))];
+      if (!cur) { sessionRestored = false; return; }
+      if (!q.length) q = [cur];
+      var idx = q.findIndex(function (x) { return x.id === cur.id; });
+      if (idx < 0) { q.unshift(cur); idx = 0; }
+      currentTrack = cur;
+      queue = q;
+      queueIdx = idx;
+      posMs = Math.max(0, Number(s.posMs || 0));
+      durMs = Number(cur.duration || 0);
+      if (durMs > 0 && posMs > durMs - 1000) posMs = 0;
+      playing = false;
+      restoredPending = true;
+      window.Bridge.prefs.shuffle = !!s.shuffle;
+      window.Bridge.prefs.repeat = Number(s.repeat || 0);
+      updateTrackVisuals();
+      renderQueuePanel();
+      syncActiveTrackRows();
+      syncTransportUI();
+      loadLyrics(false);
+    }).catch(function () {});
   }
 
   function initLocalEngine() {
@@ -163,13 +242,21 @@
       onEnded: handleTrackEnded,
       // B1B4: the song that will follow on its own (none for repeat-one or the end of the queue)
       peekNext: function () {
-        if (!currentTrack || currentTrack.source !== 'local' || overrideRemote) return null;
+        if (sleepEndOfSong || !currentTrack || currentTrack.source !== 'local' || overrideRemote) return null;
         var repeatMode = Number(window.Bridge.prefs.repeat || 0);
         if (repeatMode === 2) return null;
         if (!window.Bridge.prefs.shuffle && queueIdx + 1 >= queue.length && repeatMode !== 1) return null;
         return neighbour(true);
       },
-      onAdvance: function () { next(true); }
+      onAdvance: function () {
+        if (sleepEndOfSong) {
+          sleepEndOfSong = false;
+          pause();
+          window.Bridge.toast('현재 곡이 끝나 재생을 멈췄어요');
+          return;
+        }
+        next(true);
+      }
     });
   }
 
@@ -1355,11 +1442,18 @@
     syncActiveTrackRows();
     loadLyrics(false);
     pushOverrideSnapshot();
+    saveSessionSoon();
     maybeRecordRecap(currentTrack);
     window.Bridge.emit('player.track', currentTrack);
   }
 
   function handleTrackEnded() {
+    if (sleepEndOfSong) {
+      sleepEndOfSong = false;
+      pause();
+      window.Bridge.toast('현재 곡이 끝나 재생을 멈췄어요');
+      return;
+    }
     var repeatMode = Number(window.Bridge.prefs.repeat || 0);
     if (repeatMode === 2) {
       if (currentTrack && currentTrack.source === 'spotify') {
@@ -1394,11 +1488,19 @@
     if (overrideRemote) { playing = false; syncTransportUI(); sendRemoteControl('pause', 0); return; }
     pauseLocalOnly();
     pushOverrideSnapshot();
+    saveSessionSoon();
   }
 
   function resume() {
     if (!currentTrack) return;
     if (overrideRemote) { playing = true; syncTransportUI(); sendRemoteControl('play', 0); return; }
+    if (restoredPending) {
+      restoredPending = false;
+      var seekAt = Math.max(0, Math.round(posMs || 0));
+      var idx = queueIdx >= 0 ? queueIdx : 0;
+      playAt(idx, 0, seekAt);
+      return;
+    }
     playing = true;
     lastTickTs = performance.now();
     if (currentTrack.source === 'local') window.LocalMusic.resume();
@@ -1407,6 +1509,7 @@
     else if (currentTrack.source === 'spotify') window.Spotify.resume();
     syncTransportUI();
     pushOverrideSnapshot();
+    saveSessionSoon();
   }
 
   var shufflePicked = null;
@@ -2354,7 +2457,21 @@
     }
   }
 
-  // ---- Queue Panel (with remove/clear/save-as-Unified) & 60fps Synced Lyrics ----
+  // ---- Queue Panel (with drag-reorder/remove/clear/save-as-Unified) & 60fps Synced Lyrics ----
+  var qDragIdx = -1;
+  function moveQueueItem(from, to) {
+    var n = queue.length;
+    if (from < 0 || from >= n || to < 0 || to >= n || from === to) return;
+    var item = queue.splice(from, 1)[0];
+    queue.splice(to, 0, item);
+    if (queueIdx === from) queueIdx = to;
+    else if (from < queueIdx && to >= queueIdx) queueIdx--;
+    else if (from > queueIdx && to <= queueIdx) queueIdx++;
+    renderQueuePanel();
+    saveSessionSoon();
+    pushOverrideSnapshot();
+  }
+
   function renderQueuePanel() {
     var panel = $('np-queue-panel');
     if (!panel) return;
@@ -2369,7 +2486,10 @@
       var isCur = i === queueIdx;
       var row = document.createElement('div');
       row.className = 'q-item' + (isCur ? ' is-current' : '');
-      row.innerHTML = '<div class="q-art' + window.Motion.wideCls(track.art) + '">' + (track.art ? '<img src="' + window.Bridge.escapeHtml(track.art) + '">' : '<div class="m-art-ph" style="background:rgba(255,255,255,0.12);color:var(--np-dim,rgba(255,255,255,0.55))">' + window.Icons.svg('music') + '</div>') + '</div>'
+      row.draggable = true;
+      row.dataset.qIdx = String(i);
+      row.innerHTML = '<span class="q-drag-handle" title="드래그하여 순서 변경" aria-hidden="true">⋮⋮</span>'
+        + '<div class="q-art' + window.Motion.wideCls(track.art) + '">' + (track.art ? '<img src="' + window.Bridge.escapeHtml(track.art) + '">' : '<div class="m-art-ph" style="background:rgba(255,255,255,0.12);color:var(--np-dim,rgba(255,255,255,0.55))">' + window.Icons.svg('music') + '</div>') + '</div>'
         + '<div class="q-meta"><div class="q-title">' + window.Bridge.escapeHtml(track.title) + '</div>'
         + '<div class="q-sub">' + window.Bridge.escapeHtml(track.artist) + '</div></div>'
         + window.Unified.badgeHtml(track.source)
@@ -2383,9 +2503,42 @@
           queue.splice(i, 1);
           if (i < queueIdx) queueIdx--;
           renderQueuePanel();
+          saveSessionSoon();
+          pushOverrideSnapshot();
         };
         row.appendChild(rm);
       }
+      row.addEventListener('dragstart', function (ev) {
+        qDragIdx = i;
+        row.classList.add('is-dragging');
+        if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', String(i)); }
+      });
+      row.addEventListener('dragover', function (ev) {
+        if (qDragIdx < 0 || qDragIdx === i) return;
+        ev.preventDefault();
+        var rect = row.getBoundingClientRect();
+        var below = ev.clientY > rect.top + rect.height * 0.5;
+        row.classList.toggle('is-drop-above', !below);
+        row.classList.toggle('is-drop-below', below);
+      });
+      row.addEventListener('dragleave', function () {
+        row.classList.remove('is-drop-above', 'is-drop-below');
+      });
+      row.addEventListener('drop', function (ev) {
+        ev.preventDefault();
+        var from = qDragIdx;
+        var rect = row.getBoundingClientRect();
+        var below = ev.clientY > rect.top + rect.height * 0.5;
+        row.classList.remove('is-drop-above', 'is-drop-below');
+        qDragIdx = -1;
+        if (from < 0 || from === i) return;
+        var to = below ? (from < i ? i : i + 1) : (from < i ? i - 1 : i);
+        moveQueueItem(from, Math.max(0, Math.min(queue.length - 1, to)));
+      });
+      row.addEventListener('dragend', function () {
+        qDragIdx = -1;
+        row.classList.remove('is-dragging', 'is-drop-above', 'is-drop-below');
+      });
       row.addEventListener('click', function () { playAt(i); });
       row.addEventListener('contextmenu', function (event) { event.preventDefault(); openTrackMenu({ x: event.clientX, y: event.clientY }, track); });
       frag.appendChild(row);
@@ -2811,6 +2964,7 @@
 
   var sleepTimerId = 0;
   var sleepEndMs = 0;
+  var sleepEndOfSong = false;
 
   function openAudioInfoSheet() {
     var t = currentTrack;
@@ -2843,15 +2997,18 @@
   function openSleepTimerSheet() {
     window.Glass.sheet('취침 타이머', function (body, close) {
       var opts = [
-        [0, '타이머 끄기'], [15, '15분 후 정지'], [30, '30분 후 정지'], [45, '45분 후 정지'], [60, '60분 후 정지']
+        [0, '타이머 끄기'], ['end', '현재 곡이 끝나면 정지'], [15, '15분 후 정지'], [30, '30분 후 정지'], [45, '45분 후 정지'], [60, '60분 후 정지']
       ];
       opts.forEach(function (o) {
         var r = document.createElement('div');
         r.className = 'oneui-row no-icon is-clickable';
         r.innerHTML = '<div class="oneui-row-left"><div class="oneui-row-title">' + o[1] + '</div></div>';
         r.onclick = function () {
-          clearTimeout(sleepTimerId); sleepTimerId = 0; sleepEndMs = 0;
-          if (o[0] > 0) {
+          clearTimeout(sleepTimerId); sleepTimerId = 0; sleepEndMs = 0; sleepEndOfSong = false;
+          if (o[0] === 'end') {
+            sleepEndOfSong = true;
+            window.Bridge.toast('현재 곡이 끝나면 재생이 멈춰요');
+          } else if (o[0] > 0) {
             sleepEndMs = Date.now() + o[0] * 60000;
             sleepTimerId = setTimeout(function () { pause(); sleepEndMs = 0; window.Bridge.toast('취침 타이머가 종료되어 재생을 멈췄어요'); }, o[0] * 60000);
             window.Bridge.toast(o[0] + '분 후 재생이 멈춰요');
@@ -3101,7 +3258,7 @@
       '-',
       { icon: 'lyrics', label: '가사 보기', onClick: function () { if (!currentTrack || currentTrack.id !== track.id) playQueue([track], 0, track.title); openNowPlaying('lyrics'); } },
       { icon: 'edit', label: '로컬 가사 편집 · 템플릿', onClick: function () { openLocalLyricsSheet(track); } },
-      { icon: 'clock', label: '취침 타이머', sub: sleepOn ? (Math.ceil((sleepEndMs - Date.now()) / 60000) + '분 남음') : '', onClick: openSleepTimerSheet },
+      { icon: 'clock', label: '취침 타이머', sub: sleepEndOfSong ? '이 곡 끝' : (sleepOn ? (Math.ceil((sleepEndMs - Date.now()) / 60000) + '분 남음') : ''), onClick: openSleepTimerSheet },
       { icon: 'sliders', label: '비트퍼펙트 어시스트', onClick: function () { closeNowPlaying(); window.App.openBitPerfect(); } }
     ], { tiles: [
       { icon: liked ? 'heartFill' : 'heart', label: liked ? '좋아요 취소' : '좋아요', active: liked, onClick: function () { toggleLikeTrack(track); } },

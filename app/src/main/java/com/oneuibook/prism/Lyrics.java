@@ -46,6 +46,7 @@ final class Lyrics {
     static final String SRC_LYRICSOVH = "lyricsovh";
     static final String SRC_MUSIXMATCH = "musixmatch";
     static final String SRC_NAMU = "namuwiki";
+    static final String SRC_EMBEDDED = "embedded";
     // B1A1: BitChord's sources
     static final String SRC_LRCRED = "lrcred";
     static final String SRC_BINI = "bini";
@@ -57,9 +58,9 @@ final class Lyrics {
     static final String SRC_GENIUS = "genius";
 
     // 9.5.31: Musixmatch added; Namuwiki is now one of the providers (a toggle in the list, off by default)
-    static final String[] PROVIDER_IDS = {SRC_LRCRED, SRC_BINI, SRC_BETTER, SRC_PORTATO, SRC_LYRICSPLUS,
+    static final String[] PROVIDER_IDS = {SRC_EMBEDDED, SRC_LRCRED, SRC_BINI, SRC_BETTER, SRC_PORTATO, SRC_LYRICSPLUS,
             SRC_LRCLIB, SRC_NETEASE, SRC_QQ, SRC_KUGOU, SRC_SIMPMUSIC, SRC_UNISON, SRC_YTM, SRC_MUSIXMATCH, SRC_NAMU, SRC_GENIUS, SRC_LYRICSOVH};
-    static final String[] PROVIDER_NAMES = {"lrc.red", "BiniLyrics", "BetterLyrics", "BetterLyrics Portato", "LyricsPlus",
+    static final String[] PROVIDER_NAMES = {"파일 내장 가사", "lrc.red", "BiniLyrics", "BetterLyrics", "BetterLyrics Portato", "LyricsPlus",
             "LRCLIB", "NetEase Cloud Music", "QQ Music", "Kugou Lyrics", "SimpMusic Lyrics", "Unison", "YouTube Music", "Musixmatch", "나무위키", "Genius", "lyrics.ovh"};
     /** Word / syllable-timed sources asked together first (in this order of preference). */
     static final String[] WORD_SOURCES = {SRC_LRCRED, SRC_BINI, SRC_BETTER, SRC_LYRICSPLUS, SRC_PORTATO};
@@ -320,12 +321,17 @@ final class Lyrics {
     private static Result resolve(Context ctx, Player.Track track, int gen) {
         Result custom = readLocalResult(ctx, track);
         if (custom != null) return custom;
+        String prio = priority(ctx);
+        String pickedEarly = pickedProvider(ctx, track.id);
+        if (pickedEarly == null && PRIORITY_AUTO.equals(prio) && isProviderEnabled(ctx, SRC_EMBEDDED) && LocalMusic.isLocal(track)) {
+            Result embedded = EmbeddedLyrics.read(ctx, track);
+            if (embedded != null) return embedded;
+        }
         Result result = readDisk(track.id);
         boolean wantKoSub = wantNativeKorean(ctx);
         boolean useNamu = namuwikiEnabled(ctx);
-        String prio = priority(ctx);
         boolean dirty = false;
-        String picked = result == null ? pickedProvider(ctx, track.id) : null;
+        String picked = result == null ? pickedEarly : null;
         if (picked != null) {
             result = lookupProvider(ctx, track, picked);
             dirty = result != null;
@@ -396,6 +402,7 @@ final class Lyrics {
         Result result = null;
         try {
             switch (id) {
+                case SRC_EMBEDDED: return EmbeddedLyrics.read(c, track);
                 case SRC_LRCLIB: result = lookupLrclib(artist, name, clean, track.album, track.duration / 1000L); break;
                 case SRC_NETEASE: result = lookupNetEase(artist, name, clean, track.duration, wantKoSub); break;
                 case SRC_QQ: result = lookupQqMusic(artist, name, clean, track.duration, wantKoSub); break;
@@ -467,6 +474,7 @@ final class Lyrics {
     static Result lookupExtra(Player.Track track, String id, String artist, String clean) {
         if (track == null || id == null) return null;
         switch (id) {
+            case SRC_EMBEDDED: return EmbeddedLyrics.read(Img.appContext, track);
             case SRC_LRCRED: return LyricsSources.lrcRed(track.id, clean, artist, track.duration);
             case SRC_BINI: return LyricsSources.bini(track.id, clean, artist, track.album, track.duration);
             case SRC_BETTER: return LyricsSources.betterLyrics(clean, artist, track.album, track.duration, false);

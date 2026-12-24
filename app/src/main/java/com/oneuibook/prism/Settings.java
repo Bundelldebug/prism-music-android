@@ -972,7 +972,58 @@ final class Settings {
 
             // device music: albums tagged "Name Disc 1", "Name Disc 2"… shown as one album
             Widgets.Group dg = new Widgets.Group(m, m.getString(R.string.source_local));
+            toggleRow(dg, Icons.HOME, m.getString(R.string.showcase_home_title), "local_home_toggle", LocalHome.showcaseOn(m), () -> {
+                boolean on = MainActivity.prefs(m).getBoolean("local_home_toggle", true);
+                MainActivity.prefs(m).edit().putString("local_home", on ? "showcase" : "classic").apply();
+                m.reloadContent();
+            });
             toggleRow(dg, Icons.ALBUM, m.getString(R.string.merge_discs), "merge_discs", true, () -> LocalMusic.reload(m, m::reloadContent));
+            int curMin = LocalMusic.minDurationSec(m);
+            String minLabel = curMin <= 0 ? m.getString(R.string.filter_off) : m.getString(R.string.filter_seconds, curMin);
+            dg.row(Icons.CLOCK, Ui.ACCENT, m.getString(R.string.local_min_dur_title), minLabel, true, v -> {
+                int[] opts = {0, 15, 30, 60};
+                String[] labels = {
+                        m.getString(R.string.filter_off),
+                        m.getString(R.string.filter_seconds, 15),
+                        m.getString(R.string.filter_seconds, 30),
+                        m.getString(R.string.filter_seconds, 60)
+                };
+                int sel = 0;
+                for (int i = 0; i < opts.length; i++) if (opts[i] == curMin) sel = i;
+                new android.app.AlertDialog.Builder(m)
+                        .setTitle(R.string.local_min_dur_title)
+                        .setSingleChoiceItems(labels, sel, (d, idx) -> {
+                            MainActivity.prefs(m).edit().putInt(LocalMusic.PREF_MIN_DUR, opts[idx]).apply();
+                            d.dismiss();
+                            LocalMusic.reload(m, () -> { m.reloadContent(); if (isAttachedToWindow()) rebuild(); });
+                        })
+                        .setNegativeButton(R.string.cancel, null).show();
+            });
+            java.util.Set<String> excl = LocalMusic.excludedFolders(m);
+            String exclLabel = excl.isEmpty() ? m.getString(R.string.filter_none) : m.getString(R.string.local_excluded_count, excl.size());
+            dg.row(Icons.STORAGE, Ui.ACCENT, m.getString(R.string.local_excluded_folders_title), exclLabel, true, v -> {
+                java.util.List<String> folders = new ArrayList<>(LocalMusic.allFolders.keySet());
+                for (String ex : excl) if (!folders.contains(ex)) folders.add(ex);
+                if (folders.isEmpty()) { Player.toast(R.string.folder_empty); return; }
+                CharSequence[] names = new CharSequence[folders.size()];
+                boolean[] checked = new boolean[folders.size()];
+                for (int i = 0; i < folders.size(); i++) {
+                    String f = folders.get(i);
+                    int cnt = LocalMusic.allFolders.getOrDefault(f, 0);
+                    names[i] = f + " (" + cnt + ")";
+                    checked[i] = excl.contains(f);
+                }
+                new android.app.AlertDialog.Builder(m)
+                        .setTitle(R.string.local_excluded_folders_title)
+                        .setMultiChoiceItems(names, checked, (d, i, ch) -> checked[i] = ch)
+                        .setPositiveButton(R.string.save, (d, w) -> {
+                            java.util.List<String> out = new ArrayList<>();
+                            for (int i = 0; i < folders.size(); i++) if (checked[i]) out.add(folders.get(i));
+                            LocalMusic.setExcludedFolders(m, out);
+                            LocalMusic.reload(m, () -> { m.reloadContent(); if (isAttachedToWindow()) rebuild(); });
+                        })
+                        .setNegativeButton(R.string.cancel, null).show();
+            });
             content.addView(dg, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.merge_discs_note)));
 
@@ -1584,6 +1635,26 @@ final class Settings {
 
             Widgets.Group dspG = new Widgets.Group(m, m.getString(R.string.bpa_dsp_section));
             toggleRow(dspG, Icons.WAVE, m.getString(R.string.bpa_replaygain), BitPerfect.PREF_REPLAYGAIN, false, LocalMusic::levelingChanged);
+            String rgSub = ReplayGain.isAnalyzing()
+                    ? m.getString(R.string.rg_analyzing_running)
+                    : m.getString(R.string.rg_measured_count, ReplayGain.measuredCount(m));
+            dspG.row(Icons.RECAP, Ui.ACCENT, m.getString(R.string.rg_analyze_title), rgSub, false, v -> {
+                if (ReplayGain.isAnalyzing()) {
+                    ReplayGain.cancelAnalysis();
+                    Player.toast(R.string.rg_analyze_stopped);
+                    rebuild();
+                    return;
+                }
+                if (!LocalMusic.hasPermission(m)) { LocalMusic.requestPermission(m); return; }
+                Player.toast(R.string.rg_analyze_started);
+                ReplayGain.analyzeMissing(m, new ArrayList<>(LocalMusic.songs), (done, total) -> {
+                    Object tv = v.getTag();
+                    if (tv instanceof TextView) ((TextView) tv).setText(m.getString(R.string.rg_analyze_progress, done, total));
+                }, () -> {
+                    Player.toast(R.string.rg_analyze_done);
+                    if (isAttachedToWindow()) rebuild();
+                });
+            });
             toggleRow(dspG, Icons.HEADPHONES, m.getString(R.string.bpa_crossfeed), BitPerfect.PREF_CROSSFEED, false, () -> NpuAudio.apply(m, true));
             toggleRow(dspG, Icons.VOLUME, m.getString(R.string.bpa_mono), BitPerfect.PREF_MONO, false, () -> NpuAudio.apply(m, true));
             int curBal = BitPerfect.balance(m);

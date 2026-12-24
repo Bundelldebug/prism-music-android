@@ -1998,6 +1998,7 @@ final class Tidal {
 
     static void play(List<Player.Track> list, int idx, String sourceUri, String sourceTitle, long seekMs) {
         if (list == null || list.isEmpty()) return;
+        Player.restoredPending = false;
         Player.overrideHandedOff = false;
         Player.overrideRemote = null;
         Player.clearAdState();
@@ -2162,6 +2163,25 @@ final class Tidal {
         if (absIndex < 0 || absIndex >= queue.size()) return;
         index = absIndex;
         startCurrent(0L);
+    }
+
+    static void moveQueue(int from, int to) {
+        int n = queue.size();
+        if (from < 0 || from >= n || to < 0 || to >= n || from == to) return;
+        Player.Track moved = queue.remove(from);
+        queue.add(to, moved);
+        if (index == from) index = to;
+        else if (from < index && to >= index) index--;
+        else if (from > index && to <= index) index++;
+        if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
+    }
+
+    static void removeFromQueue(int at) {
+        int n = queue.size();
+        if (at < 0 || at >= n || at == index) return;
+        queue.remove(at);
+        if (at < index) index--;
+        if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
     }
 
     // ================================================================ Utils

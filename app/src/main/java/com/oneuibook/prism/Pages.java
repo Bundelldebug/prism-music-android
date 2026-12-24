@@ -285,6 +285,41 @@ final class Pages {
         }
     }
 
+    static final class LocalFoldersPage extends Page {
+        LocalFoldersPage(MainActivity m) {
+            super(m, m.getString(R.string.lib_folders), true);
+            setGrouped(true);
+            back = true;
+            headerIcons = new int[0];
+        }
+
+        @Override void build() {
+            MainActivity m = main;
+            java.util.Map<String, List<Player.Track>> grouped = LocalMusic.groupByFolder();
+            if (grouped.isEmpty()) {
+                content.addView(Widgets.caption(m, m.getString(R.string.folder_empty)));
+                return;
+            }
+            Widgets.Group g = new Widgets.Group(m, null);
+            for (java.util.Map.Entry<String, List<Player.Track>> e : grouped.entrySet()) {
+                String path = e.getKey();
+                int count = e.getValue().size();
+                int slash = path.lastIndexOf('/');
+                String label = slash >= 0 ? path.substring(slash + 1) : path;
+                String sub = m.getString(R.string.n_tracks, count) + (slash >= 0 ? " · " + path : "");
+                g.row(Icons.STORAGE, Ui.ACCENT, label, sub, true, v -> {
+                    Widgets.Item item = new Widgets.Item();
+                    item.uri = LocalMusic.FOLDER_URI_PREFIX + path;
+                    item.title = label;
+                    item.subtitle = path;
+                    if (!e.getValue().isEmpty()) item.image = e.getValue().get(0).art;
+                    m.push(new LocalListPage(m, item));
+                });
+            }
+            content.addView(g, Widgets.MW);
+        }
+    }
+
     static final class LocalGroupsPage extends Page {
         final boolean album;
 
@@ -1734,6 +1769,7 @@ final class Pages {
                 lg.row(Icons.NOTE, Ui.ACCENT, m.getString(R.string.all_songs), null, true, v -> { Widgets.Item all = new Widgets.Item(); all.title = m.getString(R.string.all_songs); m.push(new LocalListPage(m, all)); });
                 lg.row(Icons.ALBUM, Ui.ACCENT, m.getString(R.string.lib_albums), null, true, v -> m.push(new LocalGroupsPage(m, true)));
                 lg.row(Icons.ARTIST, Ui.ACCENT, m.getString(R.string.lib_artists), null, true, v -> m.push(new LocalGroupsPage(m, false)));
+                lg.row(Icons.STORAGE, Ui.ACCENT, m.getString(R.string.lib_folders), null, true, v -> m.push(new LocalFoldersPage(m)));
                 content.addView(lg, Widgets.MW);
                 LinearLayout s = slot();
                 if (!localBlocked(this, s)) s.addView(Widgets.caption(m, m.getString(R.string.n_tracks, LocalMusic.songs.size())));
@@ -2032,6 +2068,7 @@ final class Pages {
             Widgets.Group syncG = new Widgets.Group(m, null);
             syncG.row(Icons.DOWNLOAD, Ui.ACCENT, m.getString(R.string.upl_backup_export), null, true, v -> m.exportUnifiedPlaylists());
             syncG.row(Icons.QUEUE, Ui.ACCENT, m.getString(R.string.upl_backup_import), null, true, v -> m.importUnifiedPlaylists(this::rebuild));
+            syncG.row(Icons.LIST, Ui.ACCENT, m.getString(R.string.m3u_import_title), null, true, v -> m.importM3uPlaylist(this::rebuild));
             LinearLayout.LayoutParams sglp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             sglp.topMargin = Ui.dp(14);
             content.addView(syncG, sglp);
@@ -2072,7 +2109,14 @@ final class Pages {
                 @Override public void menu(Widgets.Item it, int index, View anchor) { trackRowMenu(playlist, playlist.tracks.get(index), index, anchor); }
                 @Override public boolean numbered() { return false; }
                 @Override public int addIcon() { return Icons.APPEARANCE; }
-                @Override public void add(View anchor) { m.editUnifiedPlaylistDialog(playlist, () -> rebuild()); }
+                @Override public void add(View anchor) {
+                    float[] o = Glass.abs(anchor);
+                    RectF a = new RectF(o[0], o[1], o[0] + anchor.getWidth(), o[1] + anchor.getHeight());
+                    List<GlassMenu.Entry> es = new ArrayList<>();
+                    es.add(new GlassMenu.Entry(m.getString(R.string.pl_edit), Icons.APPEARANCE, false, () -> m.editUnifiedPlaylistDialog(playlist, () -> rebuild())));
+                    es.add(new GlassMenu.Entry(m.getString(R.string.m3u_export_title), Icons.DOWNLOAD, false, () -> m.exportM3uPlaylist(playlist)));
+                    GlassMenu.show(m, a, es);
+                }
                 @Override public View badge(Widgets.Item it) { return sourceBadgeView(m, playlist.tracks.get(songs.indexOf(it)).source, false); }
             });
             detail.build(playlist.name, Widgets.nonEmpty(playlist.desc, m.getString(R.string.upl_subtitle)), playlist.coverArt(), playlist.coverArt());

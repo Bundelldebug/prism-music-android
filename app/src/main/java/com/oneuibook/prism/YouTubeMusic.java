@@ -2939,6 +2939,7 @@ final class YouTubeMusic {
 
     static void play(List<Player.Track> list, int idx, String sourceUri, String sourceTitle, long seekMs) {
         if (list == null || list.isEmpty()) return;
+        Player.restoredPending = false;
         Player.clearOverrideRemote();
         UnifiedPlaylist.clearActive();
         if (!Player.local() && !Player.ytm() && Player.playing && Spotify.loggedIn()) {
@@ -3390,6 +3391,25 @@ final class YouTubeMusic {
         if (absIndex < 0 || absIndex >= queue.size()) return;
         index = absIndex;
         start(0);
+    }
+
+    static void moveQueue(int from, int to) {
+        int n = queue.size();
+        if (from < 0 || from >= n || to < 0 || to >= n || from == to) return;
+        Player.Track moved = queue.remove(from);
+        queue.add(to, moved);
+        if (index == from) index = to;
+        else if (from < index && to >= index) index--;
+        else if (from > index && to <= index) index++;
+        if (app != null) SessionState.saveSoon(app);
+    }
+
+    static void removeFromQueue(int at) {
+        int n = queue.size();
+        if (at < 0 || at >= n || at == index) return;
+        queue.remove(at);
+        if (at < index) index--;
+        if (app != null) SessionState.saveSoon(app);
     }
 
     // ---------------------------------------------------------------- B1A1: more-menu actions

@@ -2,8 +2,8 @@
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$version = '9.5 B1B8'
-$asmVer = '9.5.2154.0'
+$version = '9.5 B1C1'
+$asmVer = '9.5.2156.0'
 $dist = Join-Path $root 'dist'
 $build = Join-Path $root 'build'
 $sdk = Join-Path $root 'sdk'
@@ -45,7 +45,7 @@ $sources = @($asmFile) + (Get-ChildItem (Join-Path $root 'src') -Filter *.cs | F
 Write-Host "[1/3] Compiling Prism.exe ($version)..."
 & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/out:$dist\Prism.exe" "/win32icon:$ico" "/win32manifest:$manifest" `
     "/r:$sdk\Microsoft.Web.WebView2.Core.dll" "/r:$sdk\Microsoft.Web.WebView2.WinForms.dll" `
-    /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /r:System.Security.dll /r:Microsoft.CSharp.dll `
+    /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:Microsoft.CSharp.dll `
     @winrt $sources
 if ($LASTEXITCODE -ne 0) { throw 'C# compile failed' }
 

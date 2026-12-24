@@ -3138,15 +3138,21 @@ final class NowPlaying extends FrameLayout {
     }
 
     private View queueRow(Context c, String name, String artist, String art, boolean isCurrent) {
+        return queueRow(c, name, artist, art, isCurrent, -1, null, null);
+    }
+
+    private View queueRow(Context c, String name, String artist, String art, boolean isCurrent, int absIdx,
+                          java.util.function.BiConsumer<Integer, Integer> onMove, java.util.function.IntConsumer onRemove) {
         LinearLayout row = new LinearLayout(c);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(14), Ui.dp(8));
+        row.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(10), Ui.dp(8));
+        row.setTag(absIdx);
         Img.ArtView a = new Img.ArtView(c, 7);
         a.setUrl(art);
         row.addView(a, new LinearLayout.LayoutParams(Img.thumbW(art, Ui.dp(44)), Ui.dp(44)));
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(Ui.dp(12), 0, Ui.dp(8), 0);
+        col.setPadding(Ui.dp(12), 0, Ui.dp(6), 0);
         boolean el = eLight();
         col.addView(Ui.text(c, name, 15, isCurrent ? Ui.bold : Ui.medium, isCurrent && el ? GFx.deep() : (el ? 0xFF1F1F1F : 0xFFFFFFFF)), Widgets.MW);
         col.addView(Ui.text(c, artist, 13, isCurrent ? Ui.medium : Ui.regular, el ? (isCurrent ? 0xCC1F1F1F : 0xFF5E6166) : (isCurrent ? 0xDDFFFFFF : 0x99FFFFFF)), Widgets.MW);
@@ -3156,8 +3162,15 @@ final class NowPlaying extends FrameLayout {
             activeQueueWave = wave;
             row.addView(wave, new LinearLayout.LayoutParams(Ui.dp(26), Ui.dp(26)));
         } else {
-            row.addView(new Icons.IconView(c, Icons.DRAG, 20, el ? 0x661F1F1F : 0x66FFFFFF),
-                    new LinearLayout.LayoutParams(Ui.dp(26), Ui.dp(26)));
+            if (onRemove != null && absIdx >= 0) {
+                Icons.IconView rm = new Icons.IconView(c, Icons.CLOSE, 16, el ? 0x881F1F1F : 0x88FFFFFF);
+                rm.setPadding(Ui.dp(4), Ui.dp(4), Ui.dp(4), Ui.dp(4));
+                rm.setOnClickListener(v -> { onRemove.accept(absIdx); loadQueue(); });
+                row.addView(rm, new LinearLayout.LayoutParams(Ui.dp(26), Ui.dp(26)));
+            }
+            Icons.IconView handle = new Icons.IconView(c, Icons.DRAG, 20, el ? 0x661F1F1F : 0x66FFFFFF);
+            if (onMove != null && absIdx >= 0) wireQueueDrag(handle, row, absIdx, onMove);
+            row.addView(handle, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(28)));
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(Ui.dp(16), Ui.dp(2), Ui.dp(16), Ui.dp(2));
@@ -3168,6 +3181,70 @@ final class NowPlaying extends FrameLayout {
             row.setBackground(border);
         }
         return row;
+    }
+
+    private void wireQueueDrag(View handle, View row, int startAbsIdx, java.util.function.BiConsumer<Integer, Integer> onMove) {
+        final float[] startY = {0f};
+        final int[] curTarget = {startAbsIdx};
+        handle.setOnTouchListener((v, ev) -> {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    startY[0] = ev.getRawY();
+                    curTarget[0] = startAbsIdx;
+                    if (queueScroll != null) queueScroll.requestDisallowInterceptTouchEvent(true);
+                    row.setElevation(Ui.dpf(8));
+                    row.setAlpha(0.92f);
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dy = ev.getRawY() - startY[0];
+                    row.setTranslationY(dy);
+                    int myIdx = queueList.indexOfChild(row);
+                    if (myIdx >= 0) {
+                        float myMid = row.getTop() + row.getHeight() * 0.5f + dy;
+                        if (myIdx > 0) {
+                            View prev = queueList.getChildAt(myIdx - 1);
+                            if (prev.getTag() instanceof Integer && (Integer) prev.getTag() >= 0
+                                    && myMid < prev.getTop() + prev.getHeight() * 0.5f) {
+                                int prevAbs = (Integer) prev.getTag();
+                                queueList.removeViewAt(myIdx);
+                                queueList.addView(row, myIdx - 1);
+                                curTarget[0] = prevAbs;
+                                row.setTag(prevAbs);
+                                prev.setTag(startAbsIdx < prevAbs ? prevAbs - 1 : prevAbs + 1);
+                                startY[0] -= prev.getHeight();
+                                row.setTranslationY(ev.getRawY() - startY[0]);
+                            }
+                        }
+                        if (myIdx + 1 < queueList.getChildCount()) {
+                            View next = queueList.getChildAt(myIdx + 1);
+                            if (next.getTag() instanceof Integer && (Integer) next.getTag() >= 0
+                                    && myMid > next.getTop() + next.getHeight() * 0.5f) {
+                                int nextAbs = (Integer) next.getTag();
+                                queueList.removeViewAt(myIdx);
+                                queueList.addView(row, myIdx + 1);
+                                curTarget[0] = nextAbs;
+                                row.setTag(nextAbs);
+                                next.setTag(startAbsIdx < nextAbs ? nextAbs - 1 : nextAbs + 1);
+                                startY[0] += next.getHeight();
+                                row.setTranslationY(ev.getRawY() - startY[0]);
+                            }
+                        }
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (queueScroll != null) queueScroll.requestDisallowInterceptTouchEvent(false);
+                    row.setTranslationY(0f);
+                    row.setElevation(0f);
+                    row.setAlpha(1f);
+                    if (curTarget[0] != startAbsIdx) onMove.accept(startAbsIdx, curTarget[0]);
+                    loadQueue();
+                    return true;
+                default:
+                    return false;
+            }
+        });
     }
 
     /** Queue rows are tappable: a soft highlight while pressed, then that song plays (preserving active selection border). */
@@ -3351,7 +3428,8 @@ final class NowPlaying extends FrameLayout {
                 Player.Track track = all.get(i);
                 final int absIdx = i;
                 boolean isCur = (i == curIdx);
-                LinearLayout row = (LinearLayout) queueRow(c, track.name, track.artist, track.artSmall != null ? track.artSmall : track.art, isCur);
+                LinearLayout row = (LinearLayout) queueRow(c, track.name, track.artist, track.artSmall != null ? track.artSmall : track.art, isCur,
+                        absIdx, UnifiedPlaylist::moveQueue, UnifiedPlaylist::removeFromQueue);
                 String src = UnifiedPlaylist.sourceOf(track);
                 View badge = Pages.sourceBadgeView(c, src, true);
                 LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22));
@@ -3379,7 +3457,8 @@ final class NowPlaying extends FrameLayout {
                 Player.Track tr = all.get(i);
                 final int absIdx = i;
                 boolean isCur = (i == curIdx);
-                View row = queueRow(c, tr.name, tr.artist, tr.artSmall != null ? tr.artSmall : tr.art, isCur);
+                View row = queueRow(c, tr.name, tr.artist, tr.artSmall != null ? tr.artSmall : tr.art, isCur,
+                        absIdx, LocalMusic::moveQueue, LocalMusic::removeFromQueue);
                 tapToPlay(row, isCur, () -> { LocalMusic.jumpTo(absIdx); Spotify.MAIN.postDelayed(this::loadQueue, 80); });
                 queueList.addView(row);
             }
@@ -3402,7 +3481,8 @@ final class NowPlaying extends FrameLayout {
                 Player.Track tr = all.get(i);
                 final int absIdx = i;
                 boolean isCur = (i == curIdx);
-                View row = queueRow(c, tr.name, tr.artist, tr.artSmall != null ? tr.artSmall : tr.art, isCur);
+                View row = queueRow(c, tr.name, tr.artist, tr.artSmall != null ? tr.artSmall : tr.art, isCur,
+                        absIdx, YouTubeMusic::moveQueue, YouTubeMusic::removeFromQueue);
                 tapToPlay(row, isCur, () -> { YouTubeMusic.jumpTo(absIdx); Spotify.MAIN.postDelayed(this::loadQueue, 80); });
                 queueList.addView(row);
             }
@@ -3425,7 +3505,8 @@ final class NowPlaying extends FrameLayout {
                 Player.Track tr = all.get(i);
                 final int absIdx = i;
                 boolean isCur = (i == curIdx);
-                View row = queueRow(c, tr.name, tr.artist, tr.artSmall != null ? tr.artSmall : tr.art, isCur);
+                View row = queueRow(c, tr.name, tr.artist, tr.artSmall != null ? tr.artSmall : tr.art, isCur,
+                        absIdx, Tidal::moveQueue, Tidal::removeFromQueue);
                 tapToPlay(row, isCur, () -> { Tidal.jumpTo(absIdx); Spotify.MAIN.postDelayed(this::loadQueue, 80); });
                 queueList.addView(row);
             }

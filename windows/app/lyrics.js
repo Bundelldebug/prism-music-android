@@ -579,6 +579,7 @@
 
   // ---------------------------------------------------------------- B1A1/B1A2: providers, saved lyrics, source pick
   var PROVIDERS = [
+    { id: 'embedded', name: '파일 내장 가사' },
     { id: 'lrcred', name: 'lrc.red', word: true },
     { id: 'bini', name: 'BiniLyrics', word: true },
     { id: 'better', name: 'BetterLyrics', word: true },
@@ -603,6 +604,7 @@
     var title = cleanTitle(track.title), artist = primaryArtist(track.artist), album = track.album || '';
     var durMs = Number(track.duration || 0), S = window.LyricsSources;
     switch (id) {
+      case 'embedded': return fetchEmbedded(track);
       case 'lrcred': return S.lrcRed(track.id, title, artist, durMs);
       case 'bini': return S.bini(track.id, title, artist, album, durMs);
       case 'better': return S.betterLyrics(title, artist, album, durMs, false);
@@ -681,6 +683,16 @@
     return null;
   }
 
+  function fetchEmbedded(track) {
+    if (!track || track.source !== 'local' || !track.rawId || track.shareUrl) return Promise.resolve(null);
+    return window.Bridge.invoke('lyrics.embedded', { id: track.rawId }).then(function (r) {
+      if (!r || !r.ok || !r.text) return null;
+      var label = r.kind === 'sidecar' ? 'LRC 파일' : '파일 내장 가사';
+      var parsed = parseCustomText(r.text, label);
+      return (parsed && parsed.lines && parsed.lines.length) ? parsed : null;
+    }).catch(function () { return null; });
+  }
+
   function fetchLyrics(track, forceRefresh) {
     if (!track || !track.title) return Promise.resolve(null);
     return loadLocalMap().then(function (m) {
@@ -692,29 +704,35 @@
           if (locRes && locRes.lines && locRes.lines.length) return locRes;
         }
       }
-      if (window.Bridge.prefs.lyricsOnline === false) return null;
-      var key = trackKey(track);
-      if (!forceRefresh && memCache.has(key)) {
-        var cached = memCache.get(key);
-        if (cached && cached.res) return cached.res;
-        if (cached && !cached.res && Date.now() - cached.at < NEG_TTL) return null;
-        memCache.delete(key);
-      }
-      if (!forceRefresh) {
-        var saved = savedGet(key);
-        if (saved) { memCache.set(key, { res: saved, at: Date.now() }); return saved; }
-      }
-
-      var reqGen = lyricsGen;
       var picked = pickedProvider(track);
-      if (picked) {
-        return runProvider(picked, track).then(function (r) {
-          if (reqGen !== lyricsGen) return null;
-          if (r && r.lines && r.lines.length) { memCache.set(key, { res: r, at: Date.now() }); savedPut(key, r); return r; }
-          return autoChain(track, key, reqGen);
-        }).catch(function () { return autoChain(track, key, reqGen); });
-      }
-      return autoChain(track, key, reqGen);
+      var prio = window.Bridge.prefs.lyricsPriority || 'auto';
+      var tryEmbedded = track.source === 'local' && !picked && prio === 'auto' && providerOn('embedded');
+      var embP = tryEmbedded ? fetchEmbedded(track) : Promise.resolve(null);
+      return embP.then(function (embRes) {
+        if (embRes) return embRes;
+        if (window.Bridge.prefs.lyricsOnline === false) return null;
+        var key = trackKey(track);
+        if (!forceRefresh && memCache.has(key)) {
+          var cached = memCache.get(key);
+          if (cached && cached.res) return cached.res;
+          if (cached && !cached.res && Date.now() - cached.at < NEG_TTL) return null;
+          memCache.delete(key);
+        }
+        if (!forceRefresh) {
+          var saved = savedGet(key);
+          if (saved) { memCache.set(key, { res: saved, at: Date.now() }); return saved; }
+        }
+
+        var reqGen = lyricsGen;
+        if (picked) {
+          return runProvider(picked, track).then(function (r) {
+            if (reqGen !== lyricsGen) return null;
+            if (r && r.lines && r.lines.length) { memCache.set(key, { res: r, at: Date.now() }); savedPut(key, r); return r; }
+            return autoChain(track, key, reqGen);
+          }).catch(function () { return autoChain(track, key, reqGen); });
+        }
+        return autoChain(track, key, reqGen);
+      });
     });
   }
 

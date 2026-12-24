@@ -26,6 +26,8 @@ final class Player {
         String albumGroup;
         long added;
         long albumId = -1;
+        String folder;
+        boolean explicit;
 
         static Track from(JSONObject t) {
             if (t == null) return null;
@@ -60,6 +62,7 @@ final class Player {
     private static String lastRecapSpKey = "";
     private static long lastRecapSpMs;
     static boolean playing, shuffle, liked, hasDevice;
+    static boolean restoredPending;
     static boolean adPlaying, adSkippable;
     static int adRemainSec;
     static String repeat = "off";
@@ -165,6 +168,7 @@ final class Player {
             }
         }
         pushOverrideSnapshot();
+        if (ctx != null && track != null && overrideRemote == null && !restoredPending) SessionState.saveSoon(ctx);
     }
 
     static void clearOverrideRemote() {
@@ -946,6 +950,13 @@ final class Player {
             sendOverrideControl(nextPl ? "play" : "pause", 0);
             return;
         }
+        if (restoredPending) {
+            if (!playing) {
+                android.content.Context ctx = activity != null ? activity : LocalMusic.app;
+                if (ctx != null && SessionState.resumeRestored(ctx)) return;
+            }
+            restoredPending = false;
+        }
         if (local()) { LocalMusic.toggle(); return; }
         if (ytm()) { YouTubeMusic.toggle(); return; }
         if (tidal()) { Tidal.toggle(); return; }
@@ -1099,6 +1110,7 @@ final class Player {
      * rejects {@code context_uri} or {@code offset.uri} (e.g. relinked tracks or restricted Connect state).
      */
     static void playContext(String contextUri, String offsetUri, Track preview, List<String> fallbackUris, int fallbackOffset) {
+        restoredPending = false;
         try {
             JSONObject b = new JSONObject().put("context_uri", contextUri);
             if (offsetUri != null && (offsetUri.startsWith("spotify:track:") || offsetUri.startsWith("spotify:episode:"))) {
@@ -1281,6 +1293,7 @@ final class Player {
     }
 
     static void playUris(List<String> uris, int index, Track preview, long positionMs) {
+        restoredPending = false;
         try {
             JSONArray a = new JSONArray();
             for (String u : uris) a.put(u);

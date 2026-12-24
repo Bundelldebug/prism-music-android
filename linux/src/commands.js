@@ -34,6 +34,8 @@ function accentColor() {
 /** Everything the page can ask of the app. The names and the answers are those of the Windows version. */
 function createCommands(app) {
   const { vault, library, web, media, override, localShare, spotify, ytm, tidal, mpris, updater } = app;
+  const { DeviceLinkServer } = require('./device-link');
+  const deviceLink = new DeviceLinkServer({ vault, emit: (ev, data) => app.emit(ev, data), deviceName: computerName() });
   const window = () => app.mainWindow;
   const pickedImages = new Set();
 
@@ -88,6 +90,9 @@ function createCommands(app) {
     },
     'net.get': (args) => web.get(str(args, 'url'), str(args, 'referer'), int(args, 'timeout', 7000)),
     'device.resolveName': (args) => friendlyName(str(args, 'name')),
+    'link.start': (args) => deviceLink.start(str(args, 'name')),
+    'link.agree': () => { deviceLink.agree(); return true; },
+    'link.stop': () => { deviceLink.stop(); return true; },
 
     // ---- window
     'win.drag': () => { window().startDrag(); return true; },
@@ -120,12 +125,60 @@ function createCommands(app) {
       if (file) pickedImages.add(path.resolve(file));
       return file;
     },
+    'lib.paths': () => Object.fromEntries(library.paths.entries()),
+    'playlist.pickM3u': async () => {
+      const file = await pick({ title: 'M3U / M3U8 플레이리스트 가져오기', properties: ['openFile'], filters: [{ name: '플레이리스트', extensions: ['m3u', 'm3u8'] }] });
+      if (!file) return null;
+      const stat = fs.statSync(file);
+      if (stat.size > 4 * 1024 * 1024) throw new ApiError('플레이리스트 파일은 4MB 이하만 불러올 수 있어요');
+      const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+      return { name: path.parse(file).name, dir: path.dirname(file), text };
+    },
+    'playlist.saveM3u': async (args) => {
+      const safe = str(args, 'name', 'playlist').replace(/[\\/:*?"<>|]/g, '_');
+      const { canceled, filePath } = await dialog.showSaveDialog(window().window, {
+        title: 'M3U8 플레이리스트 내보내기',
+        defaultPath: safe + '.m3u8',
+        filters: [{ name: 'M3U8 플레이리스트', extensions: ['m3u8'] }],
+      });
+      if (canceled || !filePath) return { ok: false };
+      fs.writeFileSync(filePath, str(args, 'text', '#EXTM3U\n'), 'utf8');
+      return { ok: true, path: filePath };
+    },
+    'lyrics.embedded': (args) => library.readEmbeddedLyrics(str(args, 'id')),
     'lyrics.pickFile': async () => {
       const file = await pick({ title: '로컬 가사 파일 선택', properties: ['openFile'], filters: [{ name: '가사 파일', extensions: ['lrc', 'txt', 'srt'] }, { name: '모든 파일', extensions: ['*'] }] });
       return file ? readLyrics(file) : null;
     },
     'cache.size': () => library.cacheSize(),
     'cache.clear': () => { library.clearArt(); return true; },
+    'backup.export': async (args) => {
+      const backup = require('./backup');
+      const d = new Date();
+      const stamp = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+      const { canceled, filePath } = await dialog.showSaveDialog(window().window, {
+        title: '백업 파일 저장',
+        defaultPath: `Prism_Backup_${stamp}.zip`,
+        filters: [{ name: '프리즘 백업', extensions: ['zip'] }],
+      });
+      if (canceled || !filePath) return { ok: false };
+      backup.writeBackup(filePath, {
+        version: app.version,
+        prefs: str(args, 'prefs', '{}'),
+        recap: str(args, 'recap', '{}'),
+        smart: str(args, 'smart', '[]'),
+        shared: str(args, 'shared', '[]'),
+        songs: str(args, 'songs', '[]'),
+        coverDir: library.coverDir,
+      });
+      return { ok: true, path: filePath };
+    },
+    'backup.import': async () => {
+      const backup = require('./backup');
+      const file = await pick({ title: '백업 파일에서 복원', properties: ['openFile'], filters: [{ name: '프리즘 백업', extensions: ['zip'] }] });
+      if (!file) return { ok: false, canceled: true };
+      return backup.readBackup(file, library.coverDir);
+    },
 
     // ---- Spotify
     'auth.reset': (args) => { media.expectSignIn(str(args, 'state')); return true; },

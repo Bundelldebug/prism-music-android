@@ -82,7 +82,10 @@
     // Content
     homeRecap: true,
     homeArtists: true,
+    localHome: 'showcase',
     mergeDiscs: true,
+    localMinDurSec: 0,
+    localExcludedFolders: [],
     albumSort: 'name',
     homeOrder: ['posters', 'foryou', 'unified', 'artists'],
     localFolders: [],

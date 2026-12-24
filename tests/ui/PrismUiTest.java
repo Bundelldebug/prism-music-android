@@ -818,7 +818,7 @@ public class PrismUiTest {
 
         // [12] 9.5.8 hotfix regression checks:
         // (a) Dual-language LRC native Korean subtitle split (no machine translation) + 6 selectable lyric providers
-        assertEquals("16 lyric providers (B1A1: + BitChord sources)", 16, Lyrics.PROVIDER_IDS.length);
+        assertEquals("17 lyric providers (B1C1: + embedded/sidecar)", 17, Lyrics.PROVIDER_IDS.length);
         Lyrics.Result dual = Lyrics.parse("[00:10.00]Hello world\n[00:10.05]안녕 세상아", "");
         Lyrics.extractDualKoreanLines(dual);
         assertTrue("dual LRC merged", dual != null && dual.lines.size() == 1);
@@ -2168,9 +2168,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B8", MainActivity.version());
-        assertEquals("9.5 B1B9", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1B9", MainActivity.version()));
+        assertEquals("9.5 B1C1", MainActivity.version());
+        assertEquals("9.5 B1C2", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1C2", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2923,8 +2923,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1B8", MainActivity.version());
-        assertEquals("9.5 B1B8", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1C1", MainActivity.version());
+        assertEquals("9.5 B1C1", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3110,8 +3110,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B8", MainActivity.version());
-        assertEquals("9.5 B1B9", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1C1", MainActivity.version());
+        assertEquals("9.5 B1C2", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4093,7 +4093,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1B8", MainActivity.version());
+        assertEquals("9.5 B1C1", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4168,7 +4168,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1B9", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1C2", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -5505,6 +5505,277 @@ public class PrismUiTest {
         idle(1200);
         assertNotNull(findText(a.root, a.getString(R.string.battery_auto)));
         shot(a, "b1b8_02_battery");
+    }
+
+    // ================================================================ 9.5 B1C1
+    private static void b1c1Cleanup(Context c) {
+        SessionState.clearForTest(c);
+        Player.track = null;
+        Player.playing = false;
+        Player.restoredPending = false;
+        Player.shuffle = false;
+        Player.repeat = "off";
+        Player.progress = 0L;
+        Player.activeQueue.clear();
+        LocalMusic.songs.clear();
+        LocalMusic.queue.clear();
+        LocalMusic.index = 0;
+        LocalMusic.loaded = false;
+        LocalMusic.allFolders.clear();
+        ReplayGain.resetMeasuredForTest();
+        new File(c.getFilesDir(), "replaygain_measured_v1.json").delete();
+        MainActivity.prefs(c).edit().clear().commit();
+    }
+
+    @Test public void b1c1_loudnessMeasurement() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        try {
+            int sr = 48000;
+            ReplayGain.LoudnessMeter loud = new ReplayGain.LoudnessMeter(sr, 2);
+            ReplayGain.LoudnessMeter quiet = new ReplayGain.LoudnessMeter(sr, 2);
+            short[] lBuf = new short[sr * 2];
+            short[] qBuf = new short[sr * 2];
+            for (int i = 0; i < sr; i++) {
+                double s = Math.sin(2.0 * Math.PI * 1000.0 * i / sr);
+                lBuf[i * 2] = lBuf[i * 2 + 1] = (short) Math.round(s * 16000);
+                qBuf[i * 2] = qBuf[i * 2 + 1] = (short) Math.round(s * 4000);
+            }
+            loud.feedPcm16(lBuf, lBuf.length);
+            quiet.feedPcm16(qBuf, qBuf.length);
+            float lufsLoud = loud.finishLufs();
+            float lufsQuiet = quiet.finishLufs();
+            assertTrue("loud=" + lufsLoud + " quiet=" + lufsQuiet, lufsLoud > lufsQuiet + 10f);
+            float gLoud = ReplayGain.gainForLufs(lufsLoud);
+            float gQuiet = ReplayGain.gainForLufs(lufsQuiet);
+            assertTrue(gLoud < gQuiet);
+
+            ReplayGain.resetMeasuredForTest();
+            ReplayGain.putMeasured(c, "local:b1c1_test", 180000L, -6.5f);
+            ReplayGain.resetMeasuredForTest();
+            Player.Track t = new Player.Track();
+            t.id = "local:b1c1_test";
+            t.duration = 180000L;
+            assertEquals(-6.5f, ReplayGain.measuredDb(c, t), 0.02f);
+        } finally {
+            b1c1Cleanup(c);
+        }
+    }
+
+    @Test public void b1c1_sessionRestore() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        try {
+            LocalMusic.loaded = true;
+            LocalMusic.songs.clear();
+            Player.Track t1 = new Player.Track();
+            t1.id = "local:1"; t1.uri = "content://media/external/audio/media/1";
+            t1.name = "First"; t1.artist = "Artist"; t1.album = "Album"; t1.duration = 180000L;
+            Player.Track t2 = new Player.Track();
+            t2.id = "local:2"; t2.uri = "content://media/external/audio/media/2";
+            t2.name = "Second"; t2.artist = "Artist"; t2.album = "Album"; t2.duration = 200000L;
+            LocalMusic.songs.add(t1);
+            LocalMusic.songs.add(t2);
+            LocalMusic.queue.clear();
+            LocalMusic.queue.add(t1);
+            LocalMusic.queue.add(t2);
+            LocalMusic.index = 1;
+            Player.track = t2;
+            Player.progress = 45000L;
+            Player.stamp = android.os.SystemClock.elapsedRealtime();
+            Player.playing = true;
+            Player.shuffle = true;
+            Player.repeat = "context";
+            Player.restoredPending = false;
+            SessionState.saveNow(c);
+
+            Player.track = null;
+            Player.progress = 0L;
+            Player.playing = false;
+            Player.shuffle = false;
+            Player.repeat = "off";
+            LocalMusic.queue.clear();
+            LocalMusic.index = 0;
+
+            assertTrue(SessionState.restore(c));
+            assertNotNull(Player.track);
+            assertEquals("local:2", Player.track.id);
+            assertFalse("must never auto-play", Player.playing);
+            assertTrue(Player.restoredPending);
+            assertTrue(Player.shuffle);
+            assertEquals("context", Player.repeat);
+            assertEquals(2, LocalMusic.queue.size());
+            assertEquals(1, LocalMusic.index);
+            assertTrue(Math.abs(Player.progress - 45000L) < 1000L);
+        } finally {
+            b1c1Cleanup(c);
+        }
+    }
+
+    @Test public void b1c1_embeddedAndSidecarLyrics() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        File dir = new File(c.getCacheDir(), "b1c1_lyr");
+        try {
+            dir.mkdirs();
+            File audio = new File(dir, "demo.mp3");
+            File lrc = new File(dir, "demo.lrc");
+            java.nio.file.Files.write(lrc.toPath(), "[00:01.00]Hello sidecar\n[00:03.00]Second line".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Lyrics.Result side = EmbeddedLyrics.readSidecar(c, audio.getAbsolutePath());
+            assertNotNull(side);
+            assertTrue(side.synced);
+            assertEquals("Hello sidecar", side.lines.get(0).text);
+            lrc.delete();
+
+            byte[] text = "Hello USLT".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] frameBody = new byte[4 + 1 + text.length];
+            frameBody[0] = 3; frameBody[1] = 'e'; frameBody[2] = 'n'; frameBody[3] = 'g'; frameBody[4] = 0;
+            System.arraycopy(text, 0, frameBody, 5, text.length);
+            java.io.ByteArrayOutputStream uslt = new java.io.ByteArrayOutputStream();
+            uslt.write(new byte[]{'I', 'D', '3', 3, 0, 0, 0, 0, 0, (byte) (10 + frameBody.length)});
+            uslt.write(new byte[]{'U', 'S', 'L', 'T', 0, 0, 0, (byte) frameBody.length, 0, 0});
+            uslt.write(frameBody);
+            File usltFile = new File(dir, "uslt.mp3");
+            java.nio.file.Files.write(usltFile.toPath(), uslt.toByteArray());
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(usltFile)) {
+                assertEquals("Hello USLT", EmbeddedLyrics.readEmbedded(fis.getChannel()));
+            }
+
+            byte[] tok = "Sync line\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            java.io.ByteArrayOutputStream syltBody = new java.io.ByteArrayOutputStream();
+            syltBody.write(new byte[]{3, 'e', 'n', 'g', 2, 1, 0});
+            syltBody.write(tok);
+            syltBody.write(0);
+            syltBody.write(new byte[]{0, 0, 0x05, (byte) 0xDC});
+            byte[] sb = syltBody.toByteArray();
+            java.io.ByteArrayOutputStream sylt = new java.io.ByteArrayOutputStream();
+            sylt.write(new byte[]{'I', 'D', '3', 3, 0, 0, 0, 0, 0, (byte) (10 + sb.length)});
+            sylt.write(new byte[]{'S', 'Y', 'L', 'T', 0, 0, 0, (byte) sb.length, 0, 0});
+            sylt.write(sb);
+            File syltFile = new File(dir, "sylt.mp3");
+            java.nio.file.Files.write(syltFile.toPath(), sylt.toByteArray());
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(syltFile)) {
+                String out = EmbeddedLyrics.readEmbedded(fis.getChannel());
+                assertNotNull(out);
+                assertTrue(out.contains("[00:01.50]Sync line"));
+            }
+
+            byte[] vcEntry = "LYRICS=Hello FLAC".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            java.io.ByteArrayOutputStream vc = new java.io.ByteArrayOutputStream();
+            vc.write(new byte[]{0, 0, 0, 0});
+            vc.write(new byte[]{1, 0, 0, 0});
+            vc.write(new byte[]{(byte) vcEntry.length, 0, 0, 0});
+            vc.write(vcEntry);
+            byte[] vcBytes = vc.toByteArray();
+            java.io.ByteArrayOutputStream flac = new java.io.ByteArrayOutputStream();
+            flac.write(new byte[]{'f', 'L', 'a', 'C', (byte) 0x84, 0, 0, (byte) vcBytes.length});
+            flac.write(vcBytes);
+            File flacFile = new File(dir, "test.flac");
+            java.nio.file.Files.write(flacFile.toPath(), flac.toByteArray());
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(flacFile)) {
+                assertEquals("Hello FLAC", EmbeddedLyrics.readEmbedded(fis.getChannel()));
+            }
+        } finally {
+            File[] fs = dir.listFiles();
+            if (fs != null) for (File f : fs) f.delete();
+            dir.delete();
+            b1c1Cleanup(c);
+        }
+    }
+
+    @Test public void b1c1_folderFilterAndBrowse() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        try {
+            assertEquals("Music/Pop", LocalMusic.normalizeFolder("/Music/Pop/", "Pop"));
+            assertEquals("Downloads", LocalMusic.normalizeFolder("", "Downloads"));
+            LocalMusic.songs.clear();
+            Player.Track a = new Player.Track(); a.id = "local:10"; a.folder = "Music/A"; a.name = "A"; a.album = "Alb";
+            Player.Track b = new Player.Track(); b.id = "local:11"; b.folder = "Music/B"; b.name = "B"; b.album = "Alb";
+            Player.Track d = new Player.Track(); d.id = "local:12"; d.folder = "Music/A"; d.name = "A2"; d.album = "Alb";
+            LocalMusic.songs.add(a); LocalMusic.songs.add(b); LocalMusic.songs.add(d);
+            java.util.Map<String, java.util.List<Player.Track>> grouped = LocalMusic.groupByFolder();
+            assertEquals(2, grouped.size());
+            assertEquals(2, grouped.get("Music/A").size());
+            assertEquals(1, LocalMusic.tracksFor(LocalMusic.FOLDER_URI_PREFIX + "Music/B").size());
+            LocalMusic.setExcludedFolders(c, java.util.Collections.singletonList("Voice"));
+            assertTrue(LocalMusic.excludedFolders(c).contains("Voice"));
+        } finally {
+            b1c1Cleanup(c);
+        }
+    }
+
+    @Test public void b1c1_queueReorderAndRemove() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        try {
+            LocalMusic.queue.clear();
+            Player.Track a = new Player.Track(); a.id = "a"; a.album = "Alb";
+            Player.Track b = new Player.Track(); b.id = "b"; b.album = "Alb";
+            Player.Track d = new Player.Track(); d.id = "d"; d.album = "Alb";
+            LocalMusic.queue.add(a); LocalMusic.queue.add(b); LocalMusic.queue.add(d);
+            LocalMusic.index = 1;
+            LocalMusic.moveQueue(0, 2);
+            assertEquals("b", LocalMusic.queue.get(LocalMusic.index).id);
+            assertEquals(0, LocalMusic.index);
+            LocalMusic.moveQueue(0, 2);
+            assertEquals("b", LocalMusic.queue.get(LocalMusic.index).id);
+            assertEquals(2, LocalMusic.index);
+            LocalMusic.removeFromQueue(2);
+            assertEquals(3, LocalMusic.queue.size());
+            LocalMusic.removeFromQueue(0);
+            assertEquals(2, LocalMusic.queue.size());
+            assertEquals("b", LocalMusic.queue.get(LocalMusic.index).id);
+            assertEquals(1, LocalMusic.index);
+        } finally {
+            b1c1Cleanup(c);
+        }
+    }
+
+    @Test public void b1c1_m3uImportExport() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        try {
+            LocalMusic.songs.clear();
+            Player.Track t = new Player.Track();
+            t.id = "local:99"; t.uri = "content://media/external/audio/media/99";
+            t.name = "Starlight"; t.artist = "Muse"; t.album = "Black Holes"; t.duration = 240000L;
+            LocalMusic.songs.add(t);
+            String m3u = "#EXTM3U\n#EXTINF:240,Muse - Starlight\nC:/Music/Starlight.flac\n#EXTINF:180,Nobody - Missing\nC:/Music/Missing.mp3\n";
+            M3uPlaylist.ImportResult res = M3uPlaylist.importToUnified(c, "Mix.m3u8", new java.io.ByteArrayInputStream(m3u.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            assertEquals(1, res.matched);
+            assertEquals(1, res.missing);
+            assertEquals("Mix", res.playlist.name);
+            String out = M3uPlaylist.serialize("Mix", UnifiedPlaylist.get(c, res.playlist.id).tracks, e -> "C:/Music/Starlight.flac");
+            assertTrue(out.startsWith("#EXTM3U\n"));
+            assertTrue(out.contains("Muse - Starlight"));
+            assertTrue(out.contains("C:/Music/Starlight.flac"));
+        } finally {
+            b1c1Cleanup(c);
+        }
+    }
+
+    @Test public void b1c1_showcaseToggleAndCrossBackup() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        try {
+            MainActivity.prefs(c).edit().clear().commit();
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(bos)) {
+                org.json.JSONObject prefs = new org.json.JSONObject()
+                        .put("lang", "en").put("theme", "dark").put("style", "e")
+                        .put("localHome", "classic").put("localMinDurSec", 30)
+                        .put("dsp", new org.json.JSONObject().put("replayGain", true));
+                org.json.JSONObject main = new org.json.JSONObject()
+                        .put("format", 1).put("platform", "windows").put("prefs", prefs).put("songs", new org.json.JSONArray());
+                zos.putNextEntry(new java.util.zip.ZipEntry("prism-backup.json"));
+                zos.write(main.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                zos.closeEntry();
+            }
+            int missing = Backup.restore(c, java.util.Collections.emptyList(), new java.io.ByteArrayInputStream(bos.toByteArray()));
+            assertEquals(0, missing);
+            assertEquals("en", MainActivity.prefs(c).getString("lang", ""));
+            assertEquals("dark", MainActivity.prefs(c).getString("theme", ""));
+            assertEquals("google", MainActivity.prefs(c).getString("player_style", ""));
+            assertFalse(LocalHome.showcaseOn(c));
+            assertEquals(30, LocalMusic.minDurationSec(c));
+            assertTrue(BitPerfect.replayGain(c));
+        } finally {
+            b1c1Cleanup(c);
+        }
     }
 
     private static void b1b4WaitPlays(Context c, String id, long plays) throws InterruptedException {

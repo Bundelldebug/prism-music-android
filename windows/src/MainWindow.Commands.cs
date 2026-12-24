@@ -42,6 +42,7 @@ namespace PrismPC
                 case "tidal":
                     return DispatchTidal(method, args);
                 case "override":
+                case "link":
                 case "localShare":
                 case "hasOverridePasskey":
                 case "get_override_passkey":
@@ -77,6 +78,15 @@ namespace PrismPC
                     return MediaServer.NetGet(Json.Str(args, "url"), Json.Str(args, "referer"), Json.Int(args, "timeout", 7000));
                 case "device.resolveName":
                     return DeviceNames.ResolveFriendlyName(Json.Str(args, "name"));
+                case "link.start":
+                    DeviceLink.SetEmitter(delegate(string ev, Dictionary<string, object> payload) { EmitEvent(ev, payload); });
+                    return DeviceLink.Start(Json.Str(args, "name"));
+                case "link.agree":
+                    DeviceLink.Agree();
+                    return true;
+                case "link.stop":
+                    DeviceLink.Stop();
+                    return true;
                 default: throw UnknownMethod(method);
             }
         }
@@ -301,9 +311,15 @@ namespace PrismPC
                 case "lib.jpegB64": return LibJpegB64(args);
                 case "lib.pickFolder": return LibPickFolder();
                 case "lib.pickImage": return LibPickImage();
+                case "lib.paths": return LibPaths();
+                case "playlist.pickM3u": return PlaylistPickM3u();
+                case "playlist.saveM3u": return PlaylistSaveM3u(args);
                 case "lyrics.pickFile": return LyricsPickFile();
+                case "lyrics.embedded": return EmbeddedLyrics.ReadById(Json.Str(args, "id"));
                 case "cache.size": return Library.CacheSizeBytes();
                 case "cache.clear": Library.ClearArtCache(); return true;
+                case "backup.export": return BackupExport(args);
+                case "backup.import": return BackupImport();
                 default: throw UnknownMethod(method);
             }
         }
@@ -374,6 +390,90 @@ namespace PrismPC
                     if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(dialog.FileName)) return null;
                     try { lock (userPickedImages) { userPickedImages.Add(Path.GetFullPath(dialog.FileName)); } } catch { }
                     return dialog.FileName;
+                }
+            });
+        }
+
+        object BackupExport(Dictionary<string, object> args)
+        {
+            string stamp = DateTime.Now.ToString("yyyyMMdd");
+            string filePath = (string)Invoke((Func<object>)delegate
+            {
+                using (SaveFileDialog d = new SaveFileDialog())
+                {
+                    d.Title = "백업 파일 저장";
+                    d.Filter = "프리즘 백업|*.zip";
+                    d.FileName = "Prism_Backup_" + stamp + ".zip";
+                    return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null;
+                }
+            });
+            if (string.IsNullOrEmpty(filePath)) return new Dictionary<string, object> { { "ok", false }, { "canceled", true } };
+            Backup.Write(filePath, Json.Str(args, "prefs", "{}"), Json.Str(args, "recap", "{}"),
+                Json.Str(args, "smart", "[]"), Json.Str(args, "shared", "[]"), Json.Str(args, "songs", "[]"));
+            return new Dictionary<string, object> { { "ok", true }, { "path", filePath } };
+        }
+
+        object BackupImport()
+        {
+            string filePath = (string)Invoke((Func<object>)delegate
+            {
+                using (OpenFileDialog d = new OpenFileDialog())
+                {
+                    d.Title = "백업 파일에서 복원";
+                    d.Filter = "프리즘 백업|*.zip|모든 파일|*.*";
+                    return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null;
+                }
+            });
+            if (string.IsNullOrEmpty(filePath)) return new Dictionary<string, object> { { "ok", false }, { "canceled", true } };
+            return Backup.Read(filePath);
+        }
+
+        object LibPaths()
+        {
+            Dictionary<string, string> copy = new Dictionary<string, string>();
+            lock (Library.Paths) { foreach (var kv in Library.Paths) copy[kv.Key] = kv.Value; }
+            return copy;
+        }
+
+        object PlaylistPickM3u()
+        {
+            return Invoke((Func<object>)delegate
+            {
+                using (OpenFileDialog dialog = new OpenFileDialog())
+                {
+                    dialog.Title = "M3U / M3U8 플레이리스트 가져오기";
+                    dialog.Filter = "플레이리스트|*.m3u;*.m3u8|모든 파일|*.*";
+                    if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(dialog.FileName)) return null;
+                    FileInfo file = new FileInfo(dialog.FileName);
+                    if (!file.Exists || file.Length > 4 * 1024 * 1024) throw new ApiException("플레이리스트 파일은 4MB 이하만 불러올 수 있어요");
+                    byte[] rawBytes = File.ReadAllBytes(dialog.FileName);
+                    string text;
+                    try { text = new UTF8Encoding(false, true).GetString(rawBytes); }
+                    catch { text = Encoding.GetEncoding(949).GetString(rawBytes); }
+                    return new Dictionary<string, object> {
+                        { "name", Path.GetFileNameWithoutExtension(file.Name) },
+                        { "dir", file.DirectoryName ?? "" },
+                        { "text", text }
+                    };
+                }
+            });
+        }
+
+        object PlaylistSaveM3u(Dictionary<string, object> args)
+        {
+            string suggested = Json.Str(args, "name", "playlist");
+            string text = Json.Str(args, "text", "#EXTM3U\n");
+            foreach (char ch in Path.GetInvalidFileNameChars()) suggested = suggested.Replace(ch, '_');
+            return Invoke((Func<object>)delegate
+            {
+                using (SaveFileDialog dialog = new SaveFileDialog())
+                {
+                    dialog.Title = "M3U8 플레이리스트 내보내기";
+                    dialog.Filter = "M3U8 플레이리스트|*.m3u8|M3U 플레이리스트|*.m3u";
+                    dialog.FileName = suggested + ".m3u8";
+                    if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(dialog.FileName)) return new Dictionary<string, object> { { "ok", false } };
+                    File.WriteAllText(dialog.FileName, text, new UTF8Encoding(false));
+                    return new Dictionary<string, object> { { "ok", true }, { "path", dialog.FileName } };
                 }
             });
         }

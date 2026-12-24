@@ -923,4 +923,32 @@
     <string name="backup_restored_missing">バックアップを復元しました。この端末にない曲が %1$d 曲あります。</string>
     <string name="backup_restore_failed">このファイルを復元できませんでした</string>
     <string name="backup_need_music">先に音楽へのアクセスを許可してから、もう一度復元をタップしてください</string>
+    <!-- B1C1 -->
+    <string name="rg_analyze_title">タグなし曲の音量を分析</string>
+    <string name="rg_analyzing_running">測定中…（タップして停止）</string>
+    <string name="rg_measured_count">測定済み %1$d 曲</string>
+    <string name="rg_analyze_started">タグなし曲の音量を分析しています…</string>
+    <string name="rg_analyze_progress">測定完了 %1$d / %2$d</string>
+    <string name="rg_analyze_done">音量分析が完了しました</string>
+    <string name="rg_analyze_stopped">音量分析を停止しました</string>
+    <string name="lyr_embedded_source">埋め込み歌詞</string>
+    <string name="lyr_sidecar_source">LRC ファイル</string>
+    <string name="lib_folders">フォルダ</string>
+    <string name="folder_empty">表示できる音楽フォルダがありません</string>
+    <string name="showcase_home_title">カバーショーケースホーム</string>
+    <string name="local_min_dur_title">最小曲長フィルター</string>
+    <string name="local_excluded_folders_title">除外するフォルダ</string>
+    <string name="local_excluded_count">%1$d 件除外</string>
+    <string name="filter_off">オフ</string>
+    <string name="filter_none">なし</string>
+    <string name="filter_seconds">%1$d 秒</string>
+    <string name="m3u_import_title">M3U/M3U8 を読み込む</string>
+    <string name="m3u_export_title">M3U8 で書き出す</string>
+    <string name="m3u_imported">%1$d 曲を読み込みました</string>
+    <string name="m3u_imported_missing">%1$d 曲を読み込みました（%2$d 曲見つかりません）</string>
+    <string name="m3u_import_failed">M3U ファイルを読み込めませんでした</string>
+    <string name="m3u_exported">M3U8 ファイルに書き出しました</string>
+    <string name="m3u_export_failed">M3U8 ファイルを保存できませんでした</string>
+    <string name="link_enter_code">接続コードを入力</string>
+    <string name="link_enter_code_hint">prismmusic://pair?…</string>
 </resources>

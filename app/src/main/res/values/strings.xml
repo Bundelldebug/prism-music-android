@@ -953,4 +953,32 @@
     <string name="backup_restored_missing">Backup restored. %1$d songs in it are not on this phone.</string>
     <string name="backup_restore_failed">This file couldn\'t be restored</string>
     <string name="backup_need_music">Allow access to your music first, then tap restore again</string>
+    <!-- B1C1 -->
+    <string name="rg_analyze_title">Analyze tagless song loudness</string>
+    <string name="rg_analyzing_running">Measuring… (tap to stop)</string>
+    <string name="rg_measured_count">%1$d songs measured</string>
+    <string name="rg_analyze_started">Analyzing loudness for tagless songs…</string>
+    <string name="rg_analyze_progress">Measured %1$d / %2$d</string>
+    <string name="rg_analyze_done">Loudness analysis finished</string>
+    <string name="rg_analyze_stopped">Loudness analysis stopped</string>
+    <string name="lyr_embedded_source">Embedded lyrics</string>
+    <string name="lyr_sidecar_source">LRC file</string>
+    <string name="lib_folders">Folders</string>
+    <string name="folder_empty">No music folders to show</string>
+    <string name="showcase_home_title">Cover showcase home</string>
+    <string name="local_min_dur_title">Minimum track length</string>
+    <string name="local_excluded_folders_title">Excluded folders</string>
+    <string name="local_excluded_count">%1$d excluded</string>
+    <string name="filter_off">Off</string>
+    <string name="filter_none">None</string>
+    <string name="filter_seconds">%1$ds</string>
+    <string name="m3u_import_title">Import M3U/M3U8</string>
+    <string name="m3u_export_title">Export as M3U8</string>
+    <string name="m3u_imported">Imported %1$d songs</string>
+    <string name="m3u_imported_missing">Imported %1$d songs (%2$d not found)</string>
+    <string name="m3u_import_failed">Couldn\'t import the M3U file</string>
+    <string name="m3u_exported">Exported M3U8 file</string>
+    <string name="m3u_export_failed">Couldn\'t save the M3U8 file</string>
+    <string name="link_enter_code">Enter pairing code</string>
+    <string name="link_enter_code_hint">prismmusic://pair?…</string>
 </resources>

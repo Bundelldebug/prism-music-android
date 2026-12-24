@@ -8,9 +8,12 @@
 (function () {
   'use strict';
 
+  var rawTracks = [];
   var tracks = [];
   var albums = [];
   var artists = [];
+  var folders = [];
+  var allFolders = [];
   var audioEl = null;
   var onEndedCb = null;
   var onStateCb = null;
@@ -24,6 +27,13 @@
   var fading = null;        // { el, end } — the old song fading out
   var watchTimer = 0;
   var coverVer = Date.now();
+  // B1C1: measured LUFS cache for tagless local songs (shared by Windows and Linux)
+  var measuredMap = {};
+  var measuredLoaded = false;
+  var measurePending = {};
+  var analyzingLoudness = false;
+  var cancelLoudnessFlag = false;
+  var measuredSaveTimer = 0;
 
   function stripDiscSuffix(album) {
     return String(album || '')
@@ -43,10 +53,18 @@
     return n > 62135596800000 ? n - 62135596800000 : n;
   }
 
+  function folderOf(filePath) {
+    var p = String(filePath || '').replace(/\\/g, '/');
+    var idx = p.lastIndexOf('/');
+    return idx > 0 ? p.slice(0, idx) : '내 기기';
+  }
+
   function normalizeTrack(raw) {
     var t = {
       id: 'local:' + raw.id,
       rawId: raw.id,
+      path: raw.path || '',
+      folder: folderOf(raw.path),
       source: 'local',
       title: raw.title || '제목 없음',
       artist: raw.artist || '알 수 없는 아티스트',
@@ -74,14 +92,47 @@
 
   function rebuildIndexes() {
     var merge = window.Bridge.prefs.mergeDiscs !== false;
+    var minSec = Math.max(0, Number(window.Bridge.prefs.localMinDurSec || 0));
+    var minMs = minSec > 0 ? minSec * 1000 : 0;
+    var exclSet = new Set(Array.isArray(window.Bridge.prefs.localExcludedFolders) ? window.Bridge.prefs.localExcludedFolders : []);
+    var allFolderMap = new Map();
+    rawTracks.forEach(function (t) {
+      var f = t.folder || '내 기기';
+      allFolderMap.set(f, (allFolderMap.get(f) || 0) + 1);
+    });
+    allFolders = Array.from(allFolderMap.entries()).map(function (e) { return { path: e[0], count: e[1] }; })
+      .sort(function (a, b) { return a.path.localeCompare(b.path); });
+    tracks = rawTracks.filter(function (t) {
+      if (exclSet.has(t.folder || '내 기기')) return false;
+      if (minMs > 0 && t.duration > 0 && t.duration < minMs) return false;
+      return true;
+    });
     var albumMap = new Map();
     var artistMap = new Map();
+    var folderMap = new Map();
 
     tracks.forEach(function (t) {
       indexAlbum(merge, albumMap, t);
 
       indexArtist(artistMap, t);
+
+      var fk = t.folder || '내 기기';
+      if (!folderMap.has(fk)) {
+        var slash = fk.lastIndexOf('/');
+        folderMap.set(fk, {
+          id: 'local_folder:' + fk,
+          path: fk,
+          name: slash >= 0 ? fk.slice(slash + 1) : fk,
+          art: t.art || '',
+          tracks: []
+        });
+      }
+      var fo = folderMap.get(fk);
+      fo.tracks.push(t);
+      if (!fo.art && t.art) fo.art = t.art;
     });
+
+    folders = Array.from(folderMap.values()).sort(function (a, b) { return a.path.localeCompare(b.path); });
 
     albums = Array.from(albumMap.values());
     albums.forEach(function (album) {
@@ -158,9 +209,10 @@
     }
 
     // Instant cached load, then background scan
+    loadMeasured();
     return window.Bridge.invoke('lib.cached').then(function (result) {
       if (result && Array.isArray(result.tracks) && result.tracks.length) {
-        tracks = result.tracks.map(normalizeTrack);
+        rawTracks = result.tracks.map(normalizeTrack);
         rebuildIndexes();
         window.Bridge.emit('local.updated');
       }
@@ -172,7 +224,7 @@
     var folders = window.Bridge.prefs.localFolders || [];
     return window.Bridge.invoke('lib.scan', { folders: folders, rescan: !!force }).then(function (result) {
       if (result && Array.isArray(result.tracks)) {
-        tracks = result.tracks.map(normalizeTrack);
+        rawTracks = result.tracks.map(normalizeTrack);
         rebuildIndexes();
         window.Bridge.emit('local.updated');
       }
@@ -185,9 +237,9 @@
     var added = [];
     rawList.forEach(function (r) {
       var track = normalizeTrack(r);
-      var index = tracks.findIndex(function (x) { return x.id === track.id; });
-      if (index >= 0) tracks[index] = track;
-      else tracks.unshift(track);
+      var index = rawTracks.findIndex(function (x) { return x.id === track.id; });
+      if (index >= 0) rawTracks[index] = track;
+      else rawTracks.unshift(track);
       added.push(track);
     });
     rebuildIndexes();
@@ -214,6 +266,7 @@
     setLevel(audioEl, track, currentTrackRef);
     currentTrackRef = track;
     setGain(audioEl, 1);
+    maybeMeasureTrack(track);
     pendingSeekSec = (seekMs && Number(seekMs) > 800) ? (Number(seekMs) / 1000) : 0;
     var token = (window.Bridge.info && window.Bridge.info.token) ? ('?t=' + encodeURIComponent(window.Bridge.info.token)) : '';
     var url = track.shareUrl || (window.Bridge.mediaBase() + '/audio/' + encodeURIComponent(track.rawId || track.id.replace(/^local:/, '')) + token);
@@ -268,11 +321,180 @@
     return track.shareUrl || (window.Bridge.mediaBase() + '/audio/' + encodeURIComponent(track.rawId || track.id.replace(/^local:/, '')) + token);
   }
 
-  // ------------------------------------------------------------------ B1B8: volume leveling (ReplayGain)
+  // ------------------------------------------------------------------ B1B8/B1C1: volume leveling (ReplayGain + LUFS measurement)
+  function loadMeasured() {
+    if (measuredLoaded) return Promise.resolve(measuredMap);
+    return window.Bridge.invoke('store.read', { name: 'replaygain_measured', fallback: '{}' }).then(function (raw) {
+      measuredLoaded = true;
+      try {
+        var o = JSON.parse(raw || '{}');
+        if (o && typeof o === 'object') measuredMap = o;
+      } catch (_) {}
+      return measuredMap;
+    }).catch(function () { measuredLoaded = true; return measuredMap; });
+  }
+
+  function saveMeasuredSoon() {
+    if (measuredSaveTimer) return;
+    measuredSaveTimer = setTimeout(function () {
+      measuredSaveTimer = 0;
+      window.Bridge.invoke('store.write', { name: 'replaygain_measured', data: JSON.stringify(measuredMap) }).catch(function () {});
+    }, 600);
+  }
+
+  function measuredGainOf(track) {
+    if (!track) return null;
+    var key = track.rawId || track.id.replace(/^local:/, '');
+    var e = measuredMap[key];
+    if (!e || typeof e.g !== 'number' || !isFinite(e.g)) return null;
+    if (track.duration > 0 && e.d > 0 && Math.abs(track.duration - e.d) > 2000) return null;
+    return e.g;
+  }
+
+  function computeKWeight(sr) {
+    var f0 = 1681.974450955533, g = 3.999843853973347, q = 0.7071752369554196;
+    var k = Math.tan(Math.PI * f0 / sr);
+    var vh = Math.pow(10, g / 20), vb = Math.pow(vh, 0.4996667741545416);
+    var a0 = 1 + k / q + k * k;
+    var s1 = { b0: (vh + vb * k / q + k * k) / a0, b1: 2 * (k * k - vh) / a0, b2: (vh - vb * k / q + k * k) / a0, a1: 2 * (k * k - 1) / a0, a2: (1 - k / q + k * k) / a0 };
+    var f0h = 38.13547087602444, qh = 0.5003270373238773;
+    var kh = Math.tan(Math.PI * f0h / sr), d = 1 + kh / qh + kh * kh;
+    var s2 = { b0: 1 / d, b1: -2 / d, b2: 1 / d, a1: 2 * (kh * kh - 1) / d, a2: (1 - kh / qh + kh * kh) / d };
+    return [s1, s2];
+  }
+
+  /** ITU-R BS.1770-4 / EBU R128 integrated LUFS from an AudioBuffer. */
+  function measureAudioBuffer(buf) {
+    var sr = Math.max(8000, buf.sampleRate || 44100);
+    var chCount = Math.min(8, buf.numberOfChannels || 1);
+    var totalFrames = buf.length || 0;
+    if (!totalFrames) return NaN;
+    var chans = [];
+    for (var c = 0; c < chCount; c++) chans.push(buf.getChannelData(c));
+    var kw = computeKWeight(sr);
+    var s1 = kw[0], s2 = kw[1];
+    var z1a = new Float64Array(chCount), z2a = new Float64Array(chCount);
+    var z1b = new Float64Array(chCount), z2b = new Float64Array(chCount);
+    var blockFrames = Math.max(1, Math.round(sr * 0.4));
+    var blocks = [];
+    var stepFrames = totalFrames > sr * 45 ? Math.round(sr * 15) : totalFrames;
+    var starts = totalFrames > sr * 45
+      ? [Math.floor(totalFrames * 0.2), Math.floor(totalFrames * 0.5), Math.floor(totalFrames * 0.8)]
+      : [0];
+    for (var w = 0; w < starts.length; w++) {
+      var from = starts[w], to = Math.min(totalFrames, from + stepFrames);
+      var sum = 0, cnt = 0;
+      for (var i = from; i < to; i++) {
+        var fe = 0;
+        for (var ch = 0; ch < chCount; ch++) {
+          var x = chans[ch][i];
+          var y1 = s1.b0 * x + z1a[ch];
+          z1a[ch] = s1.b1 * x - s1.a1 * y1 + z2a[ch];
+          z2a[ch] = s1.b2 * x - s1.a2 * y1;
+          var y2 = s2.b0 * y1 + z1b[ch];
+          z1b[ch] = s2.b1 * y1 - s2.a1 * y2 + z2b[ch];
+          z2b[ch] = s2.b2 * y1 - s2.a2 * y2;
+          var wt = (chCount >= 5 && (ch === 3 || ch === 4)) ? 1.41 : 1.0;
+          fe += wt * y2 * y2;
+        }
+        sum += fe;
+        if (++cnt >= blockFrames) { blocks.push(sum / blockFrames); sum = 0; cnt = 0; }
+      }
+      if (cnt >= blockFrames / 2) blocks.push(sum / cnt);
+    }
+    if (!blocks.length) return NaN;
+    var absGate = Math.pow(10, (-70 + 0.691) / 10);
+    var sum1 = 0, n1 = 0;
+    for (var j = 0; j < blocks.length; j++) if (blocks[j] > absGate) { sum1 += blocks[j]; n1++; }
+    if (!n1) return NaN;
+    var relGate = (sum1 / n1) * 0.1;
+    var sum2 = 0, n2 = 0;
+    for (var k = 0; k < blocks.length; k++) if (blocks[k] > absGate && blocks[k] > relGate) { sum2 += blocks[k]; n2++; }
+    if (!n2) return NaN;
+    return -0.691 + 10 * Math.log10(sum2 / n2);
+  }
+
+  function gainForLufs(lufs) {
+    if (!isFinite(lufs)) return NaN;
+    return Math.max(-18, Math.min(6, Math.round((-18 - lufs) * 100) / 100));
+  }
+
+  function measureTrack(track) {
+    if (!track || track.shareUrl) return Promise.resolve(null);
+    var key = track.rawId || track.id.replace(/^local:/, '');
+    var url = urlFor(track);
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return Promise.resolve(null);
+    return fetch(url).then(function (res) {
+      if (!res.ok) return null;
+      var len = Number(res.headers.get('content-length') || 0);
+      if (len > 150 * 1024 * 1024) return null;
+      return res.arrayBuffer();
+    }).then(function (ab) {
+      if (!ab || ab.byteLength > 150 * 1024 * 1024) return null;
+      var ctx = new AC();
+      return ctx.decodeAudioData(ab).then(function (audioBuf) {
+        var g = gainForLufs(measureAudioBuffer(audioBuf));
+        try { ctx.close(); } catch (_) {}
+        if (!isFinite(g)) return null;
+        measuredMap[key] = { d: Math.round(track.duration || 0), g: g };
+        saveMeasuredSoon();
+        return g;
+      }).catch(function () {
+        try { ctx.close(); } catch (_) {}
+        return null;
+      });
+    }).catch(function () { return null; });
+  }
+
+  function maybeMeasureTrack(track) {
+    if (!window.DSP.leveling || !track || track.shareUrl) return;
+    if (typeof track.rgTrack === 'number' || typeof track.rgAlbum === 'number') return;
+    if (measuredGainOf(track) !== null) return;
+    if (measurePending[track.id]) return;
+    measurePending[track.id] = true;
+    measureTrack(track).then(function (g) {
+      delete measurePending[track.id];
+      if (g !== null && currentTrackRef && currentTrackRef.id === track.id) relevel();
+    });
+  }
+
+  function analyzeLoudness(onProgress) {
+    if (analyzingLoudness) return Promise.resolve(false);
+    analyzingLoudness = true;
+    cancelLoudnessFlag = false;
+    return loadMeasured().then(function () {
+      var list = tracks.slice();
+      var idx = 0, total = list.length;
+      function step() {
+        if (cancelLoudnessFlag || idx >= total) {
+          analyzingLoudness = false;
+          if (onProgress) onProgress(idx, total, true);
+          return Promise.resolve(!cancelLoudnessFlag);
+        }
+        var t = list[idx++];
+        var has = typeof t.rgTrack === 'number' || typeof t.rgAlbum === 'number' || measuredGainOf(t) !== null;
+        var p = has ? Promise.resolve(null) : measureTrack(t);
+        return p.then(function () {
+          if (onProgress) onProgress(idx, total, false);
+          return new Promise(function (resolve) { setTimeout(resolve, has ? 0 : 30); });
+        }).then(step);
+      }
+      return step();
+    });
+  }
+
+  function cancelLoudness() { cancelLoudnessFlag = true; }
+  function measuredCount() { return Object.keys(measuredMap).length; }
+  function isAnalyzingLoudness() { return analyzingLoudness; }
+
   /** Average gain of the songs that have one: what a song without values gets, so it does not stick out. */
   function typicalDb() {
     var sum = 0, n = 0;
-    tracks.forEach(function (t) { if (t.rgTrack !== null) { sum += t.rgTrack; n++; } });
+    tracks.forEach(function (t) {
+      var v = typeof t.rgTrack === 'number' ? t.rgTrack : measuredGainOf(t);
+      if (v !== null) { sum += v; n++; }
+    });
     return n ? Math.max(-12, Math.min(0, sum / n)) : -1.3;
   }
 
@@ -281,7 +503,8 @@
     if (!window.DSP.leveling || !track) return 1;
     var next = peekNextCb ? peekNextCb() : null;
     var inOrder = !window.Bridge.prefs.shuffle && (sameAlbum(before, track) || (next && next.id !== track.id && sameAlbum(track, next)));
-    var own = typeof track.rgTrack === 'number' ? track.rgTrack : null, album = typeof track.rgAlbum === 'number' ? track.rgAlbum : null;
+    var own = typeof track.rgTrack === 'number' ? track.rgTrack : measuredGainOf(track);
+    var album = typeof track.rgAlbum === 'number' ? track.rgAlbum : null;
     var db = inOrder ? (album !== null ? album : own) : (own !== null ? own : album);
     return Math.min(1, Math.pow(10, Math.max(-24, db !== null ? db : typicalDb()) / 20));
   }
@@ -467,9 +690,16 @@
     setCustomAlbumCover: setCustomAlbumCover,
     search: search,
     relevel: relevel,
+    analyzeLoudness: analyzeLoudness,
+    cancelLoudness: cancelLoudness,
+    measuredCount: measuredCount,
+    isAnalyzingLoudness: isAnalyzingLoudness,
     get tracks() { return tracks; },
+    get rawTracks() { return rawTracks; },
     get albums() { return albums; },
     get artists() { return artists; },
+    get folders() { return folders; },
+    get allFolders() { return allFolders; },
     get recentlyAddedAlbums() {
       return albums.slice().sort(function (a, b) { return (b.added || 0) - (a.added || 0) || a.title.localeCompare(b.title); });
     }

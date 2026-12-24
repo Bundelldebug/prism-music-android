@@ -79,6 +79,7 @@ final class LinkPage extends Settings.Sub implements DeviceLink.PhoneEvents {
             tv.row(Icons.DEVICE_TV, Ui.ACCENT, t.name, main.getString(R.string.link_connect), true, v -> connect(t, null));
         }
         if (tvs.isEmpty()) tv.row(Icons.DEVICE_TV, Ui.ACCENT, main.getString(R.string.link_tv_searching), null, false, null);
+        tv.row(Icons.LINK, Ui.ACCENT, main.getString(R.string.link_enter_code), null, true, v -> askCode());
         content.addView(tv, Widgets.MW);
         content.addView(Widgets.caption(main, main.getString(R.string.link_tv_help)));
 
@@ -91,6 +92,29 @@ final class LinkPage extends Settings.Sub implements DeviceLink.PhoneEvents {
         content.addView(w, Widgets.MW);
         content.addView(Widgets.caption(main, main.getString(R.string.link_watch_help)));
         content.addView(Widgets.caption(main, main.getString(R.string.link_contents_note)));
+    }
+
+    private void askCode() {
+        android.widget.EditText input = new android.widget.EditText(main);
+        input.setHint(R.string.link_enter_code_hint);
+        input.setSingleLine(true);
+        int pad = Ui.dp(20);
+        LinearLayout wrap = new LinearLayout(main);
+        wrap.setPadding(pad, Ui.dp(8), pad, 0);
+        wrap.addView(input, new LinearLayout.LayoutParams(-1, -2));
+        new android.app.AlertDialog.Builder(main)
+                .setTitle(R.string.link_enter_code)
+                .setView(wrap)
+                .setPositiveButton(R.string.link_connect, (d, i) -> {
+                    String raw = input.getText() == null ? "" : input.getText().toString().trim();
+                    if (raw.isEmpty()) return;
+                    Uri u = Uri.parse(raw);
+                    DeviceLink.Tv tv = DeviceLink.fromCode(u);
+                    if (tv != null) connect(tv, DeviceLink.tokenFrom(u));
+                    else Player.toast(R.string.link_bad_code);
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 
     private void sendToWatch(WatchBridge.Watch x) {

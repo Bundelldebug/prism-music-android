@@ -297,10 +297,54 @@ class Override {
     if (!this.port) { this.running = false; return; }
     this.broadcaster = new Broadcaster((message, address) => this.heardBroadcast(message, address));
     this.broadcaster.start();
-    this.ble.start((tag, address) => {
-      for (const peer of this.peers.values()) if (peer.acctTag === tag) peer.bleAddress = address;
+    this.ble.start((tag, devHash, address) => {
+      let matched = false;
+      for (const peer of this.peers.values()) {
+        const h = peer.devHash || require('node:crypto').createHash('sha256').update(peer.id).digest('hex').slice(0, 8);
+        if (peer.acctTag === tag || (devHash && h === devHash)) { peer.bleAddress = address; matched = true; }
+      }
+      if (!matched && devHash) this.probeUnknownBle(tag, devHash, address);
     });
+    const primaryKey = this.keys.shared() || this.keys.keys()[0];
+    if (primaryKey && this.ble.startServer) {
+      this.ble.startServer({
+        tag: primaryKey.tag,
+        deviceId: this.deviceId,
+        playing: this.playing,
+        onIncoming: (text) => this.answerEnvelope(text, 'ble'),
+      }).catch(() => {});
+    }
     this.scheduleRound(250);
+  }
+
+  async answerEnvelope(rawText, senderHost) {
+    const opened = this.enabled ? this.keys.openMessage(rawText) : null;
+    if (!opened) return '';
+    const { key, body } = opened;
+    const reply = { ok: true, ts: Date.now(), nonce: randomHex(12), deviceName: this.deviceName, deviceId: this.deviceId, platform: PLATFORM };
+    const meant = str(body, 'to');
+    if (str(body, 'senderId') === this.deviceId || (meant && meant !== this.deviceId)) Object.assign(reply, { ok: false, error: 'wrong_device' });
+    else if (!await this.runCommand(body, reply, key.tag, senderHost)) return '';
+    return this.keys.sealMessage(key, reply);
+  }
+
+  async probeUnknownBle(tag, devHash, address) {
+    if (!this.bleProbes) this.bleProbes = new Map();
+    const last = this.bleProbes.get(devHash) || 0;
+    if (Date.now() - last < 60000) return;
+    this.bleProbes.set(devHash, Date.now());
+    const key = this.keys.get(tag) || this.keys.shared() || this.keys.keys()[0];
+    if (!key) return;
+    const payload = { cmd: 'hello', v: 1, senderId: this.deviceId, senderName: this.deviceName, senderPlatform: PLATFORM, ff: this.formFactor, senderPort: this.listeningPort(), src: this.source, playing: this.playing };
+    const raw = this.keys.sealMessage(key, payload);
+    const ansText = await this.ble.send({ tag, address, deviceId: this.deviceId }, raw, this.keys.shared() ? this.keys.shared().tag : '');
+    const opened = ansText ? this.keys.openMessage(ansText) : null;
+    if (!opened || !opened.body || !opened.body.ok) return;
+    const ans = opened.body;
+    const about = { name: str(ans, 'deviceName', 'Prism'), platform: str(ans, 'platform', 'android'), formFactor: str(ans, 'ff'), playing: bool(ans, 'playing'), info: ans };
+    this.heardFrom(str(ans, 'deviceId'), about, 'ble', int(ans, 'port', TCP_PORT), key.tag);
+    const p = this.peers.get(str(ans, 'deviceId'));
+    if (p) { p.bleAddress = address; p.devHash = devHash; }
   }
 
   stop() {

@@ -41,7 +41,11 @@ final class LocalMusic {
 
     static Context app;
     static final List<Player.Track> songs = new ArrayList<>();
+    static final Map<String, Integer> allFolders = new LinkedHashMap<>();
     static boolean loaded;
+    static final String PREF_MIN_DUR = "local_min_dur_s";
+    static final String PREF_EXCLUDED_FOLDERS = "local_excluded_folders";
+    static final String FOLDER_URI_PREFIX = "lfolder:";
 
     static String permission() {
         return Build.VERSION.SDK_INT >= 33 ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
@@ -80,16 +84,29 @@ final class LocalMusic {
 
     private static void readLibrary() {
         List<Player.Track> l = new ArrayList<>();
+        Map<String, Integer> folderCounts = new LinkedHashMap<>();
         String[] cols = {MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
                 MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.DURATION,
-                MediaStore.Audio.Media.DATE_ADDED, MediaStore.Audio.Media.TRACK, MediaStore.Audio.Media.ALBUM_ARTIST};
+                MediaStore.Audio.Media.DATE_ADDED, MediaStore.Audio.Media.TRACK, MediaStore.Audio.Media.ALBUM_ARTIST,
+                MediaStore.Audio.Media.RELATIVE_PATH, MediaStore.Audio.Media.BUCKET_DISPLAY_NAME};
         boolean merge = mergeDiscs(app);
-        queryAudio(cols, merge, l);
-        pickRepresentatives(l);
-        for (Player.Track t : l) setArt(t);
+        queryAudio(cols, merge, l, folderCounts);
+        int minSec = minDurationSec(app);
+        long minMs = minSec > 0 ? minSec * 1000L : 0L;
+        java.util.Set<String> excluded = excludedFolders(app);
+        List<Player.Track> filtered = new ArrayList<>(l.size());
+        for (Player.Track t : l) {
+            if (excluded.contains(t.folder)) continue;
+            if (minMs > 0 && t.duration > 0 && t.duration < minMs) continue;
+            filtered.add(t);
+        }
+        pickRepresentatives(filtered);
+        for (Player.Track t : filtered) setArt(t);
         Spotify.MAIN.post(() -> {
+            allFolders.clear();
+            allFolders.putAll(folderCounts);
             songs.clear();
-            songs.addAll(l);
+            songs.addAll(filtered);
             loaded = true;
             loading = false;
             List<Runnable> cbs = new ArrayList<>(afterLoad);
@@ -98,7 +115,41 @@ final class LocalMusic {
         });
     }
 
-    private static void queryAudio(String[] cols, boolean merge, List<Player.Track> l) {
+    static int minDurationSec(Context c) {
+        if (c == null) return 0;
+        return Math.max(0, MainActivity.prefs(c).getInt(PREF_MIN_DUR, 0));
+    }
+
+    static java.util.Set<String> excludedFolders(Context c) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        if (c == null) return out;
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(MainActivity.prefs(c).getString(PREF_EXCLUDED_FOLDERS, "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                String f = arr.optString(i, "").trim();
+                if (!f.isEmpty()) out.add(f);
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    static void setExcludedFolders(Context c, java.util.Collection<String> folders) {
+        if (c == null) return;
+        org.json.JSONArray arr = new org.json.JSONArray();
+        if (folders != null) for (String f : folders) if (f != null && !f.trim().isEmpty()) arr.put(f.trim());
+        MainActivity.prefs(c).edit().putString(PREF_EXCLUDED_FOLDERS, arr.toString()).apply();
+    }
+
+    static String normalizeFolder(String relPath, String bucket) {
+        String p = relPath == null ? "" : relPath.trim().replace('\\', '/');
+        while (p.endsWith("/")) p = p.substring(0, p.length() - 1);
+        while (p.startsWith("/")) p = p.substring(1);
+        if (!p.isEmpty()) return p;
+        String b = bucket == null ? "" : bucket.trim();
+        return b.isEmpty() ? "Internal" : b;
+    }
+
+    private static void queryAudio(String[] cols, boolean merge, List<Player.Track> l, Map<String, Integer> folderCounts) {
         try (Cursor cur = app.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cols,
                 MediaStore.Audio.Media.IS_MUSIC + "!=0", null, MediaStore.Audio.Media.DATE_ADDED + " DESC")) {
             if (cur != null) while (cur.moveToNext()) {
@@ -119,6 +170,10 @@ final class LocalMusic {
                 t.disc = tr >= 1000 ? tr / 1000 : 0;     // MediaStore packs disc × 1000 + track
                 t.trackNo = tr % 1000;
                 String aa = cur.isNull(8) ? null : cur.getString(8);
+                String rel = cur.getColumnCount() > 9 && !cur.isNull(9) ? cur.getString(9) : null;
+                String bucket = cur.getColumnCount() > 10 && !cur.isNull(10) ? cur.getString(10) : null;
+                t.folder = normalizeFolder(rel, bucket);
+                folderCounts.put(t.folder, folderCounts.getOrDefault(t.folder, 0) + 1);
                 keyAlbum(t, aa, merge);
                 l.add(t);
             }
@@ -297,7 +352,24 @@ final class LocalMusic {
         return m;
     }
 
+    static Map<String, List<Player.Track>> groupByFolder() {
+        Map<String, List<Player.Track>> m = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (Player.Track t : songs) {
+            String f = t.folder == null || t.folder.isEmpty() ? "Internal" : t.folder;
+            List<Player.Track> l = m.get(f);
+            if (l == null) { l = new ArrayList<>(); m.put(f, l); }
+            l.add(t);
+        }
+        return m;
+    }
+
     static List<Player.Track> tracksFor(String key) {
+        if (key != null && key.startsWith(FOLDER_URI_PREFIX)) {
+            String want = key.substring(FOLDER_URI_PREFIX.length());
+            List<Player.Track> fl = new ArrayList<>();
+            for (Player.Track t : songs) if (want.equals(t.folder)) fl.add(t);
+            return fl;
+        }
         List<Player.Track> l = new ArrayList<>();
         for (Player.Track t : songs) if (key.equals(t.albumUri) || key.equals(t.artistUri)) l.add(t);
         return l;
@@ -364,6 +436,7 @@ final class LocalMusic {
 
     static void play(List<Player.Track> list, int idx, String sourceUri, String sourceTitle, long seekMs) {
         if (list.isEmpty()) return;
+        Player.restoredPending = false;
         UnifiedPlaylist.clearActive();
         if (!UnifiedPlaylist.isActive()) failedInARow = 0;
         Player.clearOverrideRemote();
@@ -730,6 +803,27 @@ final class LocalMusic {
         failedInARow = 0;
         index = absIndex;
         start(0);
+    }
+
+    static void moveQueue(int from, int to) {
+        int n = queue.size();
+        if (from < 0 || from >= n || to < 0 || to >= n || from == to) return;
+        Player.Track moved = queue.remove(from);
+        queue.add(to, moved);
+        if (index == from) index = to;
+        else if (from < index && to >= index) index--;
+        else if (from > index && to <= index) index++;
+        Transitions.dropNext();
+        if (app != null) SessionState.saveSoon(app);
+    }
+
+    static void removeFromQueue(int at) {
+        int n = queue.size();
+        if (at < 0 || at >= n || at == index) return;
+        queue.remove(at);
+        if (at < index) index--;
+        Transitions.dropNext();
+        if (app != null) SessionState.saveSoon(app);
     }
 
     private static void release() {
@@ -1276,6 +1370,7 @@ final class LocalMusic {
         }
 
         @Override public void onDestroy() {
+            SessionState.saveNow(this);
             holdWake(false);
             running = null;
             try { unregisterReceiver(outputGone); } catch (IllegalArgumentException ignored) {}

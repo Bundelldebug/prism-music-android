@@ -811,7 +811,7 @@
     Glass.attachSurface(sheet);
   }
 
-  Glass.sheet = function (title, buildBodyFn) {
+  Glass.sheet = function (title, buildBodyFn, onClose) {
     if (activeCloser) { var previous = activeCloser; activeCloser = null; previous(true); }
     var myGen = ++portalGen;
     cancelActiveMenuRaf();
@@ -826,9 +826,14 @@
     var body = document.createElement('div');
     sheet.appendChild(body);
     portal.appendChild(sheet);
+    var closedOnce = false;
 
     function close(immediate) {
       if (activeCloser === close) activeCloser = null;
+      if (!closedOnce) {
+        closedOnce = true;
+        if (typeof onClose === 'function') { try { onClose(); } catch (_) {} }
+      }
       if (immediate) {
         if (myGen === portalGen) {
           hidePortal(portal);

@@ -43,10 +43,10 @@ final class Backup {
             + " cover_right_rail glass aod_auto_bright aod_dim aod_on_screen_off lyrics lyrics_keep lyrics_ko_trans lyrics_namuwiki"
             + " lyr_show_ro lyr_show_tr eq_on gapless crossfade_keep_album hires_glow media_notif_source_icon ytm_adblock ytm_automix"
             + " npu_audio_on npu_bt_deess npu_limiter npu_per_device bp_crossfeed bp_mono bp_replaygain update_auto ";
-    private static final String INTS = " raise_dp eq_preset crossfade_s npu_air npu_dyn npu_vocal npu_bass npu_space npu_strength"
+    private static final String INTS = " raise_dp eq_preset crossfade_s local_min_dur_s npu_air npu_dyn npu_vocal npu_bass npu_space npu_strength"
             + " bp_balance bp_buffer_ms bp_sample_rate ";
     private static final String STRINGS = " lang theme player_style accent_color accent_color_local accent_color_spotify accent_color_ytm"
-            + " accent_color_tidal e_color e_color_local e_color_spotify e_color_ytm e_color_tidal home_order local_home desktop_ui_mode"
+            + " accent_color_tidal e_color e_color_local e_color_spotify e_color_ytm e_color_tidal home_order local_home local_excluded_folders desktop_ui_mode"
             + " unfold_ui battery_saver lyrics_priority lyr_mt_engine npu_profile npu_harmonics bp_dither bp_filter bp_output_mode"
             + " tidal_audio_quality tidal_web_quality repeat ";
 
@@ -174,7 +174,7 @@ final class Backup {
             JSONObject main = texts.containsKey(MAIN) ? new JSONObject(texts.get(MAIN)) : new JSONObject();
             if (main.optInt("format") < 1) throw new IOException("not a Prism backup");
             if (main.optInt("format") > FORMAT) throw new IOException("made by a newer Prism");
-            JSONObject history = texts.containsKey(RECAP) ? new JSONObject(texts.get(RECAP)) : null;
+            JSONObject history = texts.containsKey(RECAP) && texts.get(RECAP).trim().startsWith("{") ? new JSONObject(texts.get(RECAP)) : null;
             JSONArray smart = texts.containsKey(SMART) ? new JSONArray(texts.get(SMART)) : null;
 
             Songs songs = new Songs(library);
@@ -191,7 +191,7 @@ final class Backup {
                 } else if (name.startsWith("lyrics-own/")) Lyrics.restoreOwn(c, own, f, songs);
                 else Lyrics.restoreSaved(c, f, songs);
             }
-            apply(c, main.optJSONObject("prefs"), songs);
+            apply(c, main.optJSONObject("prefs"), songs, main.optString("platform", "android"));
             Lyrics.restored();
             return songs.missing;
         } finally {
@@ -239,9 +239,14 @@ final class Backup {
         return covers;
     }
 
-    private static void apply(Context c, JSONObject prefs, Songs songs) {
+    private static void apply(Context c, JSONObject prefs, Songs songs, String platform) {
         if (prefs == null) return;
         SharedPreferences.Editor e = MainActivity.prefs(c).edit();
+        if ("windows".equals(platform) || "linux".equals(platform)) {
+            applyFromPc(prefs, e);
+            e.commit();
+            return;
+        }
         for (Iterator<String> it = prefs.keys(); it.hasNext(); ) {
             String k = it.next();
             Object v = prefs.opt(k);
@@ -261,6 +266,36 @@ final class Backup {
             if (pick instanceof String) e.putString("lyr_pick_" + Integer.toHexString(now.hashCode()), (String) pick);
         }
         e.commit();
+    }
+
+    /** B1C1: maps Windows/Linux backup preference keys onto Android SharedPreferences keys. */
+    private static void applyFromPc(JSONObject p, SharedPreferences.Editor e) {
+        if (p.has("lang") && p.opt("lang") instanceof String) e.putString("lang", p.optString("lang"));
+        if (p.has("theme") && p.opt("theme") instanceof String) e.putString("theme", p.optString("theme"));
+        if (p.has("style") && p.opt("style") instanceof String) {
+            String st = p.optString("style");
+            e.putString("player_style", "e".equals(st) ? "google" : st);
+        }
+        if (p.has("localHome") && p.opt("localHome") instanceof String) e.putString("local_home", p.optString("localHome"));
+        if (p.has("homeRecap") && p.opt("homeRecap") instanceof Boolean) e.putBoolean("home_recap", p.optBoolean("homeRecap"));
+        if (p.has("homeArtists") && p.opt("homeArtists") instanceof Boolean) e.putBoolean("home_artists", p.optBoolean("homeArtists"));
+        if (p.has("mergeDiscs") && p.opt("mergeDiscs") instanceof Boolean) e.putBoolean("merge_discs", p.optBoolean("mergeDiscs"));
+        if (p.has("gapless") && p.opt("gapless") instanceof Boolean) e.putBoolean("gapless", p.optBoolean("gapless"));
+        if (p.has("crossfade") && p.opt("crossfade") instanceof Number) e.putInt("crossfade_s", p.optInt("crossfade"));
+        if (p.has("crossfadeKeepAlbum") && p.opt("crossfadeKeepAlbum") instanceof Boolean) e.putBoolean("crossfade_keep_album", p.optBoolean("crossfadeKeepAlbum"));
+        if (p.has("ytmAdBlock") && p.opt("ytmAdBlock") instanceof Boolean) e.putBoolean("ytm_adblock", p.optBoolean("ytmAdBlock"));
+        if (p.has("lyricsKeep") && p.opt("lyricsKeep") instanceof Boolean) e.putBoolean("lyrics_keep", p.optBoolean("lyricsKeep"));
+        if (p.has("lyricsKoTrans") && p.opt("lyricsKoTrans") instanceof Boolean) e.putBoolean("lyrics_ko_trans", p.optBoolean("lyricsKoTrans"));
+        if (p.has("lyricsPriority") && p.opt("lyricsPriority") instanceof String) e.putString("lyrics_priority", p.optString("lyricsPriority"));
+        if (p.has("localMinDurSec") && p.opt("localMinDurSec") instanceof Number) e.putInt("local_min_dur_s", Math.max(0, p.optInt("localMinDurSec")));
+        if (p.has("glassT") && p.opt("glassT") instanceof Number) e.putFloat("glass_t", (float) p.optDouble("glassT"));
+        JSONObject dsp = p.optJSONObject("dsp");
+        if (dsp != null) {
+            if (dsp.has("replayGain") && dsp.opt("replayGain") instanceof Boolean) e.putBoolean("bp_replaygain", dsp.optBoolean("replayGain"));
+            if (dsp.has("crossfeed") && dsp.opt("crossfeed") instanceof Boolean) e.putBoolean("bp_crossfeed", dsp.optBoolean("crossfeed"));
+            if (dsp.has("mono") && dsp.opt("mono") instanceof Boolean) e.putBoolean("bp_mono", dsp.optBoolean("mono"));
+            if (dsp.has("balance") && dsp.opt("balance") instanceof Number) e.putInt("bp_balance", dsp.optInt("balance"));
+        }
     }
 
     static void move(File from, File to) throws IOException {

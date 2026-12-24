@@ -519,6 +519,27 @@ final class UnifiedPlaylist {
         playCurrent();
     }
 
+    static void moveQueue(int from, int to) {
+        if (!isActive()) return;
+        int n = queue.size();
+        if (from < 0 || from >= n || to < 0 || to >= n || from == to) return;
+        Player.Track moved = queue.remove(from);
+        queue.add(to, moved);
+        if (index == from) index = to;
+        else if (from < index && to >= index) index--;
+        else if (from > index && to <= index) index++;
+        if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
+    }
+
+    static void removeFromQueue(int at) {
+        if (!isActive()) return;
+        int n = queue.size();
+        if (at < 0 || at >= n || at == index) return;
+        queue.remove(at);
+        if (at < index) index--;
+        if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
+    }
+
     static void next() {
         if (!isActive()) return;
         int to = playableFrom((index + 1) % queue.size(), 1, true);

@@ -48,7 +48,22 @@ Android · Android TV · Wear OS (Java · API 31+) · Windows PC (WinForms · We
 
 ## Contents
 
-[What's New in 9.5 B1B8](#whats-new-in-95-b1b8) · [9.5 B1B5](#whats-new-in-95-b1b5) · [9.5 B1B4](#whats-new-in-95-b1b4) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
+[What's New in 9.5 B1C1](#whats-new-in-95-b1c1) · [9.5 B1B8](#whats-new-in-95-b1b8) · [9.5 B1B5](#whats-new-in-95-b1b5) · [9.5 B1B4](#whats-new-in-95-b1b4) · [Features](#features) · [Home-screen Widget](#home-screen-widget) · [Install](#install) · [Music Services](#music-services) · [Privacy and Security](#privacy-and-security) · [Build](#build)
+
+## What's New in 9.5 B1C1
+
+- **Built-in LUFS loudness analysis & cache** (Android, Windows, Linux): measures tagless on-device songs using ITU-R BS.1770-4 / EBU R128 K-weighted gated loudness, caches the gains locally, analyzes missing songs in the background while playing, and provides a batch analyzer in Settings.
+- **Session & queue restore on restart** (Android, Windows, Linux): saves the last track, position, queue (up to 300 tracks), shuffle and repeat state, and restores paused on relaunch (never auto-plays).
+- **Embedded & sidecar `.lrc` lyrics** (Android, Windows, Linux): reads sidecar `.lrc` files and embedded tags (ID3v2 `USLT`/`SYLT`, FLAC/Ogg/Opus `LYRICS`/`UNSYNCEDLYRICS`/`SYNCEDLYRICS`, MP4 `©lyr`) before querying online sources.
+- **Folder browsing & library filters** (Android, Windows, Linux): browse on-device music by folder, filter out short clips (off / 15s / 30s / 60s), and exclude chosen folders.
+- **Queue drag-and-drop reorder & delete** (Android, Windows, Linux): reorder upcoming songs with drag handles and remove non-playing items directly.
+- **M3U / M3U8 playlist import & export** (Android, Windows, Linux): import `.m3u`/`.m3u8` playlists into Unified Playlists and export Unified Playlists as UTF-8 `.m3u8`.
+- **Cross-platform backup & restore**: adds `format: 1` ZIP backup/restore to Windows and Linux with Android ↔ PC preference key mapping and idempotent merging.
+- **DeviceLink extended to Windows & Linux**: adds a QR / 6-digit pairing receiver using BCrypt P-256 ECDH + AES-256-GCM on Windows and `node:crypto` on Linux, plus manual pairing-code entry on Android.
+- **Linux BLE Override GATT server**: exports a BlueZ GATT server, persistent peripheral advertising, and unknown-peer GATT discovery.
+- **Parity polish**: adds "stop at end of current song" sleep timer on Windows/Linux and exposes the Cover Showcase Home toggle across all platforms.
+
+**Not yet tried:** physical phone/foldable testing, live Bluetooth GATT connections (including Linux), live phone-to-PC QR pairing over LAN, signed-in Spotify/YTM/TIDAL showcase playback, and running the Linux build.
 
 ## What's New in 9.5 B1B8
 

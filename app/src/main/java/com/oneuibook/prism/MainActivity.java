@@ -141,7 +141,14 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         // so Chromium init never stalls the initial cover/track reveal
         if (Spotify.loggedIn()) Spotify.prewarm();
         // on-device library is read once in the background even while Spotify is the source, so switching is instant
-        if (!LocalMusic.loaded && LocalMusic.hasPermission(this)) LocalMusic.load(this, () -> { if (isLocalSource()) reloadAll(); });
+        if (!LocalMusic.loaded && LocalMusic.hasPermission(this)) {
+            LocalMusic.load(this, () -> {
+                SessionState.restore(this);
+                if (isLocalSource()) reloadAll();
+            });
+        } else {
+            SessionState.restore(this);
+        }
         root.postDelayed(this::startSpotifyPlayer, 220);
         // If YouTube Music / TIDAL WebView is already playing across rotation / fold re-creation, re-attach it cleanly
         YouTubeMusic.attachWeb(this, root);
@@ -700,6 +707,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     @Override protected void onStop() {
         if (elsewhere) { super.onStop(); return; }
         super.onStop();
+        SessionState.saveNow(this);
         mainStopped = true;
         restWebPlayers();
     }
@@ -1601,6 +1609,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (importSharedPlaylists(code, data)) return;
         if (receiveLyricsFile(code, data)) return;
         if (backupPicked(code, data.getData())) return;
+        if (m3uPicked(code, data.getData())) return;
         if (code != 77 || coverAlbum == null) return;
         String album = coverAlbum;
         Uri img = data.getData();
@@ -1696,6 +1705,66 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         }
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
         try { startActivityForResult(i, 83); } catch (Exception e) { Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show(); }
+    }
+
+    private UnifiedPlaylist.Playlist pendingM3uExport;
+    private Runnable pendingM3uRefresh;
+
+    void importM3uPlaylist(Runnable onDone) {
+        if (!LocalMusic.hasPermission(this)) {
+            LocalMusic.requestPermission(this);
+            Toast.makeText(this, R.string.backup_need_music, Toast.LENGTH_LONG).show();
+            return;
+        }
+        pendingM3uRefresh = onDone;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        try { startActivityForResult(i, 84); } catch (Exception e) { Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show(); }
+    }
+
+    void exportM3uPlaylist(UnifiedPlaylist.Playlist pl) {
+        if (pl == null) return;
+        pendingM3uExport = pl;
+        String safe = pl.name == null ? "playlist" : pl.name.replaceAll("[\\\\/:*?\"<>|]", "_");
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("audio/x-mpegurl").putExtra(Intent.EXTRA_TITLE, safe + ".m3u8");
+        try { startActivityForResult(i, 85); } catch (Exception e) { Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show(); }
+    }
+
+    private boolean m3uPicked(int code, Uri file) {
+        if (code != 84 && code != 85) return false;
+        if (code == 84) {
+            final Runnable done = pendingM3uRefresh;
+            pendingM3uRefresh = null;
+            LocalMusic.load(this, () -> Spotify.IO.execute(() -> {
+                String label = "M3U";
+                try (android.database.Cursor cur = getContentResolver().query(file, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                    if (cur != null && cur.moveToFirst()) label = cur.getString(0);
+                } catch (Exception ignored) {}
+                M3uPlaylist.ImportResult res = null;
+                try (java.io.InputStream in = getContentResolver().openInputStream(file)) {
+                    if (in != null) res = M3uPlaylist.importToUnified(this, label, in);
+                } catch (Exception ignored) {}
+                final M3uPlaylist.ImportResult fin = res;
+                Spotify.MAIN.post(() -> {
+                    if (fin == null) Toast.makeText(this, R.string.m3u_import_failed, Toast.LENGTH_SHORT).show();
+                    else if (fin.missing > 0) Toast.makeText(this, getString(R.string.m3u_imported_missing, fin.matched, fin.missing), Toast.LENGTH_LONG).show();
+                    else Toast.makeText(this, getString(R.string.m3u_imported, fin.matched), Toast.LENGTH_SHORT).show();
+                    if (done != null) done.run();
+                });
+            }));
+        } else {
+            final UnifiedPlaylist.Playlist pl = pendingM3uExport;
+            pendingM3uExport = null;
+            if (pl != null) Spotify.IO.execute(() -> {
+                boolean ok = false;
+                try (java.io.OutputStream os = getContentResolver().openOutputStream(file, "wt")) {
+                    if (os != null) { M3uPlaylist.exportUnified(this, pl, os); ok = true; }
+                } catch (Exception ignored) {}
+                final int msg = ok ? R.string.m3u_exported : R.string.m3u_export_failed;
+                Spotify.MAIN.post(() -> Toast.makeText(this, msg, Toast.LENGTH_SHORT).show());
+            });
+        }
+        return true;
     }
 
     private boolean backupPicked(int code, Uri file) {
