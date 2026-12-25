@@ -159,6 +159,7 @@ class YtmPlayer {
   }
 
   play(args) {
+    if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null; }
     const video = str(args, 'videoId');
     if (!/^[A-Za-z0-9_-]{6,20}$/.test(video)) throw new ApiError('Invalid videoId');
     this.volume = clamp(num(args, 'volume', this.volume), 0, 1);
@@ -205,7 +206,18 @@ class YtmPlayer {
     if (command === 'stop') this.forget();
     if (!this.page || this.page.isClosed()) return;
     if (command === 'stop' || (command === 'adblock' && !this.adBlock)) this.page.setMuted(false);
-    if (command === 'stop') { this.page.load('about:blank'); return; }
+    if (command === 'stop') {
+      this.page.load('about:blank');
+      if (this.idleTimer) clearTimeout(this.idleTimer);
+      this.idleTimer = setTimeout(() => {
+        this.idleTimer = null;
+        if (!this.wanted && this.page && !this.page.isClosed()) {
+          this.page.close();
+          this.page = null;
+        }
+      }, 45000);
+      return;
+    }
     if (command === 'adblock') await this.registerScript();
     await this.page.run(`window.__pCmd&&window.__pCmd(${js(command)},${value});`);
   }
@@ -299,6 +311,7 @@ class TidalPlayer {
   }
 
   start(webMode, quality) {
+    if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null; }
     if (quality) this.quality = quality;
     if (this.page && !this.page.isClosed() && this.webMode === webMode) return;
     this.stop();
@@ -351,6 +364,15 @@ class TidalPlayer {
 
   command(command, value, text) {
     if (command === 'quality' && text) this.quality = text;
+    if (command === 'stop') {
+      this.run("window.__tidalCmd&&window.__tidalCmd('stop',0,'');");
+      if (this.idleTimer) clearTimeout(this.idleTimer);
+      this.idleTimer = setTimeout(() => {
+        this.idleTimer = null;
+        this.stop();
+      }, 45000);
+      return;
+    }
     this.run(`window.__tidalCmd&&window.__tidalCmd(${js(command)},${value},${js(text)});`);
   }
 

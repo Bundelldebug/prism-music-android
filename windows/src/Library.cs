@@ -6,6 +6,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -58,9 +59,64 @@ namespace PrismPC
             return Path.Combine(ArtDir, (safe ? raw : IdOf(raw)) + ".jpg");
         }
 
+        [DllImport("prism_scan.dll", CallingConvention = CallingConvention.Cdecl)]
+        static extern int prism_scan_batch(
+            byte[] pathsPtr, UIntPtr pathsLen,
+            byte[] artDirPtr, UIntPtr artDirLen,
+            out IntPtr outPtr, out UIntPtr outLen);
+
+        [DllImport("prism_scan.dll", CallingConvention = CallingConvention.Cdecl)]
+        static extern void prism_free_buf(IntPtr ptr, UIntPtr len);
+
+        static volatile bool rustScannerAvailable = true;
+
+        static List<Dictionary<string, object>> ScanBatchWithRust(List<string> files)
+        {
+            if (!rustScannerAvailable || files == null || files.Count == 0) return null;
+            try
+            {
+                byte[] pathsBytes = Encoding.UTF8.GetBytes(string.Join("\n", files));
+                byte[] artDirBytes = Encoding.UTF8.GetBytes(ArtDir);
+                IntPtr outPtr;
+                UIntPtr outLen;
+                int rc = prism_scan_batch(pathsBytes, (UIntPtr)pathsBytes.Length, artDirBytes, (UIntPtr)artDirBytes.Length, out outPtr, out outLen);
+                if (rc != 0 || outPtr == IntPtr.Zero) return null;
+                try
+                {
+                    int len = (int)outLen.ToUInt64();
+                    byte[] raw = new byte[len];
+                    Marshal.Copy(outPtr, raw, 0, len);
+                    string json = Encoding.UTF8.GetString(raw);
+                    IEnumerable parsed = Json.ParseAny(json) as IEnumerable;
+                    if (parsed == null) return null;
+                    List<Dictionary<string, object>> results = new List<Dictionary<string, object>>(files.Count);
+                    foreach (object item in parsed)
+                    {
+                        Dictionary<string, object> d = item as Dictionary<string, object>;
+                        if (d != null) results.Add(d);
+                    }
+                    return results;
+                }
+                finally
+                {
+                    prism_free_buf(outPtr, outLen);
+                }
+            }
+            catch (DllNotFoundException) { rustScannerAvailable = false; return null; }
+            catch (BadImageFormatException) { rustScannerAvailable = false; return null; }
+            catch { return null; }
+        }
+
         static T WaitWinRT<T>(Windows.Foundation.IAsyncOperation<T> op)
         {
-            while (op.Status == Windows.Foundation.AsyncStatus.Started) Thread.Sleep(4);
+            if (op.Status == Windows.Foundation.AsyncStatus.Started)
+            {
+                using (ManualResetEventSlim done = new ManualResetEventSlim(false))
+                {
+                    op.Completed = delegate { try { done.Set(); } catch { } };
+                    if (op.Status == Windows.Foundation.AsyncStatus.Started) done.Wait();
+                }
+            }
             if (op.Status != Windows.Foundation.AsyncStatus.Completed) throw new InvalidOperationException("WinRT failed");
             return op.GetResults();
         }
@@ -103,23 +159,93 @@ namespace PrismPC
             if (!rescan && File.Exists(IndexFile)) LoadIndex(cache);
 
             List<Dictionary<string, object>> tracks = new List<Dictionary<string, object>>();
+            List<string> toScan = new List<string>();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool dirty = rescan;
             foreach (string root in roots)
             {
                 foreach (string file in EnumerateAudioFiles(root))
                 {
                     if (!seen.Add(file)) continue;
-                    Dictionary<string, object> track = ScanSingleFile(file, cache, rescan);
-                    if (track != null) tracks.Add(track);
+                    if (!rescan)
+                    {
+                        Dictionary<string, object> cached;
+                        if (cache.TryGetValue(file, out cached))
+                        {
+                            try
+                            {
+                                FileInfo fi = new FileInfo(file);
+                                if (fi.Exists && fi.Length >= 128 && Json.Long(cached, "mtime") == fi.LastWriteTimeUtc.Ticks)
+                                {
+                                    string cid = Json.Str(cached, "id");
+                                    if (string.IsNullOrEmpty(cid)) cid = IdOf(file);
+                                    lock (PathLock) { Paths[cid] = file; }
+                                    if (!cached.ContainsKey("rgTrack")) { AddGains(cached, file); dirty = true; }
+                                    tracks.Add(cached);
+                                    continue;
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                    toScan.Add(file);
+                }
+            }
+            if (seen.Count != cache.Count) dirty = true;
+
+            if (toScan.Count > 0)
+            {
+                dirty = true;
+                List<Dictionary<string, object>> rustTracks = ScanBatchWithRust(toScan);
+                if (rustTracks != null)
+                {
+                    HashSet<string> handled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (Dictionary<string, object> rt in rustTracks)
+                    {
+                        string fp = Json.Str(rt, "path");
+                        string id = Json.Str(rt, "id");
+                        bool needWinrt = Json.Bool(rt, "needWinrt", false);
+                        rt.Remove("needWinrt");
+                        if (!string.IsNullOrEmpty(fp)) handled.Add(fp);
+                        if (needWinrt && !string.IsNullOrEmpty(fp))
+                        {
+                            Dictionary<string, object> fb = ScanSingleFile(fp, cache, true);
+                            if (fb != null) tracks.Add(fb);
+                            continue;
+                        }
+                        if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(fp))
+                        {
+                            lock (PathLock) { Paths[id] = fp; }
+                        }
+                        tracks.Add(rt);
+                    }
+                    foreach (string fp in toScan)
+                    {
+                        if (handled.Contains(fp)) continue;
+                        Dictionary<string, object> fb = ScanSingleFile(fp, cache, true);
+                        if (fb != null) tracks.Add(fb);
+                    }
+                }
+                else
+                {
+                    Dictionary<string, Dictionary<string, object>> emptyCache = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+                    foreach (string fp in toScan)
+                    {
+                        Dictionary<string, object> track = ScanSingleFile(fp, emptyCache, true);
+                        if (track != null) tracks.Add(track);
+                    }
                 }
             }
 
-            try
+            if (dirty || !File.Exists(IndexFile))
             {
-                Directory.CreateDirectory(Program.DataDir);
-                File.WriteAllText(IndexFile, Json.Stringify(tracks), new UTF8Encoding(false));
+                try
+                {
+                    Directory.CreateDirectory(Program.DataDir);
+                    File.WriteAllText(IndexFile, Json.Stringify(tracks), new UTF8Encoding(false));
+                }
+                catch { }
             }
-            catch { }
 
             return new Dictionary<string, object> { { "tracks", tracks }, { "count", tracks.Count } };
         }

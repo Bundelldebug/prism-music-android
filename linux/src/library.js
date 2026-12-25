@@ -61,11 +61,15 @@ class Library {
   async scan(folders, rescan) {
     const chosen = (folders || []).map(String).filter(folderExists);
     const roots = chosen.length ? chosen : [this.musicFolder].filter(folderExists);
-    const known = new Map(rescan ? [] : (this.readIndex() || []).map((track) => [track.path, track]));
+    const prevList = rescan ? [] : (this.readIndex() || []);
+    const known = new Map(prevList.map((track) => [track.path, track]));
     const files = new Set();
     for (const root of roots) for await (const file of audioFilesIn(root)) files.add(file);
-    const tracks = await this.readAll([...files], known);
-    try { writeFileAtomic(this.indexFile, JSON.stringify(tracks), 0o644); } catch {}
+    let changed = !!rescan || files.size !== known.size;
+    const tracks = await this.readAll([...files], known, () => { changed = true; });
+    if (changed || !fileExists(this.indexFile)) {
+      try { writeFileAtomic(this.indexFile, JSON.stringify(tracks), 0o644); } catch {}
+    }
     return { tracks, count: tracks.length };
   }
 
@@ -79,13 +83,15 @@ class Library {
     return this.readAll(files, new Map());
   }
 
-  async readAll(files, known) {
+  async readAll(files, known, onChanged) {
     const tracks = new Array(files.length);
     let next = 0;
     const worker = async () => {
       while (next < files.length) {
         const index = next++;
-        tracks[index] = await this.readTrack(files[index], known.get(files[index])).catch(() => null);
+        const prev = known.get(files[index]);
+        tracks[index] = await this.readTrack(files[index], prev).catch(() => null);
+        if (onChanged && tracks[index] && tracks[index] !== prev) onChanged();
       }
     };
     await Promise.all(Array.from({ length: 6 }, worker));

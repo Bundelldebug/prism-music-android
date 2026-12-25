@@ -27,6 +27,7 @@ windows/bin/
 windows/*.exe
 windows/*.zip
 windows/*.pdb
+windows/native/prism_scan/target/
 # Linux build outputs
 linux/build/
 linux/dist/

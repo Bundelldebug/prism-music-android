@@ -810,7 +810,7 @@
       pushOverrideSnapshot();
       updateRemoteCdPill();
       if (!overrideSnapTimer) {
-        overrideSnapTimer = setInterval(function () { if (playing) pushOverrideSnapshot(); }, 2500);
+        overrideSnapTimer = setInterval(function () { if (playing && overridePeers.length > 0) pushOverrideSnapshot(); }, 2500);
       }
     }
   }
@@ -1995,6 +1995,10 @@
 
   var lastUiPlaying = null;
   var lastUiRepeat = -1;
+  var lastUiShuffle = null;
+  var lastUiAdShowing = null;
+  var lastUiAdRemain = -1;
+  var lastUiAdSkip = null;
   function syncTransportUI() {
     if (lastUiPlaying !== !!playing) {
       showPlayState();
@@ -2002,9 +2006,12 @@
     if (currentTrack) syncSmtcTimeline(false);
 
     var shuf = !!window.Bridge.prefs.shuffle;
-    $('mini-shuffle').classList.toggle('is-active', shuf);
-    $('np-shuffle').classList.toggle('is-active', shuf);
-    $('np-cap-shuf').classList.toggle('is-on', shuf);
+    if (lastUiShuffle !== shuf) {
+      lastUiShuffle = shuf;
+      $('mini-shuffle').classList.toggle('is-active', shuf);
+      $('np-shuffle').classList.toggle('is-active', shuf);
+      $('np-cap-shuf').classList.toggle('is-on', shuf);
+    }
 
     var repeatMode = Number(window.Bridge.prefs.repeat || 0);
     if (lastUiRepeat !== repeatMode) {
@@ -2013,21 +2020,33 @@
       $('mini-repeat').innerHTML = repIco;
       $('np-repeat').innerHTML = repIco;
       $('np-cap-rep').innerHTML = repIco;
-    }
-    $('mini-repeat').classList.toggle('is-active', repeatMode > 0);
-    $('np-repeat').classList.toggle('is-active', repeatMode > 0);
-    $('np-cap-rep').classList.toggle('is-on', repeatMode > 0);
-
-    $('mini-ad-badge').classList.toggle('is-hidden', !adShowing);
-    $('np-ad-overlay').classList.toggle('is-hidden', !adShowing);
-    if (adShowing) {
-      $('np-ad-remain').textContent = adRemainSec > 0 ? (adRemainSec + '초 남음') : '';
-      $('np-ad-skip').classList.toggle('is-hidden', !adSkippable);
+      $('mini-repeat').classList.toggle('is-active', repeatMode > 0);
+      $('np-repeat').classList.toggle('is-active', repeatMode > 0);
+      $('np-cap-rep').classList.toggle('is-on', repeatMode > 0);
     }
 
-    var bars = document.querySelector('#np-queue-panel .q-item.is-current .eq-bars');
-    if (bars) bars.classList.toggle('is-anim', playing);
-    syncActiveTrackRows();
+    var adOn = !!adShowing;
+    if (lastUiAdShowing !== adOn) {
+      lastUiAdShowing = adOn;
+      $('mini-ad-badge').classList.toggle('is-hidden', !adOn);
+      $('np-ad-overlay').classList.toggle('is-hidden', !adOn);
+    }
+    if (adOn) {
+      if (lastUiAdRemain !== adRemainSec) {
+        lastUiAdRemain = adRemainSec;
+        $('np-ad-remain').textContent = adRemainSec > 0 ? (adRemainSec + '초 남음') : '';
+      }
+      var sk = !!adSkippable;
+      if (lastUiAdSkip !== sk) {
+        lastUiAdSkip = sk;
+        $('np-ad-skip').classList.toggle('is-hidden', !sk);
+      }
+    }
+
+    if (npOpen && npPane === 'queue') {
+      var bars = document.querySelector('#np-queue-panel .q-item.is-current .eq-bars');
+      if (bars) bars.classList.toggle('is-anim', playing);
+    }
     syncTimeDisplays(false);
   }
 
@@ -2045,6 +2064,7 @@
     }
     if ($('np-art-wrap')) $('np-art-wrap').classList.toggle('is-paused', !playing && window.Bridge.prefs.shrinkPaused !== false);
     pausedSettled = false;
+    syncActiveTrackRows();
     pushOverrideSnapshot();
     updateRemoteCdPill();
     syncLoops();
@@ -2076,15 +2096,38 @@
     }
   }
 
+  var cachedAccent = '';
+  var cachedEbRgb = '';
+  var cachedAuraGeom = null;
+  var auraCleared = false;
+  var lastPlainSeekPx = -1;
+  var stripOver = -1;
+  var cachedLyricLines = [];
+  var cachedLyricWords = [];
+  var cachedWordSung = [];
+  function refreshStyleCache() {
+    var cs = getComputedStyle(document.documentElement);
+    cachedAccent = cs.getPropertyValue('--accent').trim() || '#387aff';
+    cachedEbRgb = cs.getPropertyValue('--eb-rgb').trim() || '49, 134, 255';
+    cachedAuraGeom = null;
+    stripOver = -1;
+    lastPlainSeekPx = -1;
+  }
+  window.addEventListener('resize', function () {
+    cachedAuraGeom = null;
+    stripOver = -1;
+    lastPlainSeekPx = -1;
+  });
+
   // ---- EXACT Android NowPlaying.java drawPrismLight() Canvas Renderer ----
   function drawPrismBg(now) {
     var canvas = $('np-bg-canvas');
     if (!canvas) return;
     var w = canvas.clientWidth || window.innerWidth;
     var h = canvas.clientHeight || window.innerHeight;
-    // Render at half-res for buttery 60fps GPU scaling
-    var rw = Math.max(240, Math.round(w * 0.5));
-    var rh = Math.max(160, Math.round(h * 0.5));
+    // Render at 0.35x res for ultra-light GPU scaling on soft blurred lights
+    var rw = Math.max(180, Math.round(w * 0.35));
+    var rh = Math.max(120, Math.round(h * 0.35));
     if (canvas.width !== rw || canvas.height !== rh) { canvas.width = rw; canvas.height = rh; }
 
     var g = canvas.getContext('2d');
@@ -2124,7 +2167,7 @@
     covTop.addColorStop(1, 'rgba(253,253,254,0)');
     g.fillStyle = covTop;
     g.fillRect(0, 0, rw, rh);
-    var eb = getComputedStyle(document.documentElement).getPropertyValue('--eb-rgb').trim() || '49, 134, 255';
+    var eb = cachedEbRgb || '49, 134, 255';
     var aur = g.createRadialGradient(rw * 0.5, rh * 1.05, 0, rw * 0.5, rh * 1.05, Math.max(rw, rh) * 0.68);
     aur.addColorStop(0, 'rgba(' + eb + ', 0.20)');
     aur.addColorStop(1, 'rgba(' + eb + ', 0)');
@@ -2227,6 +2270,15 @@
     var canvas = $('np-aura-canvas');
     var wrap = $('np-art-wrap');
     if (!canvas || !wrap) return;
+    if (hiResTier === 'none' || hiResTier === 'cd' || window.Bridge.prefs.dsp.hiResGlow === false) {
+      if (!auraCleared && canvas.width > 0 && canvas.height > 0) {
+        var cg = canvas.getContext('2d');
+        cg.clearRect(0, 0, canvas.width, canvas.height);
+        auraCleared = true;
+      }
+      return;
+    }
+    auraCleared = false;
     var dpr = window.devicePixelRatio || 1;
     var w = canvas.clientWidth || 360;
     var h = canvas.clientHeight || 360;
@@ -2236,15 +2288,23 @@
     g.scale(dpr, dpr);
     g.clearRect(0, 0, w, h);
 
-    if (hiResTier === 'none' || hiResTier === 'cd' || window.Bridge.prefs.dsp.hiResGlow === false) { g.restore(); return; }
-
-    var stageR = canvas.getBoundingClientRect();
-    var artR = wrap.getBoundingClientRect();
-    var left = artR.left - stageR.left;
-    var top = artR.top - stageR.top;
-    var aw = artR.width;
-    var ah = artR.height;
-    var rad = parseFloat(getComputedStyle(wrap).borderTopLeftRadius) || 20;
+    if (!cachedAuraGeom || cachedAuraGeom.w !== w || cachedAuraGeom.h !== h) {
+      var stageR = canvas.getBoundingClientRect();
+      var artR = wrap.getBoundingClientRect();
+      cachedAuraGeom = {
+        w: w, h: h,
+        left: artR.left - stageR.left,
+        top: artR.top - stageR.top,
+        aw: artR.width,
+        ah: artR.height,
+        rad: parseFloat(getComputedStyle(wrap).borderTopLeftRadius) || 20
+      };
+    }
+    var left = cachedAuraGeom.left;
+    var top = cachedAuraGeom.top;
+    var aw = cachedAuraGeom.aw;
+    var ah = cachedAuraGeom.ah;
+    var rad = cachedAuraGeom.rad;
     var time = (now - t0) / 1000;
     var pulse = 0.78 + 0.22 * Math.sin(time * 1.9);
 
@@ -2334,13 +2394,21 @@
 
     if (document.documentElement.getAttribute('data-e') === '1') {
       // 안드로이드 스타일: M3 Expressive wavy progress with a bar handle (AiBar.wavy)
+      lastPlainSeekPx = -1;
       return drawWavyBar(now, w, h, g, f);
     }
 
     if (!isG) {
       // EXACT A-Style Seekbar (NowPlaying.java:2321-2332): sleek rounded bar, thickens on hover/scrub!
+      var qPx = Math.round(f * w * 2);
+      if (!waveDragging && !seekHover && seekThick < 0.005 && qPx === lastPlainSeekPx) {
+        g.restore();
+        return;
+      }
+      lastPlainSeekPx = qPx;
       return drawPlainBar(w, h, g, f);
     }
+    lastPlainSeekPx = -1;
 
     // EXACT G-Style One UI 9.5 MediaWave 3-Layer Rolling Mountain Wave (NowPlaying.java:2368-2430!)
     drawRollingWave(now, w, h, g, f);
@@ -2420,7 +2488,7 @@
     var baseY = h - 8;
     var playedLen = gSpan * f;
     var thumbX = gPad + playedLen;
-    var accentColor = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#387aff';
+    var accentColor = cachedAccent || '#387aff';
 
     // Track
     g.beginPath();
@@ -2690,6 +2758,12 @@
     });
     panel.innerHTML = '';
     panel.appendChild(frag);
+    cachedLyricLines = Array.prototype.slice.call(panel.querySelectorAll('.lyr-line'));
+    cachedLyricWords = cachedLyricLines.map(function (node) {
+      var list = node.querySelectorAll('.lyr-word');
+      return list.length ? Array.prototype.slice.call(list) : null;
+    });
+    cachedWordSung = cachedLyricWords.map(function (ws) { return ws ? -1 : -2; });
     syncLyricStrip(true);
   }
 
@@ -2724,18 +2798,24 @@
     var lines = lyricsData.lines;
     var found = -1;
     for (var i = 0; i < lines.length; i++) { if (lines[i].t <= t) found = i; else break; }
-    var panel = $('np-lyrics-panel');
     if (found !== activeLyricIdx) {
+      if (activeLyricIdx >= 0 && cachedLyricLines[activeLyricIdx]) cachedLyricLines[activeLyricIdx].classList.remove('is-active');
       activeLyricIdx = found;
-      var nodes = panel.querySelectorAll('.lyr-line');
-      for (var k = 0; k < nodes.length; k++) nodes[k].classList.toggle('is-active', k === found);
-      if (found >= 0 && nodes[found]) nodes[found].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (found >= 0 && cachedLyricLines[found]) {
+        cachedLyricLines[found].classList.add('is-active');
+        cachedLyricLines[found].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     }
-    if (found >= 0 && lines[found].words) {
-      var activeNode = panel.querySelector('.lyr-line[data-idx="' + found + '"]');
-      if (activeNode) {
-        var spans = activeNode.querySelectorAll('.lyr-word');
-        lines[found].words.forEach(function (w, wi) { if (spans[wi]) spans[wi].classList.toggle('is-sung', t >= w.t); });
+    if (found >= 0 && lines[found].words && cachedLyricWords[found]) {
+      var spans = cachedLyricWords[found];
+      var words = lines[found].words;
+      var sung = 0;
+      for (var wi = 0; wi < words.length; wi++) {
+        if (t >= words[wi].t) sung = wi + 1; else break;
+      }
+      if (sung !== cachedWordSung[found]) {
+        cachedWordSung[found] = sung;
+        for (var j = 0; j < spans.length; j++) spans[j].classList.toggle('is-sung', j < sung);
       }
     }
   }
@@ -2758,7 +2838,7 @@
     var activeCanvas = playing || waveDragging || seekHover || fading;
     if (activeCanvas || !pausedSettled) {
       // while the sheet moves its frames come first: the slow light behind it can wait
-      var bgGap = window.Motion.sheet.moving ? 400 : 30;
+      var bgGap = window.Motion.sheet.moving ? 400 : (fading ? 30 : 50);
       if (now - lastBgFrameTs >= bgGap || (bgGap === 30 && (fading || waveDragging || !pausedSettled))) {
         lastBgFrameTs = now;
         drawPrismBg(now);
@@ -3156,7 +3236,8 @@
     if (!lineEl) return;
     var inner = lineEl.firstElementChild;
     if (!inner) return;
-    var over = inner.scrollWidth - lineEl.clientWidth;
+    if (stripOver < 0) stripOver = inner.scrollWidth - lineEl.clientWidth;
+    var over = stripOver;
     if (over <= 1) { inner.style.transform = ''; lineEl.classList.remove('is-over', 'is-mid', 'is-end'); return; }
     var f = lyricLineSpan(posMs);
     var k = f == null ? 0 : Math.max(0, Math.min(1, (f - 0.14) / 0.72));
@@ -3182,6 +3263,7 @@
     if (!force && text === stripText && mode === stripMode) { if (!srcMode) scrollLyricStrip(lineEl); return; }
     var changed = text !== stripText;
     stripText = text; stripMode = mode;
+    stripOver = -1;
     var target = srcMode ? srcEl : lineEl, other = srcMode ? lineEl : srcEl;
     other.textContent = '';
     function fill() {
@@ -3809,6 +3891,7 @@
     openTrackMenu: openTrackMenu, openAudioInfoSheet: openAudioInfoSheet, openSleepTimerSheet: openSleepTimerSheet,
     openLocalLyricsSheet: openLocalLyricsSheet, finishOverrideSenderIdle: finishOverrideSenderIdle, runOverrideSuckOut: runOverrideSuckOut,
     syncOverrideConfig: syncOverrideConfig, triggerOverrideAnim: triggerOverrideAnim,
+    refreshStyleCache: refreshStyleCache,
     stopAndClearMediaSession: stopAndClearMediaSession,
     toggleLikeTrack: toggleLikeTrack, syncLikedIds: syncLikedIds, getLikedTracks: getLikedTracks,
     isUnlikedInSession: function (id) { return unlikedSessionIds.has(id); },

@@ -211,7 +211,7 @@
     var sub = opts.sub !== undefined ? opts.sub : (item.artist || item.owner || item.desc || item.sub || '');
     var art = item.art || (item.tracks && item.tracks[0] && item.tracks[0].art) || '';
     card.innerHTML = '<div class="m-art-box' + (isArtist ? ' is-round' : '') + '">'
-      + (art ? '<img class="m-art-img" decoding="async" src="' + esc(art) + '">' : '<div class="m-art-ph">' + window.Icons.svg(isArtist ? 'artist' : (opts.kind === 'unified' ? 'unified' : 'music')) + '</div>')
+      + (art ? '<img class="m-art-img" loading="lazy" decoding="async" src="' + esc(art) + '">' : '<div class="m-art-ph">' + window.Icons.svg(isArtist ? 'artist' : (opts.kind === 'unified' ? 'unified' : 'music')) + '</div>')
       + '</div><div class="m-card-title">' + esc(title) + '</div><div class="m-card-sub">' + esc(sub) + '</div>';
     card.addEventListener('click', function () { if (opts.onOpen) opts.onOpen(item); });
     return card;
@@ -1173,6 +1173,26 @@
     ]);
   }
 
+  function appendChunked(parent, list, renderItem, firstBatch, chunkSize) {
+    var total = list.length;
+    var first = Math.min(total, firstBatch || 80);
+    var step = chunkSize || 120;
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < first; i++) frag.appendChild(renderItem(list[i], i));
+    parent.appendChild(frag);
+    if (first >= total) return;
+    var idx = first;
+    function pump() {
+      if (!parent.isConnected) return;
+      var end = Math.min(total, idx + step);
+      var f = document.createDocumentFragment();
+      for (; idx < end; idx++) f.appendChild(renderItem(list[idx], idx));
+      parent.appendChild(f);
+      if (idx < total) requestAnimationFrame(pump);
+    }
+    requestAnimationFrame(pump);
+  }
+
   function renderRecent(container, query) {
     container.innerHTML = '<div style="padding:24px;color:var(--fg-2)">불러오는 중…</div>';
     getActiveLibraryData().then(function (data) {
@@ -1195,18 +1215,18 @@
         return;
       }
       var grid = document.createElement('div'); grid.className = 'card-grid';
-      list.forEach(function (album) {
-        grid.appendChild(makeMediaCard(album, {
+      wrap.appendChild(grid);
+      container.appendChild(wrap);
+      appendChunked(grid, list, function (album) {
+        return makeMediaCard(album, {
           kind: 'album',
           sub: album.artist || '',
           onOpen: function () {
             if (data.source === 'local') window.App.pushView('album', { source: 'local', item: album, name: album.name || album.title });
             else window.App.pushView('album', { source: data.source, rawId: album.rawId || album.id, item: album, name: album.name || album.title });
           }
-        }));
-      });
-      wrap.appendChild(grid);
-      container.appendChild(wrap);
+        });
+      }, 60, 100);
     });
   }
 
@@ -1231,18 +1251,18 @@
         return;
       }
       var grid = document.createElement('div'); grid.className = 'card-grid';
-      list.forEach(function (album) {
-        grid.appendChild(makeMediaCard(album, {
+      wrap.appendChild(grid);
+      container.appendChild(wrap);
+      appendChunked(grid, list, function (album) {
+        return makeMediaCard(album, {
           kind: 'album',
           sub: album.artist || '',
           onOpen: function () {
             if (data.source === 'local') window.App.pushView('album', { source: 'local', item: album, name: album.name || album.title });
             else window.App.pushView('album', { source: data.source, rawId: album.rawId || album.id, item: album, name: album.name || album.title });
           }
-        }));
-      });
-      wrap.appendChild(grid);
-      container.appendChild(wrap);
+        });
+      }, 60, 100);
     });
   }
 
@@ -1362,15 +1382,15 @@
       var table = makeSongsHead(container, query);
 
       var tbody = document.createElement('tbody');
-      var frag = document.createDocumentFragment();
       var curId = window.Player.currentTrack && window.Player.currentTrack.id;
-      list.forEach(function (t, i) {
-        addSongRow(list, frag, curId, t, i);
-      });
-      tbody.appendChild(frag);
       table.appendChild(tbody);
       wrap.appendChild(table);
       container.appendChild(wrap);
+      appendChunked(tbody, list, function (t, i) {
+        var holder = document.createDocumentFragment();
+        addSongRow(list, holder, curId, t, i);
+        return holder;
+      }, 80, 120);
     });
   }
 
@@ -1448,9 +1468,11 @@
         if (list.length) {
           hero.querySelector('#lk-play').onclick = function () { window.Player.playQueue(list, 0, '좋아요 표시한 곡'); };
           hero.querySelector('#lk-shuf').onclick = function () { window.Bridge.prefs.shuffle = true; window.Player.playQueue(list, Math.floor(Math.random() * list.length), '좋아요 표시한 곡'); };
-          var frag = document.createDocumentFragment();
-          list.forEach(function (t, i) { frag.appendChild(makeTrackRow(t, i, list, '좋아요 표시한 곡', { numbered: true, showSource: true })); });
-          wrap.appendChild(frag);
+          container.appendChild(wrap);
+          appendChunked(wrap, list, function (t, i) {
+            return makeTrackRow(t, i, list, '좋아요 표시한 곡', { numbered: true, showSource: true });
+          }, 80, 120);
+          return;
         } else {
           addNoLikedYet(query, wrap);
         }

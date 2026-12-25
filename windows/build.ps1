@@ -49,9 +49,16 @@ Write-Host "[1/3] Compiling Prism.exe ($version)..."
     @winrt $sources
 if ($LASTEXITCODE -ne 0) { throw 'C# compile failed' }
 
-Write-Host "[2/3] Staging WebView2 SDK & Prism PC UI..."
+Write-Host "[2/3] Staging WebView2 SDK, native scanner & Prism PC UI..."
 foreach ($dll in 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll') {
     Copy-Item (Join-Path $sdk $dll) $dist -Force
+}
+$rustManifest = Join-Path $root 'native\prism_scan\Cargo.toml'
+if ((Test-Path $rustManifest) -and (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    & cargo build --release --manifest-path $rustManifest
+    if ($LASTEXITCODE -ne 0) { throw 'Rust prism_scan build failed' }
+    $rustDll = Join-Path $root 'native\prism_scan\target\release\prism_scan.dll'
+    if (Test-Path $rustDll) { Copy-Item $rustDll (Join-Path $dist 'prism_scan.dll') -Force }
 }
 if (Test-Path (Join-Path $sdk 'LICENSE.txt')) { Copy-Item (Join-Path $sdk 'LICENSE.txt') (Join-Path $dist 'WebView2-LICENSE.txt') -Force }
 Copy-Item (Join-Path $root 'app') (Join-Path $dist 'app') -Recurse -Force

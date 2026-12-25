@@ -1,5 +1,6 @@
 'use strict';
 const fs = require('node:fs');
+const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { BrowserWindow, Menu, Tray, screen, session } = require('electron');
 const { clamp, parseObject, num, writeFileAtomic, fileExists } = require('./util');
@@ -64,14 +65,27 @@ class MainWindow {
   // ---- the page and its pictures
   serveApp(pageSession) {
     const folders = { 'prism.local': APP_DIR, 'art.prism.local': this.library.artDir, 'covers.prism.local': this.library.coverDir };
-    pageSession.protocol.handle('https', (request) => {
+    const staticCache = new Map();
+    pageSession.protocol.handle('https', async (request) => {
       const address = new URL(request.url), folder = folders[address.hostname];
       if (!folder) return pageSession.fetch(request, { bypassCustomProtocolHandlers: true });
       const file = path.join(folder, decodeURIComponent(address.pathname));
-      if (!file.startsWith(folder + path.sep) || !fileExists(file)) return new Response('', { status: 404 });
-      const data = fs.readFileSync(file);
+      if (!file.startsWith(folder + path.sep)) return new Response('', { status: 404 });
+      const isApp = address.hostname === 'prism.local';
+      const isArt = address.hostname === 'art.prism.local';
+      if (isApp && staticCache.has(file)) {
+        const hit = staticCache.get(file);
+        return new Response(hit.data, { headers: hit.headers });
+      }
+      let data;
+      try { data = await fsp.readFile(file); } catch { return new Response('', { status: 404 }); }
       const type = isJpeg(data) ? 'image/jpeg' : TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
-      return new Response(data, { headers: { 'Content-Type': type, 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': 'https://prism.local' } });
+      const cacheCtrl = isArt ? 'public, max-age=31536000, immutable' : (isApp ? 'no-cache' : 'public, max-age=300');
+      const headers = { 'Content-Type': type, 'Cache-Control': cacheCtrl, 'Access-Control-Allow-Origin': 'https://prism.local' };
+      if (isApp && data.length <= 2 * 1024 * 1024) {
+        staticCache.set(file, { data, headers });
+      }
+      return new Response(data, { headers });
     });
   }
 

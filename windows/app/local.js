@@ -195,6 +195,23 @@
     if (!artist.art && track.art) artist.art = track.art;
   }
 
+  var scanPromise = null;
+  var lastTracksSig = '';
+  var readyResolve = null;
+  var readyPromise = new Promise(function (resolve) { readyResolve = resolve; });
+
+  function tracksSignature(list) {
+    var len = list.length;
+    if (!len) return '0';
+    var h = len;
+    for (var i = 0; i < len; i++) {
+      var t = list[i];
+      var m = Number(t.mtime || 0);
+      h = ((h * 31) + (m & 0x7FFFFFFF) + (t.id ? t.id.charCodeAt(0) : 0)) | 0;
+    }
+    return len + ':' + h + ':' + (list[0].id || '') + ':' + (list[len - 1].id || '');
+  }
+
   function init(callbacks) {
     onEndedCb = callbacks && callbacks.onEnded;
     onStateCb = callbacks && callbacks.onState;
@@ -208,28 +225,46 @@
       [audioEl, spareEl].forEach(wireElement);
     }
 
-    // Instant cached load, then background scan
+    // Instant cached load (< 5ms), then deferred background incremental scan after first paint
     loadMeasured();
     return window.Bridge.invoke('lib.cached').then(function (result) {
       if (result && Array.isArray(result.tracks) && result.tracks.length) {
         rawTracks = result.tracks.map(normalizeTrack);
+        lastTracksSig = tracksSignature(rawTracks);
         rebuildIndexes();
         window.Bridge.emit('local.updated');
       }
-      return scan(false);
-    }).catch(function () { return []; });
+      if (readyResolve) { readyResolve(tracks); readyResolve = null; }
+      setTimeout(function () { scan(false); }, 180);
+      return tracks;
+    }).catch(function () {
+      if (readyResolve) { readyResolve(tracks); readyResolve = null; }
+      setTimeout(function () { scan(false); }, 180);
+      return [];
+    });
   }
 
   function scan(force) {
+    if (!force && scanPromise) return scanPromise;
     var folders = window.Bridge.prefs.localFolders || [];
-    return window.Bridge.invoke('lib.scan', { folders: folders, rescan: !!force }).then(function (result) {
+    var p = window.Bridge.invoke('lib.scan', { folders: folders, rescan: !!force }).then(function (result) {
       if (result && Array.isArray(result.tracks)) {
-        rawTracks = result.tracks.map(normalizeTrack);
-        rebuildIndexes();
-        window.Bridge.emit('local.updated');
+        var nextRaw = result.tracks.map(normalizeTrack);
+        var nextSig = tracksSignature(nextRaw);
+        if (force || nextSig !== lastTracksSig) {
+          rawTracks = nextRaw;
+          lastTracksSig = nextSig;
+          rebuildIndexes();
+          window.Bridge.emit('local.updated');
+        }
       }
       return tracks;
     }).catch(function () { return tracks; });
+    if (!force) {
+      scanPromise = p.then(function (r) { scanPromise = null; return r; }, function (e) { scanPromise = null; throw e; });
+      return scanPromise;
+    }
+    return p;
   }
 
   function addDroppedTracks(rawList) {
@@ -262,6 +297,7 @@
     handedOver = '';
     dropPrepared();
     finishFade();
+    if (window.DSP.cancelSuspend) window.DSP.cancelSuspend();
     window.DSP.attachAudio(audioEl);
     setLevel(audioEl, track, currentTrackRef);
     currentTrackRef = track;
@@ -277,9 +313,9 @@
     });
   }
 
-  function pause() { finishFade(); if (audioEl) audioEl.pause(); }
-  function resume() { if (audioEl) { window.DSP.attachAudio(audioEl); audioEl.play().catch(function () {}); } }
-  function stop() { finishFade(); dropPrepared(); handedOver = ''; if (audioEl) { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load(); } }
+  function pause() { finishFade(); if (audioEl) audioEl.pause(); if (window.DSP.suspendIdle) window.DSP.suspendIdle(); }
+  function resume() { if (audioEl) { if (window.DSP.cancelSuspend) window.DSP.cancelSuspend(); window.DSP.attachAudio(audioEl); audioEl.play().catch(function () {}); } }
+  function stop() { finishFade(); dropPrepared(); handedOver = ''; if (audioEl) { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load(); } if (window.DSP.suspendIdle) window.DSP.suspendIdle(); }
   function seek(ms) {
     finishFade();
     if (audioEl && isFinite(audioEl.duration)) audioEl.currentTime = Math.max(0, Math.min(audioEl.duration, ms / 1000));
@@ -700,6 +736,7 @@
     cancelLoudness: cancelLoudness,
     measuredCount: measuredCount,
     isAnalyzingLoudness: isAnalyzingLoudness,
+    get ready() { return readyPromise; },
     get tracks() { return tracks; },
     get rawTracks() { return rawTracks; },
     get albums() { return albums; },

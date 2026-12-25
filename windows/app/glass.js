@@ -70,12 +70,11 @@
 
   // Exact Glass.java:69-88 + liquid-glass-web convex inward-sampling SDF refraction map (1:1 aspect ratio)
   function buildOpticalMap(w, h, radius, edgeW, outerW, refr, outerRefr) {
-    var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    var scaleRatio = clamp(dpr, 1, 1.8);
-    var maxSide = 480;
+    var scaleRatio = 1.0;
+    var maxSide = 144;
     var ratio = Math.min(scaleRatio, maxSide / Math.max(w, h, 1));
-    var cw = Math.max(48, Math.round(w * ratio));
-    var ch = Math.max(48, Math.round(h * ratio));
+    var cw = Math.max(36, Math.round(w * ratio));
+    var ch = Math.max(36, Math.round(h * ratio));
     var rr = Math.min(radius * ratio, cw * 0.5, ch * 0.5);
     var eW = Math.max(4, edgeW * ratio);
     var oW = Math.max(2, outerW * ratio);
@@ -268,14 +267,39 @@
     return t >= 0.5 ? lerp(medium, high, (t - 0.5) * 2) : lerp(opaque, medium, t * 2);
   }
 
+  function wantsOpticalRefraction(el) {
+    if (!el) return false;
+    return el.id === 'mini-player'
+      || el.id === 'remote-cd-pill'
+      || el.classList.contains('glass-menu')
+      || el.classList.contains('tab-lens')
+      || el.hasAttribute('data-pg-refract');
+  }
+
   function applySurfaceFilter(el) {
     if (!el || !el.isConnected) return;
     if (plainGlass()) {
-      el.style.removeProperty('--pg-filter');
+      if (el._pgFilterKey) { el._pgFilterKey = ''; el.style.removeProperty('--pg-filter'); }
+      return;
+    }
+    if (el.classList.contains('is-hidden') || el.offsetWidth < 12 || el.offsetHeight < 12) return;
+    var isMini = el.id === 'mini-player';
+    if (!wantsOpticalRefraction(el)) {
+      var chromeBlur = currentGlassT >= 0.5 ? lerp(6.0, 2.5, (currentGlassT - 0.5) * 2) : 6.0;
+      var chromeFilter = 'blur(' + chromeBlur.toFixed(1) + 'px) saturate(1.42)';
+      if (el._pgFilterKey !== chromeFilter) {
+        el._pgFilterKey = chromeFilter;
+        el.style.setProperty('--pg-filter', chromeFilter);
+      }
       return;
     }
     var optics = opticsOf(el);
-    if (optics) el.style.setProperty('--pg-filter', filterText(optics.ref, optics.blur, optics.sat));
+    if (!optics) return;
+    var text = filterText(optics.ref, optics.blur, optics.sat);
+    if (el._pgFilterKey !== text) {
+      el._pgFilterKey = text;
+      el.style.setProperty('--pg-filter', text);
+    }
   }
 
   function plainGlass() { return currentStyle === 'g' || document.documentElement.getAttribute('data-glass-off') === '1'; }
@@ -389,6 +413,7 @@
       if (lensChroma) root.style.setProperty('--pg-lens-filter', lensChroma + ' saturate(1.75)');
     }
 
+    if (window.Player && window.Player.refreshStyleCache) window.Player.refreshStyleCache();
     requestAnimationFrame(Glass.refreshAll);
   };
 

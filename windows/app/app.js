@@ -1009,7 +1009,7 @@
       window.Bridge.invoke('override.setBgPolicy', { enabled: !!window.Bridge.prefs.overrideBgOpen }).catch(function () {});
 
       return Promise.all([
-        window.LocalMusic.scan(false).catch(function () {}),
+        window.LocalMusic.ready.catch(function () {}),
         window.Unified.load().catch(function () {}),
         window.Recap.load().catch(function () {}),
         window.Smart.load().catch(function () {})

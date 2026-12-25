@@ -647,8 +647,65 @@ namespace PrismPC
             return true;
         }
 
+        System.Threading.Timer ytmIdleDisposeTimer;
+        System.Threading.Timer tidalIdleDisposeTimer;
+
+        void CancelYtmIdleDispose()
+        {
+            System.Threading.Timer t = Interlocked.Exchange(ref ytmIdleDisposeTimer, null);
+            if (t != null) try { t.Dispose(); } catch { }
+        }
+
+        void ScheduleYtmIdleDispose()
+        {
+            CancelYtmIdleDispose();
+            ytmIdleDisposeTimer = new System.Threading.Timer(delegate
+            {
+                CancelYtmIdleDispose();
+                if (ytmWantPlay || IsDisposed) return;
+                try
+                {
+                    BeginInvoke((Action)delegate
+                    {
+                        if (ytmWantPlay || ytmWeb == null) return;
+                        try { Controls.Remove(ytmWeb); ytmWeb.Dispose(); } catch { }
+                        ytmWeb = null;
+                        ytmBridgeRegisteredAdBlock = !ytmAdBlock;
+                    });
+                }
+                catch { }
+            }, null, 45000, Timeout.Infinite);
+        }
+
+        void CancelTidalIdleDispose()
+        {
+            System.Threading.Timer t = Interlocked.Exchange(ref tidalIdleDisposeTimer, null);
+            if (t != null) try { t.Dispose(); } catch { }
+        }
+
+        void ScheduleTidalIdleDispose()
+        {
+            CancelTidalIdleDispose();
+            tidalIdleDisposeTimer = new System.Threading.Timer(delegate
+            {
+                CancelTidalIdleDispose();
+                if (IsDisposed) return;
+                try
+                {
+                    BeginInvoke((Action)delegate
+                    {
+                        if (tidalWeb == null) return;
+                        try { Controls.Remove(tidalWeb); tidalWeb.Dispose(); } catch { }
+                        tidalWeb = null;
+                    });
+                }
+                catch { }
+            }, null, 45000, Timeout.Infinite);
+        }
+
         object YtmPlay(Dictionary<string, object> args)
         {
+            CancelYtmIdleDispose();
             string videoId = Json.Str(args, "videoId");
             if (!IsValidVideoId(videoId)) throw new ApiException("Invalid videoId");
             int gen = Json.Int(args, "gen");
@@ -769,6 +826,7 @@ namespace PrismPC
                 {
                     try { ytmWeb.CoreWebView2.IsMuted = false; } catch { }
                     ytmWeb.CoreWebView2.Navigate("about:blank");
+                    ScheduleYtmIdleDispose();
                     return;
                 }
                 await ytmWeb.CoreWebView2.ExecuteScriptAsync(string.Format(System.Globalization.CultureInfo.InvariantCulture,
@@ -799,6 +857,7 @@ namespace PrismPC
 
         object TidalSdkStart(Dictionary<string, object> args)
         {
+            CancelTidalIdleDispose();
             bool webMode = Json.Bool(args, "webMode", false);
             string quality = Json.Str(args, "quality", "LOSSLESS");
             if (!string.IsNullOrEmpty(quality)) tidalQuality = quality;
@@ -832,6 +891,7 @@ namespace PrismPC
 
         object TidalSdkLoad(Dictionary<string, object> args)
         {
+            CancelTidalIdleDispose();
             string trackId = Json.Str(args, "trackId");
             string albumId = Json.Str(args, "albumId");
             double seekMs = Json.Num(args, "seekMs");
@@ -857,6 +917,8 @@ namespace PrismPC
             double arg = Json.Num(args, "arg");
             string text = Json.Str(args, "str");
             if (cmd == "quality" && !string.IsNullOrEmpty(text)) tidalQuality = text;
+            if (cmd == "stop") ScheduleTidalIdleDispose();
+            else CancelTidalIdleDispose();
             if (!IsDisposed) BeginInvoke((Action)delegate
             {
                 if (tidalWeb != null && tidalWeb.CoreWebView2 != null)

@@ -643,6 +643,8 @@ body.np-is-open .win-controls .win-btn.win-close:hover {
   gap: 14px;
 }
 .wide-feature-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -752,7 +754,10 @@ body.np-is-open .win-controls .win-btn.win-close:hover {
   grid-template-columns: repeat(auto-fill, minmax(clamp(168px, 13.5vw, 228px), 1fr));
   gap: clamp(16px, 1.5vw, 26px);
 }
+.st-row { content-visibility: auto; contain-intrinsic-size: auto 48px; }
 .m-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
   width: 168px; flex-shrink: 0;
   display: flex; flex-direction: column; gap: 7px;
   cursor: pointer;
@@ -778,6 +783,8 @@ body.np-is-open .win-controls .win-btn.win-close:hover {
 
 /* Standard Track Row + Circular Platform Icon Badge (Exact 98_unified_playlist_detail.png!) */
 .t-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60px;
   display: flex; align-items: center; gap: 12px;
   padding: 9px 10px; border-radius: 14px;
   cursor: pointer; transition: background 0.14s ease;
@@ -1666,6 +1673,8 @@ html[data-style="g"] .np-ctl-play svg { width: 30px; height: 30px; }
 
 /* Active Queue Row — WHITE BORDER + Animated 4-bar Equalizer Waveform! */
 .q-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 58px;
   display: flex; align-items: center; gap: 12px;
   padding: 9px 12px; border-radius: 14px;
   border: 1.5px solid transparent;
@@ -1733,7 +1742,7 @@ html[data-style="a"] .np-pane-anim { animation-name: npPaneFade; }
 
 /* Synced Lyrics */
 .np-lyrics-body { padding: 18px 4px 80px; overflow-x: hidden; scroll-behavior: smooth; }
-.lyr-line { padding: 10px 8px; border-radius: 12px; margin-bottom: 4px; cursor: pointer; opacity: 0.42; transition: all 0.24s var(--ease-spring); transform-origin: left center; }
+.lyr-line { content-visibility: auto; contain-intrinsic-size: auto 44px; padding: 10px 8px; border-radius: 12px; margin-bottom: 4px; cursor: pointer; opacity: 0.42; transition: opacity 0.24s ease, transform 0.24s var(--ease-spring); transform-origin: left center; }
 .lyr-line.is-active { opacity: 1; transform: scale(1.03); }
 .lyr-text { font-size: clamp(20px, 1.8vw, 28px); font-weight: 800; line-height: 1.38; letter-spacing: -0.02em; }
 .lyr-word { color: rgba(255, 255, 255, 0.38); }
@@ -2170,6 +2179,8 @@ html[data-style="g"] .recap-card { transition: transform 0.35s cubic-bezier(0.22
 }
 .artists-sub-hdr svg { width: 15px; height: 15px; color: var(--fg-2); }
 .artist-list-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 48px;
   display: flex; align-items: center; gap: 10px;
   padding: 6px 9px; border-radius: 9px; width: 100%; text-align: left;
   transition: background 0.14s ease, color 0.14s ease;

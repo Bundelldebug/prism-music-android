@@ -40,6 +40,8 @@
   var busNode = null;
   /** B1B4: every <audio> that plays through the chain, each with its own gain (crossfade). */
   var feeds = [];
+  var knownEls = [];
+  var suspendTimer = 0;
   var voiceFilters = [];
   var eqFilters = [];
   var shaper = null;
@@ -47,6 +49,33 @@
   var panner = null;
   var limiter = null;
   var bypassActive = false;
+
+  function needsGraph(dsp) {
+    if (!dsp) return false;
+    var cf = Number((window.Bridge && window.Bridge.prefs && window.Bridge.prefs.crossfade) || 0);
+    if (cf > 0) return true;
+    if (dsp.bitPerfect || bypassActive) return false;
+    return !!(dsp.enabled || dsp.eqEnabled || dsp.replayGain || dsp.mono || dsp.crossfeed || Math.abs(Number(dsp.balance || 0)) > 0);
+  }
+
+  function rememberEl(el) {
+    if (el && knownEls.indexOf(el) < 0) knownEls.push(el);
+  }
+
+  function cancelSuspend() {
+    if (suspendTimer) { clearTimeout(suspendTimer); suspendTimer = 0; }
+    if (ctx && ctx.state === 'suspended') ctx.resume().catch(function () {});
+  }
+
+  function suspendIdle() {
+    if (!ctx || suspendTimer) return;
+    suspendTimer = setTimeout(function () {
+      suspendTimer = 0;
+      if (!ctx || ctx.state !== 'running') return;
+      var anyPlaying = knownEls.some(function (el) { return el && !el.paused && !el.ended; });
+      if (!anyPlaying) ctx.suspend().catch(function () {});
+    }, 2000);
+  }
 
   /** One filter per band, each feeding the next: shelves at both ends, peaks between. */
   function chainPeaks(freqs, q, input) {
@@ -91,6 +120,11 @@
   }
 
   function ensureContext(audioEl) {
+    rememberEl(audioEl);
+    cancelSuspend();
+    var dsp = window.Bridge && window.Bridge.prefs && window.Bridge.prefs.dsp;
+    // Lazy graph creation: leave <audio> on the native OS mixer path when no DSP/EQ/crossfade is active
+    if (!ctx && !needsGraph(dsp)) return;
     if (ctx) {
       if (ctx.state === 'suspended') ctx.resume().catch(function () {});
       feedFor(audioEl);
@@ -101,14 +135,14 @@
     ctx = new AC();
     busNode = ctx.createGain();
     srcNode = busNode;
-    feedFor(audioEl);
+    knownEls.forEach(feedFor);
 
     voiceFilters = chainPeaks(VOICE_FREQS, 1.15, srcNode);
     eqFilters = chainPeaks(EQ_FREQS, 1.4, voiceFilters[voiceFilters.length - 1]);
     var chain = eqFilters[eqFilters.length - 1];
 
     shaper = ctx.createWaveShaper();
-    shaper.oversample = '2x';
+    shaper.oversample = 'none';
     chain.connect(shaper);
     chain = shaper;
 
@@ -175,7 +209,16 @@
 
   function applySettings() {
     var dsp = window.Bridge.prefs.dsp;
-    if (!ctx) return;
+    // Update leveling flag even before Web Audio graph exists
+    leveling = !(!!dsp.bitPerfect || bypassActive) && !!dsp.replayGain;
+    if (!ctx) {
+      if (needsGraph(dsp) && knownEls.length) {
+        ensureContext(knownEls[0]);
+        return;
+      }
+      if (window.LocalMusic && window.LocalMusic.relevel) window.LocalMusic.relevel();
+      return;
+    }
 
     var bpBypass = !!dsp.bitPerfect || bypassActive;
     var active = !!dsp.enabled && !bpBypass;
@@ -196,7 +239,9 @@
 
   function applyOutputStage(dsp, bpBypass, active, eqOn) {
     if (shaper) {
-      shaper.curve = makeHarmonicCurve(active ? (dsp.harmonicMode || 'studio') : 'off', active ? dsp.strength : 0);
+      var hMode = active ? (dsp.harmonicMode || 'studio') : 'off';
+      shaper.oversample = hMode === 'off' ? 'none' : '2x';
+      shaper.curve = makeHarmonicCurve(hMode, active ? dsp.strength : 0);
     }
 
     if (comp) {
@@ -406,6 +451,8 @@
     EQ_PRESETS: EQ_PRESETS,
     PROFILES: PROFILES,
     attachAudio: ensureContext,
+    cancelSuspend: cancelSuspend,
+    suspendIdle: suspendIdle,
     elementGain: elementGain,
     get leveling() { return leveling; },
     get context() { return ctx; },
