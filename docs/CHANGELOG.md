@@ -4,8 +4,6 @@
 
 ## 9.5 B1C2
 
-In the source code; not published as a release yet.
-
 - **Player**: volume bar on bar-type phones, full-screen cover mode, and the queue can be reordered, swiped away and added to a playlist on Android and PC.
 - **New artist page** on Android and PC. On foldables and tablets the photo starts at the very top of the screen.
 - **Radial Override**: swipe up on the cover with two fingers and pick a device around it. A tap anywhere else closes it. Pulling music from another device has its own animation.
