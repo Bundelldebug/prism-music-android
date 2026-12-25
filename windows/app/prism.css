@@ -1724,6 +1724,7 @@ html[data-style="g"] .np-ctl-play svg { width: 30px; height: 30px; }
   z-index: 1;
 }
 .np-bottom-pill[data-pane="queue"] .np-bp-indicator { transform: translateX(42px); }
+.np-bottom-pill[data-pane="cover"] .np-bp-indicator { opacity: 0; transform: scale(0.8); pointer-events: none; }
 html[data-style="g"] .np-bp-indicator { background: var(--accent); }
 .np-bp-btn {
   position: relative; z-index: 2;
@@ -2592,13 +2593,19 @@ html[data-e="1"] .mc-btn.is-tap::before { display: none; }
 .np-lyr-src-btn { transition: transform .22s cubic-bezier(.2,.8,.2,1), background .18s; }
 .np-lyr-src-btn:hover { transform: scale(1.08); }
 #now-playing.is-cover-only .np-right { display: none !important; }
-#now-playing.is-cover-only .np-stage { grid-template-columns: 1fr !important; max-width: 560px; margin: 0 auto; }
+#now-playing.is-cover-only .np-body { grid-template-columns: 1fr !important; max-width: 560px; margin: 0 auto; }
 #now-playing.is-fs-cover .np-art-wrap {
   border-radius: 0 !important; box-shadow: none !important; overflow: hidden;
-  -webkit-mask-image: linear-gradient(to bottom, #000 56%, rgba(0,0,0,0.55) 80%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 56%, rgba(0,0,0,0.55) 80%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 58%, rgba(0,0,0,0.88) 68%, rgba(0,0,0,0.48) 81%, rgba(0,0,0,0.14) 92%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 58%, rgba(0,0,0,0.88) 68%, rgba(0,0,0,0.48) 81%, rgba(0,0,0,0.14) 92%, transparent 100%);
 }
 #now-playing.is-fs-cover .np-art-wrap img { border-radius: 0 !important; object-fit: cover; }
+@media (max-width: 900px) {
+  #now-playing.is-fs-cover .np-art-wrap {
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 58%, rgba(0,0,0,0.84) 70%, rgba(0,0,0,0.42) 84%, rgba(0,0,0,0.12) 94%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 58%, rgba(0,0,0,0.84) 70%, rgba(0,0,0,0.42) 84%, rgba(0,0,0,0.12) 94%, transparent 100%);
+  }
+}
 
 /* Radial Override Handoff Overlay (Item 11) */
 .np-radial-ov {
@@ -2626,32 +2633,34 @@ html[data-e="1"] .mc-btn.is-tap::before { display: none; }
 }
 .np-rad-node.is-in { opacity: 1; }
 .np-rad-node-icon {
-  width: 58px; height: 58px; border-radius: 50%;
+  width: 58px; height: 58px; border-radius: 50%; overflow: hidden;
   background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.32);
   backdrop-filter: blur(18px); display: flex; align-items: center; justify-content: center;
   box-shadow: 0 10px 26px rgba(0,0,0,0.3); transition: transform .18s, background .18s, border-color .18s;
 }
+.np-rad-node-icon svg { width: 24px; height: 24px; flex-shrink: 0; }
 .np-rad-node:hover .np-rad-node-icon { transform: scale(1.1); background: rgba(255,255,255,0.28); border-color: var(--accent); }
 .np-rad-node-label {
-  font-size: 11px; font-weight: 700; white-space: nowrap; max-width: 96px; overflow: hidden; text-overflow: ellipsis;
-  padding: 2px 8px; border-radius: 999px; background: rgba(0,0,0,0.45);
+  font-size: 11.5px; font-weight: 700; white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
+  text-align: center; line-height: 1.25; max-width: 118px;
+  padding: 3px 9px; border-radius: 10px; background: rgba(0,0,0,0.52);
 }
 .np-rad-empty { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 999px; background: rgba(255,255,255,0.12); color: #fff; font-size: 13px; }
 
-/* Override Pull Animation (Item 12) */
-.ov-fx.is-pull .ov-fx-ring {
-  animation: ovPullRing 0.95s cubic-bezier(.22,.8,.28,1) infinite !important;
+/* Override Pull Animation (Item 12 — fixed selector + smooth fluid portal) */
+.override-fx.is-pull .ov-ring {
+  animation: ovPullPortal 1.4s cubic-bezier(.22,.72,.28,1) infinite !important;
 }
-.ov-fx.is-pull .ov-fx-card {
-  animation: ovPullCard 0.65s cubic-bezier(.2,1.15,.35,1) forwards !important;
+.override-fx.is-pull .ov-card {
+  animation: ovPullCard 0.52s cubic-bezier(.18,1.18,.32,1) forwards !important;
 }
-@keyframes ovPullRing {
-  0% { transform: translate(-50%,-50%) scale(2.15); opacity: 0; }
-  30% { opacity: 0.55; }
-  100% { transform: translate(-50%,-50%) scale(0.55); opacity: 0; }
+@keyframes ovPullPortal {
+  0% { transform: translate(-50%,-50%) scale(1.95); opacity: 0; }
+  35% { opacity: 0.48; }
+  100% { transform: translate(-50%,-50%) scale(0.72); opacity: 0; }
 }
 @keyframes ovPullCard {
-  0% { transform: translateY(-90px) scale(0.45); opacity: 0.2; }
+  0% { transform: translateY(-48px) scale(0.78); opacity: 0; }
   100% { transform: translateY(0) scale(1); opacity: 1; }
 }
 
@@ -2676,15 +2685,18 @@ html[data-e="1"] .mc-btn.is-tap::before { display: none; }
 .ar-btn-circle {
   width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.28);
   background: rgba(255,255,255,0.16); backdrop-filter: blur(14px); color: #fff;
-  display: flex; align-items: center; justify-content: center; cursor: pointer;
-  transition: transform .18s, background .18s;
+  display: flex; align-items: center; justify-content: center; cursor: pointer; overflow: hidden;
+  transition: transform .18s, background .18s, border-color .18s;
 }
+.ar-btn-circle svg { width: 20px; height: 20px; flex-shrink: 0; }
 .ar-btn-circle:hover { transform: scale(1.07); background: rgba(255,255,255,0.26); }
+.ar-btn-circle.is-on { background: var(--accent); border-color: transparent; color: #fff; }
 .ar-btn-play {
-  width: 64px; height: 64px; border-radius: 50%; border: none;
+  width: 64px; height: 64px; border-radius: 50%; border: none; overflow: hidden;
   background: #fff; color: #111; display: flex; align-items: center; justify-content: center;
   cursor: pointer; box-shadow: 0 12px 28px rgba(0,0,0,0.35); transition: transform .18s;
 }
+.ar-btn-play svg { width: 26px; height: 26px; margin-left: 2px; flex-shrink: 0; }
 .ar-btn-play:hover { transform: scale(1.06); }
 .ar-latest-card {
   position: relative; z-index: 2; width: 320px; max-width: 100%;
@@ -2698,10 +2710,11 @@ html[data-e="1"] .mc-btn.is-tap::before { display: none; }
 .ar-latest-title { font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ar-latest-sub { font-size: 12px; color: rgba(255,255,255,0.66); }
 .ar-latest-add {
-  width: 34px; height: 34px; border-radius: 50%; border: none;
+  width: 34px; height: 34px; border-radius: 50%; border: none; overflow: hidden;
   background: rgba(255,255,255,0.18); color: #fff; display: flex; align-items: center; justify-content: center;
   cursor: pointer; flex-shrink: 0;
 }
+.ar-latest-add svg { width: 18px; height: 18px; flex-shrink: 0; }
 .ar-pop-grid {
   display: grid; grid-auto-flow: column; grid-template-rows: repeat(4, minmax(56px, auto));
   grid-auto-columns: minmax(300px, 380px); gap: 8px 18px; overflow-x: auto; padding-bottom: 8px;
@@ -2712,9 +2725,18 @@ html[data-e="1"] .mc-btn.is-tap::before { display: none; }
 }
 .ar-pop-row:hover { background: var(--chip); }
 .ar-pop-row img { width: 46px; height: 46px; border-radius: 8px; object-fit: cover; flex-shrink: 0; }
+.ar-pop-row .m-art-ph { flex-shrink: 0; }
+.ar-pop-row .m-art-ph svg { width: 20px; height: 20px; }
+.ar-pop-more {
+  width: 32px; height: 32px; border-radius: 50%; border: none; background: transparent;
+  color: var(--fg-2); display: flex; align-items: center; justify-content: center;
+  cursor: pointer; flex-shrink: 0; transition: background .14s, color .14s;
+}
+.ar-pop-more:hover { background: var(--chip); color: var(--fg); }
+.ar-pop-more svg { width: 16px; height: 16px; }
 .ar-pop-meta { flex: 1; min-width: 0; }
 .ar-pop-title { font-size: 14px; font-weight: 700; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ar-pop-sub { font-size: 12px; color: var(--fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ar-pop-sub { font-size: 12px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ar-vid-row { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 8px; }
 .ar-vid-card { width: 256px; flex-shrink: 0; cursor: pointer; }
 .ar-vid-card img { width: 256px; height: 144px; border-radius: 14px; object-fit: cover; display: block; margin-bottom: 8px; }
@@ -2724,7 +2746,7 @@ html[data-e="1"] .mc-btn.is-tap::before { display: none; }
   display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px;
   background: var(--chip); color: var(--fg); font-size: 13px; font-weight: 600;
 }
-.ar-info-bio { font-size: 14px; line-height: 1.65; color: var(--fg2); max-width: 780px; }
+.ar-info-bio { font-size: 14px; line-height: 1.65; color: var(--fg-2); max-width: 780px; }
 @media (prefers-reduced-motion: reduce) { .mc-btn.is-tap svg, .mc-btn.is-tap::after, .mc-btn.is-tap::before { animation: none !important; opacity: 1; border: none; box-shadow: none; } }
 body.win-hidden * { animation-play-state: paused !important; }
 

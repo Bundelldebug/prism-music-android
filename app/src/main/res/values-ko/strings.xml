@@ -1023,4 +1023,7 @@
     <string name="listen_again">다시 듣기</string>
     <string name="add_to_playlist_short">플레이리스트에 추가</string>
     <string name="swipe_to_remove">밀어서 제거</string>
+    <string name="followers_count">팔로워 %1$s명</string>
+    <string name="rate_limited">요청 제한 중입니다. 잠시 후 다시 시도해 주세요</string>
+    <string name="singles_and_eps">싱글 및 EP</string>
 </resources>

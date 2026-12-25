@@ -158,7 +158,7 @@ namespace PrismPC
             DisableEcoQos();
             ReadArguments(args);
             try { SetCurrentProcessExplicitAppUserModelID("OneUIBook.Prism"); } catch { }
-            Smtc.RegisterAppIdentity("OneUIBook.Prism", "프리즘");
+            System.Threading.Tasks.Task.Run(delegate { Smtc.RegisterAppIdentity("OneUIBook.Prism", "프리즘"); });
             Directory.CreateDirectory(DataDir);
 
             string key = InstanceKey();
@@ -251,6 +251,8 @@ namespace PrismPC
     public sealed partial class MainWindow : Form
     {
         CoreWebView2Environment env;
+        System.Threading.Tasks.Task<CoreWebView2Environment> envTask;
+        volatile bool ytmCookiesSyncedOnce;
         WebView2 uiWeb;
         WebView2 spotifyWeb;
         WebView2 ytmWeb;
@@ -396,8 +398,9 @@ namespace PrismPC
             SetInitialBounds();
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
-            // Start Rust streaming library prewarm in parallel with WebView2 initialization
+            // Start Rust streaming library prewarm + WebView2 environment in parallel with form creation
             NativeRust.PrewarmLibraryAsync(Library.IndexFile);
+            envTask = CreateWebViewEnvironmentAsync();
 
             HookWindowEvents();
             HookServices();
@@ -491,9 +494,12 @@ namespace PrismPC
                 EmitEvent("override.pullRequest", msg);
             };
 
-            AudioDevice.StartMonitor(delegate(Dictionary<string, object> device)
+            System.Threading.Tasks.Task.Run(delegate
             {
-                EmitEvent("audio.deviceChanged", device);
+                AudioDevice.StartMonitor(delegate(Dictionary<string, object> device)
+                {
+                    EmitEvent("audio.deviceChanged", device);
+                });
             });
 
             MediaServer.OnAuthCallback = delegate

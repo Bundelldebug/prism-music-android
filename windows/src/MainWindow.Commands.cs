@@ -617,11 +617,13 @@ namespace PrismPC
 
         object YtmSyncCookies()
         {
+            if (ytmCookiesSyncedOnce) return Vault.HasSecret("ytm_cookie");
             if (!IsDisposed)
             {
                 Task<bool> refresh = null;
                 Invoke((Action)delegate { refresh = RefreshYtmCookiesFromWebViewAsync(); });
                 if (refresh != null) refresh.GetAwaiter().GetResult();
+                ytmCookiesSyncedOnce = true;
             }
             return Vault.HasSecret("ytm_cookie");
         }

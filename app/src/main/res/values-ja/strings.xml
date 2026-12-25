@@ -993,4 +993,7 @@
     <string name="listen_again">もう一度聴く</string>
     <string name="add_to_playlist_short">プレイリストに追加</string>
     <string name="swipe_to_remove">スワイプで削除</string>
+    <string name="followers_count">フォロワー %1$s人</string>
+    <string name="rate_limited">リクエスト制限中です。しばらくしてから再試行してください</string>
+    <string name="singles_and_eps">シングル・EP</string>
 </resources>

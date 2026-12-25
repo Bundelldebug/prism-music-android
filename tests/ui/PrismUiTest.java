@@ -2867,12 +2867,11 @@ public class PrismUiTest {
         assertTrue("YTM ad-block default is ON", YouTubeMusic.adBlockEnabled(a));
         assertTrue("isAdUrl blocks doubleclick ad URL", YouTubeMusic.isAdUrl("https://doubleclick.net/ad"));
 
-        android.graphics.drawable.Icon spIcon = LocalMusic.PlaybackService.smallSourceIcon(a, "spotify");
-        android.graphics.drawable.Icon ytmIcon = LocalMusic.PlaybackService.smallSourceIcon(a, "ytm");
-        android.graphics.drawable.Icon locIcon = LocalMusic.PlaybackService.smallSourceIcon(a, "local");
-        assertNotNull(spIcon);
-        assertNotNull(ytmIcon);
-        assertNotNull(locIcon);
+        int spIcon = LocalMusic.PlaybackService.smallSourceIconRes("spotify");
+        int ytmIcon = LocalMusic.PlaybackService.smallSourceIconRes("ytm");
+        int tdIcon = LocalMusic.PlaybackService.smallSourceIconRes("tidal");
+        int locIcon = LocalMusic.PlaybackService.smallSourceIconRes("local");
+        assertTrue(spIcon != 0 && ytmIcon != 0 && tdIcon != 0 && locIcon != 0);
 
         // 4) Item 1: NowPlaying clears stale artwork when switching to a coverless local track
         android.graphics.Bitmap sampleBmp = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888);
@@ -5221,22 +5220,23 @@ public class PrismUiTest {
         shot(a, "b1b6_07_player_unfolded_rail");
         assertInRail(a, "unfolded player");
         assertTrue("unfolded keeps the two-pane player (lyrics / queue beside the cover)", a.np.wide);
-        // B1C2 (Item 4): "more" morphs directly from the "..." button itself so the foldable right safe-area pill stays visible and stable
+        // B1C2 bugfix (Item 3): On foldable right safe-area rail, "..." morphs the ENTIRE topPill as one surface and restores all buttons identically on dismiss
         View top = npField(a, "topPill");
         View more = npField(a, "more");
+        View outBtn = npField(a, "outBtn");
         more.performClick();
         idle(60);
         shot(a, "b1b7_01_more_from_pill_opening");
         idle(900);
-        assertFalse("the safe-area pill must stay visible", GlassMenu.isSourceHidden(top));
-        assertTrue("the more button itself is the menu's source", GlassMenu.isSourceHidden(more));
-        assertEquals("sibling buttons stay visible", 1f, npField(a, "outBtn").getAlpha(), 0.01f);
+        assertEquals("the whole topPill fades into the morphing menu", 0f, top.getAlpha(), 0.01f);
+        assertEquals("more fades with topPill", 0f, more.getAlpha(), 0.01f);
+        assertEquals("outBtn fades with topPill", 0f, outBtn.getAlpha(), 0.01f);
         shot(a, "b1b7_02_more_open");
         assertTrue(GlassMenu.dismissAny(a.root));
         idle(1400);
-        assertFalse("the pill is still visible", GlassMenu.isSourceHidden(top));
-        assertFalse("the more button is back", GlassMenu.isSourceHidden(more));
-        assertEquals("its buttons are back", 1f, npField(a, "outBtn").getAlpha(), 0.01f);
+        assertEquals("topPill is restored", 1f, top.getAlpha(), 0.01f);
+        assertEquals("more is restored", 1f, more.getAlpha(), 0.01f);
+        assertEquals("outBtn is restored", 1f, outBtn.getAlpha(), 0.01f);
         a.np.openPanel(2);
         idle(1200);
         shot(a, "b1b6_08_player_unfolded_queue");
@@ -6233,12 +6233,20 @@ public class PrismUiTest {
         a.np.applyStyle();
         a.np.open();
         idle(900);
-        // Item 1: bottom volume bar MUST be visible on bar-type smartphones
+        // Item 1 & 2 (BitChord fullscreen cover): bottom volume bar visible + artBig strictly ABOVE titleBigY with zero overlap
         java.lang.reflect.Field volF = NowPlaying.class.getDeclaredField("vol");
         volF.setAccessible(true);
         View vol = (View) volF.get(a.np);
         assertNotNull(vol);
         assertEquals(View.VISIBLE, vol.getVisibility());
+        java.lang.reflect.Field artBigF = NowPlaying.class.getDeclaredField("artBig");
+        artBigF.setAccessible(true);
+        RectF artBig = (RectF) artBigF.get(a.np);
+        java.lang.reflect.Field titleBigYF = NowPlaying.class.getDeclaredField("titleBigY");
+        titleBigYF.setAccessible(true);
+        float titleBigY = titleBigYF.getFloat(a.np);
+        assertTrue("BitChord fullscreen cover bottom must stay above titleBigY (no bottom overlap): " + artBig.bottom + " vs " + titleBigY,
+                artBig.bottom <= titleBigY + 1f);
         shot(a, "b1c2_fullscreen_cover");
         // Switch back to normal cover mode and verify volume bar remains visible
         MainActivity.prefs(a).edit().putBoolean("fullscreen_cover", false).apply();
@@ -6352,10 +6360,25 @@ public class PrismUiTest {
         fakeTrack();
         a.np.open();
         idle(600);
-        // Item 11: open radial override overlay and capture
-        a.np.openRadialOverride();
+        // Item 4: verify 2-finger upward swipe opens radial override cleanly (via onTouchEvent path too)
+        MainActivity.prefs(a).edit().putBoolean(OverrideService.PREF_ENABLED, true).apply();
+        OverrideService.setPasskey(a, "test123456");
+        long t0 = android.os.SystemClock.uptimeMillis();
+        android.view.MotionEvent.PointerProperties[] pp = {new android.view.MotionEvent.PointerProperties(), new android.view.MotionEvent.PointerProperties()};
+        pp[0].id = 0; pp[0].toolType = android.view.MotionEvent.TOOL_TYPE_FINGER;
+        pp[1].id = 1; pp[1].toolType = android.view.MotionEvent.TOOL_TYPE_FINGER;
+        android.view.MotionEvent.PointerCoords[] pc = {new android.view.MotionEvent.PointerCoords(), new android.view.MotionEvent.PointerCoords()};
+        pc[0].x = 200f; pc[0].y = 500f; pc[1].x = 400f; pc[1].y = 500f;
+        android.view.MotionEvent eDown = android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, 1, pp, pc, 0, 0, 1f, 1f, 0, 0, 0, 0);
+        a.np.onTouchEvent(eDown);
+        android.view.MotionEvent ePDown = android.view.MotionEvent.obtain(t0, t0 + 10, android.view.MotionEvent.ACTION_POINTER_DOWN | (1 << android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2, pp, pc, 0, 0, 1f, 1f, 0, 0, 0, 0);
+        a.np.onTouchEvent(ePDown);
+        pc[0].y = 260f; pc[1].y = 260f;
+        android.view.MotionEvent eMove = android.view.MotionEvent.obtain(t0, t0 + 60, android.view.MotionEvent.ACTION_MOVE, 2, pp, pc, 0, 0, 1f, 1f, 0, 0, 0, 0);
+        a.np.onTouchEvent(eMove);
+        eDown.recycle(); ePDown.recycle(); eMove.recycle();
         idle(400);
-        assertTrue(a.np.isRadialOverrideOpen());
+        assertTrue("2-finger upward swipe on cover must open radial override", a.np.isRadialOverrideOpen());
         shot(a, "b1c2_radial_override");
         a.np.closeRadialOverride();
         idle(300);
@@ -6372,8 +6395,49 @@ public class PrismUiTest {
         assertTrue(RemoteNowBar.enabled(a));
         RemoteNowBar.setEnabled(a, false);
         assertFalse(RemoteNowBar.enabled(a));
+        // Item 9: PlaybackService small source icon is always a drawable resource ID (never TYPE_BITMAP)
+        int spRes = LocalMusic.PlaybackService.smallSourceIconRes("spotify");
+        int ytmRes = LocalMusic.PlaybackService.smallSourceIconRes("ytm");
+        int tdRes = LocalMusic.PlaybackService.smallSourceIconRes("tidal");
+        assertTrue(spRes != 0 && ytmRes != 0 && tdRes != 0);
         b1c1Cleanup(a);
         c.pause().stop().destroy();
+    }
+
+    @Test public void b1c2_artistLightModeContrast() throws Exception {
+        boolean prevDark = Ui.dark;
+        Ui.dark = false;
+        try {
+            ActivityController<MainActivity> c = launch("w390dp-h844dp-xxhdpi");
+            MainActivity a = c.get();
+            Ui.dark = false;
+            android.widget.LinearLayout host = new android.widget.LinearLayout(a);
+            host.setOrientation(android.widget.LinearLayout.VERTICAL);
+            host.setBackgroundColor(Ui.bg());
+            ArtistView.Callbacks acb = new ArtistView.Callbacks();
+            acb.showStar = true;
+            acb.starActive = false;
+            Widgets.Item latest = new Widgets.Item();
+            latest.title = "STAY GLOW";
+            latest.caption = "2023";
+            View hero = ArtistView.buildHero(a, "Afterglow", "", "38.3K", latest, false, acb);
+            host.addView(hero, Widgets.MW);
+            ArtistView.updateStar(hero, true);
+            host.measure(View.MeasureSpec.makeMeasureSpec(Ui.screenW, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(Ui.screenH, View.MeasureSpec.AT_MOST));
+            host.layout(0, 0, Ui.screenW, host.getMeasuredHeight());
+            Bitmap bmp = Bitmap.createBitmap(Ui.screenW, Math.min(Ui.screenH, host.getMeasuredHeight()), Bitmap.Config.ARGB_8888);
+            host.draw(new Canvas(bmp));
+            OUT.mkdirs();
+            try (FileOutputStream o = new FileOutputStream(new File(OUT, "b1c2_artist_light.png"))) {
+                assertTrue(bmp.compress(Bitmap.CompressFormat.PNG, 100, o));
+            }
+            bmp.recycle();
+            b1c1Cleanup(a);
+            c.pause().stop().destroy();
+        } finally {
+            Ui.dark = prevDark;
+        }
     }
 
     private static void b1b4WaitPlays(Context c, String id, long plays) throws InterruptedException {

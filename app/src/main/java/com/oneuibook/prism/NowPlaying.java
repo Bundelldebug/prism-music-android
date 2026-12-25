@@ -134,7 +134,9 @@ final class NowPlaying extends FrameLayout {
     private boolean fullscreenCover;
     private final Paint fsMaskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private LinearGradient fsMaskGrad;
-    private float fsMaskH = -1f;
+    private float fsMaskH = -1f, fsMaskTop = -1f, fsMaskMode = -1f;
+    private final int[] fsMaskColors = new int[13];
+    private final float[] fsMaskStops = new float[13];
     private final TextPaint fsHintPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private LyricsTranslate.OnDemand odRoman, odTrans;
     private String odKey;
@@ -424,6 +426,7 @@ final class NowPlaying extends FrameLayout {
         ovEatActive = false;
         ovEatP = 0f;
         if (dragAnim != null) { dragAnim.cancel(); dragAnim = null; }
+        boolean alreadyOpen = getVisibility() == VISIBLE && openP >= 0.85f;
         prepareForReceive();
         placeReceivedBar();
         barCarried = false;   // comes from below the screen, not out of the bar
@@ -434,7 +437,15 @@ final class NowPlaying extends FrameLayout {
         sideK = panel == 0 ? 0f : 1f;
         if (host != null && host.getWidth() / Ui.density >= 600 && host.getHeight() / Ui.density >= 480 && panel == 0
                 && !Dock.wideRailFor(host.getWidth(), host.getHeight())) post(() -> setPanel(2));
-        animateOpen(1f, 500, new PathInterpolator(0.20f, 0.94f, 0.28f, 1.0f));
+        if (alreadyOpen) {
+            // Item 8: crisp artwork arrival spring when Now Playing is already visible
+            artScale.snap(0.86f);
+            artScale.to(1f);
+            nudge.snap(Ui.dpf(12));
+            nudge.to(0f);
+        } else {
+            animateOpen(1f, 500, new PathInterpolator(0.20f, 0.94f, 0.28f, 1.0f));
+        }
         ovRecvLabel = getContext().getString(R.string.override_received_from,
                 senderName == null || senderName.isEmpty() ? "Prism" : senderName);
         ovRecvIcon = senderIcon;
@@ -755,31 +766,29 @@ final class NowPlaying extends FrameLayout {
         float volReserve = Ui.dpf(Ui.cover() ? 38 : 46);
         float bottomRowTop = bottomY - Ui.dpf(22);
         if (oneui) {
-            if (fullscreenCover) {
-                float fsH = Math.round(H * 0.485f);
-                artBig.set(0, 0, W, fsH);
-                float sm = Ui.dpf(64);
-                artSmall.set(side, top + Ui.dpf(42), side + sm, top + Ui.dpf(42) + sm);
-                titleBigY = fsH + Ui.dpf(6);
-                titleSmallY = artSmall.centerY() - Ui.dpf(23);
-                stripY = titleBigY + Ui.dpf(62);
-                seekY = stripY + Ui.dpf(44);
-                timesY = seekY + Ui.dpf(20);
-                ctrlY = Math.max(timesY + Ui.dpf(48), (timesY + Ui.dpf(12) + bottomRowTop - volReserve) / 2f);
-                panelRect.set(0, artSmall.bottom + Ui.dpf(20), W, stripY - Ui.dpf(2));
-                return true;
-            }
-            // G style: generous breathing room between cover, output chip, title/artist, wave, controls, and volume
+            // BitChord architecture: compute clamped non-overlapping control stack first, then run fullscreen banner strictly to titleBigY - 6dp
             float s1 = Ui.dpf(Ui.cover() ? 22 : 28);
             float maxH = H - top - Ui.navInset - Ui.dpf(Ui.cover() ? 318 : 352);
             float size = Math.max(Ui.dpf(160), Math.min(W - s1 * 2, Math.min(H * (Ui.cover() ? 0.34f : 0.33f), maxH)));
             float topPad = top + Ui.dpf(Ui.cover() ? 24 : 38);
-            artBig.set((W - size) / 2f, topPad, (W + size) / 2f, topPad + size);
+            float cardBottom = topPad + size;
+            float devY = cardBottom + Ui.dpf(Ui.cover() ? 20 : 28);
+            titleBigY = devY + Ui.dpf(Ui.cover() ? 26 : 36);
             float sm = Ui.dpf(64);
             artSmall.set(side, top + Ui.dpf(42), side + sm, top + Ui.dpf(42) + sm);
-            float devY = artBig.bottom + Ui.dpf(Ui.cover() ? 20 : 28);
-            titleBigY = devY + Ui.dpf(Ui.cover() ? 26 : 36);
             titleSmallY = artSmall.centerY() - Ui.dpf(23);
+            if (fullscreenCover) {
+                float bannerBottom = Math.max(top + Ui.dpf(180), titleBigY - Ui.dpf(6));
+                artBig.set(0, 0, W, bannerBottom);
+                stripY = titleBigY + Ui.dpf(Ui.cover() ? 56 : 60);
+                seekY = stripY + Ui.dpf(Ui.cover() ? 38 : 44);
+                timesY = seekY + Ui.dpf(Ui.cover() ? 18 : 20);
+                ctrlY = Math.max(timesY + Ui.dpf(Ui.cover() ? 42 : 48), (timesY + Ui.dpf(8) + bottomRowTop - volReserve) / 2f - Ui.dpf(6));
+                panelRect.set(0, artSmall.bottom + Ui.dpf(20), W, stripY - Ui.dpf(2));
+                return true;
+            }
+            // G style: generous breathing room between cover, output chip, title/artist, wave, controls, and volume
+            artBig.set((W - size) / 2f, topPad, (W + size) / 2f, cardBottom);
             stripY = titleBigY + Ui.dpf(60);
             seekY = titleBigY + Ui.dpf(Ui.cover() ? 104 : 118);
             timesY = seekY + Ui.dpf(Ui.cover() ? 18 : 22);
@@ -793,26 +802,26 @@ final class NowPlaying extends FrameLayout {
     private void computeCardSlots(int W, int H, float top, float side) {
         float volReserve = Ui.dpf(Ui.cover() ? 38 : 46);
         float bottomRowTop = bottomY - Ui.dpf(27);
-        if (fullscreenCover) {
-            float fsH = Math.round(H * 0.485f);
-            artBig.set(0, 0, W, fsH);
-            float sm = Ui.dpf(64);
-            artSmall.set(side, top + Ui.dpf(40), side + sm, top + Ui.dpf(40) + sm);
-            titleBigY = fsH + Ui.dpf(6);
-            titleSmallY = artSmall.centerY() - Ui.dpf(23);
-            stripY = titleBigY + Ui.dpf(60);
-            seekY = stripY + Ui.dpf(44);
-            timesY = seekY + Ui.dpf(20);
-            ctrlY = Math.max(timesY + Ui.dpf(48), (timesY + Ui.dpf(12) + bottomRowTop - volReserve) / 2f);
-            panelRect.set(0, artSmall.bottom + Ui.dpf(18), W, stripY - Ui.dpf(2));
-            return;
-        }
         float aSide = Ui.dpf(Ui.cover() ? 20 : 28);
         float maxH = H - top - Ui.navInset - Ui.dpf(Ui.cover() ? 298 : 332);
         float size = Math.max(Ui.dpf(160), Math.min(W - aSide * 2, Math.min(H * (Ui.cover() ? 0.365f : 0.355f), maxH)));
         float topPad = top + Ui.dpf(Ui.cover() ? 22 : 34);
-        artBig.set((W - size) / 2f, topPad, (W + size) / 2f, topPad + size);
+        float cardBottom = topPad + size;
         float sm = Ui.dpf(64);
+        if (fullscreenCover) {
+            titleBigY = Math.max(top + Ui.dpf(186), cardBottom + Ui.dpf(Ui.cover() ? 18 : 28));
+            float bannerBottom = Math.max(top + Ui.dpf(180), titleBigY - Ui.dpf(6));
+            artBig.set(0, 0, W, bannerBottom);
+            artSmall.set(side, top + Ui.dpf(40), side + sm, top + Ui.dpf(40) + sm);
+            titleSmallY = artSmall.centerY() - Ui.dpf(23);
+            stripY = titleBigY + Ui.dpf(Ui.cover() ? 56 : 60);
+            seekY = stripY + Ui.dpf(Ui.cover() ? 38 : 44);
+            timesY = seekY + Ui.dpf(Ui.cover() ? 18 : 20);
+            ctrlY = Math.max(timesY + Ui.dpf(Ui.cover() ? 42 : 48), (timesY + Ui.dpf(10) + bottomRowTop - volReserve) / 2f);
+            panelRect.set(0, artSmall.bottom + Ui.dpf(18), W, stripY - Ui.dpf(2));
+            return;
+        }
+        artBig.set((W - size) / 2f, topPad, (W + size) / 2f, cardBottom);
         artSmall.set(side, top + Ui.dpf(40), side + sm, top + Ui.dpf(40) + sm);
         titleBigY = artBig.bottom + Ui.dpf(Ui.cover() ? 32 : 44);
         titleSmallY = artSmall.centerY() - Ui.dpf(23);
@@ -873,7 +882,8 @@ final class NowPlaying extends FrameLayout {
             int side = Ui.dp(28);
             int colWi = wide ? (int) colW : W - side * 2;
             exact(handle, Ui.dp(36), Ui.dp(5));
-            int titleW = oneui || railed ? colWi : Math.max(Ui.dp(80), colWi - Ui.dp(88));
+            int titleW = (oneui && !(fullscreenCover && !wide && mode < 0.5f)) || railed ? colWi
+                    : Math.max(Ui.dp(80), colWi - Ui.dp(oneui ? 128 : 88));
             baseTitleW = titleW;
             exact(title, titleW, Ui.dp(30));
             exact(sourceBadge, Ui.dp(19), Ui.dp(19));
@@ -1075,17 +1085,14 @@ final class NowPlaying extends FrameLayout {
             return pillT;
         }
 
-        /** Volume bar between the controls and the bottom row (always shown on bar-type phones too). */
+        /** Volume bar between the controls and the bottom row — strictly clamped so it never overlaps bottomRowTop. */
         private void placeVolume(int x, int minTop, int bottomRowTop) {
             int h = vol.getMeasuredHeight();
-            int avail = Math.max(0, bottomRowTop - minTop);
-            int y;
-            if (avail >= h) {
-                y = minTop + (avail - h) / 2;
-            } else {
-                y = Math.max(minTop - Ui.dp(6), bottomRowTop - h - Ui.dp(2));
-            }
-            boolean fits = bottomRowTop - y >= Ui.dp(24) || !Ui.cover();
+            int maxTop = bottomRowTop - h - Ui.dp(4);
+            int avail = bottomRowTop - minTop;
+            int y = avail >= h + Ui.dp(4) ? (minTop + (avail - h) / 2) : Math.max(minTop - Ui.dp(4), maxTop);
+            y = Math.min(y, maxTop);
+            boolean fits = (bottomRowTop - minTop) >= Ui.dp(26);
             vol.setVisibility(fits ? VISIBLE : INVISIBLE);
             place(vol, x, y);
         }
@@ -1335,9 +1342,15 @@ final class NowPlaying extends FrameLayout {
     }
 
     private void fadeDeviceRow(float rowA, float k) {
+        boolean fsHidden = fullscreenCover && !wide && k < 0.5f;
         if (!railed && !GlassMenu.isSourceHidden(chip)) {
-            chip.setAlpha(rowA);
-            chip.setVisibility(rowA < 0.02f ? INVISIBLE : VISIBLE);
+            if (fsHidden && !oneui) {
+                chip.setAlpha(0f);
+                chip.setVisibility(INVISIBLE);
+            } else {
+                chip.setAlpha(rowA);
+                chip.setVisibility(rowA < 0.02f ? INVISIBLE : VISIBLE);
+            }
         }
         if (oneui) {
             sourceBadge.setAlpha(rowA);
@@ -1346,13 +1359,18 @@ final class NowPlaying extends FrameLayout {
             sourceBadge.setScaleX(1f); sourceBadge.setScaleY(1f);
         }
         if (!GlassMenu.isSourceHidden(audioBadge) && audioBadge.hasText()) {
-            float badgeA = oneui ? 1f : (1f - Ui.clamp(k * 1.6f, 0f, 1f));
-            audioBadge.setAlpha(badgeA);
-            audioBadge.setVisibility(badgeA < 0.02f ? INVISIBLE : VISIBLE);
+            if (fsHidden) {
+                audioBadge.setAlpha(0f);
+                audioBadge.setVisibility(INVISIBLE);
+            } else {
+                float badgeA = oneui ? 1f : (1f - Ui.clamp(k * 1.6f, 0f, 1f));
+                audioBadge.setAlpha(badgeA);
+                audioBadge.setVisibility(badgeA < 0.02f ? INVISIBLE : VISIBLE);
+            }
         }
         outBtn.setAlpha(railed ? 1f : rowA);
         if (!GlassMenu.isSourceHidden(aodBtn)) aodBtn.setAlpha(rowA);
-        int curGrav = (oneui && k < 0.35f) ? Gravity.CENTER : (Gravity.START | Gravity.CENTER_VERTICAL);
+        int curGrav = (oneui && !fsHidden && k < 0.35f) ? Gravity.CENTER : (Gravity.START | Gravity.CENTER_VERTICAL);
         if (title.getGravity() != curGrav) {
             title.setGravity(curGrav);
             artist.setGravity(curGrav);
@@ -1362,9 +1380,11 @@ final class NowPlaying extends FrameLayout {
     private void fitTitleWidth(int W, float tx, float s, float k) {
         if (baseTitleW > 0 && W > 0) {
             int targetW = baseTitleW;
-            if (!oneui) {
-                float rightBtnLeft = railed ? W - railNow : (!Player.local() && star.getLeft() > 0)
-                        ? star.getLeft()
+            boolean fsOneUi = oneui && fullscreenCover && !wide && k < 0.5f;
+            if (!oneui || fsOneUi) {
+                float rightBtnLeft = railed ? W - railNow
+                        : (fsOneUi && aodBtn.getLeft() > 0) ? aodBtn.getLeft()
+                        : (!Player.local() && star.getLeft() > 0) ? star.getLeft()
                         : (more.getLeft() > 0 ? more.getLeft() : (W - Ui.dpf(64)));
                 float rightLimit = rightBtnLeft - Ui.dpf(10);
                 float visLeft = title.getLeft() + tx;
@@ -1508,7 +1528,8 @@ final class NowPlaying extends FrameLayout {
         // artwork target in full-screen coordinates, then mapped into the (possibly dragged) container
         float sc = W > 0 ? rect.width() / W : 1f;
         coverBox(tmp);
-        float ps = Ui.lerp(artScale.value, 1f, Math.max(mode, wideK));   // a paused video's picture keeps its size
+        // Exempt fullscreen cover from paused artScale shrink so top/side edges stay flush edge-to-edge
+        float ps = (fullscreenCover && !wide) ? 1f : Ui.lerp(artScale.value, 1f, Math.max(mode, wideK));   // a paused video's picture keeps its size
         float cx = tmp.centerX(), cy = tmp.centerY(), hw = tmp.width() / 2f * ps, hh = tmp.height() / 2f * ps;
         tmp.set(cx - hw, cy - hh, cx + hw, cy + hh);
         tmp.offset(nudge.value, 0f);
@@ -1528,6 +1549,8 @@ final class NowPlaying extends FrameLayout {
 
     private void keepDrawing(float p, float bgMix) {
         // morphing: every frame; fully open: freeze when AOD is open, paused, or hidden to save GPU/battery
+        if (bgMix > 0f && actionPill != null && actionPill.getVisibility() == VISIBLE) actionPill.invalidate();
+        if (bgMix > 0f && topPill != null && topPill.getVisibility() == VISIBLE) topPill.invalidate();
         if (p > 0 && p < 1 || dragY > 0 || ovDragActive || ovSucking || ovEatActive || ovHoverSpring.running
                 || (ovWaveP > 0.01f && ovWaveP < 0.99f) || ovRecvBadgeP > 0.01f) postInvalidateOnAnimation();
         else if (bgMix > 0 && !aodFrozen && isShown() && ((Player.playing && !Power.saving()) || palMix < 0.999f))
@@ -1734,21 +1757,37 @@ final class NowPlaying extends FrameLayout {
             shadow.clearShadowLayer();
         }
         if (fsActive) {
-            // Photo 1 fullscreen album cover mode: edge-to-edge art (or placeholder) with smooth vertical fade into blurred backdrop
+            // BitChord artworkBottomFade: HERO_FADE_FRACTION = 0.42f with 12-stop smootherStep DST_IN dissolve
             int sc = c.saveLayer(art.left, art.top, art.right, art.bottom, null);
             drawCoverBitmap(c, radius);
-            if (Math.abs(fsMaskH - art.height()) > 1f || fsMaskGrad == null) {
-                fsMaskH = art.height();
-                fsMaskGrad = new LinearGradient(0f, art.top, 0f, art.bottom,
-                        new int[]{0xFFFFFFFF, 0xFFFFFFFF, 0x99FFFFFF, 0x00FFFFFF},
-                        new float[]{0f, 0.56f, 0.80f, 1f}, Shader.TileMode.CLAMP);
+            float h = art.height();
+            float shown = 1f - mode;
+            if (Math.abs(fsMaskH - h) > 0.5f || Math.abs(fsMaskTop - art.top) > 0.5f || Math.abs(fsMaskMode - shown) > 0.01f || fsMaskGrad == null) {
+                fsMaskH = h;
+                fsMaskTop = art.top;
+                fsMaskMode = shown;
+                final float fadeFrac = 0.42f;
+                for (int i = 0; i <= 12; i++) {
+                    float t = i / 12f;
+                    float ss = t * t * t * (t * (t * 6f - 15f) + 10f);
+                    float a = 1f - shown * ss;
+                    fsMaskColors[i] = (Math.round(Ui.clamp(a, 0f, 1f) * 255f) << 24) | 0x000000;
+                    fsMaskStops[i] = t;
+                }
+                fsMaskGrad = new LinearGradient(0f, art.top + h * (1f - fadeFrac), 0f, art.bottom,
+                        fsMaskColors, fsMaskStops, Shader.TileMode.CLAMP);
                 fsMaskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
             }
             fsMaskPaint.setShader(fsMaskGrad);
             c.drawRect(art, fsMaskPaint);
             fsMaskPaint.setShader(null);
             c.restoreToCount(sc);
-            // Subtle top playback context hint matching Photo 1
+            // Subtle top scrim so status bar & playback hint remain legible on bright covers
+            float scrimH = Math.max(Ui.statusInset, Ui.captionInset) + Ui.dpf(56);
+            bgPaint.setShader(new LinearGradient(0f, art.top, 0f, art.top + scrimH,
+                    Ui.alpha(0xFF000000, 0.28f * shown), 0x00000000, Shader.TileMode.CLAMP));
+            c.drawRect(art.left, art.top, art.right, Math.min(art.bottom, art.top + scrimH), bgPaint);
+            bgPaint.setShader(null);
             if (openP > 0.85f && mode < 0.15f && Player.track != null) {
                 String srcLabel = Player.local() ? getContext().getString(R.string.source_local)
                         : Player.ytm() ? "YouTube Music" : Player.tidal() ? "TIDAL" : "Spotify";
@@ -1756,10 +1795,10 @@ final class NowPlaying extends FrameLayout {
                 fsHintPaint.setTypeface(Ui.medium);
                 fsHintPaint.setTextSize(Ui.sp(12.5f));
                 fsHintPaint.setTextAlign(Paint.Align.CENTER);
-                fsHintPaint.setColor(Ui.alpha(0xFFFFFFFF, 0.82f * (1f - mode)));
+                fsHintPaint.setColor(Ui.alpha(0xFFFFFFFF, 0.84f * shown));
                 fsHintPaint.setShadowLayer(Ui.dpf(6), 0f, Ui.dpf(1), 0x88000000);
                 float hy = Math.max(Ui.statusInset, Ui.captionInset) + Ui.dpf(34);
-                c.drawText(hint, getWidth() / 2f, hy, fsHintPaint);
+                c.drawText(hint, (getWidth() - railNow) * 0.5f, hy, fsHintPaint);
                 fsHintPaint.clearShadowLayer();
             }
         } else {
@@ -3976,7 +4015,27 @@ final class NowPlaying extends FrameLayout {
         e.add(new GlassMenu.Entry(c.getString(R.string.menu_sleep), Icons.SLEEP, sleep != null, () -> sleepMenu(v)).sub(sleep).group());
         addExtraEntries(ytm, c, e, t, sp);
         e.add(new GlassMenu.Entry(c.getString(R.string.eq_title), Icons.WAVE, false, () -> { close(); main.push(new Settings.EqPage(main)); }));
-        // Item 4: morph directly from the tapped button itself so the foldable right safe-area rail stays rock solid
+        // Item 3: On foldable right safe-area rail, morph the ENTIRE topPill as one solid surface (no hole, no header hijack!)
+        if (railed && topPill != null && topPill.getVisibility() == VISIBLE) {
+            final View[] btns = {topPill, star, outBtn, more};
+            for (View b : btns) { b.animate().cancel(); b.setAlpha(0f); }
+            GlassMenu gm = GlassMenu.rich(main, anchorOf(topPill), tiles, e, null);
+            gm.morphGlyphDrawer = (cv, a) -> {
+                float[] me = Glass.abs(gm);
+                for (View b : new View[]{star, outBtn, more}) {
+                    if (b == null || b.getVisibility() != VISIBLE) continue;
+                    float[] bo = Glass.abs(b);
+                    int sc = cv.saveLayerAlpha(null, Math.round(255f * a));
+                    cv.translate(bo[0] - me[0], bo[1] - me[1]);
+                    b.draw(cv);
+                    cv.restoreToCount(sc);
+                }
+            };
+            gm.onDismissSync = () -> {
+                for (View b : btns) { if (b != null) { b.animate().cancel(); b.setAlpha(1f); } }
+            };
+            return;
+        }
         GlassMenu.rich(main, anchorOf(v), tiles, e, v);
     }
 
@@ -4409,7 +4468,9 @@ final class NowPlaying extends FrameLayout {
         ovRecvGlass.shapes(r, ph / 2f, null, 0, null, 0);
         ovRecvGlass.alpha = k;
         ovRecvGlass.tint = Ui.alpha(0xFF141824, 0.72f);
-        ovRecvGlass.draw(c, this, main.backdrop);
+        // Item 10: sample NowPlaying's own blurred backdrop node rather than the hidden home page
+        ovRecvGlass.extra = (bgRecorded && c.isHardwareAccelerated()) ? bgNode : null;
+        ovRecvGlass.draw(c, this, (bgRecorded && c.isHardwareAccelerated()) ? null : main.backdrop);
         Icons.draw(c, ovRecvIcon, r.left + Ui.dpf(22), r.centerY(), Ui.dpf(18), Ui.alpha(Ui.ACCENT, k));
         ovTextPaint.setColor(0xFFFFFFFF);
         ovTextPaint.setAlpha((int) (255 * k));
@@ -4806,9 +4867,13 @@ final class NowPlaying extends FrameLayout {
             radialOv = new FrameLayout(c);
             radialOv.setClickable(true);
             radialOv.setFocusable(true);
+            radialOv.setClipChildren(false);
+            radialOv.setClipToPadding(false);
             radialOv.setOnClickListener(v -> closeRadialOverride());
             addView(radialOv, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
+        radialOv.setClipChildren(false);
+        radialOv.setClipToPadding(false);
         radialOv.removeAllViews();
         radialOv.setAlpha(0f);
         radialOv.setVisibility(VISIBLE);
@@ -4862,17 +4927,20 @@ final class NowPlaying extends FrameLayout {
             radialOv.addView(empty, elp);
         } else {
             int count = Math.min(8, peers.size());
-            float R = centerSize * 0.5f + Ui.dpf(78);
-            int nodeW = Ui.dp(82), nodeH = Ui.dp(92);
+            int nodeW = Ui.dp(116);
+            float rx = Math.min(W * 0.5f - nodeW * 0.5f - Ui.dpf(8), centerSize * 0.5f + Ui.dpf(84));
+            float ry = Math.min(H * 0.31f, centerSize * 0.5f + Ui.dpf(104));
             for (int i = 0; i < count; i++) {
                 final OverrideService.Peer pr = peers.get(i);
                 double ang = -Math.PI / 2.0 + (i * Math.PI * 2.0) / count;
-                final float tx = cx + (float) (Math.cos(ang) * R);
-                final float ty = cy + (float) (Math.sin(ang) * R);
+                final float tx = cx + (float) (Math.cos(ang) * rx);
+                final float ty = cy + (float) (Math.sin(ang) * ry);
 
                 LinearLayout node = new LinearLayout(c);
                 node.setOrientation(LinearLayout.VERTICAL);
                 node.setGravity(Gravity.CENTER_HORIZONTAL);
+                node.setClipChildren(false);
+                node.setClipToPadding(false);
                 FrameLayout disc = new FrameLayout(c);
                 android.graphics.drawable.GradientDrawable dbg = new android.graphics.drawable.GradientDrawable();
                 dbg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
@@ -4884,26 +4952,36 @@ final class NowPlaying extends FrameLayout {
                         : "foldable".equals(pr.formFactor) ? Icons.DEVICE_FOLDABLE
                         : "watch".equals(pr.formFactor) ? Icons.DEVICE_WATCH
                         : "tv".equals(pr.formFactor) ? Icons.DEVICE_TV : Icons.DEVICE_PC;
-                disc.addView(new Icons.IconView(c, devIcon, 24, 0xFFFFFFFF), new FrameLayout.LayoutParams(Ui.dp(62), Ui.dp(62), Gravity.CENTER));
-                node.addView(disc, new LinearLayout.LayoutParams(Ui.dp(62), Ui.dp(62)));
+                disc.addView(new Icons.IconView(c, devIcon, 24, 0xFFFFFFFF), new FrameLayout.LayoutParams(Ui.dp(60), Ui.dp(60), Gravity.CENTER));
+                node.addView(disc, new LinearLayout.LayoutParams(Ui.dp(60), Ui.dp(60)));
 
                 String dName = DeviceNames.resolve(c, pr.name, "");
                 if (dName.isEmpty()) dName = pr.name == null ? "Prism" : pr.name;
-                TextView nl = Ui.text(c, dName, 11.5f, Ui.bold, 0xFFFFFFFF);
-                nl.setPadding(Ui.dp(8), Ui.dp(2), Ui.dp(8), Ui.dp(2));
-                nl.setBackground(Ui.round(0x66000000, 100));
-                nl.setMaxWidth(Ui.dp(92));
+                // Item 4: full multi-line device name below each radial icon — never truncated or ellipsized
+                TextView nl = Ui.text(c, dName, 12f, Ui.bold, 0xFFFFFFFF);
+                nl.setSingleLine(false);
+                nl.setMaxLines(3);
+                nl.setEllipsize(null);
+                nl.setGravity(Gravity.CENTER_HORIZONTAL);
+                nl.setLineSpacing(0f, 1.12f);
+                nl.setPadding(Ui.dp(8), Ui.dp(3), Ui.dp(8), Ui.dp(3));
+                nl.setBackground(Ui.round(0x80000000, 10));
+                nl.setMaxWidth(Ui.dp(112));
                 LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                nlp.topMargin = Ui.dp(6);
+                nlp.topMargin = Ui.dp(7);
                 node.addView(nl, nlp);
 
-                FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(nodeW, nodeH);
-                flp.leftMargin = (int) (tx - nodeW * 0.5f);
-                flp.topMargin = (int) (ty - Ui.dp(31));
+                FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(nodeW, ViewGroup.LayoutParams.WRAP_CONTENT);
+                int lm = (int) (tx - nodeW * 0.5f);
+                int tm = (int) (ty - Ui.dp(30));
+                flp.leftMargin = Math.max(Ui.dp(8), Math.min(W - nodeW - Ui.dp(8), lm));
+                flp.topMargin = Math.max(Ui.statusInset + Ui.dp(54), Math.min(H - Ui.navInset - Ui.dp(116), tm));
                 radialOv.addView(node, flp);
 
-                node.setTranslationX(cx - tx);
-                node.setTranslationY(cy - ty);
+                final float finalTx = flp.leftMargin + nodeW * 0.5f;
+                final float finalTy = flp.topMargin + Ui.dp(30);
+                node.setTranslationX(cx - finalTx);
+                node.setTranslationY(cy - finalTy);
                 node.setScaleX(0.35f);
                 node.setScaleY(0.35f);
                 node.setAlpha(0f);
@@ -4911,13 +4989,13 @@ final class NowPlaying extends FrameLayout {
                         .setStartDelay(i * 45L).setDuration(380).setInterpolator(Ui.M3_SPATIAL).start();
 
                 node.setOnClickListener(v -> {
-                    // Suck-in animation: album cover flies straight into the chosen device button!
+                    // Suck-in animation: album cover flies straight into the chosen device button! (Suppress redundant showSend)
                     centerArt.animate().cancel();
                     disc.animate().scaleX(1.22f).scaleY(1.22f).setDuration(180).withEndAction(() ->
                             disc.animate().scaleX(1f).scaleY(1f).setDuration(260).start()).start();
                     centerArt.animate()
-                            .translationX(tx - cx)
-                            .translationY(ty - cy)
+                            .translationX(finalTx - cx)
+                            .translationY(finalTy - cy)
                             .scaleX(0.12f)
                             .scaleY(0.12f)
                             .alpha(0.08f)
@@ -4925,7 +5003,7 @@ final class NowPlaying extends FrameLayout {
                             .setInterpolator(new android.view.animation.AccelerateInterpolator(1.6f))
                             .withEndAction(() -> {
                                 closeRadialOverride();
-                                Player.sendOverride(pr, main, null);
+                                Player.sendOverride(pr, main, () -> {});
                             }).start();
                 });
             }
@@ -4945,8 +5023,57 @@ final class NowPlaying extends FrameLayout {
         return radialOv != null && radialOv.getVisibility() == VISIBLE;
     }
 
+    /** Shared two-finger upward drag detector invoked by both onInterceptTouchEvent and onTouchEvent. */
+    private boolean handleTwoFingerTouch(MotionEvent e, boolean fromIntercept) {
+        if (isRadialOverrideOpen() || openP <= 0.85f || mode >= 0.2f || !OverrideService.enabled(getContext())) {
+            if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) twoTracking = false;
+            return false;
+        }
+        int act = e.getActionMasked();
+        if (act == MotionEvent.ACTION_POINTER_DOWN && e.getPointerCount() >= 2) {
+            float yAvg = (e.getY(0) + e.getY(1)) * 0.5f;
+            if (yAvg < getHeight() * 0.78f && (panel == 0 || wide)) {
+                removeCallbacks(ovLongPressRun);
+                dragging = false;
+                skipping = false;
+                twoStartY = yAvg;
+                twoStartMs = SystemClock.uptimeMillis();
+                twoTracking = true;
+                return fromIntercept;
+            }
+        } else if (act == MotionEvent.ACTION_MOVE && twoTracking && e.getPointerCount() >= 2) {
+            float yAvg = (e.getY(0) + e.getY(1)) * 0.5f;
+            float dy = yAvg - twoStartY;
+            long dt = Math.max(16L, SystemClock.uptimeMillis() - twoStartMs);
+            float vel = (-dy * 1000f) / dt;
+            if (dy < -Ui.dpf(54) || (dy < -Ui.dpf(26) && vel > Ui.dpf(300))) {
+                twoTracking = false;
+                openRadialOverride();
+            }
+            return true;
+        } else if (act == MotionEvent.ACTION_POINTER_UP && twoTracking) {
+            if (e.getPointerCount() >= 2) {
+                float yAvg = (e.getY(0) + e.getY(1)) * 0.5f;
+                float dy = yAvg - twoStartY;
+                long dt = Math.max(16L, SystemClock.uptimeMillis() - twoStartMs);
+                float vel = (-dy * 1000f) / dt;
+                if (dy < -Ui.dpf(42) || (dy < -Ui.dpf(20) && vel > Ui.dpf(260))) {
+                    twoTracking = false;
+                    openRadialOverride();
+                    return true;
+                }
+            }
+            twoTracking = false;
+            return false;
+        } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+            twoTracking = false;
+        }
+        return false;
+    }
+
     @Override public boolean onInterceptTouchEvent(MotionEvent e) {
         if (isRadialOverrideOpen()) return false;
+        if (handleTwoFingerTouch(e, true)) return true;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = e.getX(); downY = e.getY(); dragging = false; twoTracking = false;
@@ -4960,29 +5087,8 @@ final class NowPlaying extends FrameLayout {
                 return false;
             case MotionEvent.ACTION_POINTER_DOWN:
                 removeCallbacks(ovLongPressRun);
-                if (e.getPointerCount() == 2 && openP > 0.95f && (panel == 0 || wide)) {
-                    float yAvg = (e.getY(0) + e.getY(1)) * 0.5f;
-                    if (yAvg <= art.bottom + Ui.dpf(60)) {
-                        twoStartY = yAvg;
-                        twoStartMs = SystemClock.uptimeMillis();
-                        twoTracking = true;
-                        return true;
-                    }
-                }
                 return false;
             case MotionEvent.ACTION_MOVE: {
-                if (twoTracking && e.getPointerCount() >= 2) {
-                    float yAvg = (e.getY(0) + e.getY(1)) * 0.5f;
-                    float dy = yAvg - twoStartY;
-                    long dt = Math.max(1L, SystemClock.uptimeMillis() - twoStartMs);
-                    float vel = Math.abs(dy) / (dt / 1000f);
-                    if (dy < -Ui.dpf(92) || (dy < -Ui.dpf(48) && vel > Ui.dpf(560))) {
-                        twoTracking = false;
-                        openRadialOverride();
-                        return true;
-                    }
-                    return true;
-                }
                 if (ovDragActive) return true;
                 if (vt != null) vt.addMovement(e);
                 float dy = e.getY() - downY, dx = e.getX() - downX;
@@ -5007,22 +5113,12 @@ final class NowPlaying extends FrameLayout {
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         if (vt != null) vt.addMovement(e);
+        if (handleTwoFingerTouch(e, false)) return true;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = e.getX(); downY = e.getY();
                 return true;
             case MotionEvent.ACTION_MOVE:
-                if (twoTracking && e.getPointerCount() >= 2) {
-                    float yAvg = (e.getY(0) + e.getY(1)) * 0.5f;
-                    float dy = yAvg - twoStartY;
-                    long dt = Math.max(1L, SystemClock.uptimeMillis() - twoStartMs);
-                    float vel = Math.abs(dy) / (dt / 1000f);
-                    if (dy < -Ui.dpf(92) || (dy < -Ui.dpf(48) && vel > Ui.dpf(560))) {
-                        twoTracking = false;
-                        openRadialOverride();
-                    }
-                    return true;
-                }
                 if (onFingerMove(e)) return true;
                 return true;
             case MotionEvent.ACTION_UP:
@@ -5595,12 +5691,15 @@ final class NowPlaying extends FrameLayout {
 
         private void recordPillBackdrop(Canvas c, int w, int h) {
             if (bgRecorded && c.isHardwareAccelerated()) {
-                float pad = Ui.dpf(pill.blurDp) * 2f + Ui.dpf(pill.refractDp);
-                int rw = (int) Math.ceil(w + pad * 2), rh = (int) Math.ceil(h + pad * 2);
-                localBg.setPosition((int) -pad, (int) -pad, (int) -pad + rw, (int) -pad + rh);
+                float effBlur = Ui.gStyle ? Math.max(pill.blurDp, 22f) : pill.blurDp;
+                float pad = Ui.dpf(effBlur) * 2f + Ui.dpf(Math.max(pill.refractDp, 18f));
+                int padI = (int) Math.ceil(pad);
+                int rw = w + padI * 2, rh = h + padI * 2;
+                float[] off = Glass.offsetIn(this, NowPlaying.this);
+                localBg.setPosition(-padI, -padI, -padI + rw, -padI + rh);
                 android.graphics.RecordingCanvas brc = localBg.beginRecording(rw, rh);
                 try {
-                    brc.translate(-getLeft() + pad, -getTop() + pad - (fluid() ? rect.top : 0f));
+                    brc.translate(-off[0] + padI, -off[1] + padI);
                     brc.drawRenderNode(bgNode);
                 } finally {
                     localBg.endRecording();

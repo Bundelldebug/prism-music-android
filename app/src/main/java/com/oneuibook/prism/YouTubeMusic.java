@@ -1238,7 +1238,7 @@ final class YouTubeMusic {
             if (more == null) fetchRemainingSongs(detail, continuation, null);
             if ("ytm_artist".equals(detail.type) && detail.shelves.isEmpty() && detail.title != null && !detail.title.isEmpty()) addShelvesFromSearch(detail);
         } catch (Exception ignored) {}
-        if (more == null) { Spotify.MAIN.post(() -> cb.accept(detail)); return; }
+        if (more == null) { rememberDetail(detail); Spotify.MAIN.post(() -> cb.accept(detail)); return; }
         // the page shows d from here on, so the further pages are gathered in a copy
         DetailData rest = copyOf(detail);
         Spotify.MAIN.post(() -> cb.accept(detail));

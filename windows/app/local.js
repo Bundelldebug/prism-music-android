@@ -235,11 +235,11 @@
         window.Bridge.emit('local.updated');
       }
       if (readyResolve) { readyResolve(tracks); readyResolve = null; }
-      setTimeout(function () { scan(false); }, 180);
+      setTimeout(function () { scan(false); }, 1500);
       return tracks;
     }).catch(function () {
       if (readyResolve) { readyResolve(tracks); readyResolve = null; }
-      setTimeout(function () { scan(false); }, 180);
+      setTimeout(function () { scan(false); }, 1500);
       return [];
     });
   }

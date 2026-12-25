@@ -176,7 +176,10 @@
         if (hadCachedProf) window.Bridge.emit('spotify.updated');
         return ensureToken().then(function (ok) {
           if (ok) {
-            startSdk();
+            // Lazy hidden WebView2 startup: only pre-warm after boot when Spotify is the active source
+            if (window.Bridge.prefs && window.Bridge.prefs.source === 'spotify') {
+              setTimeout(function () { if (isConnected() && !sdkReady) startSdk(); }, 4500);
+            }
             return fetchProfile().then(function () {
               if (!hadCachedProf) window.Bridge.emit('spotify.updated');
             });
@@ -1249,6 +1252,14 @@
     });
   }
 
+  function getSidebarPlaylists() {
+    if (!isConnected()) return Promise.resolve({ playlists: [] });
+    return api('GET', '/me/playlists?limit=20').then(function (p) {
+      var list = ((p && p.items) || []).map(normPlaylist).filter(Boolean);
+      return { playlists: list };
+    }).catch(function () { return { playlists: [] }; });
+  }
+
   window.Spotify = {
     init: init,
     startLogin: startLogin,
@@ -1266,6 +1277,7 @@
     EXPLORE_GENRES: EXPLORE_GENRES,
     getExplore: getExplore,
     getLibrary: getLibrary,
+    getSidebarPlaylists: getSidebarPlaylists,
     search: search,
     getAlbum: getAlbum,
     getPlaylist: getPlaylist,

@@ -844,9 +844,18 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         float l = lift.value * (1f - k);
         // G style has no lens: the selection capsule just grows and springs with the same lift (drawBar)
         if (hw && l > 0.01f && !Ui.gStyle) {
-            contentNode.setPosition(0, 0, getWidth(), getHeight());
-            RecordingCanvas rc = contentNode.beginRecording(getWidth(), getHeight());
-            try { drawBar(rc, k, l); } finally { contentNode.endRecording(); }
+            // Item 10: record contentNode scoped to dock bounds rather than full screen
+            int cx0 = (int) Math.max(0, Math.floor(pill.left - Ui.dpf(48)));
+            int cy0 = (int) Math.max(0, Math.floor(pill.top - Ui.dpf(48)));
+            int cx1 = (int) Math.min(getWidth(), Math.ceil(pill.right + Ui.dpf(48)));
+            int cy1 = (int) Math.min(getHeight(), Math.ceil(pill.bottom + Ui.dpf(48)));
+            int cw = Math.max(1, cx1 - cx0), ch = Math.max(1, cy1 - cy0);
+            contentNode.setPosition(cx0, cy0, cx0 + cw, cy0 + ch);
+            RecordingCanvas rc = contentNode.beginRecording(cw, ch);
+            try {
+                rc.translate(-cx0, -cy0);
+                drawBar(rc, k, l);
+            } finally { contentNode.endRecording(); }
             canvas.drawRenderNode(contentNode);
             // lifted lens samples page + bar + icons and magnifies them
             lensGlass.shapes(lens, lens.height() / 2f, null, 0, null, 0);

@@ -137,6 +137,8 @@ namespace PrismPC
         {
             try
             {
+                bool debug = "1".Equals(Environment.GetEnvironmentVariable("PRISM_DEBUG_SMTC"));
+                if (!debug && (message == null || (!message.Contains("fail") && !message.Contains("Exception")))) return;
                 if (string.IsNullOrEmpty(Program.DataDir)) return;
                 string path = Path.Combine(Program.DataDir, "smtc.log");
                 Directory.CreateDirectory(Program.DataDir);

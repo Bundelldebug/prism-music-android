@@ -133,9 +133,41 @@ namespace PrismPC
             List<string> roots = ListMusicRoots(folders);
             string rawMap;
             string rustJson = NativeRust.ScanIncremental(roots, IndexFile, ArtDir, rescan, out rawMap);
-            if (!string.IsNullOrEmpty(rustJson) && rustJson.Contains("\"winrt\":[]"))
+            if (!string.IsNullOrEmpty(rustJson))
             {
-                return new RawJsonResult(rustJson);
+                if (rustJson.Contains("\"winrt\":[]"))
+                {
+                    return new RawJsonResult(rustJson);
+                }
+                try
+                {
+                    Dictionary<string, object> parsed = Json.Parse(rustJson);
+                    ArrayList winrt = Json.Arr(parsed, "winrt");
+                    ArrayList tracks = Json.Arr(parsed, "tracks");
+                    if (tracks != null && winrt != null)
+                    {
+                        Dictionary<string, Dictionary<string, object>> emptyCache = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+                        foreach (object item in winrt)
+                        {
+                            string fp = Convert.ToString(item);
+                            if (string.IsNullOrEmpty(fp)) continue;
+                            Dictionary<string, object> fb = ScanSingleFile(fp, emptyCache, true);
+                            if (fb != null) tracks.Add(fb);
+                        }
+                        try
+                        {
+                            Directory.CreateDirectory(Program.DataDir);
+                            string tmp = IndexFile + ".tmp";
+                            File.WriteAllText(tmp, Json.Stringify(tracks), new UTF8Encoding(false));
+                            if (File.Exists(IndexFile)) File.Replace(tmp, IndexFile, null);
+                            else File.Move(tmp, IndexFile);
+                            NativeRust.InvalidateCachedLibrary();
+                        }
+                        catch { }
+                        return new Dictionary<string, object> { { "tracks", tracks }, { "count", tracks.Count } };
+                    }
+                }
+                catch { }
             }
             return Scan(folders, rescan);
         }

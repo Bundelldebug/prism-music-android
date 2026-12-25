@@ -244,6 +244,9 @@ final class GlassMenu extends FrameLayout {
             if (closing) {
                 if (fromHeader) main.header.setPillHidden(false);
                 restoreSource();
+                Runnable cb = onDismissSync;
+                onDismissSync = null;
+                if (cb != null) cb.run();
                 main.root.removeView(this);
             }
         };
@@ -410,7 +413,8 @@ final class GlassMenu extends FrameLayout {
         float gather = Ui.clamp(v / 0.42f, 0f, 1f);
         float swell = Ui.clamp((v - 0.28f) / 0.72f, 0f, 1.2f);
         gather = gather * gather * (3f - 2f * gather);
-        float blob = anchor.height() * 1.18f;
+        // Item 3: use min(width, height) so tall vertical safe-area pills don't swell into a giant circle
+        float blob = Math.min(anchor.width(), anchor.height()) * 1.18f;
         float bw = Ui.lerp(anchor.width(), blob, gather), bh = Ui.lerp(anchor.height(), blob, gather);
         float w = Ui.lerp(bw, target.width(), swell), h = Ui.lerp(bh, target.height(), swell);
         float t = Ui.clamp(v, 0f, 1.15f);
@@ -434,6 +438,9 @@ final class GlassMenu extends FrameLayout {
     private float blobRadius;
     private boolean restored;
     private final android.graphics.RenderNode extraNode = new android.graphics.RenderNode("menu-extra");
+    private final android.graphics.Path clipPath = new android.graphics.Path();
+    java.util.function.BiConsumer<Canvas, Float> morphGlyphDrawer;
+    Runnable onDismissSync;
 
     /** Draws what the menu grew out of (header pill icons or the tapped button), riding along with the drop. */
     private void drawGlyph(Canvas c, float a) {
@@ -445,6 +452,8 @@ final class GlassMenu extends FrameLayout {
         c.translate(-anchor.centerX(), -anchor.centerY());
         if (fromHeader) {
             main.header.drawGlyphs(c, anchor, a);
+        } else if (morphGlyphDrawer != null) {
+            morphGlyphDrawer.accept(c, a);
         } else if (source != null) {
             float[] o = Glass.abs(source), me = Glass.abs(this);
             int sc = c.saveLayerAlpha(null, (int) (255 * a));
@@ -466,6 +475,9 @@ final class GlassMenu extends FrameLayout {
 
     @Override protected void onDetachedFromWindow() {
         restoreSource();
+        Runnable cb = onDismissSync;
+        onDismissSync = null;
+        if (cb != null) cb.run();
         super.onDetachedFromWindow();
     }
 
@@ -500,8 +512,9 @@ final class GlassMenu extends FrameLayout {
         float v = p.value;
         float swell = Ui.clamp((v - 0.28f) / 0.72f, 0f, 1f);
         float inA = 1f - Ui.clamp(swell * 2.2f, 0f, 1f);
-        boolean overNp = main.np != null && main.np.getVisibility() == VISIBLE && main.np.recorded;
-        boolean glyph = inA > 0.01f && (fromHeader || source != null) && c.isHardwareAccelerated();
+        boolean overNp = main.np != null && main.np.getVisibility() == VISIBLE && main.np.recorded && main.np.node.hasDisplayList();
+        boolean hasMorphGlyph = fromHeader || source != null || morphGlyphDrawer != null;
+        boolean glyph = inA > 0.01f && hasMorphGlyph && c.isHardwareAccelerated();
         if (glyph || overNp) {
             extraNode.setPosition(0, 0, getWidth(), getHeight());
             android.graphics.RecordingCanvas rc = extraNode.beginRecording(getWidth(), getHeight());
@@ -511,12 +524,16 @@ final class GlassMenu extends FrameLayout {
             } finally { extraNode.endRecording(); }
             glass.extra = extraNode;
         } else glass.extra = null;
-        glass.draw(c, this, main.backdrop);
+        // Item 10: avoid double-sampling hidden home backdrop when sampling NowPlaying directly
+        glass.draw(c, this, overNp ? null : main.backdrop);
         // a crisp copy on top hands over to the refracted one within the first moments of the morph
         float topA = 1f - Ui.clamp(v / 0.3f, 0f, 1f);
-        if (topA > 0.01f && (fromHeader || source != null)) drawGlyph(c, topA);
+        if (topA > 0.01f && hasMorphGlyph) drawGlyph(c, topA);
         c.save();
-        c.clipRect(cur);
+        float cr = Math.min(blobRadius, Math.min(cur.width(), cur.height()) / 2f);
+        clipPath.reset();
+        clipPath.addRoundRect(cur, cr, cr, android.graphics.Path.Direction.CW);
+        c.clipPath(clipPath);
         super.dispatchDraw(c);
         c.restore();
     }

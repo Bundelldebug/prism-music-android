@@ -132,6 +132,17 @@ final class Header extends View {
     void setContentAlpha(float a) { contentAlpha = a; invalidate(); }
 
     private RenderEffect blurFx;
+    private final float[] blurOff = new float[2], blurAbsA = new float[2], blurAbsB = new float[2];
+    private LinearGradient fallbackGrad;
+    private int fbH = -1, fbBg = 0;
+    private float fbAlpha = -1f;
+
+    void invalidateGlassCaches() {
+        blurFx = null;
+        pillGlass.invalidateCache();
+        backGlass.invalidateCache();
+        invalidate();
+    }
     private LinearGradient washGrad, maskGrad;
     private int washW, washH, washBg, maskW, maskH;
     private float maskAlpha = -1f;
@@ -221,15 +232,19 @@ final class Header extends View {
     }
 
     private void drawProgressiveBlur(Canvas c, int w, int blurH) {
-        if (blurAlpha > 0.01f && c.isHardwareAccelerated() && backdrop.recorded && Ui.glass) {
+        // Item 10: skip progressive blur on solid E-style (Page draws tonal scrim), check hasDisplayList(), and pad below blurH to eliminate CLAMP smear seam
+        if (Ui.eStyle || blurAlpha <= 0.01f) return;
+        if (c.isHardwareAccelerated() && backdrop.recorded && backdrop.node.hasDisplayList() && Ui.glass) {
+            int padB = (int) Math.ceil(Ui.dpf(44f));
+            int recH = blurH + padB;
             int sc = c.saveLayer(0, 0, w, blurH, null);
-            blurNode.setPosition(0, 0, w, blurH);
+            blurNode.setPosition(0, 0, w, recH);
             if (blurFx == null) blurFx = RenderEffect.createBlurEffect(Ui.dpf(22), Ui.dpf(22), Shader.TileMode.CLAMP);
             blurNode.setRenderEffect(blurFx);
-            RecordingCanvas rc = blurNode.beginRecording(w, blurH);
+            RecordingCanvas rc = blurNode.beginRecording(w, recH);
             try {
-                float[] off = Glass.offsetIn(this, backdrop);
-                rc.translate(-off[0], -off[1]);
+                Glass.offsetIn(this, backdrop, blurOff, blurAbsA, blurAbsB);
+                rc.translate(-blurOff[0], -blurOff[1]);
                 rc.drawRenderNode(backdrop.node);
             } finally { blurNode.endRecording(); }
             c.drawRenderNode(blurNode);
@@ -249,9 +264,14 @@ final class Header extends View {
             mask.setShader(maskGrad);
             c.drawRect(0, 0, w, blurH, mask);
             c.restoreToCount(sc);
-        } else if (blurAlpha > 0.01f) {
-            wash.setShader(new LinearGradient(0, 0, 0, blurH, new int[]{Ui.alpha(pageBg(), 0.95f * blurAlpha), Ui.alpha(pageBg(), 0f)},
-                    null, Shader.TileMode.CLAMP));
+        } else {
+            int pbg = pageBg();
+            if (fallbackGrad == null || fbH != blurH || fbBg != pbg || Math.abs(fbAlpha - blurAlpha) > 0.004f) {
+                fbH = blurH; fbBg = pbg; fbAlpha = blurAlpha;
+                fallbackGrad = new LinearGradient(0, 0, 0, blurH, new int[]{Ui.alpha(pbg, 0.95f * blurAlpha), Ui.alpha(pbg, 0f)},
+                        null, Shader.TileMode.CLAMP);
+            }
+            wash.setShader(fallbackGrad);
             c.drawRect(0, 0, w, blurH, wash);
         }
     }

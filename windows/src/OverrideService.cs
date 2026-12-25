@@ -152,23 +152,40 @@ namespace PrismPC
             using (HMACSHA256 hmac = new HMACSHA256(key)) return hmac.ComputeHash(Encoding.UTF8.GetBytes(data));
         }
 
-        // Single-block PBKDF2-HMAC-SHA256 (dkLen 32); identical to the Android implementation byte for byte.
+        static readonly Dictionary<string, byte[]> Pbkdf2RawCache = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+
+        // Single-block PBKDF2-HMAC-SHA256 (dkLen 32); Rust fast-path with managed fallback, byte-identical to Android.
         static byte[] Pbkdf2Sha256(byte[] password, byte[] salt, int iterations)
         {
-            using (HMACSHA256 hmac = new HMACSHA256(password))
+            string ckey = Convert.ToBase64String(password) + "|" + Convert.ToBase64String(salt) + "|" + iterations + "|32";
+            lock (Sync)
             {
-                byte[] firstInput = new byte[salt.Length + 4];
-                Buffer.BlockCopy(salt, 0, firstInput, 0, salt.Length);
-                firstInput[salt.Length + 3] = 1;
-                byte[] block = hmac.ComputeHash(firstInput);
-                byte[] result = (byte[])block.Clone();
-                for (int i = 1; i < iterations; i++)
-                {
-                    block = hmac.ComputeHash(block);
-                    for (int j = 0; j < result.Length; j++) result[j] ^= block[j];
-                }
-                return result;
+                byte[] hit;
+                if (Pbkdf2RawCache.TryGetValue(ckey, out hit)) return hit;
             }
+            byte[] result = NativeRust.Pbkdf2Sha256(password, salt, iterations, 32);
+            if (result == null)
+            {
+                using (HMACSHA256 hmac = new HMACSHA256(password))
+                {
+                    byte[] firstInput = new byte[salt.Length + 4];
+                    Buffer.BlockCopy(salt, 0, firstInput, 0, salt.Length);
+                    firstInput[salt.Length + 3] = 1;
+                    byte[] block = hmac.ComputeHash(firstInput);
+                    result = (byte[])block.Clone();
+                    for (int i = 1; i < iterations; i++)
+                    {
+                        block = hmac.ComputeHash(block);
+                        for (int j = 0; j < result.Length; j++) result[j] ^= block[j];
+                    }
+                }
+            }
+            lock (Sync)
+            {
+                if (Pbkdf2RawCache.Count > 64) Pbkdf2RawCache.Clear();
+                Pbkdf2RawCache[ckey] = result;
+            }
+            return result;
         }
 
         // Key set from the (public) account id AND the user-shared pairing passkey; null without a valid passkey.

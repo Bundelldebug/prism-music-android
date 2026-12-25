@@ -1124,6 +1124,13 @@
   function skipAd() { window.Bridge.invoke('ytm.cmd', { cmd: 'skipAd', arg: 0 }).catch(function () {}); }
   function setAdBlock(on) { window.Bridge.invoke('ytm.cmd', { cmd: 'adblock', arg: on ? 1 : 0 }).catch(function () {}); }
 
+  function getSidebarPlaylists() {
+    if (!signedIn) return Promise.resolve({ playlists: [] });
+    return fetchAllBrowsePages('FEmusic_liked_playlists', 'lib_pl', 1, 24, 'playlist')
+      .then(function (list) { return { playlists: list || [] }; })
+      .catch(function () { return { playlists: [] }; });
+  }
+
   window.YouTubeMusic = {
     init: init,
     subscribe: subscribe,
@@ -1135,6 +1142,7 @@
     getCachedHome: getCachedHome,
     getExplore: getExplore,
     getLibrary: getLibrary,
+    getSidebarPlaylists: getSidebarPlaylists,
     search: search,
     getSearchSuggestions: getSearchSuggestions,
     getAlbumOrPlaylist: getAlbumOrPlaylist,

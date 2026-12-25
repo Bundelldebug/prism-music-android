@@ -409,8 +409,10 @@
       root.style.setProperty('--glass-sat', '1.42');
 
       // Exact Dock.java:146-155 Chromatic-Dispersion Lifted Lens filter (refract FIRST, then saturate!)
-      var lensChroma = getOpticalFilter(84, 38, 19, 26, true);
-      if (lensChroma) root.style.setProperty('--pg-lens-filter', lensChroma + ' saturate(1.75)');
+      if (document.querySelector('.tab-lens')) {
+        var lensChroma = getOpticalFilter(84, 38, 19, 26, true);
+        if (lensChroma) root.style.setProperty('--pg-lens-filter', lensChroma + ' saturate(1.75)');
+      }
     }
 
     if (window.Player && window.Player.refreshStyleCache) window.Player.refreshStyleCache();

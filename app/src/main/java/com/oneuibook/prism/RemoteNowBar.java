@@ -137,6 +137,7 @@ final class RemoteNowBar {
             PendingIntent pi = PendingIntent.getActivity(c, reqCode, pullIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
             String sub = artist.isEmpty() ? devName : (artist + " · " + devName);
+            android.graphics.drawable.Icon actionIcon = android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_stat_prism);
             Notification.Builder b = new Notification.Builder(c, CH)
                     .setSmallIcon(R.drawable.ic_stat_prism)
                     .setContentTitle(title)
@@ -144,21 +145,29 @@ final class RemoteNowBar {
                     .setSubText(devName)
                     .setOngoing(true)
                     .setOnlyAlertOnce(true)
-                    .setShowWhen(false)
+                    .setShowWhen(true)
+                    .setWhen(System.currentTimeMillis())
+                    .setColorized(false)
                     .setVisibility(Notification.VISIBILITY_PUBLIC)
-                    .setCategory(Notification.CATEGORY_STATUS)
+                    .setCategory(Notification.CATEGORY_PROGRESS)
                     .setColor(Ui.ACCENT)
                     .setContentIntent(pi)
-                    .addAction(new Notification.Action.Builder(null, c.getString(R.string.labs_remote_nowbar_pull), pi).build());
+                    .addAction(new Notification.Action.Builder(actionIcon, c.getString(R.string.labs_remote_nowbar_pull), pi).build());
 
-            if (art != null) b.setLargeIcon(art);
+            if (art != null && !art.isRecycled()) b.setLargeIcon(art);
+
+            int progress1000 = 0;
             if (p.durMs > 0) {
+                progress1000 = (int) Math.max(0L, Math.min(1000L, (p.posMs * 1000L) / Math.max(1L, p.durMs)));
+            }
+            boolean usedProgressStyle = applyProgressStyle(c, b, progress1000);
+            if (!usedProgressStyle && p.durMs > 0) {
                 int durS = (int) Math.max(1L, p.durMs / 1000L);
                 int posS = (int) Math.max(0L, Math.min(durS, p.posMs / 1000L));
                 b.setProgress(durS, posS, false);
             }
 
-            // API 36+ Live Updates / Samsung Now Bar reflection hooks
+            // API 36+ Live Updates / Samsung One UI 8 Now Bar promotion hooks
             Bundle extras = new Bundle();
             extras.putBoolean("android.requestPromotedOngoing", true);
             b.addExtras(extras);
@@ -167,13 +176,46 @@ final class RemoteNowBar {
                 reqProm.invoke(b, true);
             } catch (Throwable ignored) {}
             try {
-                String chip = title.length() > 14 ? title.substring(0, 13) + "…" : title;
+                String shortChip = title.length() > 8 ? title.substring(0, 7) + "…" : title;
                 Method crit = b.getClass().getMethod("setShortCriticalText", String.class);
-                crit.invoke(b, chip);
+                crit.invoke(b, shortChip);
             } catch (Throwable ignored) {}
 
             nm.notify(NOTIF_ID, b.build());
         } catch (Throwable ignored) {}
+    }
+
+    /** Android 16 (API 36+) Notification.ProgressStyle via reflection for Samsung One UI 8 Now Bar promotion. */
+    private static boolean applyProgressStyle(Context c, Notification.Builder b, int progress0to1000) {
+        try {
+            Class<?> psCls = Class.forName("android.app.Notification$ProgressStyle");
+            Class<?> segCls = Class.forName("android.app.Notification$ProgressStyle$Segment");
+            Object ps = psCls.getDeclaredConstructor().newInstance();
+            Object seg = segCls.getDeclaredConstructor(int.class).newInstance(1000);
+            segCls.getMethod("setColor", int.class).invoke(seg, Ui.ACCENT);
+            psCls.getMethod("setProgressSegments", java.util.List.class).invoke(ps, java.util.Collections.singletonList(seg));
+            psCls.getMethod("setStyledByProgress", boolean.class).invoke(ps, true);
+            psCls.getMethod("setProgress", int.class).invoke(ps, Math.max(0, Math.min(1000, progress0to1000)));
+            try {
+                psCls.getMethod("setProgressTrackerIcon", android.graphics.drawable.Icon.class)
+                        .invoke(ps, android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_stat_prism));
+            } catch (Throwable ignored) {}
+            b.setStyle((Notification.Style) ps);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    static boolean hasPromotableCharacteristics(Notification n) {
+        if (n == null) return false;
+        try {
+            Method m = n.getClass().getMethod("hasPromotableCharacteristics");
+            Object v = m.invoke(n);
+            return (v instanceof Boolean) && (Boolean) v;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     static boolean canPostPromoted(Context c) {

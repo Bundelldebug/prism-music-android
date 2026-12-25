@@ -1233,13 +1233,7 @@ final class LocalMusic {
                 if (s == null || session == null || Player.track == null) return;
                 if (!(isLocal(Player.track) || YouTubeMusic.isYtm(Player.track) || Tidal.isTidal(Player.track) || inApp())) return;
                 try {
-                    session.setPlaybackToLocal(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
-                    if (Player.playing) {
-                        session.setActive(false);
-                        session.setActive(true);
-                    }
+                    if (Player.playing && !session.isActive()) session.setActive(true);
                     s.post();
                 } catch (Throwable ignored) {}
             }, 260);
@@ -1278,20 +1272,47 @@ final class LocalMusic {
 
         static final String A_SHUFFLE = "prism.shuffle", A_REPEAT = "prism.repeat";
         static final String PREF_NOTIF_SOURCE_ICON = "media_notif_source_icon";
-        private static final int[] SRC_BMP_KEYS = new int[4];
-        private static final Bitmap[] SRC_BMPS = new Bitmap[4];
+        private static int safeArtSrcId;
+        private static Bitmap safeArtBmp;
+        private boolean inForeground;
 
-        static android.graphics.drawable.Icon smallSourceIcon(Context c, String src) {
-            int key = "spotify".equals(src) ? 1 : ("ytm".equals(src) ? 2 : ("tidal".equals(src) ? 3 : 0));
-            int iconId = key == 1 ? Icons.SPOTIFY : (key == 2 ? Icons.YTM : (key == 3 ? Icons.TIDAL : Icons.NOTE));
-            if (SRC_BMPS[key] == null || SRC_BMP_KEYS[key] != iconId) {
-                Bitmap b = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888);
-                android.graphics.Canvas cv = new android.graphics.Canvas(b);
-                Icons.draw(cv, iconId, 36f, 36f, 54f, 0xFFFFFFFF);
-                SRC_BMPS[key] = b;
-                SRC_BMP_KEYS[key] = iconId;
+        /** Always returns a drawable resource ID — never TYPE_BITMAP, which crashes Samsung Media Output. */
+        static int smallSourceIconRes(String src) {
+            if ("spotify".equals(src)) return R.drawable.ic_w_spotify;
+            if ("ytm".equals(src)) return R.drawable.ic_w_ytm;
+            if ("tidal".equals(src)) return R.drawable.ic_stat_tidal;
+            return R.drawable.ic_stat_note;
+        }
+
+        /** Safe downscaled immutable <=256px ARGB_8888 copy for MediaMetadata & Notification largeIcon. */
+        private static synchronized Bitmap safeMediaArt(Bitmap src) {
+            if (src == null || src.isRecycled()) return null;
+            int id = System.identityHashCode(src);
+            if (safeArtBmp != null && !safeArtBmp.isRecycled() && safeArtSrcId == id) return safeArtBmp;
+            int w = src.getWidth(), h = src.getHeight();
+            if (w <= 0 || h <= 0) return null;
+            int max = 256;
+            int nw = w, nh = h;
+            if (w > max || h > max) {
+                float sc = (float) max / Math.max(w, h);
+                nw = Math.max(1, Math.round(w * sc));
+                nh = Math.max(1, Math.round(h * sc));
             }
-            return android.graphics.drawable.Icon.createWithBitmap(SRC_BMPS[key]);
+            try {
+                Bitmap scaled = (nw == w && nh == h)
+                        ? src.copy(Bitmap.Config.ARGB_8888, false)
+                        : Bitmap.createScaledBitmap(src, nw, nh, true);
+                if (scaled != null && scaled.getConfig() != Bitmap.Config.ARGB_8888) {
+                    Bitmap conv = scaled.copy(Bitmap.Config.ARGB_8888, false);
+                    if (scaled != src) scaled.recycle();
+                    scaled = conv;
+                }
+                safeArtSrcId = id;
+                safeArtBmp = scaled;
+                return scaled;
+            } catch (Throwable ignored) {
+                return null;
+            }
         }
 
         private int shuffleIcon() { return Player.shuffle ? R.drawable.ic_stat_shuffle_on : R.drawable.ic_stat_shuffle_off; }
@@ -1345,32 +1366,44 @@ final class LocalMusic {
         void post() {
             Player.Track t = Player.track;
             if (t == null) return;
+            if (Player.playing) RemoteNowBar.cancel(this);
             posts++;
-            Bitmap art = Img.cached(t.art);
-            if (art == null && t.art != null) Img.load(t.art, b -> { if (b != null && Player.track == t) post(); });
-            shownKey = shownKeyFor(t, art);
+            Bitmap rawArt = Img.cached(t.art);
+            if (rawArt == null && t.art != null) Img.load(t.art, b -> { if (b != null && Player.track == t) post(); });
+            Bitmap art = safeMediaArt(rawArt);
+            shownKey = shownKeyFor(t, rawArt);
             holdWake(wantsWake());
             // keep local STREAM_MUSIC volume routing active when backgrounded during in-app Spotify playback
             String artistLine = publishSession(t, art);
             Notification n = buildNotification(t, artistLine, art);
-            if (Build.VERSION.SDK_INT >= 29) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-            else startForeground(7, n);
-            if (!Player.playing) stopForeground(STOP_FOREGROUND_DETACH);
+            if (Player.playing) {
+                if (Build.VERSION.SDK_INT >= 29) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                else startForeground(7, n);
+                inForeground = true;
+            } else {
+                if (inForeground) {
+                    stopForeground(STOP_FOREGROUND_DETACH);
+                    inForeground = false;
+                }
+                NotificationManager nm = getSystemService(NotificationManager.class);
+                if (nm != null) nm.notify(7, n);
+            }
         }
 
         private String publishSession(Player.Track track, Bitmap art) {
-            session.setPlaybackToLocal(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
             if (!session.isActive()) session.setActive(true);
             String adLbl = Player.adStatusText(this);
-            String artistLine = !adLbl.isEmpty() ? adLbl : track.artist;
-            session.setMetadata(new MediaMetadata.Builder()
-                    .putString(MediaMetadata.METADATA_KEY_TITLE, track.name)
+            String artistLine = !adLbl.isEmpty() ? adLbl : (track.artist == null ? "" : track.artist);
+            String titleLine = track.name == null ? "" : track.name;
+            String albumLine = track.album == null ? "" : track.album;
+            long dur = Math.max(0L, track.duration);
+            MediaMetadata.Builder mb = new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, titleLine)
                     .putString(MediaMetadata.METADATA_KEY_ARTIST, artistLine)
-                    .putString(MediaMetadata.METADATA_KEY_ALBUM, track.album)
-                    .putLong(MediaMetadata.METADATA_KEY_DURATION, track.duration)
-                    .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art).build());
+                    .putString(MediaMetadata.METADATA_KEY_ALBUM, albumLine)
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, dur);
+            if (art != null && !art.isRecycled()) mb.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art);
+            session.setMetadata(mb.build());
             publishState();
             return artistLine;
         }
@@ -1395,14 +1428,14 @@ final class LocalMusic {
             PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
             Notification.Builder nb = new Notification.Builder(this, CH);
             if (MainActivity.prefs(this).getBoolean(PREF_NOTIF_SOURCE_ICON, false)) {
-                nb.setSmallIcon(smallSourceIcon(this, UnifiedPlaylist.sourceOf(track)));
+                nb.setSmallIcon(smallSourceIconRes(UnifiedPlaylist.sourceOf(track)));
             } else {
                 nb.setSmallIcon(R.drawable.ic_stat_prism);
             }
+            if (art != null && !art.isRecycled()) nb.setLargeIcon(art);
             Notification n = nb
-                    .setContentTitle(track.name)
-                    .setContentText(artistLine)
-                    .setLargeIcon(art)
+                    .setContentTitle(track.name == null ? "" : track.name)
+                    .setContentText(artistLine == null ? "" : artistLine)
                     .setContentIntent(open)
                     .setDeleteIntent(action("dismiss", 6))
                     .setOngoing(Player.playing)

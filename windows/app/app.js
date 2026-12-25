@@ -267,14 +267,16 @@
     if (!force && lastLibRefreshTs[source] && (now - lastLibRefreshTs[source] < 20000)) return;
     if (source === 'spotify' && window.Spotify.isConnected()) {
       lastLibRefreshTs.spotify = now;
-      window.Spotify.getLibrary().then(function (library) {
-        sourceDataCache.spotify = library;
+      var spReq = window.Spotify.getSidebarPlaylists ? window.Spotify.getSidebarPlaylists() : window.Spotify.getLibrary();
+      spReq.then(function (library) {
+        sourceDataCache.spotify = Object.assign({}, sourceDataCache.spotify || {}, library || {});
         renderSidebar();
       }).catch(function () {});
     } else if (source === 'ytm' && window.YouTubeMusic.isSignedIn()) {
       lastLibRefreshTs.ytm = now;
-      window.YouTubeMusic.getLibrary().then(function (library) {
-        sourceDataCache.ytm = library;
+      var ytmReq = window.YouTubeMusic.getSidebarPlaylists ? window.YouTubeMusic.getSidebarPlaylists() : window.YouTubeMusic.getLibrary();
+      ytmReq.then(function (library) {
+        sourceDataCache.ytm = Object.assign({}, sourceDataCache.ytm || {}, library || {});
         renderSidebar();
       }).catch(function () {});
     } else if (source === 'tidal' && window.Tidal && window.Tidal.isConnected()) {
@@ -495,7 +497,7 @@
       if (current.view === 'playlist') return window.Pages.renderPlaylistDetail(host, current.params);
       if (current.view === 'unified') return window.Pages.renderUnifiedDetail(host, current.params);
       if (current.view === 'artist') return window.Pages.renderArtistDetail(host, current.params);
-      if (current.view === 'recap') return window.Pages.renderRecap(host);
+      if (current.view === 'recap') return window.Pages.renderRecap(host, current.params);
       if (current.view === 'smart') return current.params.id ? window.Smart.renderDetail(host, current.params) : window.Smart.renderList(host);
       if (current.view === 'settings_sub') return window.Pages.renderSettingsSub(host, current.params.key);
     }
@@ -1008,20 +1010,34 @@
       window.Player.init();
       window.Bridge.invoke('override.setBgPolicy', { enabled: !!window.Bridge.prefs.overrideBgOpen }).catch(function () {});
 
-      return Promise.all([
-        window.LocalMusic.ready.catch(function () {}),
-        window.Unified.load().catch(function () {}),
-        window.Recap.load().catch(function () {}),
-        window.Smart.load().catch(function () {})
-      ]);
-    }).then(function () {
-      startSpotify();
-      startYtm();
+      // Render shell and active tab immediately without blocking on secondary JSON stores
       recordHistory();
       updateProfileBar();
       renderSidebar();
       syncChromeUI();
       renderCurrent();
+
+      // Kick off streaming auth in parallel immediately
+      startSpotify();
+      startYtm();
+
+      // Hydrate secondary stores in background and refresh only affected UI
+      window.LocalMusic.ready.then(function () {
+        updateProfileBar();
+        if (!currentView() && isLibraryFilterableTab(currentTab)) renderCurrent();
+      }).catch(function () {});
+      window.Unified.load().then(function () {
+        renderSidebar();
+        if (currentTab === 'playlists' || currentTab === 'home') renderCurrent();
+      }).catch(function () {});
+      window.Recap.load().then(function () {
+        if (currentTab === 'recap') renderCurrent();
+      }).catch(function () {});
+      window.Smart.load().then(function () {
+        var cv = currentView();
+        if (cv && cv.view === 'smart') renderCurrent();
+      }).catch(function () {});
+
       maybePromptOverrideBgPolicy();
       setTimeout(function () { window.Bridge.autoUpdate(function () { return window.Player.isPlaying; }); }, 6000);
     });
@@ -1037,8 +1053,8 @@
   function startSpotify() {
     window.Spotify.init().then(function () {
       if (window.Spotify.isConnected()) {
-        refreshSourcePlaylistCache();
         updateProfileBar();
+        setTimeout(function () { refreshSourcePlaylistCache(); }, 600);
       }
     }).catch(function () {});
   }
@@ -1048,8 +1064,8 @@
     window.YouTubeMusic.init().then(function (signed) {
       if (signed) {
         syncYtmAccountIfNeeded();
-        refreshSourcePlaylistCache();
         updateProfileBar();
+        setTimeout(function () { refreshSourcePlaylistCache(); }, 600);
       }
     }).catch(function () {});
   }

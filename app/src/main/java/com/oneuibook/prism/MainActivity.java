@@ -614,6 +614,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         Power.listeners.add(powerChanged);
         Player.activity = this;
         Player.start(this);
+        if (backdrop != null) backdrop.invalidate();
+        if (dock != null) dock.invalidateGlassCaches();
+        if (header != null) header.invalidateGlassCaches();
         root.post(() -> {
             if (isFinishing() || isDestroyed()) return;
             syncAutoAodReceiver();
@@ -1187,35 +1190,44 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         else if (collapseAcc < -Ui.dp(14)) dock.setCollapsed(false);
     }
 
+    private Runnable pendingTabShow;
+
     private void switchTab(int i) {
         if (i == tab) return;
         final NavStack from = tabs[tab], to = tabs[i];
         tab = i;
+        if (pendingTabShow != null) { root.removeCallbacks(pendingTabShow); pendingTabShow = null; }
         if (dock.selected != i) dock.select(i, true);
         from.animate().cancel();
         to.animate().cancel();
-        // Keep previously visited tabs INVISIBLE (never GONE) so returning from Settings -> Home skips measure/layout jank!
+        // Keep previously visited tabs INVISIBLE (never GONE); NO .withLayer() to avoid dual full-screen FBO allocation stutter!
         final boolean wasStarted = to.top().isStarted();
         final boolean needsDeferredRebuild = wasStarted && to.top().dirty;
         if (!wasStarted) to.top().show();
-        from.animate().alpha(0f).setStartDelay(0).setDuration(Ui.eStyle ? 90 : 140).withLayer()
+        long dur = Ui.eStyle ? 340 : 210;
+        from.animate().alpha(0f).setStartDelay(0).setDuration(Ui.eStyle ? 80 : 120)
                 .withEndAction(() -> {
                     from.setVisibility(from.top().isStarted() ? View.INVISIBLE : View.GONE);
                     from.setAlpha(1f);
                 }).start();
         to.setVisibility(View.VISIBLE);
         to.setAlpha(0f);
-        // E style: M3 Expressive fade-through, the incoming tab pops up on a spring
-        to.setScaleX(Ui.eStyle ? 0.92f : 0.985f);
-        to.setScaleY(Ui.eStyle ? 0.92f : 0.985f);
-        to.setTranslationY(Ui.eStyle ? Ui.dpf(18) : 0f);
-        to.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setStartDelay(Ui.eStyle ? 70 : 40).setDuration(Ui.eStyle ? 480 : 280)
-                .setInterpolator(Ui.eStyle ? Ui.M3_SPATIAL : Ui.EMPHASIZED).withLayer().start();
+        to.setScaleX(1f);
+        to.setScaleY(1f);
+        to.setTranslationY(Ui.dpf(Ui.eStyle ? 12 : 8));
+        to.animate().alpha(1f).translationY(0f).setStartDelay(0).setDuration(dur)
+                .setInterpolator(Ui.eStyle ? Ui.M3_SPATIAL : Ui.EMPHASIZED).start();
         if (needsDeferredRebuild) {
-            // rebuild once the tab has finished coming in, not in the middle of its animation
-            to.postDelayed(() -> {
-                if (!isFinishing() && !isDestroyed() && tab == i && to.top().dirty) to.top().show();
-            }, (Ui.eStyle ? 70 + 480 : 40 + 280) + 16);
+            // Cancelable rebuild strictly after the transition settles
+            pendingTabShow = () -> {
+                pendingTabShow = null;
+                if (!isFinishing() && !isDestroyed() && tab == i && to.top().dirty) {
+                    to.postOnAnimation(() -> {
+                        if (!isFinishing() && !isDestroyed() && tab == i && to.top().dirty) to.top().show();
+                    });
+                }
+            };
+            root.postDelayed(pendingTabShow, dur + 48);
         }
         if (sidebar != null) sidebar.setSelected(i);
         dock.setCollapsed(false);
@@ -2076,6 +2088,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         dock.select(tab, false);
         dock.requestLayout();
         invalidateChrome();
+        if (backdrop != null) backdrop.invalidate();
+        if (dock != null) dock.invalidateGlassCaches();
+        if (header != null) header.invalidateGlassCaches();
         syncDesktopChrome();
         if (sidebar != null) {
             boolean wasOpen = sidebar.getVisibility() == View.VISIBLE && sideP > 0.5f;

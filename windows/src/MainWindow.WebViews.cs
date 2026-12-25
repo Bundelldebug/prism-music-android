@@ -13,15 +13,22 @@ namespace PrismPC
     /// <summary>The visible UI page, the hidden Spotify / TIDAL / YouTube Music players and their sign-in windows.</summary>
     public sealed partial class MainWindow
     {
+        Task<CoreWebView2Environment> CreateWebViewEnvironmentAsync()
+        {
+            bool devTools;
+            string browserArgs = BrowserArguments(out devTools);
+            string wvData = Path.Combine(Program.DataDir, "webview2");
+            Directory.CreateDirectory(wvData);
+            return CoreWebView2Environment.CreateAsync(null, wvData, new CoreWebView2EnvironmentOptions(browserArgs));
+        }
+
         async void InitWebViews()
         {
             try
             {
                 bool devTools;
-                string browserArgs = BrowserArguments(out devTools);
-                string wvData = Path.Combine(Program.DataDir, "webview2");
-                Directory.CreateDirectory(wvData);
-                env = await CoreWebView2Environment.CreateAsync(null, wvData, new CoreWebView2EnvironmentOptions(browserArgs));
+                BrowserArguments(out devTools);
+                env = envTask != null ? await envTask : await CreateWebViewEnvironmentAsync();
 
                 uiWeb = new WebView2();
                 uiWeb.Dock = DockStyle.Fill;
@@ -32,7 +39,6 @@ namespace PrismPC
                 CoreWebView2 core = uiWeb.CoreWebView2;
                 LockDownUiPage(core, devTools);
                 string appDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app");
-                ConnectMediaControls(appDir);
                 core.SetVirtualHostNameToFolderMapping("prism.local", appDir, CoreWebView2HostResourceAccessKind.Allow);
                 core.SetVirtualHostNameToFolderMapping("art.prism.local", Library.ArtDir, CoreWebView2HostResourceAccessKind.Allow);
                 core.SetVirtualHostNameToFolderMapping("covers.prism.local", Library.CustomCoverDir, CoreWebView2HostResourceAccessKind.Allow);
@@ -40,13 +46,14 @@ namespace PrismPC
                 core.NavigationCompleted += async delegate
                 {
                     uiReady = true;
-                    try { await RefreshYtmCookiesFromWebViewAsync(); } catch { }
+                    try { await RefreshYtmCookiesFromWebViewAsync(); ytmCookiesSyncedOnce = true; } catch { }
                     DeliverPendingEvents();
 #if PRISM_DEV_TOOLS
                     await RunTestScript(core);
 #endif
                 };
                 core.Navigate("https://prism.local/index.html");
+                ConnectMediaControls(appDir);
             }
             catch (Exception ex)
             {

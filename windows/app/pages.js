@@ -628,7 +628,7 @@
     var descs = [];
     var recentAlbums = albumsOfTracks(data.recent);
     var shown = addShowcase(body, showcaseOf([recentAlbums, data.savedAlbums, withKind(data.playlists, 'playlist', 'spotify')]));
-    if (typeof addUnifiedShelf === 'function') addUnifiedShelf(body);
+    if (typeof addUnifiedShelf === 'function' && window.Unified && window.Unified.list.length) addUnifiedShelf(descs);
     if (recentAlbums && recentAlbums.length) {
       descs.push({
         title: shown ? '최근 재생 앨범' : '',
@@ -1976,7 +1976,7 @@
         + (latest.year ? '<div class="ar-latest-yr">' + esc(String(latest.year)) + (String(latest.year).indexOf('년') < 0 ? '년' : '') + '</div>' : '')
         + '<div class="ar-latest-title">' + esc(latest.title || latest.name || '') + '</div>'
         + '<div class="ar-latest-sub">' + (latest.isAlbum === false ? '최근 싱글' : '최근 앨범') + '</div></div>'
-        + '<button class="ar-latest-add" id="ar-latest-add" type="button" title="보관함/플레이리스트">+</button></div>'
+        + '<button class="ar-latest-add" id="ar-latest-add" type="button" title="보관함/플레이리스트">' + window.Icons.svg('plus') + '</button></div>'
       ) : '';
       wrap.innerHTML = '<div class="ar-hero">'
         + (artist.art ? '<div class="ar-hero-bg" style="background-image:url(\'' + esc(artist.art).replace(/'/g, '%27') + '\')"></div>' : '')
@@ -2039,9 +2039,9 @@
         row.innerHTML = (t.art ? '<img src="' + esc(t.art) + '">' : '<div class="m-art-ph" style="width:46px;height:46px;border-radius:8px">' + window.Icons.svg('music') + '</div>')
           + '<div class="ar-pop-meta"><div class="ar-pop-title">' + esc(t.title || t.name || '') + '</div>'
           + '<div class="ar-pop-sub">' + esc(t.artist || artist.name) + '</div></div>'
-          + '<button class="q-add-pl" type="button" title="더 보기">⋮</button>';
+          + '<button class="ar-pop-more" type="button" title="더 보기">' + window.Icons.svg('moreVert') + '</button>';
         row.onclick = function () { window.Player.playQueue(artist.topTracks, i, artist.name); };
-        row.querySelector('.q-add-pl').onclick = function (ev) {
+        row.querySelector('.ar-pop-more').onclick = function (ev) {
           ev.stopPropagation();
           if (window.Unified && window.Unified.openAddSheet) window.Unified.openAddSheet(t);
         };
@@ -3144,8 +3144,8 @@
     var rustRow = makeSimpleRow('sliders', 'Rust 네이티브 코어 상태 확인 중…', '', '');
     gLabs.appendChild(rustRow);
     window.Bridge.invoke('rust.info').then(function (info) {
-      var titleEl = rustRow.querySelector('.set-title');
-      var subEl = rustRow.querySelector('.set-sub');
+      var titleEl = rustRow.querySelector('.oneui-row-title') || rustRow.querySelector('.set-title');
+      var subEl = rustRow.querySelector('.oneui-row-sub') || rustRow.querySelector('.set-sub');
       if (!info || !info.available) {
         if (titleEl) titleEl.textContent = 'Rust 엔진 비활성 (C# / JS 폴백 모드)';
         if (subEl) subEl.textContent = 'prism_scan.dll이 없거나 로드되지 않았습니다';

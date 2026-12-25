@@ -138,13 +138,25 @@ final class Glass {
         final RenderNode node = new RenderNode("backdrop");
         boolean recorded;
         long version;
+        private boolean dirtyQueued;
+        private final Runnable flushDirty = () -> { dirtyQueued = false; invalidate(); };
 
         Backdrop(Context c) {
             super(c);
             setWillNotDraw(false);
         }
 
+        @Override public void onDescendantInvalidated(View child, View target) {
+            super.onDescendantInvalidated(child, target);
+            if (!dirtyQueued && isAttachedToWindow()) {
+                dirtyQueued = true;
+                version++;
+                postOnAnimation(flushDirty);
+            }
+        }
+
         @Override public void draw(Canvas canvas) {
+            dirtyQueued = false;
             if (!canvas.isHardwareAccelerated()) { super.draw(canvas); recorded = false; return; }
             node.setPosition(0, 0, getWidth(), getHeight());
             RecordingCanvas rc = node.beginRecording(getWidth(), getHeight());
@@ -286,20 +298,24 @@ final class Glass {
         }
 
         private void drawHardwareGlass(Glass.Backdrop backdrop, View host, boolean backdropReady, Canvas canvas) {
-            float pad = Ui.dpf(blurDp) * 2f + Ui.dpf(refractDp);
             tmp.set(a);
             if (!b.isEmpty()) tmp.union(b);
             if (!c.isEmpty()) tmp.union(c);
-            if (backdrop != null) offsetIn(host, backdrop, offBuf, absA, absB);
-            else { offBuf[0] = 0f; offBuf[1] = 0f; }
-            int w = (int) Math.ceil(tmp.width() + pad * 2), h = (int) Math.ceil(tmp.height() + pad * 2);
-            float ox = tmp.left - pad, oy = tmp.top - pad;
-            node.setPosition(0, 0, w, h);
-            RenderEffect fx = null;
             // G style: no refraction, rim or lens — One UI 9.5 frosted translucent pill (smooth blur + clean tint)
             boolean g = Ui.gStyle;
             boolean useShader = shader != null && Glass.shadersOk && !g;
+            // Item 10: compute effective blur radius FIRST so RenderNode padding always covers G-style 22dp blur & A-style refraction/mag
             float br = g ? Ui.dpf(Math.max(blurDp, 22f)) : (blur ? Ui.dpf(blurDp) : 0f);
+            float pad = br * 2f + (useShader
+                    ? (Ui.dpf(refractDp + outerRefractDp) + Math.max(0f, mag - 1f) * Math.max(tmp.width(), tmp.height()) * 0.5f)
+                    : 0f);
+            if (backdrop != null) offsetIn(host, backdrop, offBuf, absA, absB);
+            else { offBuf[0] = 0f; offBuf[1] = 0f; }
+            int w = (int) Math.ceil(tmp.width() + pad * 2), h = (int) Math.ceil(tmp.height() + pad * 2);
+            if (w <= 0 || h <= 0) return;
+            float ox = tmp.left - pad, oy = tmp.top - pad;
+            node.setPosition(0, 0, w, h);
+            RenderEffect fx = null;
             if (br > 0.5f) {
                 if (br != lastBlur || blurEffect == null) {
                     blurEffect = RenderEffect.createBlurEffect(br, br, Shader.TileMode.CLAMP);
@@ -420,6 +436,7 @@ final class Glass {
             h = mixF(h, alpha); h = mixF(h, mag); h = mixF(h, magX + dx); h = mixF(h, magY + dy);
             h = mixF(h, outerDp); h = mixF(h, outerRefractDp); h = mixF(h, edgeDark); h = mixF(h, vibrance);
             h = mixF(h, pressX + dx); h = mixF(h, pressY + dy); h = mixF(h, pressR); h = mixF(h, pressAmt); h = mixF(h, br);
+            h = mixF(h, vibrance); h = mixF(h, lightX); h = mixF(h, lightY);
             h = h * 31 + tint;
             h = h * 31 + (Ui.dark ? 1 : 0);
             return h;
@@ -479,6 +496,12 @@ final class Glass {
         float x = 0, y = 0;
         View cur = v;
         while (cur != null) {
+            float sx = cur.getScaleX(), sy = cur.getScaleY();
+            if (sx != 1f || sy != 1f) {
+                float px = cur.getPivotX(), py = cur.getPivotY();
+                x = px + (x - px) * sx;
+                y = py + (y - py) * sy;
+            }
             x += cur.getLeft() + cur.getTranslationX();
             y += cur.getTop() + cur.getTranslationY();
             ViewParent p = cur.getParent();

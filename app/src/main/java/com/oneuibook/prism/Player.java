@@ -711,6 +711,10 @@ final class Player {
             if (shown != null) {
                 if (!shown && popUpAnim && act != null && act.np != null && track != null) {
                     HANDLED_OVERRIDES.put(nonce, true);
+                    RemoteNowBar.cancel(act);
+                    if (act.overrideFx != null && act.overrideFx.getVisibility() == android.view.View.VISIBLE) {
+                        act.overrideFx.finishPull(true);
+                    }
                     if (ytm() && YouTubeMusic.web != null) {
                         YouTubeMusic.attachWeb(act, act.root);
                     }

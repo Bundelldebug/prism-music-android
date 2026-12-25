@@ -401,8 +401,12 @@ final class AiStyle {
      */
     static void blurIn(View v, long delay, java.util.function.Consumer<Float> rise) {
         if (!ValueAnimator.areAnimatorsEnabled() || "robolectric".equals(android.os.Build.FINGERPRINT)) return;
+        // Item 10: cancel any prior blurIn animator on this view & guarantee RenderEffect is cleared on cancel/end
+        Object prev = v.getTag(0x7F0A99B1);
+        if (prev instanceof ValueAnimator) ((ValueAnimator) prev).cancel();
         v.setAlpha(0f);
         ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
+        v.setTag(0x7F0A99B1, a);
         a.setStartDelay(delay);
         a.setDuration(720);
         a.setInterpolator(Ui.EMPHASIZED);
@@ -413,6 +417,14 @@ final class AiStyle {
             else v.setTranslationY(Ui.dpf(18) * (1 - k));
             float blur = Ui.dpf(14) * (1 - k);
             v.setRenderEffect(blur < 0.5f ? null : RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.DECAL));
+        });
+        a.addListener(new android.animation.AnimatorListenerAdapter() {
+            private void clean() {
+                v.setRenderEffect(null);
+                if (v.getTag(0x7F0A99B1) == a) v.setTag(0x7F0A99B1, null);
+            }
+            @Override public void onAnimationEnd(android.animation.Animator animation) { clean(); }
+            @Override public void onAnimationCancel(android.animation.Animator animation) { clean(); }
         });
         a.start();
     }

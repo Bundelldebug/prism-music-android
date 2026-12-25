@@ -155,13 +155,26 @@ public final class PrismBrowser extends MediaBrowserService {
         return new ArrayList<>();
     }
 
+    private static Bitmap smallBrowserIcon(Bitmap src) {
+        if (src == null || src.isRecycled()) return null;
+        int w = src.getWidth(), h = src.getHeight();
+        if (w <= 0 || h <= 0) return null;
+        if (w <= 64 && h <= 64) return src;
+        float sc = 64f / Math.max(w, h);
+        try {
+            return Bitmap.createScaledBitmap(src, Math.max(1, Math.round(w * sc)), Math.max(1, Math.round(h * sc)), true);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     private static MediaItem folder(Context c, String id, String title, String sub, int childStyle) {
         Bundle extras = new Bundle();
         extras.putInt(STYLE_BROWSABLE, childStyle == STYLE_GRID ? STYLE_GRID : STYLE_LIST);
         extras.putInt(STYLE_PLAYABLE, STYLE_LIST);
         MediaDescription.Builder b = new MediaDescription.Builder().setMediaId(id).setTitle(title).setSubtitle(sub).setExtras(extras);
         List<Player.Track> first = id.startsWith("album:") || id.startsWith("artist:") || id.startsWith(SMART + ":") ? tracksOf(c, id) : null;
-        Bitmap art = first == null || first.isEmpty() ? null : Img.cached(first.get(0).artSmall);
+        Bitmap art = first == null || first.isEmpty() ? null : smallBrowserIcon(Img.cached(first.get(0).artSmall));
         if (art != null) b.setIconBitmap(art);
         return new MediaItem(b.build(), MediaItem.FLAG_BROWSABLE);
     }
@@ -169,7 +182,7 @@ public final class PrismBrowser extends MediaBrowserService {
     private static MediaItem song(Context c, String parentId, Player.Track t) {
         MediaDescription.Builder b = new MediaDescription.Builder().setMediaId(parentId + "|" + t.id)
                 .setTitle(t.name).setSubtitle(t.artist).setDescription(t.album);
-        Bitmap art = Img.cached(t.artSmall);
+        Bitmap art = smallBrowserIcon(Img.cached(t.artSmall));
         if (art != null) b.setIconBitmap(art);
         return new MediaItem(b.build(), MediaItem.FLAG_PLAYABLE);
     }

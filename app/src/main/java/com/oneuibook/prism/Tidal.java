@@ -1799,6 +1799,12 @@ final class Tidal {
         });
     }
 
+    private static final java.util.Map<String, Object[]> DETAIL_CACHE = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<String, Object[]>(24, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Object[]> e) { return size() > 24; }
+            });
+    private static final long DETAIL_CACHE_MS = 10 * 60_000L;
+
     static void fetchDetail(String type, String id, Consumer<DetailData> cb) {
         if (!loggedIn() || id == null || id.isEmpty()) {
             Spotify.MAIN.post(() -> cb.accept(new DetailData()));
@@ -1807,6 +1813,13 @@ final class Tidal {
         final String rawId = id.replaceFirst("^tidal:(?:album|artist|playlist|track):", "").replaceFirst("^tidal:", "").trim();
         if (rawId.isEmpty()) {
             Spotify.MAIN.post(() -> cb.accept(new DetailData()));
+            return;
+        }
+        final String cKey = type + ":" + rawId;
+        Object[] hit = DETAIL_CACHE.get(cKey);
+        if (hit != null && (SystemClock.elapsedRealtime() - (Long) hit[1]) < DETAIL_CACHE_MS) {
+            final DetailData cached = (DetailData) hit[0];
+            Spotify.MAIN.post(() -> cb.accept(cached));
             return;
         }
         IO.execute(() -> {
@@ -1846,9 +1859,22 @@ final class Tidal {
                 loadArtistAlbums(rawId, als);
                 hydrateTrackArtworkSync(detail.tracks);
                 hydrateAlbumArtworkSync(als);
-                if (!als.isEmpty()) detail.shelves.put("Albums", als);
+                if (!als.isEmpty()) {
+                    List<Widgets.Item> albumsOnly = new ArrayList<>(), singlesOnly = new ArrayList<>();
+                    for (Widgets.Item al : als) {
+                        String sub = al.subtitle == null ? "" : al.subtitle.toLowerCase(java.util.Locale.ROOT);
+                        if (sub.contains("single") || sub.contains("ep")) singlesOnly.add(al);
+                        else albumsOnly.add(al);
+                    }
+                    if (!albumsOnly.isEmpty()) detail.shelves.put(app != null ? app.getString(R.string.albums) : "Albums", albumsOnly);
+                    if (!singlesOnly.isEmpty()) detail.shelves.put(app != null ? app.getString(R.string.singles_and_eps) : "Singles & EPs", singlesOnly);
+                    if (albumsOnly.isEmpty() && singlesOnly.isEmpty()) detail.shelves.put(app != null ? app.getString(R.string.albums) : "Albums", als);
+                }
             }
         } catch (Throwable ignored) {}
+        if (!detail.tracks.isEmpty() || !detail.shelves.isEmpty()) {
+            DETAIL_CACHE.put(type + ":" + rawId, new Object[]{detail, SystemClock.elapsedRealtime()});
+        }
         Spotify.MAIN.post(() -> cb.accept(detail));
     }
 

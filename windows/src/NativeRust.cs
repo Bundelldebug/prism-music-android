@@ -73,6 +73,13 @@ namespace PrismPC
             out IntPtr outPtr, out UIntPtr outLen);
 
         [DllImport("prism_scan.dll", CallingConvention = CallingConvention.Cdecl)]
+        static extern int prism_pbkdf2_sha256(
+            byte[] passPtr, UIntPtr passLen,
+            byte[] saltPtr, UIntPtr saltLen,
+            uint iterations,
+            byte[] outPtr, UIntPtr outLen);
+
+        [DllImport("prism_scan.dll", CallingConvention = CallingConvention.Cdecl)]
         static extern int prism_core_info(out IntPtr outPtr, out UIntPtr outLen);
 
         [DllImport("prism_scan.dll", CallingConvention = CallingConvention.Cdecl)]
@@ -336,6 +343,23 @@ namespace PrismPC
                 int rc = prism_extract_palette(pBytes, (UIntPtr)pBytes.Length, out outPtr, out outLen);
                 string json = TakeString(outPtr, outLen);
                 return rc == 0 && !string.IsNullOrEmpty(json) ? json : null;
+            }
+            catch (DllNotFoundException) { available = false; return null; }
+            catch (BadImageFormatException) { available = false; return null; }
+            catch (EntryPointNotFoundException) { return null; }
+            catch { return null; }
+        }
+
+        public static byte[] Pbkdf2Sha256(byte[] pass, byte[] salt, int iterations, int outLen)
+        {
+            if (!available || iterations <= 0 || outLen <= 0) return null;
+            try
+            {
+                byte[] p = pass ?? new byte[0];
+                byte[] s = salt ?? new byte[0];
+                byte[] output = new byte[outLen];
+                int rc = prism_pbkdf2_sha256(p, (UIntPtr)(uint)p.Length, s, (UIntPtr)(uint)s.Length, (uint)iterations, output, (UIntPtr)(uint)output.Length);
+                return rc == 0 ? output : null;
             }
             catch (DllNotFoundException) { available = false; return null; }
             catch (BadImageFormatException) { available = false; return null; }

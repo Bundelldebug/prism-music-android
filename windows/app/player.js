@@ -123,9 +123,13 @@
     loadLikedTracks();
     syncLoops();
 
-    window.Bridge.invoke('audio.outputDevice').then(function (device) {
-      applySystemOutputDevice(device);
-    }).catch(function () {});
+    if (window.Bridge.info && window.Bridge.info.outputDevice) {
+      applySystemOutputDevice(window.Bridge.info.outputDevice);
+    } else {
+      window.Bridge.invoke('audio.outputDevice').then(function (device) {
+        applySystemOutputDevice(device);
+      }).catch(function () {});
+    }
     window.Bridge.on('audio.deviceChanged', function (device) {
       applySystemOutputDevice(device);
     });
@@ -223,7 +227,7 @@
       renderQueuePanel();
       syncActiveTrackRows();
       syncTransportUI();
-      loadLyrics(false);
+      if (npOpen) loadLyrics(false);
     }).catch(function () {});
   }
 
@@ -930,7 +934,7 @@
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'np-rad-node';
-      var iconName = peer.formFactor === 'phone' ? 'phone' : (peer.formFactor === 'tablet' ? 'tablet' : 'device');
+      var iconName = peer.formFactor === 'phone' ? 'devicePhone' : (peer.formFactor === 'tablet' ? 'deviceTablet' : 'devicePc');
       btn.innerHTML = '<div class="np-rad-node-icon">' + (window.Icons.svg(iconName) || window.Icons.svg('override')) + '</div>'
         + '<span class="np-rad-node-label">' + window.Bridge.escapeHtml(peer.name || 'Prism') + '</span>';
       btn.onclick = function (ev) {
@@ -3083,8 +3087,8 @@
   var npPaneRestored = false;
   function openNowPlaying(pane, held) {
     if (!npPaneRestored) { npPaneRestored = true; if (window.Bridge.prefs && window.Bridge.prefs.npPane) npPane = window.Bridge.prefs.npPane; }
-    if (pane) setNpPane(pane);
-    else setNpPane(npPane);
+    if (pane) setNpPane(pane, true);
+    else setNpPane(npPane, true);
     var already = npOpen;
     npOpen = true;
     var npRoot = $('now-playing');
@@ -3134,10 +3138,10 @@
     syncLoops();
   }
 
-  function setNpPane(pane) {
+  function setNpPane(pane, force) {
     var next = pane === 'lyrics' ? 'lyrics' : (pane === 'cover' ? 'cover' : 'queue');
-    // Item 6: re-clicking active lyrics collapses cleanly back to cover mode
-    if (pane === 'lyrics' && npPane === 'lyrics') next = 'cover';
+    // Item 6: re-clicking active lyrics collapses cleanly back to cover mode (unless restoring saved state)
+    if (!force && pane === 'lyrics' && npPane === 'lyrics') next = 'cover';
     npPane = next;
     if (window.Bridge.prefs && window.Bridge.prefs.npPane !== npPane) { window.Bridge.prefs.npPane = npPane; window.Bridge.savePrefs(); }
     var np = $('now-playing');

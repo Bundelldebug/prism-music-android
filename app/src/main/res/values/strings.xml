@@ -1023,4 +1023,7 @@
     <string name="listen_again">Listen again</string>
     <string name="add_to_playlist_short">Add to playlist</string>
     <string name="swipe_to_remove">Swipe to remove</string>
+    <string name="followers_count">%1$s followers</string>
+    <string name="rate_limited">Rate limited — please try again shortly</string>
+    <string name="singles_and_eps">Singles &amp; EPs</string>
 </resources>
