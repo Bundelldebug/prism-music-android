@@ -346,6 +346,16 @@ final class Ui {
         return label;
     }
 
+    /** Enables continuous horizontal marquee auto-scroll for narrow single-line labels (Item 14). */
+    static void marquee(TextView label) {
+        if (label == null) return;
+        label.setSingleLine(true);
+        label.setEllipsize(TextUtils.TruncateAt.MARQUEE);
+        label.setMarqueeRepeatLimit(-1);
+        label.setHorizontallyScrolling(true);
+        label.setSelected(true);
+    }
+
     static GradientDrawable round(int color, float radiusDp) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);

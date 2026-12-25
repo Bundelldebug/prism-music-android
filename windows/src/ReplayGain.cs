@@ -23,6 +23,13 @@ namespace PrismPC
         public static Tags Read(string path)
         {
             Tags tags = new Tags();
+            double? rt, ra;
+            if (NativeRust.TryReadReplayGain(path, out rt, out ra))
+            {
+                tags.Track = rt;
+                tags.Album = ra;
+                return tags;
+            }
             try
             {
                 using (FileStream f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) Read(f, tags);

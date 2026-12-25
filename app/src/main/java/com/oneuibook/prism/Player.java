@@ -670,6 +670,10 @@ final class Player {
     }
 
     private static void showArrival(boolean popUpAnim, MainActivity act, String senderName, int senderIcon, Track incoming) {
+        if (act != null) RemoteNowBar.cancel(act);
+        if (act != null && act.overrideFx != null && act.overrideFx.getVisibility() == android.view.View.VISIBLE) {
+            act.overrideFx.finishPull(true);
+        }
         if (popUpAnim && act != null && act.np != null) {
             act.np.openFromOverrideReceive(senderName, senderIcon);
         } else if (act != null && act.overrideFx != null) {

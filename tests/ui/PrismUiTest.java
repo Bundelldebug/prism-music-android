@@ -2168,9 +2168,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C1", MainActivity.version());
-        assertEquals("9.5 B1C2", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1C2", MainActivity.version()));
+        assertEquals("9.5 B1C2", MainActivity.version());
+        assertEquals("9.5 B1C3", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1C3", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2923,8 +2923,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1C1", MainActivity.version());
-        assertEquals("9.5 B1C1", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1C2", MainActivity.version());
+        assertEquals("9.5 B1C2", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3110,8 +3110,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C1", MainActivity.version());
-        assertEquals("9.5 B1C2", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1C2", MainActivity.version());
+        assertEquals("9.5 B1C3", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4093,7 +4093,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C1", MainActivity.version());
+        assertEquals("9.5 B1C2", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4168,7 +4168,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1C2", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1C3", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -5221,18 +5221,21 @@ public class PrismUiTest {
         shot(a, "b1b6_07_player_unfolded_rail");
         assertInRail(a, "unfolded player");
         assertTrue("unfolded keeps the two-pane player (lyrics / queue beside the cover)", a.np.wide);
-        // B1B7: "more" grows out of the whole top pill, which hides while the menu is open and comes back after
+        // B1C2 (Item 4): "more" morphs directly from the "..." button itself so the foldable right safe-area pill stays visible and stable
         View top = npField(a, "topPill");
-        npField(a, "more").performClick();
+        View more = npField(a, "more");
+        more.performClick();
         idle(60);
         shot(a, "b1b7_01_more_from_pill_opening");
         idle(900);
-        assertTrue("the pill is the menu's source", GlassMenu.isSourceHidden(top));
-        assertTrue("its buttons left with it", npField(a, "outBtn").getAlpha() < 0.05f);
+        assertFalse("the safe-area pill must stay visible", GlassMenu.isSourceHidden(top));
+        assertTrue("the more button itself is the menu's source", GlassMenu.isSourceHidden(more));
+        assertEquals("sibling buttons stay visible", 1f, npField(a, "outBtn").getAlpha(), 0.01f);
         shot(a, "b1b7_02_more_open");
         assertTrue(GlassMenu.dismissAny(a.root));
         idle(1400);
-        assertFalse("the pill is back", GlassMenu.isSourceHidden(top));
+        assertFalse("the pill is still visible", GlassMenu.isSourceHidden(top));
+        assertFalse("the more button is back", GlassMenu.isSourceHidden(more));
         assertEquals("its buttons are back", 1f, npField(a, "outBtn").getAlpha(), 0.01f);
         a.np.openPanel(2);
         idle(1200);
@@ -6219,6 +6222,158 @@ public class PrismUiTest {
             Ui.eStyle = prevE; Ui.gStyle = prevG; Ui.dark = prevDark;
             b1c1Cleanup(c);
         }
+    }
+
+    // ------------------------------------------------------------------ B1C2 tests
+    @Test public void b1c2_barPhoneVolumeBarAndFullscreenCover() throws Exception {
+        ActivityController<MainActivity> c = launch("w412dp-h915dp-xxhdpi");
+        MainActivity a = c.get();
+        fakeTrack();
+        MainActivity.prefs(a).edit().putBoolean("fullscreen_cover", true).apply();
+        a.np.applyStyle();
+        a.np.open();
+        idle(900);
+        // Item 1: bottom volume bar MUST be visible on bar-type smartphones
+        java.lang.reflect.Field volF = NowPlaying.class.getDeclaredField("vol");
+        volF.setAccessible(true);
+        View vol = (View) volF.get(a.np);
+        assertNotNull(vol);
+        assertEquals(View.VISIBLE, vol.getVisibility());
+        shot(a, "b1c2_fullscreen_cover");
+        // Switch back to normal cover mode and verify volume bar remains visible
+        MainActivity.prefs(a).edit().putBoolean("fullscreen_cover", false).apply();
+        a.np.applyStyle();
+        a.np.measure(View.MeasureSpec.makeMeasureSpec(Ui.screenW, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(Ui.screenH, View.MeasureSpec.EXACTLY));
+        a.np.layout(0, 0, Ui.screenW, Ui.screenH);
+        idle(400);
+        assertEquals(View.VISIBLE, vol.getVisibility());
+        shot(a, "b1c2_bar_volume");
+        b1c1Cleanup(a);
+        c.pause().stop().destroy();
+    }
+
+    @Test public void b1c2_lyricsStripStatesAndSourceButton() throws Exception {
+        ActivityController<MainActivity> c = launch("w412dp-h915dp-xxhdpi");
+        MainActivity a = c.get();
+        fakeTrack();
+        a.np.open();
+        idle(700);
+        java.lang.reflect.Field srcBtnF = NowPlaying.class.getDeclaredField("srcBtn");
+        srcBtnF.setAccessible(true);
+        View srcBtn = (View) srcBtnF.get(a.np);
+        assertNotNull("Circular lyrics source button must exist next to translate", srcBtn);
+        // Item 10: instrumental flag exists on Lyrics.Result
+        Lyrics.Result inst = new Lyrics.Result();
+        inst.instrumental = true;
+        inst.synced = true;
+        assertTrue(inst.instrumental);
+        // Item 6: verify strip tap in lyrics mode collapses back to cover (panel == 0)
+        Method spM = NowPlaying.class.getDeclaredMethod("setPanel", int.class);
+        spM.setAccessible(true);
+        spM.invoke(a.np, 1);
+        idle(500);
+        java.lang.reflect.Field stripF = NowPlaying.class.getDeclaredField("strip");
+        stripF.setAccessible(true);
+        View strip = (View) stripF.get(a.np);
+        assertNotNull(strip);
+        strip.performClick();
+        idle(300);
+        java.lang.reflect.Field panelF = NowPlaying.class.getDeclaredField("panel");
+        panelF.setAccessible(true);
+        assertEquals(0, panelF.getInt(a.np));
+        b1c1Cleanup(a);
+        c.pause().stop().destroy();
+    }
+
+    @Test public void b1c2_foldableMoreMenuNoHeaderHijack() throws Exception {
+        ActivityController<MainActivity> c = launch("w690dp-h840dp-xxhdpi");
+        MainActivity a = c.get();
+        fakeTrack();
+        a.np.open();
+        idle(700);
+        java.util.List<GlassMenu.Entry> tiles = new java.util.ArrayList<>();
+        java.util.List<GlassMenu.Entry> rows = new java.util.ArrayList<>();
+        rows.add(new GlassMenu.Entry("Test", Icons.INFO, false, null));
+        GlassMenu gm = GlassMenu.rich(a, new RectF(600, 80, 660, 140), tiles, rows, null);
+        idle(150);
+        java.lang.reflect.Field fh = GlassMenu.class.getDeclaredField("fromHeader");
+        fh.setAccessible(true);
+        assertFalse("GlassMenu.rich over player must never hijack main header pill", fh.getBoolean(gm));
+        gm.dismiss();
+        idle(250);
+        b1c1Cleanup(a);
+        c.pause().stop().destroy();
+    }
+
+    @Test public void b1c2_artistOverhaulAndSettingsBar() throws Exception {
+        ActivityController<MainActivity> c = launch("w360dp-h800dp-xxhdpi");
+        MainActivity a = c.get();
+        // Item 8: Render new ArtistView hero + popular tracks + info chips
+        android.widget.LinearLayout host = new android.widget.LinearLayout(a);
+        host.setOrientation(android.widget.LinearLayout.VERTICAL);
+        host.setBackgroundColor(Ui.bg());
+        ArtistView.Callbacks acb = new ArtistView.Callbacks();
+        Widgets.Item latest = new Widgets.Item();
+        latest.title = "Pastel a la mode";
+        latest.caption = "2023";
+        host.addView(ArtistView.buildHero(a, "Pastel * Palettes", "", "Monthly 12.4M", latest, false, acb), Widgets.MW);
+        java.util.List<Widgets.Item> songs = new java.util.ArrayList<>();
+        for (int i = 1; i <= 6; i++) {
+            Widgets.Item s = new Widgets.Item();
+            s.title = "Song " + i;
+            s.subtitle = "Pastel * Palettes";
+            songs.add(s);
+        }
+        ArtistView.addPopularTracks(a, host, songs, acb);
+        ArtistView.addInfoSection(a, host, java.util.Arrays.asList("Sub 1.2M", "Pop"), "Band Dream! idol band.");
+        host.measure(View.MeasureSpec.makeMeasureSpec(Ui.screenW, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(Ui.screenH, View.MeasureSpec.AT_MOST));
+        host.layout(0, 0, Ui.screenW, host.getMeasuredHeight());
+        Bitmap bmp = Bitmap.createBitmap(Ui.screenW, Math.min(Ui.screenH, host.getMeasuredHeight()), Bitmap.Config.ARGB_8888);
+        host.draw(new Canvas(bmp));
+        OUT.mkdirs();
+        try (FileOutputStream o = new FileOutputStream(new File(OUT, "b1c2_artist_overhaul.png"))) {
+            assertTrue(bmp.compress(Bitmap.CompressFormat.PNG, 100, o));
+        }
+        bmp.recycle();
+
+        // Item 13 & 14: Open Settings -> Labs & verify no crash on narrow 360dp bar phone
+        a.push(new Settings.LabsPage(a));
+        idle(500);
+        shot(a, "b1c2_settings_bar");
+        b1c1Cleanup(a);
+        c.pause().stop().destroy();
+    }
+
+    @Test public void b1c2_radialOverridePullAndNowBar() throws Exception {
+        ActivityController<MainActivity> c = launch("w412dp-h915dp-xxhdpi");
+        MainActivity a = c.get();
+        fakeTrack();
+        a.np.open();
+        idle(600);
+        // Item 11: open radial override overlay and capture
+        a.np.openRadialOverride();
+        idle(400);
+        assertTrue(a.np.isRadialOverrideOpen());
+        shot(a, "b1c2_radial_override");
+        a.np.closeRadialOverride();
+        idle(300);
+        assertFalse(a.np.isRadialOverrideOpen());
+        // Item 12: pull start & finish do not throw
+        a.overrideFx.showPullStart("My Phone", null);
+        idle(120);
+        assertEquals(View.VISIBLE, a.overrideFx.getVisibility());
+        a.overrideFx.finishPull(false);
+        idle(300);
+        // Item 13: RemoteNowBar toggle works cleanly
+        assertFalse(RemoteNowBar.enabled(a));
+        RemoteNowBar.setEnabled(a, true);
+        assertTrue(RemoteNowBar.enabled(a));
+        RemoteNowBar.setEnabled(a, false);
+        assertFalse(RemoteNowBar.enabled(a));
+        b1c1Cleanup(a);
+        c.pause().stop().destroy();
     }
 
     private static void b1b4WaitPlays(Context c, String id, long plays) throws InterruptedException {

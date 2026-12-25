@@ -802,12 +802,29 @@ final class Widgets {
             }
             LinearLayout r = new LinearLayout(c);
             r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(Ui.dp(Ui.gStyle ? 20 : 16), Ui.dp(Ui.gStyle ? 6 : 0), Ui.dp(Ui.gStyle ? 18 : 14), Ui.dp(Ui.gStyle ? 6 : 0));
-            r.setMinimumHeight(Ui.dp(Ui.gStyle ? 60 : 53));
+            r.setPadding(Ui.dp(Ui.gStyle ? 20 : 16), Ui.dp(Ui.gStyle ? 10 : 8), Ui.dp(Ui.gStyle ? 18 : 14), Ui.dp(Ui.gStyle ? 10 : 8));
+            r.setMinimumHeight(Ui.dp(Ui.gStyle ? 60 : 54));
             addRowIcon(icon, c, iconColor, r);
-            TextView t = Ui.text(c, title, Ui.gStyle ? 16.5f : 17f, Ui.gStyle ? Ui.medium : Ui.regular, Ui.text());
-            r.addView(t, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            addRowEnd(value, c, r, chevron, click);
+            boolean stackValue = value != null && value.length() > 10;
+            TextView t = Ui.text(c, title, Ui.gStyle ? 16f : 16.5f, Ui.gStyle ? Ui.medium : Ui.regular, Ui.text());
+            t.setSingleLine(false);
+            t.setMaxLines(2);
+            if (stackValue) {
+                LinearLayout textCol = new LinearLayout(c);
+                textCol.setOrientation(LinearLayout.VERTICAL);
+                textCol.addView(t, MW);
+                TextView v = Ui.text(c, value, 13f, Ui.regular, Ui.text2());
+                v.setSingleLine(false);
+                v.setMaxLines(2);
+                v.setPadding(0, Ui.dp(2), 0, 0);
+                textCol.addView(v, MW);
+                r.addView(textCol, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                r.setTag(v);
+                addRowEnd(null, c, r, chevron, click);
+            } else {
+                r.addView(t, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                addRowEnd(value, c, r, chevron, click);
+            }
             card.addView(r, MW);
             return r;
         }
@@ -834,8 +851,9 @@ final class Widgets {
 
         private void addRowEnd(String value, Context c, LinearLayout row, boolean chevron, View.OnClickListener click) {
             if (value != null) {
-                TextView v = Ui.text(c, value, 15, Ui.regular, Ui.text2());
-                v.setMaxWidth(Ui.dp(180));
+                TextView v = Ui.text(c, value, 14.5f, Ui.regular, Ui.text2());
+                v.setMaxWidth(Ui.dp(116));
+                Ui.marquee(v);
                 LayoutParams vl = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 vl.leftMargin = Ui.dp(8);
                 row.addView(v, vl);

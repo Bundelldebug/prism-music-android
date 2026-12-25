@@ -87,6 +87,57 @@ final class OverrideOverlay extends FrameLayout {
         startAnim(true, getContext().getString(R.string.override_received, peerName == null ? "" : peerName), artUrl);
     }
 
+    /** Item 12: Pull-in animation started right when user taps the remote CD pill or Now Bar pull action. */
+    void showPullStart(String peerName, String artUrl) {
+        this.receiving = true;
+        label.setText(getContext().getString(R.string.override_pulling_from, peerName == null ? "" : peerName));
+        badge.setColor(0xFFFFFFFF);
+        if (badge.getParent() instanceof View) ((View) badge.getParent()).setBackground(Expressive.filled(100));
+        cover.setUrl(artUrl);
+        setVisibility(VISIBLE);
+        if (anim != null) anim.cancel();
+        anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(920L);
+        anim.setRepeatCount(ValueAnimator.INFINITE);
+        anim.setInterpolator(Ui.FLUID_OUT);
+        anim.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            rings.progress = t;
+            rings.receiving = true;
+            rings.invalidate();
+            float breathe = 0.94f + 0.06f * (float) Math.sin(t * Math.PI * 2.0);
+            card.setAlpha(1f);
+            card.setScaleX(breathe);
+            card.setScaleY(breathe);
+            card.setTranslationY(-Ui.dpf(18) * (1f - t));
+        });
+        anim.start();
+    }
+
+    /** Completes or dismisses an active pull animation cleanly. */
+    void finishPull(boolean ok) {
+        if (getVisibility() != VISIBLE) return;
+        if (anim != null) anim.cancel();
+        if (!ok) {
+            card.animate().alpha(0f).scaleX(0.84f).scaleY(0.84f).setDuration(220)
+                    .withEndAction(() -> setVisibility(GONE)).start();
+            return;
+        }
+        anim = Ui.animate(0f, 1f, 360, Ui.EMPHASIZED, a -> {
+            float t = (float) a.getAnimatedValue();
+            rings.progress = 0.6f + 0.4f * t;
+            rings.receiving = true;
+            rings.invalidate();
+            card.setAlpha(1f - t);
+            float sc = 1f + 0.16f * t;
+            card.setScaleX(sc);
+            card.setScaleY(sc);
+        });
+        anim.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) { setVisibility(GONE); }
+        });
+    }
+
     private void startAnim(boolean isReceive, String text, String artUrl) {
         this.receiving = isReceive;
         label.setText(text);

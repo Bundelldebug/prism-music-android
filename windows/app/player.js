@@ -425,6 +425,7 @@
   function pullFromPeer(peer) {
     if (!peer || pullingOverride) return;
     pullingOverride = true;
+    triggerOverrideAnim('pull', peer.name, peer.trackArt);
     window.Bridge.toast((peer.name || '다른 기기') + '에서 재생을 가져오는 중…');
     window.Bridge.invoke('override.pull', {
       peerId: peer.id,
@@ -635,10 +636,14 @@
     $('np-sync-plus').addEventListener('click', function () { adjustLyricsOffset(0.1); });
     $('np-lyrics-refresh').addEventListener('click', function () { loadLyrics(true); });
     if ($('np-lyrics-edit')) $('np-lyrics-edit').addEventListener('click', function () { openLocalLyricsSheet(currentTrack); });
-    // B1A1/B1A2: source picker, romanization / translation toggles, the one-line lyric strip, immersion
-    if ($('np-lyrics-provider')) $('np-lyrics-provider').addEventListener('click', function (e) { openLyricsSourcePicker(e.currentTarget); });
-    if ($('np-lyr-strip')) $('np-lyr-strip').addEventListener('click', function (e) {
-      if (npPane === 'lyrics') openLyricsSourcePicker(e.currentTarget); else setNpPane('lyrics');
+    // B1A1/B1A2/B1C2: circular source button next to translate, strip collapses lyrics when expanded
+    if ($('np-lyrics-provider')) $('np-lyrics-provider').addEventListener('click', function (e) { openLyricsSourcePicker($('np-lyr-source') || e.currentTarget); });
+    if ($('np-lyr-source')) $('np-lyr-source').addEventListener('click', function (e) {
+      e.stopPropagation();
+      openLyricsSourcePicker(e.currentTarget);
+    });
+    if ($('np-lyr-strip')) $('np-lyr-strip').addEventListener('click', function () {
+      if (npPane === 'lyrics') setNpPane('cover'); else setNpPane('lyrics');
     });
     if ($('np-lyr-roman')) $('np-lyr-roman').addEventListener('click', function () { toggleLyricExtra('roman'); });
     if ($('np-lyr-trans')) $('np-lyr-trans').addEventListener('click', function () { toggleLyricExtra('trans'); });
@@ -655,21 +660,22 @@
           lyricActivity();
         }, { passive: true });
       });
-      // queue: scrolling on lowers the controls, scrolling back raises them (wheel, touch and scroll bar alike)
+      // Item 3: On PC, keep player controls visible at all times when lyrics or queue pane is open
       var queuePanel = $('np-queue-panel'), qTop = 0, qAcc = 0, qH = 0;
       if (queuePanel) queuePanel.addEventListener('scroll', function () {
         var d = queuePanel.scrollTop - qTop;
         qTop = queuePanel.scrollTop;
-        if (qH !== queuePanel.clientHeight) { qH = queuePanel.clientHeight; qAcc = 0; return; }   // the list itself is growing or shrinking
-        if (npPane !== 'queue' || !npOpen || !d) return;
+        if (qH !== queuePanel.clientHeight) { qH = queuePanel.clientHeight; qAcc = 0; return; }
+        if (npPane === 'queue' || npPane === 'lyrics') return;
         qAcc = (qAcc > 0) === (d > 0) ? qAcc + d : d;
         if (qAcc > 26) setImmersive(true);
         else if (qAcc < -26) setImmersive(false);
       }, { passive: true });
       var lyricsPanel = $('np-lyrics-panel');
       if (lyricsPanel) lyricsPanel.addEventListener('wheel', function (e) {
-        if (e.deltaY > 4) setImmersive(true);      // reading on: the controls step aside
-        else if (e.deltaY < -4) lyricActivity();     // scrolling back up brings them back
+        if (npPane === 'lyrics' || npPane === 'queue') return;
+        if (e.deltaY > 4) setImmersive(true);
+        else if (e.deltaY < -4) lyricActivity();
       }, { passive: true });
     })();
   }
@@ -878,16 +884,100 @@
     }
     if (badge) badge.innerHTML = window.Icons.svg('override');
     var nm = peerName || '다른 기기';
-    if (label) label.textContent = (mode === 'receive') ? (nm + '에서 오버라이드됨') : (nm + '으로 오버라이드');
-    fx.classList.remove('is-open', 'is-send', 'is-receive');
+    if (label) {
+      label.textContent = mode === 'receive' ? (nm + '에서 오버라이드됨')
+        : (mode === 'pull' ? (nm + '에서 끌어오는 중...') : (nm + '으로 오버라이드'));
+    }
+    fx.classList.remove('is-open', 'is-send', 'is-receive', 'is-pull');
     void fx.offsetWidth;
-    fx.classList.add('is-open', mode === 'receive' ? 'is-receive' : 'is-send');
+    fx.classList.add('is-open', mode === 'receive' ? 'is-receive' : (mode === 'pull' ? 'is-pull' : 'is-send'));
     fx.setAttribute('aria-hidden', 'false');
     overrideFxTimer = setTimeout(function () {
-      fx.classList.remove('is-open', 'is-send', 'is-receive');
+      fx.classList.remove('is-open', 'is-send', 'is-receive', 'is-pull');
       fx.setAttribute('aria-hidden', 'true');
-    }, 1500);
+    }, mode === 'pull' ? 2400 : 1500);
   }
+
+  // Item 11: Radial Override Handoff Overlay on PC (Ctrl+Shift+O, 2-finger touch swipe up, or menu)
+  var radialOpen = false;
+  function closeRadialOverride() {
+    var ov = $('np-radial-override');
+    if (!ov) return;
+    radialOpen = false;
+    ov.classList.add('is-hidden');
+    ov.setAttribute('aria-hidden', 'true');
+  }
+  function openRadialOverride() {
+    var ov = $('np-radial-override'), cover = $('np-rad-cover'), nodes = $('np-rad-nodes'), empty = $('np-rad-empty');
+    if (!ov || !cover || !nodes) return;
+    radialOpen = true;
+    var artUrl = (currentTrack && (currentTrack.art || currentTrack.artSmall)) || '';
+    cover.classList.remove('is-sucking');
+    cover.style.transform = '';
+    cover.style.backgroundImage = artUrl ? ('url("' + artUrl.replace(/"/g, '\\"') + '")') : 'none';
+    nodes.innerHTML = '';
+    var peers = (overridePeers || []).filter(function (p) { return p && p.online !== false; });
+    if (empty) empty.classList.toggle('is-hidden', peers.length > 0);
+    var retryBtn = $('np-rad-retry');
+    if (retryBtn) retryBtn.onclick = function (e) { e.stopPropagation(); window.Bridge.invoke('override.probe').catch(function () {}); };
+    ov.classList.remove('is-hidden');
+    ov.setAttribute('aria-hidden', 'false');
+    var radius = 152;
+    peers.slice(0, 8).forEach(function (peer, idx) {
+      var angle = -Math.PI / 2 + (idx * Math.PI * 2) / Math.min(8, peers.length);
+      var tx = Math.cos(angle) * radius;
+      var ty = Math.sin(angle) * radius;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'np-rad-node';
+      var iconName = peer.formFactor === 'phone' ? 'phone' : (peer.formFactor === 'tablet' ? 'tablet' : 'device');
+      btn.innerHTML = '<div class="np-rad-node-icon">' + (window.Icons.svg(iconName) || window.Icons.svg('override')) + '</div>'
+        + '<span class="np-rad-node-label">' + window.Bridge.escapeHtml(peer.name || 'Prism') + '</span>';
+      btn.onclick = function (ev) {
+        ev.stopPropagation();
+        cover.classList.add('is-sucking');
+        cover.style.transform = 'translate(' + tx.toFixed(1) + 'px,' + ty.toFixed(1) + 'px) scale(0.12)';
+        setTimeout(function () {
+          closeRadialOverride();
+          sendOverrideToPeer(peer);
+        }, 430);
+      };
+      nodes.appendChild(btn);
+      setTimeout(function () {
+        btn.style.transform = 'translate(' + tx.toFixed(1) + 'px,' + ty.toFixed(1) + 'px) scale(1)';
+        btn.classList.add('is-in');
+      }, 40 + idx * 45);
+    });
+    ov.onclick = function () { closeRadialOverride(); };
+  }
+  window.addEventListener('keydown', function (ev) {
+    if (!npOpen) return;
+    if (radialOpen && ev.key === 'Escape') { closeRadialOverride(); ev.stopPropagation(); }
+    else if (ev.ctrlKey && ev.shiftKey && (ev.key === 'O' || ev.key === 'o')) { openRadialOverride(); ev.preventDefault(); }
+  });
+  (function bindTwoFingerRadial() {
+    var wrap = $('np-art-wrap');
+    if (!wrap) return;
+    var sy = 0, st = 0, active = false;
+    wrap.addEventListener('touchstart', function (ev) {
+      if (ev.touches.length === 2) {
+        sy = (ev.touches[0].clientY + ev.touches[1].clientY) * 0.5;
+        st = performance.now();
+        active = true;
+      }
+    }, { passive: true });
+    wrap.addEventListener('touchmove', function (ev) {
+      if (!active || ev.touches.length < 2) return;
+      var cy = (ev.touches[0].clientY + ev.touches[1].clientY) * 0.5;
+      var dy = cy - sy;
+      var dt = Math.max(1, performance.now() - st);
+      if (dy < -88 || (dy < -48 && (Math.abs(dy) / dt) > 0.55)) {
+        active = false;
+        openRadialOverride();
+      }
+    }, { passive: true });
+    wrap.addEventListener('touchend', function () { active = false; }, { passive: true });
+  })();
 
   function stopLocalForOverride() {
     if (!currentTrack) return;
@@ -2653,11 +2743,20 @@
         + window.Unified.badgeHtml(track.source)
         + (isCur ? '<div class="eq-bars' + (playing ? ' is-anim' : '') + '"><i></i><i></i><i></i><i></i></div>'
           : '<span style="font-size:12px;color:var(--np-dim,rgba(255,255,255,0.52));min-width:34px;text-align:right">' + window.Bridge.fmtTime(track.duration) + '</span>');
+      // Item 2: inline add-to-playlist button on every queue row
+      var addPlBtn = document.createElement('button');
+      addPlBtn.className = 'q-add-pl';
+      addPlBtn.title = '플레이리스트에 추가';
+      addPlBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+      addPlBtn.onclick = function (event) {
+        event.stopPropagation();
+        if (window.Unified && window.Unified.openAddSheet) window.Unified.openAddSheet(track);
+      };
+      row.appendChild(addPlBtn);
       if (!isCur) {
         var rm = document.createElement('button'); rm.className = 'q-rm'; rm.title = '대기열에서 제거';
         rm.innerHTML = window.Icons.svg('close');
-        rm.onclick = function (event) {
-          event.stopPropagation();
+        var removeThis = function () {
           if (row.classList.contains('is-removing')) return;
           rm.disabled = true;
           var doRemove = function () {
@@ -2673,7 +2772,39 @@
           row.classList.add('is-removing');
           setTimeout(doRemove, 170);
         };
+        rm.onclick = function (event) { event.stopPropagation(); removeThis(); };
         row.appendChild(rm);
+        // Item 2: horizontal pointer swipe-to-remove matching mobile
+        var swStartX = 0, swStartY = 0, swActive = false, swId = -1;
+        row.addEventListener('pointerdown', function (ev) {
+          if (ev.target && ev.target.closest && ev.target.closest('.q-drag-handle, .q-rm, .q-add-pl')) return;
+          swStartX = ev.clientX; swStartY = ev.clientY; swActive = false; swId = ev.pointerId;
+        });
+        row.addEventListener('pointermove', function (ev) {
+          if (swId !== ev.pointerId || ev.buttons === 0 || qDragIdx >= 0) return;
+          var dx = ev.clientX - swStartX, dy = ev.clientY - swStartY;
+          if (!swActive && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.5) swActive = true;
+          if (!swActive) return;
+          row.style.transform = 'translateX(' + dx + 'px)';
+          row.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 180));
+        });
+        var endSwipe = function (ev) {
+          if (swId !== ev.pointerId) return;
+          swId = -1;
+          if (!swActive) return;
+          swActive = false;
+          var dx = ev.clientX - swStartX;
+          if (Math.abs(dx) > 96) {
+            row.style.transform = 'translateX(' + (dx > 0 ? 220 : -220) + 'px)';
+            row.style.opacity = '0';
+            removeThis();
+          } else {
+            row.style.transform = '';
+            row.style.opacity = '';
+          }
+        };
+        row.addEventListener('pointerup', endSwipe);
+        row.addEventListener('pointercancel', endSwipe);
       }
       row.addEventListener('dragstart', function (ev) {
         qDragIdx = i;
@@ -2728,9 +2859,9 @@
     if (instant) { lyricsData = instant; renderLyricsPanel(); return; }
     lyricsData = null;
     syncLyricStrip(true);
-    $('np-lyrics-provider').textContent = '검색 중…';
+    $('np-lyrics-provider').textContent = '로딩중...';
     $('np-sync-val').textContent = window.Lyrics.getOffset(currentTrack).toFixed(1) + 's';
-    panel.innerHTML = '<div style="padding:28px 4px;color:var(--np-dim,rgba(255,255,255,0.58))">가사를 찾는 중…</div>';
+    panel.innerHTML = '<div style="padding:28px 4px;display:flex;flex-direction:column;gap:6px"><div style="color:var(--np-dim,rgba(255,255,255,0.82));font-size:16px;font-weight:700">가사를 불러오고 있어요...</div><div style="color:var(--np-dim,rgba(255,255,255,0.52));font-size:13px">싱크 가사와 번역을 찾는 중입니다</div></div>';
     var trackId = currentTrack.id;
     window.Lyrics.fetch(currentTrack, force).then(function (result) {
       if (!currentTrack || currentTrack.id !== trackId) return;
@@ -2747,13 +2878,20 @@
       panel.innerHTML = '<div style="padding:36px 4px;color:var(--np-dim,rgba(255,255,255,0.52));font-size:16px;font-weight:700">여기에서 가사를 보려면 노래를 재생하십시오.</div>';
       return;
     }
+    if (lyricsData && lyricsData.instrumental) {
+      $('np-lyrics-provider').textContent = lyricsData.provider || '간주중';
+      panel.innerHTML = '<div style="padding:36px 4px;color:var(--np-dim,rgba(255,255,255,0.72));font-size:18px;font-weight:700">간주중...</div>';
+      syncLyricStrip(true);
+      return;
+    }
     if (!lyricsData || !lyricsData.lines || !lyricsData.lines.length) {
       $('np-lyrics-provider').textContent = '가사 없음';
       panel.innerHTML = '<div style="padding:28px 4px;display:flex;flex-direction:column;gap:14px;align-items:flex-start">'
-        + '<div style="color:var(--np-dim,rgba(255,255,255,0.62));font-size:15px;font-weight:600">일치하는 가사를 찾지 못했어요.</div>'
+        + '<div style="color:var(--np-dim,rgba(255,255,255,0.72));font-size:16px;font-weight:700">가사가 없는 곡입니다.</div>'
         + '<button class="np-sync-btn" id="np-lyr-empty-add" style="padding:8px 14px;font-size:13px">나무위키 템플릿 / 로컬 가사 추가</button></div>';
       var emptyAddBtn = $('np-lyr-empty-add');
       if (emptyAddBtn) emptyAddBtn.addEventListener('click', function () { openLocalLyricsSheet(currentTrack); });
+      syncLyricStrip(true);
       return;
     }
     $('np-lyrics-provider').textContent = lyricsData.provider + (lyricsData.synced ? ' · 싱크' : ' · 일반') + ' ⌄';
@@ -2949,6 +3087,8 @@
     else setNpPane(npPane);
     var already = npOpen;
     npOpen = true;
+    var npRoot = $('now-playing');
+    if (npRoot) npRoot.classList.toggle('is-fs-cover', !!(window.Bridge.prefs && window.Bridge.prefs.fullscreenCover));
     lastPlainSeekPx = -1;
     renderQueuePanel();
     if (!currentTrack || lyricsTrackId !== currentTrack.id) loadLyrics(false);
@@ -2995,9 +3135,16 @@
   }
 
   function setNpPane(pane) {
-    npPane = pane === 'lyrics' ? 'lyrics' : 'queue';
-    // B1A1: the pane that was open comes back the next time the player opens
+    var next = pane === 'lyrics' ? 'lyrics' : (pane === 'cover' ? 'cover' : 'queue');
+    // Item 6: re-clicking active lyrics collapses cleanly back to cover mode
+    if (pane === 'lyrics' && npPane === 'lyrics') next = 'cover';
+    npPane = next;
     if (window.Bridge.prefs && window.Bridge.prefs.npPane !== npPane) { window.Bridge.prefs.npPane = npPane; window.Bridge.savePrefs(); }
+    var np = $('now-playing');
+    if (np) {
+      np.classList.toggle('is-cover-only', npPane === 'cover');
+      np.classList.toggle('is-fs-cover', !!(window.Bridge.prefs && window.Bridge.prefs.fullscreenCover));
+    }
     lyricActivity();
     syncLyricStrip(true);
     var seg = $('np-pane-seg');
@@ -3219,16 +3366,19 @@
   // ---------------------------------------------------------------- B1A1/B1A2 lyrics extras
   var stripText = '', stripMode = '';
   function lyricLineAt(ms) {
-    if (!lyricsData || !lyricsData.lines || !lyricsData.lines.length) return '';
+    if (!currentTrack) return '';
+    if (!lyricsData) return '로딩중...';
+    if (lyricsData.instrumental) return '간주중...';
+    if (!lyricsData.lines || !lyricsData.lines.length) return '가사가 없는 곡입니다.';
     var lines = lyricsData.lines;
-    if (!lyricsData.synced) { for (var j = 0; j < lines.length; j++) if (lines[j].text) return lines[j].text; return ''; }
+    if (!lyricsData.synced) { for (var j = 0; j < lines.length; j++) if (lines[j].text) return lines[j].text; return '가사가 없는 곡입니다.'; }
     var t = ms + (currentTrack ? window.Lyrics.getOffset(currentTrack) * 1000 : 0), found = -1;
     for (var i = 0; i < lines.length; i++) { if (lines[i].t <= t) found = i; else break; }
-    if (found < 0) return '';
-    if (lines[found].interlude) return '♪';
+    if (found < 0) return '간주중...';
+    if (lines[found].interlude) return '간주중...';
     // B1A2: with translation on, the strip shows the translated line as well
     if (window.Bridge.prefs.lyricsKoTrans !== false && lines[found].trans) return lines[found].trans;
-    return lines[found].text || '';
+    return lines[found].text || '간주중...';
   }
   function lyricLineSpan(ms) {
     if (!lyricsData || !lyricsData.synced || !lyricsData.lines || !lyricsData.lines.length) return null;
@@ -3263,8 +3413,7 @@
     var srcMode = npPane === 'lyrics';
     var text = '';
     if (srcMode) {
-      var picked = currentTrack && window.Lyrics.pickedProvider ? window.Lyrics.pickedProvider(currentTrack) : null;
-      text = lyricsData && lyricsData.provider ? ('가사 제공: ' + lyricsData.provider + ' · ' + (picked ? '직접 선택' : '자동')) : (currentTrack ? '가사 출처 선택' : '');
+      text = '가사 접기 ⌃' + (lyricsData && lyricsData.provider ? (' · ' + lyricsData.provider) : '');
     } else text = lyricLineAt(posMs);
     var mode = srcMode ? 'src' : 'line';
     el.classList.toggle('is-empty', !text);
@@ -3357,9 +3506,10 @@
     renderLyricsPanel();
   }
 
-  // immersion: the controls step aside while reading lyrics (after a while, or on scrolling down) and on scrolling down the queue
+  // Item 3: On PC expanded player, NEVER auto-hide controls when lyrics or queue pane is open
   var immersive = false, immTimer = 0;
   function setImmersive(on) {
+    if (npPane === 'lyrics' || npPane === 'queue') on = false;
     on = !!on && npOpen;
     if (immTimer && !on) { clearTimeout(immTimer); immTimer = 0; }
     if (on === immersive) return;
@@ -3371,7 +3521,6 @@
     if (immersive) setImmersive(false);
     if (immTimer) clearTimeout(immTimer);
     immTimer = 0;
-    if (npOpen && npPane === 'lyrics' && playing) immTimer = setTimeout(function () { immTimer = 0; if (playing) setImmersive(true); }, 4500);
   }
 
   // cover spinner while a song is being loaded
@@ -3441,6 +3590,14 @@
       { icon: 'lyrics', label: '가사 보기', onClick: function () { if (!currentTrack || currentTrack.id !== track.id) playQueue([track], 0, track.title); openNowPlaying('lyrics'); } },
       { icon: 'edit', label: '로컬 가사 편집 · 템플릿', onClick: function () { openLocalLyricsSheet(track); } },
       { icon: 'clock', label: '취침 타이머', sub: sleepEndOfSong ? '이 곡 끝' : (sleepOn ? (Math.ceil((sleepEndMs - Date.now()) / 60000) + '분 남음') : ''), onClick: openSleepTimerSheet },
+      { icon: 'override', label: '방사형 기기 넘기기', sub: 'Ctrl+Shift+O', onClick: openRadialOverride },
+      { icon: 'album', label: '전체화면 앨범 커버 모드', checked: !!(window.Bridge.prefs && window.Bridge.prefs.fullscreenCover), checkable: true, onClick: function () {
+        if (!window.Bridge.prefs) return;
+        window.Bridge.prefs.fullscreenCover = !window.Bridge.prefs.fullscreenCover;
+        window.Bridge.savePrefs();
+        var np = $('now-playing');
+        if (np) np.classList.toggle('is-fs-cover', !!window.Bridge.prefs.fullscreenCover);
+      } },
       { icon: 'sliders', label: '비트퍼펙트 어시스트', onClick: function () { closeNowPlaying(); window.App.openBitPerfect(); } }
     ], { tiles: [
       { icon: liked ? 'heartFill' : 'heart', label: liked ? '좋아요 취소' : '좋아요', active: liked, onClick: function () { toggleLikeTrack(track); } },

@@ -121,6 +121,25 @@ namespace PrismPC
             return op.GetResults();
         }
 
+        public static object GetCachedRaw()
+        {
+            string rustJson = NativeRust.ReadCachedLibraryJson(IndexFile);
+            if (!string.IsNullOrEmpty(rustJson)) return new RawJsonResult(rustJson);
+            return GetCached();
+        }
+
+        public static object ScanRaw(ArrayList folders, bool rescan)
+        {
+            List<string> roots = ListMusicRoots(folders);
+            string rawMap;
+            string rustJson = NativeRust.ScanIncremental(roots, IndexFile, ArtDir, rescan, out rawMap);
+            if (!string.IsNullOrEmpty(rustJson) && rustJson.Contains("\"winrt\":[]"))
+            {
+                return new RawJsonResult(rustJson);
+            }
+            return Scan(folders, rescan);
+        }
+
         public static object GetCached()
         {
             try
@@ -243,6 +262,7 @@ namespace PrismPC
                 {
                     Directory.CreateDirectory(Program.DataDir);
                     File.WriteAllText(IndexFile, Json.Stringify(tracks), new UTF8Encoding(false));
+                    NativeRust.InvalidateCachedLibrary();
                 }
                 catch { }
             }

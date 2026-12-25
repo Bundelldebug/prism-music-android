@@ -141,6 +141,23 @@
     return window.Bridge.invoke('net.get', { url: url, referer: referer || '', timeout: 6500 });
   }
 
+  // Fast Rust LRC parser helper (Windows only, seamless JS fallback)
+  function parseLrcFast(raw) {
+    if (!window.Bridge || !window.Bridge.invoke) return Promise.resolve(parseLrc(raw));
+    return window.Bridge.invoke('rust.parseLyrics', { raw: String(raw || '') }).then(function (r) {
+      if (r && Array.isArray(r.lines)) {
+        return r.lines.map(function (l) {
+          var item = { t: l.time, text: l.text || '', trans: '' };
+          if (l.end) item.endT = l.end;
+          if (l.interlude) item.interlude = true;
+          if (l.words && l.words.length) item.words = l.words.map(function (w) { return { t: w.time, endT: w.end || 0, text: w.text }; });
+          return item;
+        });
+      }
+      return parseLrc(raw);
+    }).catch(function () { return parseLrc(raw); });
+  }
+
   // 1. LRCLIB
   function fetchLrclib(title, artist, album, durSec) {
     var q = 'https://lrclib.net/api/get?track_name=' + encodeURIComponent(title) + '&artist_name=' + encodeURIComponent(artist)
@@ -149,7 +166,8 @@
     return netGet(q).then(function (response) {
       if (response.status === 200) {
         var json = JSON.parse(response.body);
-        if (json.syncedLyrics) return { provider: 'LRCLIB', synced: true, lines: addInterludes(parseLrc(json.syncedLyrics)) };
+        if (json.instrumental) return { provider: 'LRCLIB', synced: true, instrumental: true, lines: [] };
+        if (json.syncedLyrics) return parseLrcFast(json.syncedLyrics).then(function (ls) { return { provider: 'LRCLIB', synced: true, lines: ls.some(function (x) { return x.interlude; }) ? ls : addInterludes(ls) }; });
         if (json.plainLyrics) return { provider: 'LRCLIB', synced: false, lines: toPlainLines(json.plainLyrics) };
       }
       return netGet('https://lrclib.net/api/search?q=' + encodeURIComponent(title + ' ' + artist)).then(function (sr) {
@@ -157,7 +175,8 @@
         var list = JSON.parse(sr.body);
         if (!Array.isArray(list) || !list.length) return null;
         var pick = list.find(function (x) { return x.syncedLyrics; }) || list[0];
-        if (pick.syncedLyrics) return { provider: 'LRCLIB', synced: true, lines: addInterludes(parseLrc(pick.syncedLyrics)) };
+        if (pick.instrumental && !pick.syncedLyrics && !pick.plainLyrics) return { provider: 'LRCLIB', synced: true, instrumental: true, lines: [] };
+        if (pick.syncedLyrics) return parseLrcFast(pick.syncedLyrics).then(function (ls) { return { provider: 'LRCLIB', synced: true, lines: ls.some(function (x) { return x.interlude; }) ? ls : addInterludes(ls) }; });
         if (pick.plainLyrics) return { provider: 'LRCLIB', synced: false, lines: toPlainLines(pick.plainLyrics) };
         return null;
       });

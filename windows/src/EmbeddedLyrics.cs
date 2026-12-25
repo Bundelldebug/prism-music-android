@@ -14,6 +14,17 @@ namespace PrismPC
         const int MaxBytes = 512 * 1024;
         const int MaxTagBlock = 4 * 1024 * 1024;
 
+        public static object ReadByIdRaw(string id)
+        {
+            string path = null;
+            if (!string.IsNullOrEmpty(id)) Library.Paths.TryGetValue(id, out path);
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+                return new Dictionary<string, object> { { "ok", false } };
+            string rustJson = NativeRust.ReadEmbeddedLyricsJson(path);
+            if (!string.IsNullOrEmpty(rustJson)) return new RawJsonResult(rustJson);
+            return ReadFile(path);
+        }
+
         public static Dictionary<string, object> ReadById(string id)
         {
             string path = null;

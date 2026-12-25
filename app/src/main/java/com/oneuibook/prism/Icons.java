@@ -53,7 +53,9 @@ final class Icons {
             // B1A9
             PLUS = 146, SORT = 147, MORE_VERT = 148,
             // B1B3
-            DEVICE_TV = 149;
+            DEVICE_TV = 149,
+            // B1C2
+            LYRIC_SOURCE = 150, LABS = 151;
 
     private static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final CornerPathEffect ROUND2 = new CornerPathEffect(2.2f);
@@ -247,6 +249,8 @@ final class Icons {
             case PLUS: drawPlus(c); return true;
             case SORT: drawSort(c); return true;
             case MORE_VERT: drawMoreVert(c); return true;
+            case LYRIC_SOURCE: drawLyricSource(c); return true;
+            case LABS: drawLabs(c); return true;
             default: return false;
         }
     }
@@ -2500,6 +2504,37 @@ final class Icons {
         c.drawCircle(12f, 5.2f, 1.9f, P);
         c.drawCircle(12f, 12f, 1.9f, P);
         c.drawCircle(12f, 18.8f, 1.9f, P);
+    }
+
+    private static void drawLyricSource(Canvas c) {
+        stroke(1.9f);
+        // Stacked layers representing lyrics providers
+        Path p = T;
+        p.reset();
+        p.moveTo(12f, 4.2f); p.lineTo(20.2f, 8.6f); p.lineTo(12f, 13.0f); p.lineTo(3.8f, 8.6f); p.close();
+        c.drawPath(p, P);
+        p.reset();
+        p.moveTo(4.0f, 12.8f); p.lineTo(12f, 17.0f); p.lineTo(20.0f, 12.8f);
+        c.drawPath(p, P);
+        p.reset();
+        p.moveTo(4.0f, 16.6f); p.lineTo(12f, 20.8f); p.lineTo(20.0f, 16.6f);
+        c.drawPath(p, P);
+    }
+
+    private static void drawLabs(Canvas c) {
+        stroke(1.9f);
+        // Erlenmeyer flask
+        Path p = T;
+        p.reset();
+        p.moveTo(9.2f, 3.8f); p.lineTo(14.8f, 3.8f);
+        c.drawPath(p, P);
+        p.reset();
+        p.moveTo(10.0f, 3.8f); p.lineTo(10.0f, 9.4f);
+        p.lineTo(4.6f, 18.8f); p.quadTo(4.2f, 20.2f, 5.8f, 20.2f);
+        p.lineTo(18.2f, 20.2f); p.quadTo(19.8f, 20.2f, 19.4f, 18.8f);
+        p.lineTo(14.0f, 9.4f); p.lineTo(14.0f, 3.8f);
+        c.drawPath(p, P);
+        c.drawLine(7.6f, 15.0f, 16.4f, 15.0f, P);
     }
 
     private static void drawPlaylistAdd(Canvas c) {

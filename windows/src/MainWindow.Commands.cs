@@ -26,6 +26,7 @@ namespace PrismPC
                 case "device":
                 case "net":
                 case "link":
+                case "rust":
                     return DispatchSystem(method, args);
                 case "win":
                     return DispatchWindow(method, args);
@@ -89,6 +90,28 @@ namespace PrismPC
                 case "link.stop":
                     DeviceLink.Stop();
                     return true;
+                case "rust.info":
+                    return NativeRust.GetCoreInfo();
+                case "rust.parseLyrics":
+                    {
+                        string pj = NativeRust.ParseLyricsJson(Json.Str(args, "raw"));
+                        if (!string.IsNullOrEmpty(pj)) return new RawJsonResult(pj);
+                        return null;
+                    }
+                case "rust.searchLocal":
+                    {
+                        string sj = NativeRust.SearchLocalJson(Library.IndexFile, Json.Str(args, "query"), Json.Int(args, "limit", 100));
+                        if (!string.IsNullOrEmpty(sj)) return new RawJsonResult(sj);
+                        return null;
+                    }
+                case "rust.extractPalette":
+                    {
+                        string key = Json.Str(args, "id");
+                        string artPath = Library.TrackArtPath(key);
+                        string ej = NativeRust.ExtractPaletteJson(artPath);
+                        if (!string.IsNullOrEmpty(ej)) return new RawJsonResult(ej);
+                        return null;
+                    }
                 default: throw UnknownMethod(method);
             }
         }
@@ -304,8 +327,8 @@ namespace PrismPC
                 case "vault.has": return VaultHas(args);
                 case "store.read": return Vault.ReadStoreFile(Json.Str(args, "name"), Json.Str(args, "fallback", "{}"));
                 case "store.write": return Vault.WriteStoreFile(Json.Str(args, "name"), Json.Str(args, "data", "{}"));
-                case "lib.cached": return Library.GetCached();
-                case "lib.scan": return Library.Scan(Json.Arr(args, "folders"), Json.Bool(args, "rescan"));
+                case "lib.cached": return Library.GetCachedRaw();
+                case "lib.scan": return Library.ScanRaw(Json.Arr(args, "folders"), Json.Bool(args, "rescan"));
                 case "lib.defaultFolder": return Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
                 case "lib.format": return Library.FormatById(Json.Str(args, "id"));
                 case "lib.setCover": return LibSetCover(args);
@@ -317,7 +340,7 @@ namespace PrismPC
                 case "playlist.pickM3u": return PlaylistPickM3u();
                 case "playlist.saveM3u": return PlaylistSaveM3u(args);
                 case "lyrics.pickFile": return LyricsPickFile();
-                case "lyrics.embedded": return EmbeddedLyrics.ReadById(Json.Str(args, "id"));
+                case "lyrics.embedded": return EmbeddedLyrics.ReadByIdRaw(Json.Str(args, "id"));
                 case "cache.size": return Library.CacheSizeBytes();
                 case "cache.clear": Library.ClearArtCache(); return true;
                 case "backup.export": return BackupExport(args);

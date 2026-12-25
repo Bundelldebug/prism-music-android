@@ -52,7 +52,7 @@ final class GlassMenu extends FrameLayout {
 
     /** As {@link #sheet}, but {@code source} (the tapped button) disappears into the sheet and reappears when it closes. */
     static GlassMenu sheet(MainActivity m, RectF anchor, String title, List<Entry> entries, View source) {
-        GlassMenu menu = new GlassMenu(m, anchor, entries, true);
+        GlassMenu menu = new GlassMenu(m, anchor, entries, true, false);
         menu.sheet = true;
         menu.source = source;
         // the button itself is taken over by the drop: a copy of it sinks into the glass (see drawGlyph)
@@ -110,7 +110,7 @@ final class GlassMenu extends FrameLayout {
      * Scrolls when it doesn't fit.
      */
     static GlassMenu rich(MainActivity m, RectF anchor, List<Entry> tiles, List<Entry> rows, View source) {
-        GlassMenu menu = new GlassMenu(m, anchor, new java.util.ArrayList<>(), true);
+        GlassMenu menu = new GlassMenu(m, anchor, new java.util.ArrayList<>(), true, false);
         menu.rich = true;
         menu.source = source;
         sinkRichSource(source);
@@ -213,6 +213,10 @@ final class GlassMenu extends FrameLayout {
     }
 
     private GlassMenu(MainActivity m, RectF anchor, List<Entry> entries, boolean darkStyle) {
+        this(m, anchor, entries, darkStyle, true);
+    }
+
+    private GlassMenu(MainActivity m, RectF anchor, List<Entry> entries, boolean darkStyle, boolean allowHeader) {
         super(m);
         main = m;
         dark = Ui.dark;
@@ -245,8 +249,8 @@ final class GlassMenu extends FrameLayout {
         };
         cur.set(anchor);
         blobRadius = Math.min(anchor.width(), anchor.height()) / 2f;   // an upright pill keeps its round ends
-        // in G style the header pill stays visible while the One UI popup card scales cleanly from its corner
-        fromHeader = !Ui.gStyle && RectF.intersects(anchor, headerPillInRoot(m));
+        // in G style (and any menu opened over the player or via rich/sheet) never hijack the main header pill
+        fromHeader = allowHeader && !Ui.gStyle && !overPlayer() && RectF.intersects(anchor, headerPillInRoot(m));
         if (fromHeader) m.header.setPillHidden(true);
     }
 

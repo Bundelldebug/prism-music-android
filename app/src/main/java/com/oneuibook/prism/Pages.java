@@ -170,6 +170,20 @@ final class Pages {
             List<Widgets.Item> l = new ArrayList<>();
             for (Player.Track t : tracks) l.add(LocalMusic.item(t));
             if (isAlbum()) { buildAlbum(tracks, l); return; }
+            if (group.uri != null && group.uri.startsWith("lartist:")) {
+                // Item 8: full-bleed artist hero for local artists too
+                String art = tracks.isEmpty() ? null : tracks.get(0).art;
+                ArtistView.Callbacks acb = new ArtistView.Callbacks();
+                acb.showStar = false;
+                acb.onPlay = () -> { if (!l.isEmpty()) main.playList(l, 0, group.uri); };
+                acb.onShuffle = () -> { if (!l.isEmpty()) playShuffled(l); };
+                acb.onPlayTrack = (list, idx) -> main.playList(list, idx, group.uri);
+                acb.onTrackMenu = (it, anchor) -> main.trackMenu(it, anchor);
+                String meta = main.getString(R.string.n_tracks, l.size());
+                content.addView(ArtistView.buildHero(main, group.title, art, meta, null, false, acb), Widgets.MW);
+                ArtistView.addPopularTracks(main, content, l, acb);
+                return;
+            }
             content.addView(playRow(l), Widgets.MW);
             content.addView(sortBar(), Widgets.MW);
             window = new RowWindow(main, this, DetailPanel.SongRow.height());
@@ -927,14 +941,22 @@ final class Pages {
             for (String k : homeOrder(m)) slots.put(k, slot());
             LinearLayout s1 = slots.get("recent"), s2 = slots.get("playlists"), s3 = slots.get("foryou"),
                     s4 = slots.get("artists"), s5 = slots.get("charts");
+            LinearLayout sUnified = slot();
+            LinearLayout sListenAgain = slot();
+            LinearLayout sSavedAlbums = slot();
+            LinearLayout sLikedSongs = slot();
+            LinearLayout sTopArtistRel = slot();
+            LinearLayout sFollowed = slot();
+            LinearLayout sLongTop = slot();
             boolean showcase = LocalHome.showcaseOn(m);
             if (!showcase) {
                 s1.addView(greetingHeader(m, m.getString(greet)));
                 if (Settings.pref(m, "home_recap", true)) s1.addView(recapBanner(m, false), Widgets.MW);
             }
+            addSharedPlaylists(UnifiedPlaylist.list(m), sUnified, m);
             View sp = Widgets.spinner(m, 192);
             s1.addView(sp);
-            loadRecent(s1, sp, m, showcase, m.getString(greet));
+            loadRecent(s1, sListenAgain, sp, m, showcase, m.getString(greet));
 
             loadRail(s2, R.string.home_playlists, "/me/playlists?limit=50", "items", 92);
 
@@ -942,8 +964,14 @@ final class Pages {
             // Share exact query string with RecapPage so Home & Recap reuse 1 cached response (zero duplicate calls!)
             loadTopTracks(s3, m);
 
+            loadSavedAlbums(sSavedAlbums, m);
+            loadTrackColumns(sLikedSongs, R.string.lib_liked, "/me/tracks?limit=20", true, m);
+
             if (Settings.pref(m, "home_artists", true))
-                loadRail(s4, R.string.home_artists, "/me/top/artists?limit=15&time_range=medium_term", "items", 92);
+                loadTopArtistsAndReleases(s4, sTopArtistRel, m);
+
+            loadFollowedArtists(sFollowed, m);
+            loadTrackColumns(sLongTop, R.string.all_time_favorites, "/me/top/tracks?limit=20&time_range=long_term", false, m);
 
             addCharts(s5, m);
         }
@@ -957,19 +985,24 @@ final class Pages {
             return pick.size() >= 2;
         }
 
-        private void loadRecent(LinearLayout s1, View sp, MainActivity m, boolean showcase, String greeting) {
+        private void loadRecent(LinearLayout s1, LinearLayout sListenAgain, View sp, MainActivity m, boolean showcase, String greeting) {
             Spotify.get("/me/player/recently-played?limit=50", new Spotify.Cb() {
                 @Override public void ok(JSONObject json) {
                     s1.removeView(sp);
                     JSONArray array = json.optJSONArray("items");
                     Map<String, Widgets.Item> albums = new LinkedHashMap<>();
+                    List<Widgets.Item> recentTracks = new ArrayList<>();
+                    java.util.Set<String> seenTr = new java.util.HashSet<>();
                     SimpleDateFormat in = ISO_UTC_FMT.get();
                     SimpleDateFormat out = SHORT_DATE_FMT.get();
-                    if (array != null) for (int i = 0; i < array.length() && albums.size() < 12; i++) {
+                    if (array != null) for (int i = 0; i < array.length(); i++) {
                         JSONObject it = array.optJSONObject(i);
                         JSONObject tr = it == null ? null : it.optJSONObject("track");
+                        if (tr != null && recentTracks.size() < 20 && seenTr.add(tr.optString("id"))) {
+                            recentTracks.add(Widgets.Item.of(tr));
+                        }
                         JSONObject al = tr == null ? null : tr.optJSONObject("album");
-                        if (al == null || albums.containsKey(al.optString("id"))) continue;
+                        if (al == null || albums.size() >= 12 || albums.containsKey(al.optString("id"))) continue;
                         Widgets.Item x = Widgets.Item.of(al);
                         try {
                             String pa = it.optString("played_at");
@@ -979,6 +1012,13 @@ final class Pages {
                         x.icon = Icons.CLOCK;
                         albums.put(al.optString("id"), x);
                     }
+                    // Item 5: zero-extra-API "Listen again" track shelf from the same recently-played payload
+                    if (!recentTracks.isEmpty()) {
+                        sListenAgain.addView(Widgets.section(m, m.getString(R.string.listen_again)));
+                        Widgets.trackColumns(sListenAgain, recentTracks, i -> m.playList(recentTracks, i, null));
+                    } else {
+                        sListenAgain.setVisibility(GONE);
+                    }
                     if (showcase && showcaseRecent(s1, new ArrayList<>(albums.values()), greeting)) return;
                     if (albums.isEmpty()) { if (!showcase) s1.setVisibility(GONE); return; }
                     if (showcase) s1.addView(Widgets.section(m, m.getString(R.string.home_recent)));
@@ -987,10 +1027,88 @@ final class Pages {
                         Widgets.addToRail(row, Widgets.posterCard(m, x, v -> m.openItem(x)), Widgets.posterW());
                 }
                 @Override public void err(int code, String msg) {
+                    sListenAgain.setVisibility(GONE);
                     if (!showcase) { s1.setVisibility(GONE); return; }
                     s1.removeView(sp);
                     showcaseRecent(s1, new ArrayList<>(), greeting);
                 }
+            });
+        }
+
+        private void loadSavedAlbums(LinearLayout slot, MainActivity m) {
+            slot.addView(Widgets.section(m, m.getString(R.string.saved_albums)));
+            Spotify.get("/me/albums?limit=20", new Spotify.Cb() {
+                @Override public void ok(JSONObject o) {
+                    JSONArray arr = o.optJSONArray("items");
+                    List<Widgets.Item> l = new ArrayList<>();
+                    if (arr != null) for (int i = 0; i < arr.length(); i++) {
+                        JSONObject it = arr.optJSONObject(i);
+                        JSONObject al = it == null ? null : it.optJSONObject("album");
+                        if (al != null) l.add(Widgets.Item.of(al));
+                    }
+                    if (l.isEmpty()) { slot.setVisibility(GONE); return; }
+                    LinearLayout row = Widgets.rail(slot, 8);
+                    for (Widgets.Item x : l) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+                }
+                @Override public void err(int c, String e) { slot.setVisibility(GONE); }
+            });
+        }
+
+        private void loadTrackColumns(LinearLayout slot, int titleRes, String path, boolean unwrapTrack, MainActivity m) {
+            slot.addView(Widgets.section(m, m.getString(titleRes)));
+            Spotify.get(path, new Spotify.Cb() {
+                @Override public void ok(JSONObject o) {
+                    JSONArray arr = o.optJSONArray("items");
+                    List<Widgets.Item> l = new ArrayList<>();
+                    if (arr != null) for (int i = 0; i < arr.length(); i++) {
+                        JSONObject it = arr.optJSONObject(i);
+                        JSONObject tr = unwrapTrack && it != null ? it.optJSONObject("track") : it;
+                        if (tr != null) l.add(Widgets.Item.of(tr));
+                    }
+                    if (l.isEmpty()) { slot.setVisibility(GONE); return; }
+                    Widgets.trackColumns(slot, l, i -> m.playList(l, i, null));
+                }
+                @Override public void err(int c, String e) { slot.setVisibility(GONE); }
+            });
+        }
+
+        private void loadTopArtistsAndReleases(LinearLayout slot, LinearLayout relSlot, MainActivity m) {
+            slot.addView(Widgets.section(m, m.getString(R.string.home_artists)));
+            Spotify.get("/me/top/artists?limit=15&time_range=medium_term", new Spotify.Cb() {
+                @Override public void ok(JSONObject o) {
+                    List<Widgets.Item> l = items(o.optJSONArray("items"));
+                    if (l.isEmpty()) { slot.setVisibility(GONE); relSlot.setVisibility(GONE); return; }
+                    LinearLayout row = Widgets.rail(slot, 8);
+                    for (Widgets.Item x : l) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+                    Widgets.Item seed = l.get(0);
+                    if (seed.id != null && !seed.id.isEmpty()) {
+                        relSlot.addView(Widgets.section(m, m.getString(R.string.releases_by, Widgets.nonEmpty(seed.title, ""))));
+                        Spotify.get("/artists/" + seed.id + "/albums?include_groups=album,single&limit=10", new Spotify.Cb() {
+                            @Override public void ok(JSONObject ao) {
+                                List<Widgets.Item> al = items(ao.optJSONArray("items"));
+                                if (al.isEmpty()) { relSlot.setVisibility(GONE); return; }
+                                LinearLayout r = Widgets.rail(relSlot, 8);
+                                for (Widgets.Item x : al) Widgets.addToRail(r, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+                            }
+                            @Override public void err(int c, String e) { relSlot.setVisibility(GONE); }
+                        });
+                    }
+                }
+                @Override public void err(int c, String e) { slot.setVisibility(GONE); relSlot.setVisibility(GONE); }
+            });
+        }
+
+        private void loadFollowedArtists(LinearLayout slot, MainActivity m) {
+            slot.addView(Widgets.section(m, m.getString(R.string.followed_artists)));
+            Spotify.get("/me/following?type=artist&limit=20", new Spotify.Cb() {
+                @Override public void ok(JSONObject o) {
+                    JSONObject ar = o.optJSONObject("artists");
+                    List<Widgets.Item> l = items(ar == null ? null : ar.optJSONArray("items"));
+                    if (l.isEmpty()) { slot.setVisibility(GONE); return; }
+                    LinearLayout row = Widgets.rail(slot, 8);
+                    for (Widgets.Item x : l) Widgets.addToRail(row, Widgets.squareCard(m, x, Widgets.squareDp(), v -> m.openItem(x)), Ui.dp(Widgets.squareDp()));
+                }
+                @Override public void err(int c, String e) { slot.setVisibility(GONE); }
             });
         }
 
@@ -2248,15 +2366,48 @@ final class Pages {
             shelvesSlot = slot();
         }
 
+        private LinearLayout artistHeroSlot;
+
         private void showDetail(YouTubeMusic.DetailData d) {
             if (d == null) { showLoadFailed(); return; }
             applyHeaderData(d);
             tracks.clear();
             tracks.addAll(d.tracks);
-            if (isArtist()) showArtistSongs(d);
-            else if (tracks.isEmpty() && !d.shelves.isEmpty()) detail.clearList();
+            if (isArtist()) {
+                renderYtmArtistHero(d);
+                showArtistSongs(d);
+            } else if (tracks.isEmpty() && !d.shelves.isEmpty()) detail.clearList();
             else detail.setTracks(tracks);
             showShelves(d);
+        }
+
+        private void renderYtmArtistHero(YouTubeMusic.DetailData d) {
+            if (artistHeroSlot == null) return;
+            artistHeroSlot.removeAllViews();
+            Widgets.Item latest = null;
+            boolean isSingle = false;
+            for (Map.Entry<String, List<Widgets.Item>> e : d.shelves.entrySet()) {
+                String k = e.getKey() == null ? "" : e.getKey().toLowerCase(java.util.Locale.ROOT);
+                List<Widgets.Item> vs = e.getValue();
+                if (vs == null || vs.isEmpty()) continue;
+                if (k.contains("앨범") || k.contains("album") || k.contains("싱글") || k.contains("single")) {
+                    latest = vs.get(0);
+                    isSingle = k.contains("싱글") || k.contains("single");
+                    if (!isSingle) break;
+                }
+            }
+            ArtistView.Callbacks acb = new ArtistView.Callbacks();
+            acb.showStar = true;
+            acb.starActive = subscribed != null && subscribed;
+            acb.onPlay = () -> playAll(0, false);
+            acb.onShuffle = () -> playAll(0, true);
+            acb.onStar = this::toggleSubscribe;
+            acb.onOpenItem = main::openItem;
+            String meta = (d.subscriberText != null && !d.subscriberText.isEmpty())
+                    ? main.getString(R.string.subscribers_label, d.subscriberText)
+                    : d.subtitle;
+            artistHeroSlot.addView(ArtistView.buildHero(main, Widgets.nonEmpty(d.title, item.title),
+                    Widgets.nonEmpty(d.image, item.image), meta, latest, isSingle, acb), Widgets.MW);
         }
 
         private void showLoadFailed() {
@@ -2305,17 +2456,11 @@ final class Pages {
                 if (detail.shelves.isEmpty()) listSlot.addView(Widgets.caption(main, main.getString(R.string.empty)));
                 return;
             }
-            listSlot.addView(Widgets.section(main, main.getString(R.string.popular_songs)));
-            int firstShown = Math.min(5, tracks.size());
-            addArtistRows(0, firstShown);
-            if (tracks.size() == firstShown) return;
-            TextView showAll = Ui.text(main, main.getString(R.string.show_all), 15, Ui.semibold, Ui.ACCENT);
-            showAll.setPadding(Ui.dp(20), Ui.dp(10), Ui.dp(20), Ui.dp(10));
-            showAll.setOnClickListener(v -> {
-                listSlot.removeView(showAll);
-                addArtistRows(firstShown, tracks.size());
-            });
-            listSlot.addView(showAll, Widgets.MW);
+            ArtistView.Callbacks acb = new ArtistView.Callbacks();
+            acb.onPlayTrack = (list, idx) -> playAll(idx, false);
+            acb.onTrackMenu = main::trackMenu;
+            acb.onOpenItem = main::openItem;
+            ArtistView.addPopularTracks(main, listSlot, tracks, acb);
         }
 
         private void addArtistRows(int from, int to) {
@@ -2328,10 +2473,21 @@ final class Pages {
 
         private void showShelves(YouTubeMusic.DetailData detail) {
             shelvesSlot.removeAllViews();
+            ArtistView.Callbacks acb = new ArtistView.Callbacks();
+            acb.onOpenItem = main::openItem;
+            acb.onPlayTrack = (list, idx) -> main.playYtmList(list, idx, "ytm:browse:" + detail.browseId, title);
             for (Map.Entry<String, List<Widgets.Item>> shelf : detail.shelves.entrySet()) {
                 List<Widgets.Item> shelfItems = shelf.getValue();
                 if (shelfItems == null || shelfItems.isEmpty()) continue;
-                shelvesSlot.addView(Widgets.section(main, shelf.getKey() + "  " + shelfItems.size()));
+                String low = shelf.getKey() == null ? "" : shelf.getKey().toLowerCase(java.util.Locale.ROOT);
+                if (low.contains("동영상") || low.contains("video")) {
+                    List<Widgets.Item> playable = new ArrayList<>();
+                    for (Widgets.Item x : shelfItems) if (x.track != null) playable.add(x);
+                    acb.onPlayTrack = (list, idx) -> main.playYtmList(playable, Math.max(0, Math.min(idx, playable.size() - 1)), "ytm:browse:" + detail.browseId, shelf.getKey());
+                    ArtistView.addVideoShelf(main, shelvesSlot, shelf.getKey(), shelfItems, acb);
+                    continue;
+                }
+                shelvesSlot.addView(Widgets.section(main, shelf.getKey()));
                 LinearLayout rail = Widgets.rail(shelvesSlot, 10);
                 int cardSize = Widgets.squareDp();
                 List<Widgets.Item> playable = new ArrayList<>();
@@ -2343,16 +2499,28 @@ final class Pages {
                     Widgets.addToRail(rail, Widgets.squareCard(main, x, cardSize, click), Ui.dp(cardSize));
                 }
             }
+            // Item 8: Artist info chips + bio (Photo 5)
+            List<String> chips = new ArrayList<>();
+            if (detail.subscriberText != null && !detail.subscriberText.isEmpty())
+                chips.add(main.getString(R.string.subscribers_label, detail.subscriberText));
+            if (detail.subtitle != null && !detail.subtitle.isEmpty())
+                chips.add(detail.subtitle);
+            ArtistView.addInfoSection(main, shelvesSlot, chips, detail.meta);
         }
 
-        /** Spotify-identical full-bleed Artist Hero (phone) or 2-column Artist split (unfolded foldable / tablet). */
+        /** Full-bleed Artist Hero (Photos 2–5) across both phone and tablet / unfolded foldable. */
         private void buildArtistHeader(MainActivity m) {
-            int W = Ui.screenW - m.sideInset() - m.contentInsetPx();
-            if (wideArtist()) {
-                buildWideHeader(W, m);
-                return;
-            }
-            buildTallHeader(W, m);
+            artistHeroSlot = slot();
+            ArtistView.Callbacks acb = new ArtistView.Callbacks();
+            acb.showStar = true;
+            acb.starActive = subscribed != null && subscribed;
+            acb.onPlay = () -> playAll(0, false);
+            acb.onShuffle = () -> playAll(0, true);
+            acb.onStar = this::toggleSubscribe;
+            acb.onOpenItem = m::openItem;
+            artistHeroSlot.addView(ArtistView.buildHero(m, Widgets.nonEmpty(item.title, ""), item.image, item.subtitle, null, false, acb), Widgets.MW);
+            listSlot = slot();
+            shelvesSlot = slot();
         }
 
         private void buildWideHeader(int W, MainActivity m) {
@@ -2380,6 +2548,12 @@ final class Pages {
             titleView.setPadding(Ui.dp(4), Ui.dp(18), 0, Ui.dp(14));
             left.addView(titleView, new LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT));
             addHeaderButtons(m, left, colW);
+            // Item 8: also show Subscribe button on tablet / unfolded foldable wide artist layout
+            subBtn = (LinearLayout) DetailPage.pillButton(m, Icons.YTM, m.getString(R.string.ytm_subscribe), false, v -> toggleSubscribe());
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(colW, Ui.dp(44));
+            slp.topMargin = Ui.dp(10);
+            left.addView(subBtn, slp);
+            syncSubscribeUi();
             split.addView(left, new LinearLayout.LayoutParams(colW + Ui.dp(28), ViewGroup.LayoutParams.WRAP_CONTENT));
             LinearLayout right = new LinearLayout(m);
             right.setOrientation(LinearLayout.VERTICAL);
@@ -3231,30 +3405,15 @@ final class Pages {
         }
 
         private void buildArtist() {
-            if (wideArtist()) { buildArtistWide(); return; }
             MainActivity m = main;
-            int W = Ui.screenW - m.sideInset() - m.contentInsetPx();
-            int H = Math.min((int) (W * 0.92f), Ui.dp(480));
-            FrameLayout hero = new FrameLayout(m);
-            Img.ArtView photo = new Img.ArtView(m, 0);
-            photo.placeholderIcon = Icons.ARTIST;
-            photo.setUrl(Spotify.image(item.raw, 640));
-            hero.addView(photo, new FrameLayout.LayoutParams(W, H));
-            hero.addView(new Shade(m, 0, 0.45f), new FrameLayout.LayoutParams(W, H));
-            TextView name = Ui.text(m, item.title, 36, Ui.heavy, 0xFFFFFFFF);
-            name.setSingleLine(false);
-            name.setMaxLines(2);
-            FrameLayout.LayoutParams nl = new FrameLayout.LayoutParams(W - Ui.dp(110), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-            nl.setMargins(Ui.dp(20), 0, 0, Ui.dp(22));
-            hero.addView(name, nl);
-            addPlayButton(m, hero, W, H);
-
-            LinearLayout row = new LinearLayout(m);
-            row.setPadding(Ui.dp(16), Ui.dp(16), Ui.dp(16), 0);
-            row.addView(pillButton(m, Icons.SHUFFLE, m.getString(R.string.shuffle), false, v -> playAt(0, true)), new LinearLayout.LayoutParams(0, Ui.dp(44), 1f));
-            row.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(10), 1));
-            row.addView(makeFollowButton(m), new LinearLayout.LayoutParams(0, Ui.dp(44), 1f));
-            content.addView(row, Widgets.MW);
+            ArtistView.Callbacks acb = new ArtistView.Callbacks();
+            acb.showStar = true;
+            acb.starActive = following;
+            acb.onPlay = () -> playAt(0, false);
+            acb.onShuffle = () -> playAt(0, true);
+            acb.onStar = this::toggleFollow;
+            acb.onOpenItem = m::openItem;
+            content.addView(ArtistView.buildHero(m, item.title, Spotify.image(item.raw, 640), item.subtitle, null, false, acb), Widgets.MW);
 
             topSlot = slot();
             topSlot.addView(Widgets.section(m, m.getString(R.string.popular_songs)));
@@ -4906,6 +5065,39 @@ final class Pages {
         @Override void build() {
             MainActivity m = main;
             String contextUri = item != null ? item.uri : null;
+            if ("tidal_artist".equals(type())) {
+                // Item 8: dedicated full-bleed Artist overhaul for TIDAL too
+                LinearLayout heroSlot = slot();
+                LinearLayout tracksSlot = slot();
+                LinearLayout shelvesSlot = slot();
+                Tidal.fetchDetail(type(), item != null && item.id != null ? item.id : "", d -> {
+                    heroSlot.removeAllViews();
+                    tracksSlot.removeAllViews();
+                    shelvesSlot.removeAllViews();
+                    ArtistView.Callbacks acb = new ArtistView.Callbacks();
+                    acb.showStar = false;
+                    acb.onPlay = () -> { if (!d.tracks.isEmpty()) m.playList(d.tracks, 0, contextUri); };
+                    acb.onShuffle = () -> {
+                        if (d.tracks.isEmpty()) return;
+                        List<Widgets.Item> q = new ArrayList<>(d.tracks);
+                        java.util.Collections.shuffle(q, new java.util.Random());
+                        m.playList(q, 0, contextUri);
+                    };
+                    acb.onOpenItem = m::openItem;
+                    acb.onPlayTrack = (list, idx) -> m.playList(list, idx, contextUri);
+                    acb.onTrackMenu = m::trackMenu;
+                    Widgets.Item latest = null;
+                    for (List<Widgets.Item> vals : d.shelves.values()) {
+                        if (vals != null && !vals.isEmpty()) { latest = vals.get(0); break; }
+                    }
+                    String artUrl = Widgets.nonEmpty(d.image, item == null ? "" : item.image);
+                    heroSlot.addView(ArtistView.buildHero(m, Widgets.nonEmpty(d.title, title), artUrl,
+                            Widgets.nonEmpty(d.subtitle, d.meta), latest, false, acb), Widgets.MW);
+                    ArtistView.addPopularTracks(m, tracksSlot, d.tracks, acb);
+                    showShelves(shelvesSlot, d.shelves);
+                });
+                return;
+            }
             detail = new DetailPanel(this, kind(), new DetailPanel.Host() {
                 @Override public void play(List<Widgets.Item> order, int index, boolean shuffle, boolean natural) {
                     List<Widgets.Item> queue = order;

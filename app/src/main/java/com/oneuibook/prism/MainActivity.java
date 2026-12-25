@@ -673,6 +673,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             @Override public void onPeersChanged(List<OverrideService.Peer> peers) {
                 Player.onOverridePeersUpdated(MainActivity.this, peers);
                 if (dock != null) dock.onOverridePeersChanged();
+                RemoteNowBar.sync(MainActivity.this);
             }
             @Override public void onIncomingOverride(JSONObject msg) {
                 Player.handleIncomingOverride(MainActivity.this, msg);
@@ -768,6 +769,19 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (i == null) return;
         String ovTok = i.getStringExtra("override_launch_token");
         if (openOverrideToken(ovTok, i)) return;
+        if (RemoteNowBar.ACTION_PULL.equals(i.getAction())) {
+            String peerId = i.getStringExtra(RemoteNowBar.EXTRA_PEER_ID);
+            OverrideService.Peer target = null;
+            for (OverrideService.Peer p : OverrideService.getPeers()) {
+                if (peerId != null && peerId.equals(p.id)) { target = p; break; }
+            }
+            if (target == null) target = OverrideService.activePlayingPeer();
+            if (target != null) {
+                final OverrideService.Peer chosen = target;
+                root.post(() -> onPullRemoteOverride(chosen));
+            }
+            return;
+        }
         if (openSharedAudio(i)) return;
         if (playFromSearch(i)) return;
         if (i.getBooleanExtra("open_queue", false)) {
@@ -1486,6 +1500,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         String name = DeviceNames.resolve(this, peer.name, "");
         if (name.isEmpty()) name = peer.name == null ? "Prism" : peer.name;
         Toast.makeText(this, getString(R.string.override_pull_requested, name), Toast.LENGTH_SHORT).show();
+        if (overrideFx != null) overrideFx.showPullStart(name, peer.trackArt);
         if ("spotify".equals(peer.source) && Spotify.loggedIn() && Spotify.hasScope("streaming")) {
             startSpotifyPlayer();
             SpotifyWeb.wakeForBackground();
@@ -1495,7 +1510,10 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             TidalWeb.wakeForBackground();
         }
         OverridePull.start(this, this, peer, ok -> {
-            if (!ok) Toast.makeText(this, R.string.override_failed, Toast.LENGTH_SHORT).show();
+            if (!ok) {
+                if (overrideFx != null) overrideFx.finishPull(false);
+                Toast.makeText(this, R.string.override_failed, Toast.LENGTH_SHORT).show();
+            }
         });
     }
 

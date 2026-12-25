@@ -396,6 +396,9 @@ namespace PrismPC
             SetInitialBounds();
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
+            // Start Rust streaming library prewarm in parallel with WebView2 initialization
+            NativeRust.PrewarmLibraryAsync(Library.IndexFile);
+
             HookWindowEvents();
             HookServices();
             HookFileDrop();
@@ -782,6 +785,12 @@ namespace PrismPC
         void Reply(int id, bool ok, object data, string error)
         {
             if (id < 0 || IsDisposed || uiWeb == null) return;
+            RawJsonResult raw = data as RawJsonResult;
+            if (ok && raw != null)
+            {
+                PostToUi("{\"id\":" + id + ",\"ok\":true,\"data\":" + raw.Json + ",\"error\":null}");
+                return;
+            }
             Dictionary<string, object> msg = new Dictionary<string, object>
             {
                 { "id", id },

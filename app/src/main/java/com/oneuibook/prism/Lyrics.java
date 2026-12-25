@@ -186,6 +186,7 @@ final class Lyrics {
     static final class Result {
         final List<Line> lines = new ArrayList<>();
         boolean synced;
+        boolean instrumental;
         String source = "";
         /** Machine translation engine that filled {@code trans} (null: the source's own translations or none). */
         String transEngine;
@@ -801,6 +802,10 @@ final class Lyrics {
         try {
             JSONObject o = getObj(LRCLIB + "get-cached?" + query + "&album_name=" + Spotify.enc(album == null ? "" : album) + "&duration=" + dur, 5000);
             if (o != null && (dur <= 0 || Math.abs((long) o.optDouble("duration", dur) - dur) <= 4)) {
+                if (o.optBoolean("instrumental", false)) {
+                    Result inst = new Result(); inst.instrumental = true; inst.synced = true; inst.source = "LRCLIB";
+                    return inst;
+                }
                 Result r = parse(o.optString("syncedLyrics", ""), o.optString("plainLyrics", ""));
                 if (r != null) { r.source = "LRCLIB"; if (r.synced) return r; plain = r; }
             }
@@ -839,15 +844,20 @@ final class Lyrics {
                 if (isVersionMismatch(wantTitle, cTitle)) continue;
                 long d = Math.abs((long) json.optDouble("duration", 0) - dur);
                 if (dur > 0 && d > 4) continue;
+                boolean inst = json.optBoolean("instrumental", false);
                 boolean synced = !json.isNull("syncedLyrics") && !json.optString("syncedLyrics", "").isEmpty();
                 boolean plain = !json.isNull("plainLyrics") && !json.optString("plainLyrics", "").isEmpty();
-                if (!synced && !plain) continue;
-                long score = d * 25 + (synced ? 0 : 200);
+                if (!synced && !plain && !inst) continue;
+                long score = d * 25 + (synced ? 0 : (inst ? 100 : 200));
                 if (!nTitle.isEmpty() && !norm(cleanTitle(cTitle)).contains(nTitle) && !nTitle.contains(norm(cleanTitle(cTitle)))) score += 120;
                 if (!nArtist.isEmpty() && !norm(cArtist).contains(nArtist) && !nArtist.contains(norm(cArtist))) score += 120;
                 if (score < bestScore) { bestScore = score; best = json; }
             }
-            return best == null ? null : parse(best.optString("syncedLyrics", ""), best.optString("plainLyrics", ""));
+            if (best == null) return null;
+            if (best.optBoolean("instrumental", false) && best.optString("syncedLyrics", "").isEmpty() && best.optString("plainLyrics", "").isEmpty()) {
+                Result ir = new Result(); ir.instrumental = true; ir.synced = true; ir.source = "LRCLIB"; return ir;
+            }
+            return parse(best.optString("syncedLyrics", ""), best.optString("plainLyrics", ""));
         } catch (Exception e) { return null; }
     }
 

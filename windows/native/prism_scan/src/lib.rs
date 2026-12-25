@@ -2,6 +2,8 @@
 //! Produces track JSON 100% compatible with Library.cs (same SHA-1 ID, Windows FILETIME mtime ticks,
 //! exact FLAC/WAV/MP3/M4A/Ogg/Opus format & ReplayGain & embedded JPEG cover extraction).
 
+mod extra;
+
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};

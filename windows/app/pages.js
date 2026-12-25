@@ -626,11 +626,67 @@
     body.innerHTML = '';
     if (!data) return;
     var descs = [];
-    var shown = addShowcase(body, showcaseOf([albumsOfTracks(data.recent), withKind(data.playlists, 'playlist', 'spotify')]));
+    var recentAlbums = albumsOfTracks(data.recent);
+    var shown = addShowcase(body, showcaseOf([recentAlbums, data.savedAlbums, withKind(data.playlists, 'playlist', 'spotify')]));
+    if (typeof addUnifiedShelf === 'function') addUnifiedShelf(body);
+    if (recentAlbums && recentAlbums.length) {
+      descs.push({
+        title: shown ? '최근 재생 앨범' : '',
+        count: recentAlbums.length,
+        canPair: false,
+        makeNodes: function () {
+          return recentAlbums.slice(0, 12).map(function (al) {
+            return makePosterCard(al, al.artist || '앨범', function () { window.App.pushView('album', { source: 'spotify', rawId: al.rawId, item: al }); });
+          });
+        }
+      });
+    }
+    if (data.recent && data.recent.length) {
+      descs.push({ title: '다시 듣기', count: data.recent.length, canPair: false, makeNodes: function () { return makeGroupedTrackColumns(data.recent, '다시 듣기'); } });
+    }
+    if (data.topTracks && data.topTracks.length) {
+      descs.push({ title: '나를 위한 추천 곡', count: data.topTracks.length, canPair: false, makeNodes: function () { return makeGroupedTrackColumns(data.topTracks, '나를 위한 추천 곡'); } });
+    }
+    if (data.savedAlbums && data.savedAlbums.length) {
+      descs.push({
+        title: '저장한 앨범', count: data.savedAlbums.length, canPair: false,
+        makeNodes: function () {
+          return data.savedAlbums.map(function (al) {
+            return makeMediaCard(al, { kind: 'album', sub: al.artist || (al.year ? String(al.year) : '앨범'), onOpen: function () { window.App.pushView('album', { source: 'spotify', rawId: al.rawId, item: al }); } });
+          });
+        }
+      });
+    }
+    if (data.likedTracks && data.likedTracks.length) {
+      descs.push({ title: '좋아요 표시한 곡', count: data.likedTracks.length, canPair: false, makeNodes: function () { return makeGroupedTrackColumns(data.likedTracks, '좋아요 표시한 곡'); } });
+    }
+    if (window.Bridge.prefs.homeArtists !== false && data.topArtists && data.topArtists.length) {
+      addSpotifyArtists(data, descs);
+    }
+    if (data.topArtistReleases && data.topArtistReleases.length && data.topArtistName) {
+      descs.push({
+        title: data.topArtistName + '의 발매', count: data.topArtistReleases.length, canPair: false,
+        makeNodes: function () {
+          return data.topArtistReleases.map(function (al) {
+            return makeMediaCard(al, { kind: 'album', sub: al.year ? String(al.year) : '앨범', onOpen: function () { window.App.pushView('album', { source: 'spotify', rawId: al.rawId, item: al }); } });
+          });
+        }
+      });
+    }
+    if (data.followedArtists && data.followedArtists.length) {
+      descs.push({
+        title: '팔로우한 아티스트', count: data.followedArtists.length, canPair: false,
+        makeNodes: function () {
+          return data.followedArtists.map(function (artist) {
+            return makeMediaCard(artist, { kind: 'artist', sub: '아티스트', onOpen: function () { window.App.pushView('artist', { source: 'spotify', rawId: artist.rawId, name: artist.name }); } });
+          });
+        }
+      });
+    }
     if (data.playlists && data.playlists.length) {
       var playlists = data.playlists.slice(0, 12);
       descs.push({
-        title: shown ? '내 플레이리스트' : '',
+        title: '내 플레이리스트',
         count: playlists.length,
         canPair: false,
         makeNodes: function () {
@@ -640,16 +696,26 @@
         }
       });
     }
-    if (data.recent && data.recent.length) {
-      descs.push({ title: '최근 재생', count: data.recent.length, canPair: false, makeNodes: function () { return makeGroupedTrackColumns(data.recent, '최근 재생'); } });
-    }
-    if (data.topTracks && data.topTracks.length) {
-      descs.push({ title: '나를 위한 추천 곡', count: data.topTracks.length, canPair: false, makeNodes: function () { return makeGroupedTrackColumns(data.topTracks, '나를 위한 추천 곡'); } });
-    }
-    if (window.Bridge.prefs.homeArtists !== false && data.topArtists && data.topArtists.length) {
-      addSpotifyArtists(data, descs);
+    if (data.longTopTracks && data.longTopTracks.length) {
+      descs.push({ title: '오래 사랑한 곡', count: data.longTopTracks.length, canPair: false, makeNodes: function () { return makeGroupedTrackColumns(data.longTopTracks, '오래 사랑한 곡'); } });
     }
     appendAdaptiveShelves(body, descs);
+    // My Charts quick gradient tiles (parity with Android HomePage.addCharts)
+    var chartSec = document.createElement('section'); chartSec.className = 'sec-block';
+    chartSec.innerHTML = '<div class="sec-head"><h2 class="sec-title">나의 차트</h2></div><div class="chart-tile-row" style="display:flex;gap:12px;flex-wrap:wrap"></div>';
+    var crow = chartSec.querySelector('.chart-tile-row');
+    [
+      ['short_term', '최근 4주', 'linear-gradient(135deg,#32d74b,#8be36a)'],
+      ['medium_term', '최근 6개월', 'linear-gradient(135deg,#5e3bee,#2e2a8f)'],
+      ['long_term', '전체 기간', 'linear-gradient(135deg,#ff375f,#ff8a65)']
+    ].forEach(function (cfg) {
+      var b = document.createElement('button');
+      b.style.cssText = 'width:168px;height:98px;border:none;border-radius:18px;padding:16px;text-align:left;color:#fff;font-size:17px;font-weight:800;cursor:pointer;background:' + cfg[2];
+      b.textContent = cfg[1];
+      b.onclick = function () { window.App.pushView('recap', { range: cfg[0] }); };
+      crow.appendChild(b);
+    });
+    body.appendChild(chartSec);
   }
 
   function addSpotifyArtists(data, descs) {
@@ -1895,32 +1961,59 @@
       container.innerHTML = '';
       var wrap = document.createElement('div'); wrap.className = 'page-enter';
       var bio = (artist.desc || '').trim();
-      var shortSub = artist.followers ? ('팔로워 ' + artist.followers.toLocaleString() + '명') : (artist.subscriberText ? ('구독자 ' + artist.subscriberText) : '아티스트');
-      wrap.innerHTML = '<div class="detail-center-hero">'
-        + '<div class="detail-center-art is-round">' + (artist.art ? '<img src="' + esc(artist.art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('artist') + '</div>') + '</div>'
-        + '<h1 class="detail-center-title">' + esc(artist.name) + '</h1>'
-        + '<div class="detail-center-sub">' + esc(shortSub) + '</div>'
-        + (bio ? '<div class="detail-center-bio">' + esc(bio) + '</div>' : '')
-        + '<div class="detail-pill-pair">'
-        + '<button id="ar-play" class="detail-big-pill is-primary">' + window.Icons.svg('play') + '재생</button>'
-        + '<button id="ar-shuf" class="detail-big-pill is-soft">' + window.Icons.svg('shuffle') + '셔플</button>'
-        + '</div>'
-        + (artist.source === 'spotify' ? '<button id="ar-follow" class="detail-follow-pill' + (artist.following ? ' is-on' : '') + '">' + window.Icons.svg(artist.following ? 'heartFill' : 'heart') + '<span>' + (artist.following ? '팔로잉' : '팔로우') + '</span></button>' : '')
-        + (artist.source === 'ytm' && artist.channelId ? '<button id="ar-sub" class="detail-follow-pill' + (artist.subscribed ? ' is-on' : '') + '">' + window.Icons.svg('ytm') + '<span>' + (artist.subscribed ? '구독 중' : '구독') + '</span></button>' : '')
-        + '</div>';
+      var metaParts = [];
+      if (artist.monthlyListeners) metaParts.push(artist.monthlyListeners);
+      if (artist.followers) metaParts.push('팔로워 ' + artist.followers.toLocaleString() + '명');
+      if (artist.subscriberText) metaParts.push('구독자 ' + artist.subscriberText);
+      var metaLine = metaParts.join(' · ') || '아티스트';
+      var latest = artist.latestRelease || pickLatestArtistRelease(artist);
+      var starOn = !!(artist.following || artist.subscribed);
+      var starBtnId = artist.source === 'spotify' ? 'ar-follow' : (artist.source === 'ytm' && artist.channelId ? 'ar-sub' : 'ar-star');
+      var latestHtml = latest ? (
+        '<div class="ar-latest-card" id="ar-latest-card">'
+        + (latest.art ? '<img src="' + esc(latest.art) + '">' : '')
+        + '<div class="ar-latest-info">'
+        + (latest.year ? '<div class="ar-latest-yr">' + esc(String(latest.year)) + (String(latest.year).indexOf('년') < 0 ? '년' : '') + '</div>' : '')
+        + '<div class="ar-latest-title">' + esc(latest.title || latest.name || '') + '</div>'
+        + '<div class="ar-latest-sub">' + (latest.isAlbum === false ? '최근 싱글' : '최근 앨범') + '</div></div>'
+        + '<button class="ar-latest-add" id="ar-latest-add" type="button" title="보관함/플레이리스트">+</button></div>'
+      ) : '';
+      wrap.innerHTML = '<div class="ar-hero">'
+        + (artist.art ? '<div class="ar-hero-bg" style="background-image:url(\'' + esc(artist.art).replace(/'/g, '%27') + '\')"></div>' : '')
+        + '<div class="ar-hero-shade"></div>'
+        + '<div class="ar-hero-left">'
+        + '<h1 class="ar-hero-name">' + esc(artist.name) + '</h1>'
+        + '<div class="ar-hero-meta">' + esc(metaLine) + '</div>'
+        + '<div class="ar-hero-btns">'
+        + '<button id="ar-shuf" class="ar-btn-circle" title="셔플">' + window.Icons.svg('shuffle') + '</button>'
+        + '<button id="ar-play" class="ar-btn-play" title="재생">' + window.Icons.svg('play') + '</button>'
+        + '<button id="' + starBtnId + '" class="ar-btn-circle' + (starOn ? ' is-on' : '') + '" title="즐겨찾기/팔로우">' + window.Icons.svg(starOn ? 'starFill' : 'star') + '</button>'
+        + '</div></div>'
+        + latestHtml + '</div>';
       addArtistShelves(artist, wrap);
       container.appendChild(wrap);
-      bindArtistButtons(artist, wrap);
+      bindArtistButtons(artist, wrap, latest);
     }).catch(function (err) {
       paintLoadError(container, '아티스트 정보를 불러오지 못했어요', (err && err.message) || '', function () { renderArtistDetail(container, params); });
     });
+  }
+
+  function pickLatestArtistRelease(artist) {
+    var list = [];
+    (artist.albums || []).forEach(function (a) { list.push(Object.assign({ isAlbum: true }, a)); });
+    (artist.singles || []).forEach(function (s) { list.push(Object.assign({ isAlbum: false }, s)); });
+    if (!list.length) return null;
+    list.sort(function (a, b) {
+      return (parseInt(String(b.year || '').replace(/\D/g, ''), 10) || 0) - (parseInt(String(a.year || '').replace(/\D/g, ''), 10) || 0);
+    });
+    return list[0];
   }
 
   function loadArtist(params, rawId) {
     var p = params.source === 'local'
       ? Promise.resolve((function () {
           var found = params.item || params.artistObj || window.LocalMusic.artists.find(function (a) { return a.name.toLowerCase() === String(params.name || '').toLowerCase(); });
-          return found ? { name: found.name, art: found.art, source: 'local', topTracks: found.tracks, albums: found.albums, singles: [], videos: [] } : null;
+          return found ? { name: found.name, art: found.art, source: 'local', topTracks: found.tracks, albums: found.albums, singles: [], videos: [], featuredPlaylists: [], artistPlaylists: [], relatedArtists: [] } : null;
         })())
       : (params.source === 'spotify' ? window.Spotify.getArtist(rawId, params.name || (params.item && params.item.name))
       : (params.source === 'tidal' ? window.Tidal.getArtist(rawId).then(function (a) {
@@ -1936,21 +2029,105 @@
   }
 
   function addArtistShelves(artist, wrap) {
+    // 1. 인기 음악: 4-row multi-column horizontal grid (Photos 2)
     if (artist.topTracks && artist.topTracks.length) {
       var s = document.createElement('section'); s.className = 'sec-block';
-      s.innerHTML = '<div class="sec-head"><h2 class="sec-title">인기 곡</h2></div>';
-      artist.topTracks.slice(0, 10).forEach(function (t, i) { s.appendChild(makeTrackRow(t, i, artist.topTracks, artist.name, { numbered: true })); });
+      s.innerHTML = '<div class="sec-head"><h2 class="sec-title">인기 음악</h2></div><div class="ar-pop-grid"></div>';
+      var grid = s.querySelector('.ar-pop-grid');
+      artist.topTracks.slice(0, 20).forEach(function (t, i) {
+        var row = document.createElement('div'); row.className = 'ar-pop-row';
+        row.innerHTML = (t.art ? '<img src="' + esc(t.art) + '">' : '<div class="m-art-ph" style="width:46px;height:46px;border-radius:8px">' + window.Icons.svg('music') + '</div>')
+          + '<div class="ar-pop-meta"><div class="ar-pop-title">' + esc(t.title || t.name || '') + '</div>'
+          + '<div class="ar-pop-sub">' + esc(t.artist || artist.name) + '</div></div>'
+          + '<button class="q-add-pl" type="button" title="더 보기">⋮</button>';
+        row.onclick = function () { window.Player.playQueue(artist.topTracks, i, artist.name); };
+        row.querySelector('.q-add-pl').onclick = function (ev) {
+          ev.stopPropagation();
+          if (window.Unified && window.Unified.openAddSheet) window.Unified.openAddSheet(t);
+        };
+        grid.appendChild(row);
+      });
       wrap.appendChild(s);
     }
-    if (artist.albums && artist.albums.length) wrap.appendChild(makeRailSection('앨범', artist.albums.map(function (album) { return makeMediaCard(album, { kind: 'album', sub: album.year ? String(album.year) : album.artist, onOpen: function () { window.App.pushView('album', { source: artist.source, rawId: album.rawId, item: album }); } }); })));
-    if (artist.singles && artist.singles.length) wrap.appendChild(makeRailSection('싱글 및 EP', artist.singles.map(function (album) { return makeMediaCard(album, { kind: 'album', sub: album.year ? String(album.year) : '싱글', onOpen: function () { window.App.pushView('album', { source: artist.source, rawId: album.rawId, item: album }); } }); })));
-    if (artist.videos && artist.videos.length) wrap.appendChild(makeRailSection('뮤직비디오', artist.videos.map(function (v, i) { return makeMediaCard(v, { kind: 'track', onOpen: function () { window.Player.playQueue(artist.videos, i, artist.name); } }); })));
+    // 2. 앨범
+    if (artist.albums && artist.albums.length) {
+      wrap.appendChild(makeRailSection('앨범', artist.albums.map(function (album) {
+        return makeMediaCard(album, { kind: 'album', sub: album.year ? (String(album.year) + (String(album.year).indexOf('년') < 0 ? '년' : '')) : album.artist, onOpen: function () { window.App.pushView('album', { source: artist.source, rawId: album.rawId, item: album }); } });
+      })));
+    }
+    // 3. 싱글 및 EP
+    if (artist.singles && artist.singles.length) {
+      wrap.appendChild(makeRailSection('싱글 및 EP', artist.singles.map(function (album) {
+        return makeMediaCard(album, { kind: 'album', sub: album.year ? ('싱글 · ' + album.year) : '싱글', onOpen: function () { window.App.pushView('album', { source: artist.source, rawId: album.rawId, item: album }); } });
+      })));
+    }
+    // 4. 동영상 (16:9 wide cards — Photo 4)
+    if (artist.videos && artist.videos.length) {
+      var vs = document.createElement('section'); vs.className = 'sec-block';
+      vs.innerHTML = '<div class="sec-head"><h2 class="sec-title">동영상</h2></div><div class="ar-vid-row"></div>';
+      var vrow = vs.querySelector('.ar-vid-row');
+      artist.videos.forEach(function (v, i) {
+        var card = document.createElement('div'); card.className = 'ar-vid-card';
+        card.innerHTML = (v.art ? '<img src="' + esc(v.art) + '">' : '')
+          + '<div class="ar-pop-title">' + esc(v.title || v.name || '') + '</div>'
+          + '<div class="ar-pop-sub">' + esc(v.artist || v.sub || artist.name) + '</div>';
+        card.onclick = function () { window.Player.playQueue(artist.videos, i, artist.name); };
+        vrow.appendChild(card);
+      });
+      wrap.appendChild(vs);
+    }
+    // 5. 추천 콘텐츠 (Photo 4)
+    if (artist.featuredPlaylists && artist.featuredPlaylists.length) {
+      wrap.appendChild(makeRailSection('추천 콘텐츠', artist.featuredPlaylists.map(function (pl) {
+        return makeMediaCard(pl, { kind: 'playlist', sub: pl.sub || '재생목록', onOpen: function () { window.App.pushView('playlist', { source: artist.source, rawId: pl.rawId, item: pl }); } });
+      })));
+    }
+    // 6. 아티스트의 재생목록 (Photo 5)
+    if (artist.artistPlaylists && artist.artistPlaylists.length) {
+      wrap.appendChild(makeRailSection(artist.name + '의 재생목록', artist.artistPlaylists.map(function (pl) {
+        return makeMediaCard(pl, { kind: 'playlist', sub: pl.sub || '재생목록', onOpen: function () { window.App.pushView('playlist', { source: artist.source, rawId: pl.rawId, item: pl }); } });
+      })));
+    }
+    // 7. 팬이 좋아할 만한 다른 아티스트 (rounded square cards — Photo 5)
+    if (artist.relatedArtists && artist.relatedArtists.length) {
+      wrap.appendChild(makeRailSection('팬이 좋아할 만한 다른 아티스트', artist.relatedArtists.map(function (rel) {
+        var card = makeMediaCard(rel, { kind: 'album', sub: rel.sub || '아티스트', onOpen: function () { window.App.pushView('artist', { source: artist.source, rawId: rel.rawId, name: rel.name || rel.title }); } });
+        card.classList.add('ar-rel-card');
+        return card;
+      })));
+    }
+    // 8. 아티스트 정보 (chips + bio — Photo 5)
+    var hasInfo = artist.subscriberText || artist.monthlyListeners || artist.followers || (artist.genres && artist.genres.length) || artist.desc;
+    if (hasInfo) {
+      var info = document.createElement('section'); info.className = 'sec-block';
+      var chips = [];
+      if (artist.subscriberText) chips.push('구독자 ' + artist.subscriberText);
+      if (artist.monthlyListeners) chips.push(artist.monthlyListeners);
+      if (artist.followers) chips.push('팔로워 ' + artist.followers.toLocaleString() + '명');
+      (artist.genres || []).slice(0, 4).forEach(function (g) { chips.push(g); });
+      info.innerHTML = '<div class="sec-head"><h2 class="sec-title">아티스트 정보</h2></div>'
+        + (chips.length ? '<div class="ar-info-chips">' + chips.map(function (c) { return '<span class="ar-info-chip">' + esc(c) + '</span>'; }).join('') + '</div>' : '')
+        + (artist.desc ? '<div class="ar-info-bio">' + esc(artist.desc) + '</div>' : '');
+      wrap.appendChild(info);
+    }
   }
 
-  function bindArtistButtons(artist, wrap) {
-    wrap.querySelector('#ar-play').onclick = function () { if (artist.topTracks.length) window.Player.playQueue(artist.topTracks, 0, artist.name); };
-    wrap.querySelector('#ar-shuf').onclick = function () { if (artist.topTracks.length) { window.Bridge.prefs.shuffle = true; window.Player.playQueue(artist.topTracks, Math.floor(Math.random() * artist.topTracks.length), artist.name); } };
-    // B1A2: YouTube Music subscribe (was: nothing / open in YouTube Music)
+  function bindArtistButtons(artist, wrap, latest) {
+    wrap.querySelector('#ar-play').onclick = function () { if (artist.topTracks && artist.topTracks.length) window.Player.playQueue(artist.topTracks, 0, artist.name); };
+    wrap.querySelector('#ar-shuf').onclick = function () { if (artist.topTracks && artist.topTracks.length) { window.Bridge.prefs.shuffle = true; window.Player.playQueue(artist.topTracks, Math.floor(Math.random() * artist.topTracks.length), artist.name); } };
+    var latCard = wrap.querySelector('#ar-latest-card');
+    if (latCard && latest) {
+      latCard.onclick = function () { window.App.pushView('album', { source: artist.source, rawId: latest.rawId, item: latest }); };
+    }
+    var latAdd = wrap.querySelector('#ar-latest-add');
+    if (latAdd && latest) {
+      latAdd.onclick = function (ev) {
+        ev.stopPropagation();
+        window.Bridge.toast('보관함에서 최신 발매를 열었어요');
+        window.App.pushView('album', { source: artist.source, rawId: latest.rawId, item: latest });
+      };
+    }
+    // B1A2: YouTube Music subscribe
     var sBtn = wrap.querySelector('#ar-sub');
     if (sBtn) {
       sBtn.onclick = function () {
@@ -1962,7 +2139,7 @@
           if (!ok) { window.Bridge.toast('구독 상태를 바꾸지 못했어요'); return; }
           artist.subscribed = next;
           sBtn.classList.toggle('is-on', next);
-          sBtn.querySelector('span').textContent = next ? '구독 중' : '구독';
+          sBtn.innerHTML = window.Icons.svg(next ? 'starFill' : 'star');
           window.Bridge.toast(next ? 'YouTube Music에서 구독했어요' : '구독을 취소했어요');
         });
       };
@@ -1974,7 +2151,7 @@
         window.Spotify.toggleFollowArtist(artist.rawId, nextState).then(function () {
           artist.following = nextState;
           fBtn.classList.toggle('is-on', nextState);
-          fBtn.innerHTML = window.Icons.svg(nextState ? 'heartFill' : 'heart') + '<span>' + (nextState ? '팔로잉' : '팔로우') + '</span>';
+          fBtn.innerHTML = window.Icons.svg(nextState ? 'starFill' : 'star');
           window.Bridge.toast(nextState ? '아티스트를 팔로우했어요' : '팔로우를 해제했어요');
         }).catch(function () { window.Bridge.toast('팔로우 상태를 변경하지 못했어요'); });
       };
@@ -2953,10 +3130,32 @@
       prefs.overrideBgOpen = v; window.Bridge.savePrefs();
       window.Bridge.invoke('override.setBgPolicy', { enabled: v }).catch(function () {});
     }));
+    gOv.appendChild(makeToggleRow('album', '전체화면 앨범 커버 모드', '펼친 미디어 플레이어에서 앨범 커버가 상단을 가득 채우고 아래로 부드럽게 사라집니다', !!prefs.fullscreenCover, function (v) {
+      prefs.fullscreenCover = v; window.Bridge.savePrefs();
+      var np = document.getElementById('now-playing');
+      if (np) np.classList.toggle('is-fs-cover', !!v);
+    }));
     addOverrideHostsRow(prefs, gOv);
     addOverrideNameRow(prefs, gOv);
     gOv.appendChild(makeNavRow('link', '폰에서 가져오기', 'QR 코드', function () { openDeviceLinkSheet(prefs, rebuild); }));
     wrap.appendChild(gOv);
+
+    var gLabs = makeGroup('실험실 (Rust 고속 엔진)');
+    var rustRow = makeSimpleRow('sliders', 'Rust 네이티브 코어 상태 확인 중…', '', '');
+    gLabs.appendChild(rustRow);
+    window.Bridge.invoke('rust.info').then(function (info) {
+      var titleEl = rustRow.querySelector('.set-title');
+      var subEl = rustRow.querySelector('.set-sub');
+      if (!info || !info.available) {
+        if (titleEl) titleEl.textContent = 'Rust 엔진 비활성 (C# / JS 폴백 모드)';
+        if (subEl) subEl.textContent = 'prism_scan.dll이 없거나 로드되지 않았습니다';
+        return;
+      }
+      if (titleEl) titleEl.textContent = (info.engine || 'prism-rust-core') + ' · ' + (info.version || '') + ' (' + (info.threads || 0) + ' 스레드)';
+      var mods = Array.isArray(info.modules) ? info.modules.join(', ') : '';
+      if (subEl) subEl.textContent = '캐시 로드 ' + (info.lastCachedLoadMs || 0) + 'ms · 스캔 ' + (info.lastScanMs || 0) + 'ms · 가사 파싱 ' + (info.lastLyricsParseMs || 0) + 'ms · ' + mods;
+    }).catch(function () {});
+    wrap.appendChild(gLabs);
 
     addAssistLink(wrap);
   }

@@ -203,8 +203,10 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     private void transport(Canvas c, int b, float cx, float cy, float size, int color, float show) {
         GFx.Tap tap = taps[b];
         boolean e = Ui.eStyle;
-        GFx.halo(c, cx, cy, Ui.dpf(21), tap.press.value, e ? GFx.base(GFx.BLUE) : Ui.text(), show);
-        GFx.burst(c, cx, cy, Ui.dpf(18), tap.burst, e, b == B_PLAY || b == B_NEXT || b == B_PREV ? Ui.text() : Ui.ACCENT, show);
+        if (e) {
+            GFx.halo(c, cx, cy, Ui.dpf(21), tap.press.value, GFx.base(GFx.BLUE), show);
+            GFx.burst(c, cx, cy, Ui.dpf(18), tap.burst, true, b == B_PLAY || b == B_NEXT || b == B_PREV ? Ui.text() : Ui.ACCENT, show);
+        }
         float s = size * tap.scale();
         if (b == B_PLAY) GFx.playPause(c, cx, cy, s, playK, color);
         else if (b == B_NEXT || b == B_PREV) GFx.skip(c, cx, cy, s, tap.skip, b == B_PREV, color);

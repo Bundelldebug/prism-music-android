@@ -838,7 +838,7 @@
     };
   }
 
-  // Full Artist Detail (Songs, Albums, Singles, Videos — 1:1 Spotify parity!)
+  // Full Artist Detail (Songs, Albums, Singles, Videos, Featured & Artist Playlists, Related Artists)
   function getArtist(browseId) {
     var raw = stripYtmPrefix(browseId);
     if (!raw) return Promise.resolve(null);
@@ -847,9 +847,12 @@
       var name = textOf(header && header.title) || '아티스트';
       var art = bestThumb(header && header.thumbnail);
       var desc = textOf(header && header.description);
+      var monthlyListeners = textOf(header && header.subtitle);
       var shelves = extractShelves(j);
       var topTracks = [], albums = [], singles = [], videos = [];
-      sortArtistShelves(shelves, topTracks, albums, singles, videos);
+      var featuredPlaylists = [], artistPlaylists = [], relatedArtists = [];
+      sortArtistShelves(shelves, name, topTracks, albums, singles, videos, featuredPlaylists, artistPlaylists, relatedArtists);
+      var latestRelease = pickLatestRelease(albums, singles);
       // B1A2: subscribe button of the artist / channel header
       var sub = header && header.subscriptionButton && header.subscriptionButton.subscribeButtonRenderer;
       return {
@@ -858,19 +861,38 @@
         source: 'ytm',
         name: name,
         desc: desc,
+        monthlyListeners: monthlyListeners,
         channelId: (sub && sub.channelId) || (raw.indexOf('UC') === 0 ? raw : ''),
         subscribed: !!(sub && sub.subscribed),
         subscriberText: sub ? (textOf(sub.subscriberCountText) || textOf(sub.shortSubscriberCountText)) : '',
         art: art,
+        latestRelease: latestRelease,
         topTracks: topTracks,
         albums: albums,
         singles: singles,
-        videos: videos
+        videos: videos,
+        featuredPlaylists: featuredPlaylists,
+        artistPlaylists: artistPlaylists,
+        relatedArtists: relatedArtists
       };
     });
   }
 
-  function sortArtistShelves(shelves, topTracks, albums, singles, videos) {
+  function pickLatestRelease(albums, singles) {
+    var all = [];
+    (albums || []).forEach(function (a) { all.push(Object.assign({ isAlbum: true }, a)); });
+    (singles || []).forEach(function (s) { all.push(Object.assign({ isAlbum: false }, s)); });
+    if (!all.length) return null;
+    all.sort(function (a, b) {
+      var ya = parseInt(String(a.year || '').replace(/\D/g, ''), 10) || 0;
+      var yb = parseInt(String(b.year || '').replace(/\D/g, ''), 10) || 0;
+      return yb - ya;
+    });
+    return all[0];
+  }
+
+  function sortArtistShelves(shelves, artistName, topTracks, albums, singles, videos, featuredPlaylists, artistPlaylists, relatedArtists) {
+    var lowName = String(artistName || '').toLowerCase();
     shelves.forEach(function (shelf) {
       var t = (shelf.title || '').toLowerCase();
       shelf.items.forEach(function (item) {
@@ -878,8 +900,14 @@
           if (t.indexOf('동영상') >= 0 || t.indexOf('video') >= 0) videos.push(item);
           else topTracks.push(item);
         } else if (item.kind === 'album') {
-          if (t.indexOf('싱글') >= 0 || t.indexOf('single') >= 0) singles.push(item);
+          if (t.indexOf('싱글') >= 0 || t.indexOf('single') >= 0 || t.indexOf('ep') >= 0) singles.push(item);
           else albums.push(item);
+        } else if (item.kind === 'playlist') {
+          if (lowName && t.indexOf(lowName) >= 0) artistPlaylists.push(item);
+          else if (t.indexOf('아티스트') >= 0 && t.indexOf('재생목록') >= 0) artistPlaylists.push(item);
+          else featuredPlaylists.push(item);
+        } else if (item.kind === 'artist') {
+          relatedArtists.push(item);
         }
       });
     });

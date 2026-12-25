@@ -79,6 +79,7 @@ final class Settings {
             app.row(Icons.WAVE, Ui.ACCENT, m.getString(R.string.set_playback), null, true, v -> m.push(new PlaybackPage(m)));
             app.row(Icons.HEADPHONES, Ui.ACCENT, m.getString(R.string.bpa_title), NpuAudio.summary(m), true, v -> m.push(new BitPerfectAssistPage(m)));
             app.row(Icons.LYRICS, Ui.ACCENT, m.getString(R.string.set_lyrics), null, true, v -> m.push(new LyricsPage(m)));
+            app.row(Icons.LABS, Ui.ACCENT, m.getString(R.string.set_labs), null, true, v -> m.push(new LabsPage(m)));
             app.row(Icons.STORAGE, Ui.ACCENT, m.getString(R.string.set_storage), null, true, v -> m.push(new StoragePage(m)));
             content.addView(app, Widgets.MW);
 
@@ -734,11 +735,14 @@ final class Settings {
         }
 
         private void addSourcePills(MainActivity m, String editSource, android.content.SharedPreferences prefs, LinearLayout grid) {
+            android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(m);
+            hsv.setHorizontalScrollBarEnabled(false);
+            hsv.setFillViewport(true);
             LinearLayout srcRow = new LinearLayout(m);
             srcRow.setOrientation(LinearLayout.HORIZONTAL);
             srcRow.setPadding(Ui.dp(4), Ui.dp(2), Ui.dp(4), Ui.dp(12));
             String[][] srcs = {
-                    {"local", m.getString(R.string.source_local)},
+                    {"local", m.getString(R.string.source_local_short)},
                     {"spotify", "Spotify"},
                     {"ytm", "YT Music"},
                     {"tidal", "TIDAL"}
@@ -746,7 +750,8 @@ final class Settings {
             for (int s = 0; s < srcs.length; s++) {
                 addSourcePill(srcs, s, editSource, prefs, m, srcRow);
             }
-            grid.addView(srcRow, Widgets.MW);
+            hsv.addView(srcRow);
+            grid.addView(hsv, Widgets.MW);
         }
 
         private void addSourcePill(String[][] srcs, int s, String editSource, android.content.SharedPreferences prefs, MainActivity m,
@@ -786,7 +791,8 @@ final class Settings {
                 rebuild();
             });
             Ui.press(pill, 0.95f);
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pill.setPadding(Ui.dp(12), Ui.dp(8), Ui.dp(12), Ui.dp(8));
             if (s > 0) plp.leftMargin = Ui.dp(6);
             srcRow.addView(pill, plp);
         }
@@ -869,11 +875,14 @@ final class Settings {
         }
 
         private void addAccentSourcePills(MainActivity m, String editSource, android.content.SharedPreferences prefs, LinearLayout grid) {
+            android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(m);
+            hsv.setHorizontalScrollBarEnabled(false);
+            hsv.setFillViewport(true);
             LinearLayout srcRow = new LinearLayout(m);
             srcRow.setOrientation(LinearLayout.HORIZONTAL);
             srcRow.setPadding(Ui.dp(4), Ui.dp(2), Ui.dp(4), Ui.dp(12));
             String[][] srcs = {
-                    {"local", m.getString(R.string.source_local)},
+                    {"local", m.getString(R.string.source_local_short)},
                     {"spotify", "Spotify"},
                     {"ytm", "YT Music"},
                     {"tidal", "TIDAL"}
@@ -881,7 +890,8 @@ final class Settings {
             for (int s = 0; s < srcs.length; s++) {
                 addAccentSourcePill(srcs, s, editSource, m, prefs, srcRow);
             }
-            grid.addView(srcRow, Widgets.MW);
+            hsv.addView(srcRow);
+            grid.addView(hsv, Widgets.MW);
         }
 
         private void addAccentSourcePill(String[][] srcs, int s, String editSource, MainActivity m,
@@ -912,7 +922,8 @@ final class Settings {
                 rebuild();
             });
             Ui.press(pill, 0.95f);
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pill.setPadding(Ui.dp(12), Ui.dp(8), Ui.dp(12), Ui.dp(8));
             if (s > 0) plp.leftMargin = Ui.dp(6);
             srcRow.addView(pill, plp);
         }
@@ -1109,6 +1120,9 @@ final class Settings {
             Widgets.Group fx = new Widgets.Group(m, m.getString(R.string.set_player_screen));
             toggleRow(fx, Icons.YTM, m.getString(R.string.ytm_adblock), YouTubeMusic.PREF_ADBLOCK, true, YouTubeMusic::syncAdBlock);
             toggleRow(fx, Icons.ALBUM, m.getString(R.string.shrink_paused), "shrink_paused", true, null);
+            toggleRow(fx, Icons.ALBUM_STACK, m.getString(R.string.fullscreen_cover), "fullscreen_cover", false, () -> {
+                if (m.np != null) m.np.applyStyle();
+            });
             toggleRow(fx, Icons.CLOCK, m.getString(R.string.show_total), "show_total", false, Player::notifyAll0);
             toggleRow(fx, Icons.NOTE, m.getString(R.string.media_notif_source_icon), LocalMusic.PlaybackService.PREF_NOTIF_SOURCE_ICON, false,
                     () -> LocalMusic.PlaybackService.update(m));
@@ -2084,6 +2098,33 @@ final class Settings {
     }
 
     // ------------------------------------------------------------------ about
+    // ------------------------------------------------------------------ Labs (Item 13)
+    static final class LabsPage extends Sub {
+        LabsPage(MainActivity m) { super(m, R.string.set_labs); }
+
+        @Override void build() {
+            MainActivity m = main;
+            Widgets.Group g = new Widgets.Group(m, m.getString(R.string.set_labs));
+            toggleRow(g, Icons.OVERRIDE, m.getString(R.string.labs_remote_nowbar_title), RemoteNowBar.PREF_ENABLED, false, () -> {
+                boolean on = RemoteNowBar.enabled(m);
+                RemoteNowBar.setEnabled(m, on);
+                if (on && !OverrideService.enabled(m)) {
+                    Toast.makeText(m, R.string.override_passkey_unset, Toast.LENGTH_SHORT).show();
+                }
+                rebuild();
+            });
+            boolean ok = RemoteNowBar.canPostPromoted(m);
+            g.row(Icons.INFO, ok ? 0xFF28B457 : Ui.ACCENT,
+                    m.getString(R.string.labs_promoted_perm_title),
+                    m.getString(ok ? R.string.labs_promoted_perm_ok : R.string.labs_promoted_perm_need),
+                    true, v -> RemoteNowBar.openPromotedSettings(m));
+            content.addView(g, Widgets.MW);
+            TextView note = Widgets.caption(m, m.getString(R.string.labs_remote_nowbar_note));
+            note.setPadding(Ui.dp(22), Ui.dp(12), Ui.dp(22), Ui.dp(16));
+            content.addView(note, Widgets.MW);
+        }
+    }
+
     static final class AboutPage extends Sub {
         AboutPage(MainActivity m) { super(m, R.string.set_about); }
 

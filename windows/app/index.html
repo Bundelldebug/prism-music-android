@@ -267,7 +267,10 @@
           <div class="np-lyr-left">
             <button id="np-lyr-roman" class="np-disc-btn" type="button" title="로마자 표기">Aa</button>
             <button id="np-lyr-trans" class="np-disc-btn" type="button" title="번역">文A</button>
-            <button id="np-lyrics-provider" class="np-prov-badge" type="button" title="가사 출처 선택"></button>
+            <button id="np-lyr-source" class="np-disc-btn np-lyr-src-btn" type="button" title="가사 출처 선택" aria-label="가사 출처 선택">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 21 8 12 13 3 8 12 3"/><polyline points="3 12.5 12 17.5 21 12.5"/><polyline points="3 16.5 12 21.5 21 16.5"/></svg>
+            </button>
+            <button id="np-lyrics-provider" class="np-prov-badge is-hidden" type="button" title="가사 출처 선택"></button>
           </div>
           <div style="display:flex;align-items:center;gap:6px">
             <button id="np-lyrics-edit" class="np-sync-btn" title="로컬 가사 편집 · 템플릿 가져오기">로컬 가사</button>
@@ -288,6 +291,18 @@
       <div class="np-bp-indicator" id="np-bp-indicator" aria-hidden="true"></div>
       <button class="np-bp-btn" data-pane="lyrics" id="np-bp-lyrics" title="가사 (L)"></button>
       <button class="np-bp-btn is-active" data-pane="queue" id="np-bp-queue" title="대기열 (Q)"></button>
+    </div>
+    <!-- Item 11: Radial Override Device Handoff Overlay (same blurred player backdrop) -->
+    <div id="np-radial-override" class="np-radial-ov is-hidden" aria-hidden="true">
+      <div class="np-rad-title">기기 선택하여 넘기기</div>
+      <div class="np-rad-stage" id="np-rad-stage">
+        <div class="np-rad-cover" id="np-rad-cover"></div>
+        <div class="np-rad-nodes" id="np-rad-nodes"></div>
+      </div>
+      <div class="np-rad-empty is-hidden" id="np-rad-empty">
+        <span>연결된 기기 검색 중...</span>
+        <button id="np-rad-retry" type="button" class="q-mini-btn">다시 검색</button>
+      </div>
     </div>
 
     <!-- Cover Long-Press Drag-to-Override Floating Dock -->

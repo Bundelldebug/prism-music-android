@@ -88,6 +88,7 @@ public final class OverrideKeepAliveService extends Service {
             return;
         }
         try { OverrideService.syncConfig(getApplicationContext()); } catch (Throwable ignored) {}
+        try { RemoteNowBar.sync(getApplicationContext()); } catch (Throwable ignored) {}
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {

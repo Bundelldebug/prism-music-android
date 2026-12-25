@@ -570,10 +570,14 @@
 
   function getHome() {
     return Promise.all([
-      api('GET', '/me/player/recently-played?limit=16').catch(function () { return null; }),
-      api('GET', '/me/top/tracks?time_range=short_term&limit=16').catch(function () { return null; }),
-      api('GET', '/me/top/artists?time_range=short_term&limit=12').catch(function () { return null; }),
-      api('GET', '/me/playlists?limit=20').catch(function () { return null; })
+      api('GET', '/me/player/recently-played?limit=24').catch(function () { return null; }),
+      api('GET', '/me/top/tracks?time_range=short_term&limit=20').catch(function () { return null; }),
+      api('GET', '/me/top/artists?time_range=medium_term&limit=15').catch(function () { return null; }),
+      api('GET', '/me/playlists?limit=24').catch(function () { return null; }),
+      api('GET', '/me/albums?limit=16').catch(function () { return null; }),
+      api('GET', '/me/tracks?limit=16').catch(function () { return null; }),
+      api('GET', '/me/following?type=artist&limit=16').catch(function () { return null; }),
+      api('GET', '/me/top/tracks?time_range=long_term&limit=16').catch(function () { return null; })
     ]).then(function (r) {
       var recent = [];
       var seen = new Set();
@@ -587,9 +591,30 @@
       var playlists = ((r[3] && r[3].items) || []).map(normPlaylist).filter(function (p) {
         return p && (!myId || p.ownerId === myId || p.collaborative);
       });
-      var out = { recent: recent, topTracks: topTracks, topArtists: topArtists, playlists: playlists };
-      if (recent.length || topTracks.length || playlists.length) writeDisk('home', out);
-      return out;
+      var savedAlbums = ((r[4] && r[4].items) || []).map(function (it) { return it && it.album ? normAlbum(it.album) : null; }).filter(Boolean);
+      var likedTracks = ((r[5] && r[5].items) || []).map(function (it) { return it && it.track ? normTrack(it.track) : null; }).filter(Boolean);
+      var followedArtists = ((r[6] && r[6].artists && r[6].artists.items) || []).map(normArtist).filter(Boolean);
+      var longTopTracks = ((r[7] && r[7].items) || []).map(function (x) { return normTrack(x); }).filter(Boolean);
+      var out = {
+        recent: recent, topTracks: topTracks, topArtists: topArtists, playlists: playlists,
+        savedAlbums: savedAlbums, likedTracks: likedTracks, followedArtists: followedArtists,
+        longTopTracks: longTopTracks, topArtistReleases: [], topArtistName: ''
+      };
+      var seed = topArtists[0];
+      var finish = function (finalOut) {
+        if (finalOut.recent.length || finalOut.topTracks.length || finalOut.playlists.length || finalOut.savedAlbums.length) {
+          writeDisk('home', finalOut);
+        }
+        return finalOut;
+      };
+      if (seed && seed.rawId) {
+        return api('GET', '/artists/' + encodeURIComponent(seed.rawId) + '/albums?include_groups=album,single&limit=10').then(function (ar) {
+          out.topArtistName = seed.name || '';
+          out.topArtistReleases = ((ar && ar.items) || []).map(normAlbum).filter(Boolean);
+          return finish(out);
+        }).catch(function () { return finish(out); });
+      }
+      return finish(out);
     });
   }
 

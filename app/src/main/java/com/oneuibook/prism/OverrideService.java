@@ -1075,6 +1075,9 @@ final class OverrideService {
     private static void notifyPeers() {
         Listener l;
         synchronized (LOCK) { l = listener; }
+        if (appCtx != null) {
+            try { RemoteNowBar.sync(appCtx); } catch (Throwable ignored) {}
+        }
         if (l != null) {
             List<Peer> list = getPeers();
             Spotify.MAIN.post(() -> l.onPeersChanged(list));
