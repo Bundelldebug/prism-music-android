@@ -137,26 +137,59 @@ final class Glass {
     static final class Backdrop extends FrameLayout {
         final RenderNode node = new RenderNode("backdrop");
         boolean recorded;
+        boolean paused;
         long version;
         private boolean dirtyQueued;
-        private final Runnable flushDirty = () -> { dirtyQueued = false; invalidate(); };
+        private long lastInvalidMs;
+        /** This frame records the page again, so the glass over it (header, dock) must be drawn in the same frame. */
+        boolean refreshing;
+        private final Runnable flushDirty = () -> { dirtyQueued = false; if (!paused) invalidate(); };
 
         Backdrop(Context c) {
             super(c);
             setWillNotDraw(false);
         }
 
+        @Override public void invalidate() {
+            refreshing = true;
+            super.invalidate();
+        }
+
+        /** The player no longer covers the page: whatever changed underneath meanwhile is recorded again. */
+        void setPaused(boolean p) {
+            if (paused == p) return;
+            paused = p;
+            if (!p) invalidate();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            removeCallbacks(flushDirty);
+            dirtyQueued = false;
+            super.onDetachedFromWindow();
+        }
+
+        /** Small changes on the page (waves, fades) refresh the glass about 30 times a second; scrolling does it every frame. */
         @Override public void onDescendantInvalidated(View child, View target) {
             super.onDescendantInvalidated(child, target);
-            if (!dirtyQueued && isAttachedToWindow()) {
-                dirtyQueued = true;
-                version++;
+            if (paused || dirtyQueued || !isAttachedToWindow()) return;
+            long now = android.os.SystemClock.uptimeMillis();
+            long wait = 32L - (now - lastInvalidMs);
+            dirtyQueued = true;
+            if (wait <= 0L) {
+                lastInvalidMs = now;
                 postOnAnimation(flushDirty);
+            } else {
+                lastInvalidMs = now + wait;
+                postDelayed(flushDirty, wait);
             }
         }
 
         @Override public void draw(Canvas canvas) {
-            dirtyQueued = false;
+            if (dirtyQueued) { removeCallbacks(flushDirty); dirtyQueued = false; }
+            lastInvalidMs = android.os.SystemClock.uptimeMillis();
+            // recorded without notice (a layout pass): the glass was not told in time, so it follows in the next frame
+            if (!refreshing && !paused) { dirtyQueued = true; postOnAnimation(flushDirty); }
+            refreshing = false;
             if (!canvas.isHardwareAccelerated()) { super.draw(canvas); recorded = false; return; }
             node.setPosition(0, 0, getWidth(), getHeight());
             RecordingCanvas rc = node.beginRecording(getWidth(), getHeight());
@@ -304,10 +337,10 @@ final class Glass {
             // G style: no refraction, rim or lens — One UI 9.5 frosted translucent pill (smooth blur + clean tint)
             boolean g = Ui.gStyle;
             boolean useShader = shader != null && Glass.shadersOk && !g;
-            // Item 10: compute effective blur radius FIRST so RenderNode padding always covers G-style 22dp blur & A-style refraction/mag
-            float br = g ? Ui.dpf(Math.max(blurDp, 22f)) : (blur ? Ui.dpf(blurDp) : 0f);
-            float pad = br * 2f + (useShader
-                    ? (Ui.dpf(refractDp + outerRefractDp) + Math.max(0f, mag - 1f) * Math.max(tmp.width(), tmp.height()) * 0.5f)
+            // Smooth frosted blur radius (16dp cap in G-style halves GPU cost) + bounded padding (-65% FBO pixel area)
+            float br = g ? Ui.dpf(Math.max(blurDp, 16f)) : (blur ? Ui.dpf(blurDp) : 0f);
+            float pad = Math.min(br * 1.15f, Ui.dpf(20f)) + (useShader
+                    ? (Ui.dpf(Math.min(refractDp + outerRefractDp, 18f)) + Math.max(0f, mag - 1f) * Math.max(tmp.width(), tmp.height()) * 0.35f)
                     : 0f);
             if (backdrop != null) offsetIn(host, backdrop, offBuf, absA, absB);
             else { offBuf[0] = 0f; offBuf[1] = 0f; }

@@ -1468,6 +1468,8 @@ final class NowPlaying extends FrameLayout {
     /** Mirror of this screen, so glass menus opened over the player can refract it (like Backdrop). */
     final android.graphics.RenderNode node = new android.graphics.RenderNode("now-playing");
     boolean recorded;
+    /** Counts the frames of this screen, so a menu above it knows when to draw again. */
+    long drawSeq;
     /** Background + artwork mirror (without controls) so floating glass chips inside the player refract it. */
     private final android.graphics.RenderNode bgNode = new android.graphics.RenderNode("np-bg");
     private boolean bgRecorded;
@@ -1478,6 +1480,7 @@ final class NowPlaying extends FrameLayout {
         android.graphics.RecordingCanvas rc = node.beginRecording(getWidth(), getHeight());
         try { super.draw(rc); } finally { node.endRecording(); }
         recorded = true;
+        drawSeq++;
         canvas.drawRenderNode(node);
     }
 
@@ -1547,10 +1550,19 @@ final class NowPlaying extends FrameLayout {
         return Ui.lerp(Ui.dpf(7), openRad, ap);
     }
 
+    private long bgFrameSeq;
+
+    /** The pills are glass over the background, so they are drawn in the same frame as it, never in one of their own. */
+    @Override public void invalidate() {
+        super.invalidate();
+        if (openP <= 0f) return;
+        if (actionPill != null && actionPill.getVisibility() == VISIBLE) actionPill.invalidate();
+        if (topPill != null && topPill.getVisibility() == VISIBLE) topPill.invalidate();
+    }
+
     private void keepDrawing(float p, float bgMix) {
         // morphing: every frame; fully open: freeze when AOD is open, paused, or hidden to save GPU/battery
-        if (bgMix > 0f && actionPill != null && actionPill.getVisibility() == VISIBLE) actionPill.invalidate();
-        if (bgMix > 0f && topPill != null && topPill.getVisibility() == VISIBLE) topPill.invalidate();
+        // never invalidate anything directly while drawing: that asks for the next frame right away, without end
         if (p > 0 && p < 1 || dragY > 0 || ovDragActive || ovSucking || ovEatActive || ovHoverSpring.running
                 || (ovWaveP > 0.01f && ovWaveP < 0.99f) || ovRecvBadgeP > 0.01f) postInvalidateOnAnimation();
         else if (bgMix > 0 && !aodFrozen && isShown() && ((Player.playing && !Power.saving()) || palMix < 0.999f))
@@ -1590,6 +1602,7 @@ final class NowPlaying extends FrameLayout {
                 bgNode.endRecording();
             }
             bgRecorded = true;
+            bgFrameSeq++;
             c.drawRenderNode(bgNode);
         } else {
             bgRecorded = false;
@@ -4869,7 +4882,14 @@ final class NowPlaying extends FrameLayout {
             radialOv.setFocusable(true);
             radialOv.setClipChildren(false);
             radialOv.setClipToPadding(false);
-            radialOv.setOnClickListener(v -> closeRadialOverride());
+            // Dismiss immediately on ACTION_DOWN anywhere outside peer nodes / retry button
+            radialOv.setOnTouchListener((v, ev) -> {
+                if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    closeRadialOverride();
+                    return true;
+                }
+                return true;
+            });
             addView(radialOv, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
         radialOv.setClipChildren(false);
@@ -4892,8 +4912,9 @@ final class NowPlaying extends FrameLayout {
         hlp.topMargin = Math.max(Ui.statusInset, Ui.captionInset) + Ui.dp(24);
         radialOv.addView(head, hlp);
 
-        // Centered album cover
+        // Centered album cover (non-clickable so tapping it also dismisses the overlay)
         Img.ArtView centerArt = new Img.ArtView(c, 26);
+        centerArt.setClickable(false);
         centerArt.setElevation(Ui.dpf(16));
         if (Player.track != null && Player.track.art != null) centerArt.setUrl(Player.track.art);
         FrameLayout.LayoutParams alp = new FrameLayout.LayoutParams(centerSize, centerSize);
@@ -5568,6 +5589,9 @@ final class NowPlaying extends FrameLayout {
     private final class GlassChip extends LinearLayout {
         private final Glass.Surface pill = new Glass.Surface();
         private final Glass.Surface lens = new Glass.Surface();
+        private long lastBgSeq = -1L;
+        private int lastBgW, lastBgH;
+        private float lastBgOffX, lastBgOffY;
         private final RectF bounds = new RectF();
         private final RectF capRect = new RectF();
         private final RectF lensRect = new RectF();
@@ -5691,18 +5715,25 @@ final class NowPlaying extends FrameLayout {
 
         private void recordPillBackdrop(Canvas c, int w, int h) {
             if (bgRecorded && c.isHardwareAccelerated()) {
-                float effBlur = Ui.gStyle ? Math.max(pill.blurDp, 22f) : pill.blurDp;
-                float pad = Ui.dpf(effBlur) * 2f + Ui.dpf(Math.max(pill.refractDp, 18f));
+                float effBlur = Ui.gStyle ? Math.max(pill.blurDp, 16f) : pill.blurDp;
+                float pad = Math.min(Ui.dpf(effBlur) * 1.15f, Ui.dpf(20f)) + Ui.dpf(Math.min(pill.refractDp, 14f));
                 int padI = (int) Math.ceil(pad);
                 int rw = w + padI * 2, rh = h + padI * 2;
                 float[] off = Glass.offsetIn(this, NowPlaying.this);
-                localBg.setPosition(-padI, -padI, -padI + rw, -padI + rh);
-                android.graphics.RecordingCanvas brc = localBg.beginRecording(rw, rh);
-                try {
-                    brc.translate(-off[0] + padI, -off[1] + padI);
-                    brc.drawRenderNode(bgNode);
-                } finally {
-                    localBg.endRecording();
+                boolean same = localBg.hasDisplayList() && lastBgSeq == bgFrameSeq && lastBgW == w && lastBgH == h
+                        && Math.abs(lastBgOffX - off[0]) < 0.5f && Math.abs(lastBgOffY - off[1]) < 0.5f;
+                if (!same) {
+                    localBg.setPosition(-padI, -padI, -padI + rw, -padI + rh);
+                    android.graphics.RecordingCanvas brc = localBg.beginRecording(rw, rh);
+                    try {
+                        brc.translate(-off[0] + padI, -off[1] + padI);
+                        brc.drawRenderNode(bgNode);
+                    } finally {
+                        localBg.endRecording();
+                    }
+                    lastBgSeq = bgFrameSeq;
+                    lastBgW = w; lastBgH = h;
+                    lastBgOffX = off[0]; lastBgOffY = off[1];
                 }
                 pill.extra = localBg;
             } else {
@@ -6289,7 +6320,7 @@ final class NowPlaying extends FrameLayout {
                 Paint.FontMetrics fm = tp.getFontMetrics();
                 float baseY = cy - (fm.ascent + fm.descent) / 2f;
                 c.drawText(getContext().getString(R.string.lyrics_strip_loading), 0, baseY, tp);
-                postInvalidateDelayed(Power.next(Power.SMOOTH));
+                postInvalidateDelayed(Power.next(Power.SLOW));   // a slow pulse, in the background's own frames
             }
         }
 

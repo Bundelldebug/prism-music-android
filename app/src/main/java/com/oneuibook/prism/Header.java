@@ -133,12 +133,16 @@ final class Header extends View {
 
     private RenderEffect blurFx;
     private final float[] blurOff = new float[2], blurAbsA = new float[2], blurAbsB = new float[2];
+    private long lastHeaderBlurVer = -1L;
+    private int lastHeaderBlurW, lastHeaderBlurH;
+    private float lastHeaderOffX, lastHeaderOffY;
     private LinearGradient fallbackGrad;
     private int fbH = -1, fbBg = 0;
     private float fbAlpha = -1f;
 
     void invalidateGlassCaches() {
         blurFx = null;
+        lastHeaderBlurVer = -1L;
         pillGlass.invalidateCache();
         backGlass.invalidateCache();
         invalidate();
@@ -235,18 +239,27 @@ final class Header extends View {
         // Item 10: skip progressive blur on solid E-style (Page draws tonal scrim), check hasDisplayList(), and pad below blurH to eliminate CLAMP smear seam
         if (Ui.eStyle || blurAlpha <= 0.01f) return;
         if (c.isHardwareAccelerated() && backdrop.recorded && backdrop.node.hasDisplayList() && Ui.glass) {
-            int padB = (int) Math.ceil(Ui.dpf(44f));
+            int padB = (int) Math.ceil(Ui.dpf(18f));
             int recH = blurH + padB;
             int sc = c.saveLayer(0, 0, w, blurH, null);
             blurNode.setPosition(0, 0, w, recH);
-            if (blurFx == null) blurFx = RenderEffect.createBlurEffect(Ui.dpf(22), Ui.dpf(22), Shader.TileMode.CLAMP);
+            if (blurFx == null) blurFx = RenderEffect.createBlurEffect(Ui.dpf(16), Ui.dpf(16), Shader.TileMode.CLAMP);
             blurNode.setRenderEffect(blurFx);
-            RecordingCanvas rc = blurNode.beginRecording(w, recH);
-            try {
-                Glass.offsetIn(this, backdrop, blurOff, blurAbsA, blurAbsB);
-                rc.translate(-blurOff[0], -blurOff[1]);
-                rc.drawRenderNode(backdrop.node);
-            } finally { blurNode.endRecording(); }
+            Glass.offsetIn(this, backdrop, blurOff, blurAbsA, blurAbsB);
+            boolean skipRec = blurNode.hasDisplayList()
+                    && lastHeaderBlurVer == backdrop.version
+                    && lastHeaderBlurW == w && lastHeaderBlurH == recH
+                    && Math.abs(lastHeaderOffX - blurOff[0]) < 0.5f && Math.abs(lastHeaderOffY - blurOff[1]) < 0.5f;
+            if (!skipRec) {
+                RecordingCanvas rc = blurNode.beginRecording(w, recH);
+                try {
+                    rc.translate(-blurOff[0], -blurOff[1]);
+                    rc.drawRenderNode(backdrop.node);
+                } finally { blurNode.endRecording(); }
+                lastHeaderBlurVer = backdrop.version;
+                lastHeaderBlurW = w; lastHeaderBlurH = recH;
+                lastHeaderOffX = blurOff[0]; lastHeaderOffY = blurOff[1];
+            }
             c.drawRenderNode(blurNode);
             int bg = onDarkContent ? 0xFF000000 : pageBg();
             if (washGrad == null || washW != w || washH != blurH || washBg != bg) {

@@ -46,6 +46,9 @@ final class ArtistView {
         }
     }
 
+    /** The photo starts at the very top of the screen; only the desktop window keeps its toolbar clear of it. */
+    static boolean fullBleed(MainActivity m) { return !(Ui.desktopUi && isWide(m)); }
+
     static boolean isWide(MainActivity m) {
         int w = Ui.screenW - m.sideInset() - m.contentInsetPx();
         return w / Ui.density >= 600f;
@@ -79,13 +82,13 @@ final class ArtistView {
         wrap.setOrientation(LinearLayout.VERTICAL);
 
         if (wide) {
-            int H = Math.min(Ui.dp(320), (int) (Ui.screenH * 0.42f));
+            int H = Ui.statusInset + Math.min(Ui.dp(340), (int) (Ui.screenH * 0.44f));
             FrameLayout hero = new FrameLayout(m);
             addHeroArtAndFade(m, hero, imageUrl, true);
             LinearLayout row = new LinearLayout(m);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.BOTTOM);
-            row.setPadding(Ui.dp(28), Ui.dp(24), Ui.dp(28), Ui.dp(24));
+            row.setPadding(Ui.dp(28), Ui.statusInset + Ui.dp(24), Ui.dp(28), Ui.dp(24));
 
             LinearLayout left = new LinearLayout(m);
             left.setOrientation(LinearLayout.VERTICAL);
@@ -160,13 +163,14 @@ final class ArtistView {
     private static void addHeroArtAndFade(Context c, FrameLayout hero, String url, boolean wideDarkScrim) {
         Img.ArtView art = new Img.ArtView(c, 0);
         art.placeholderIcon = Icons.ARTIST;
+        art.cropBiasY = 0.18f;
         if (url != null && !url.isEmpty()) art.setUrl(url);
         hero.addView(art, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         View fade = new View(c);
         int[] cols;
         if (wideDarkScrim) {
-            // Guaranteed readable scrim on wide hero in both Dark and Light themes
-            cols = new int[]{0x24000000, 0x10000000, 0x7A000000, 0xC8000000};
+            // Guaranteed readable scrim on wide hero in both Dark and Light themes, soft blend at bottom
+            cols = new int[]{0x38000000, 0x0A000000, 0x62000000, 0xC4000000};
         } else {
             int bg = Ui.bg();
             int trans = bg & 0x00FFFFFF;

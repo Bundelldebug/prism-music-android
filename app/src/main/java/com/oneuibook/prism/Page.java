@@ -387,10 +387,15 @@ abstract class Page extends FrameLayout {
 
     void onScrolled(int y) {}
 
+    /** An artist page: its photo starts at the top edge of the screen, under the status bar and the header. */
+    boolean heroTop() { return false; }
+
     /** 0 → large title fully visible, 1 → small header title shown. */
     float titleProgress() {
         int y = scroll.getScrollY();
         if (detail != null) return detail.titleProgress(y);
+        // the photo carries the artist's name itself: the small one comes when that has scrolled away
+        if (heroTop()) return Ui.clamp((y - Ui.dp(140)) / (float) Ui.dp(24), 0f, 1f);
         if (Ui.gStyle && back && !(this instanceof Pages.LocalListPage)) return 1f;
         if (compactRoot()) return 1f;
         if (bigTitle == null) return Ui.clamp((y - Ui.dp(140)) / (float) Ui.dp(24), 0f, 1f);

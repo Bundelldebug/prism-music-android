@@ -331,6 +331,8 @@ final class Img {
         private final Matrix m = new Matrix();
         float radius;
         boolean circle;
+        /** Vertical crop alignment (0 = top, 0.5 = center, 1 = bottom). Use ~0.18 for artist hero photos so heads aren't chopped. */
+        float cropBiasY = 0.5f;
         int placeholderIcon = Icons.NOTE;
         private long fadeStart;
         /** Told about every picture that is shown (the page takes its colour from the cover). */
@@ -391,7 +393,7 @@ final class Img {
             if (bmp != null) {
                 float sc = Math.max(getWidth() / (float) bmp.getWidth(), getHeight() / (float) bmp.getHeight());
                 m.setScale(sc, sc);
-                m.postTranslate((getWidth() - bmp.getWidth() * sc) / 2f, (getHeight() - bmp.getHeight() * sc) / 2f);
+                m.postTranslate((getWidth() - bmp.getWidth() * sc) / 2f, (getHeight() - bmp.getHeight() * sc) * cropBiasY);
                 paint.getShader().setLocalMatrix(m);
                 paint.setAlpha((int) (255 * a));
                 c.drawRoundRect(r, rad, rad, paint);

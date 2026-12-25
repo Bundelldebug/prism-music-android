@@ -268,26 +268,39 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         root.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             private Page lastPage;
             private int lastScrollY = Integer.MIN_VALUE;
-            private long lastBackdropVer = -1L;
+            private long lastPlayerSeq = -1L;
 
             @Override public boolean onPreDraw() {
+                boolean npCovering = np.getVisibility() == View.VISIBLE && playerP >= 0.999f;
+                backdrop.setPaused(npCovering);
+                boolean playerChanged = np.drawSeq != lastPlayerSeq;
+                lastPlayerSeq = np.drawSeq;
+                if (npCovering) {
+                    if (playerChanged) refreshMenus();
+                    return true;
+                }
                 Page cur = currentPage();
                 int sy = cur != null ? cur.scroll.getScrollY() : 0;
                 if (cur != lastPage || sy != lastScrollY) {
                     lastPage = cur;
                     lastScrollY = sy;
                     if (cur != null) updateScrollChrome(cur);
+                    backdrop.invalidate();   // the glass follows a moving page in every frame
                 }
-                boolean pageChanged = backdrop.version != lastBackdropVer || backdrop.isDirty();
-                lastBackdropVer = backdrop.version;
+                boolean pageChanged = backdrop.refreshing;
                 if (pageChanged || header.animating()) header.invalidate();
                 if (dock.getVisibility() == View.VISIBLE && (pageChanged || dock.animating())) dock.invalidate();
+                if (pageChanged || playerChanged) refreshMenus();
+                if (np.getVisibility() == View.VISIBLE && playerP < 1f) np.invalidate();
+                return true;
+            }
+
+            /** Open menus draw again only when what they refract has changed (doing it always kept the screen redrawing). */
+            private void refreshMenus() {
                 for (int i = 0; i < root.getChildCount(); i++) {
                     View c = root.getChildAt(i);
                     if (c instanceof GlassMenu) c.invalidate();
                 }
-                if (np.getVisibility() == View.VISIBLE && playerP < 1f) np.invalidate();
-                return true;
             }
         });
     }
@@ -2024,6 +2037,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (OutputSheet.dismissAny(root)) return;
         if (GlassMenu.dismissAny(root)) return;
         if (WrappedStory.dismissAny(root)) return;
+        if (np.isRadialOverrideOpen()) { np.closeRadialOverride(); return; }
         if (np.getVisibility() == View.VISIBLE && playerP > 0.5f) { np.close(); return; }
         if (searching) { onExitSearch(); return; }
         DetailPanel openDetail = currentPage().detail;

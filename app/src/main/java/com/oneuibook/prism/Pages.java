@@ -140,9 +140,11 @@ final class Pages {
         private static boolean isAlbum(Widgets.Item group) { return group.uri != null && group.uri.startsWith("lalbum"); }
         private boolean isLocalArtist() { return group != null && group.uri != null && group.uri.startsWith("lartist:"); }
 
+        @Override boolean heroTop() { return isLocalArtist() && ArtistView.fullBleed(main); }
+
         @Override void applyInsets() {
             super.applyInsets();
-            if (isLocalArtist() && !ArtistView.isWide(main)) content.setPadding(0, 0, main.sideInset(), main.bottomPadding());
+            if (heroTop()) content.setPadding(0, 0, main.sideInset(), main.bottomPadding());
         }
 
         private boolean isAlbum() { return isAlbum(group); }
@@ -2340,9 +2342,11 @@ final class Pages {
         private boolean isArtist() { return item != null && "ytm_artist".equals(item.type); }
         private boolean wideArtist() { return (Ui.screenW - main.sideInset() - main.contentInsetPx()) / Ui.density >= 600; }
 
+        @Override boolean heroTop() { return isArtist() && ArtistView.fullBleed(main); }
+
         @Override void applyInsets() {
             super.applyInsets();
-            if (isArtist() && !wideArtist()) content.setPadding(0, 0, main.sideInset(), main.bottomPadding());
+            if (heroTop()) content.setPadding(0, 0, main.sideInset(), main.bottomPadding());
         }
 
         @Override void build() {
@@ -2856,11 +2860,12 @@ final class Pages {
             return b;
         }
 
+        @Override boolean heroTop() { return "artist".equals(item == null ? null : item.type) && ArtistView.fullBleed(main); }
+
         @Override void applyInsets() {
             super.applyInsets();
-            // the artist photo runs edge-to-edge under the status bar and header
-            // (on wide screens the photo is a card in the left column, below the header)
-            if ("artist".equals(item == null ? null : item.type) && !wideArtist()) content.setPadding(0, 0, main.sideInset(), main.bottomPadding());
+            // the artist photo runs edge-to-edge under the status bar on BOTH phone and wide/tablet screens
+            if (heroTop()) content.setPadding(0, 0, main.sideInset(), main.bottomPadding());
         }
 
         @Override void build() {
@@ -5079,9 +5084,11 @@ final class Pages {
             headerIcons = (item != null && "tidal_artist".equals(item.type)) ? new int[0] : new int[]{Icons.SEARCH, Icons.SORT};
         }
 
+        @Override boolean heroTop() { return "tidal_artist".equals(type()) && ArtistView.fullBleed(main); }
+
         @Override void applyInsets() {
             super.applyInsets();
-            if ("tidal_artist".equals(type()) && !ArtistView.isWide(main)) content.setPadding(0, 0, main.sideInset(), main.bottomPadding());
+            if (heroTop()) content.setPadding(0, 0, main.sideInset(), main.bottomPadding());
         }
 
         private String type() { return item != null && item.type != null ? item.type : "tidal_album"; }

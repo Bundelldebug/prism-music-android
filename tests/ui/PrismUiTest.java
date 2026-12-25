@@ -6380,9 +6380,16 @@ public class PrismUiTest {
         idle(400);
         assertTrue("2-finger upward swipe on cover must open radial override", a.np.isRadialOverrideOpen());
         shot(a, "b1c2_radial_override");
-        a.np.closeRadialOverride();
+        // Tap anywhere outside peer nodes -> closes immediately on ACTION_DOWN
+        java.lang.reflect.Field radF = NowPlaying.class.getDeclaredField("radialOv");
+        radF.setAccessible(true);
+        View radOv = (View) radF.get(a.np);
+        long tTap = android.os.SystemClock.uptimeMillis();
+        android.view.MotionEvent tapOut = android.view.MotionEvent.obtain(tTap, tTap, android.view.MotionEvent.ACTION_DOWN, 60f, 300f, 0);
+        radOv.dispatchTouchEvent(tapOut);
+        tapOut.recycle();
         idle(300);
-        assertFalse(a.np.isRadialOverrideOpen());
+        assertFalse("tapping outside radial override nodes must close overlay immediately", a.np.isRadialOverrideOpen());
         // Item 12: pull start & finish do not throw
         a.overrideFx.showPullStart("My Phone", null);
         idle(120);
@@ -6437,6 +6444,74 @@ public class PrismUiTest {
             c.pause().stop().destroy();
         } finally {
             Ui.dark = prevDark;
+        }
+    }
+
+    @Test public void b1c2_artistWideNoTopGap() throws Exception {
+        ActivityController<MainActivity> c = launch("w840dp-h600dp-xhdpi");
+        MainActivity a = c.get();
+        Widgets.Item artist = new Widgets.Item();
+        artist.type = "artist";
+        artist.id = "test_artist";
+        artist.title = "Roselia";
+        artist.subtitle = "38.3K";
+        Pages.DetailPage page = new Pages.DetailPage(a, artist);
+        page.applyInsets();
+        assertEquals("wide artist page must have zero top padding (full-bleed under status bar)", 0, page.content.getPaddingTop());
+        assertEquals("the photo shows the name: no second title over it at the top", 0f, page.titleProgress(), 0.001f);
+        android.widget.LinearLayout host = new android.widget.LinearLayout(a);
+        host.setOrientation(android.widget.LinearLayout.VERTICAL);
+        host.setBackgroundColor(Ui.bg());
+        ArtistView.Callbacks acb = new ArtistView.Callbacks();
+        acb.showStar = true;
+        acb.starActive = true;
+        Widgets.Item latest = new Widgets.Item();
+        latest.title = "Lehre der Rose";
+        latest.caption = "2024";
+        host.addView(ArtistView.buildHero(a, "Roselia", "", "38.3K", latest, false, acb), Widgets.MW);
+        host.measure(View.MeasureSpec.makeMeasureSpec(Ui.screenW, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(Ui.screenH, View.MeasureSpec.AT_MOST));
+        host.layout(0, 0, Ui.screenW, host.getMeasuredHeight());
+        Bitmap bmp = Bitmap.createBitmap(Ui.screenW, Math.min(Ui.screenH, host.getMeasuredHeight()), Bitmap.Config.ARGB_8888);
+        host.draw(new Canvas(bmp));
+        OUT.mkdirs();
+        try (FileOutputStream o = new FileOutputStream(new File(OUT, "b1c2_artist_wide.png"))) {
+            assertTrue(bmp.compress(Bitmap.CompressFormat.PNG, 100, o));
+        }
+        bmp.recycle();
+        b1c1Cleanup(a);
+        c.pause().stop().destroy();
+    }
+
+    /** A restored, paused session starts the playback service: without startForeground() Android ends the app. */
+    @Test public void b1c2_pausedSessionKeepsForegroundPromise() {
+        Context app = RuntimeEnvironment.getApplication();
+        Player.Track before = Player.track;
+        boolean wasPlaying = Player.playing;
+        LocalMusic.PlaybackService wasRunning = LocalMusic.PlaybackService.running;
+        Player.Track t = new Player.Track();
+        t.id = "local:77";
+        t.uri = "content://media/external/audio/media/77";
+        t.name = "Paused";
+        t.artist = "Artist";
+        t.album = "Album";
+        t.duration = 60000;
+        org.robolectric.android.controller.ServiceController<LocalMusic.PlaybackService> sc = null;
+        try {
+            LocalMusic.PlaybackService.running = null;
+            Player.track = t;
+            Player.playing = false;
+            assertTrue("the track must count as local", LocalMusic.isLocal(t));
+            LocalMusic.PlaybackService.update(app);
+            sc = Robolectric.buildService(LocalMusic.PlaybackService.class).create().startCommand(0, 1);
+            org.robolectric.shadows.ShadowService sh = Shadows.shadowOf(sc.get());
+            assertNotNull("startForeground must be called although the song is paused", sh.getLastForegroundNotification());
+            assertTrue("a paused song does not keep the service in the foreground", sh.isForegroundStopped());
+        } finally {
+            if (sc != null) sc.destroy();
+            Player.track = before;
+            Player.playing = wasPlaying;
+            LocalMusic.PlaybackService.running = wasRunning;
         }
     }
 

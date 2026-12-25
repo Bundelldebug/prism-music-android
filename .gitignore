@@ -12,6 +12,7 @@ tests/ui/output/
 tests/ui/.cache/
 # local work notes (contain local paths)
 *Readme.txt
+*_HANDOFF.md
 # never publish screen recordings or videos
 *.mp4
 *.mov

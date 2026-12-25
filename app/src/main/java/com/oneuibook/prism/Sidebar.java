@@ -110,9 +110,10 @@ final class Sidebar extends FrameLayout {
         int topSafe = Math.max(Ui.statusInset, Ui.captionInset);
         FrameLayout card = new FrameLayout(m);
         cardRoot = card;
+        // opaque: through a translucent card its own shadow shows as a square frame inside it
         int fillCol = Ui.gStyle
-                ? (Ui.dark ? 0xE617171A : 0xF2FFFFFF)
-                : (Ui.dark ? 0xD818181C : 0xCCF4F5FA);
+                ? (Ui.dark ? 0xFF17171A : 0xFFFFFFFF)
+                : (Ui.dark ? 0xFF18181C : 0xFFF6F7FB);
         GradientDrawable bg = Ui.round(fillCol, 18f);
         bg.setStroke(Math.max(1, Ui.dp(0.9f)), Ui.dark ? 0x28FFFFFF : 0x18000000);
         card.setBackground(bg);

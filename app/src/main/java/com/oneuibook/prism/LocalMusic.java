@@ -1216,7 +1216,7 @@ final class LocalMusic {
             if (c == null || Player.track == null || !(isLocal(Player.track) || YouTubeMusic.isYtm(Player.track) || Tidal.isTidal(Player.track) || inApp())) return;
             Intent i = new Intent(c, PlaybackService.class);
             try {
-                if (running == null) c.startForegroundService(i); else running.postIfChanged();
+                if (running == null) { owesForeground = true; c.startForegroundService(i); } else running.postIfChanged();
             } catch (Exception ignored) {}
         }
 
@@ -1275,6 +1275,11 @@ final class LocalMusic {
         private static int safeArtSrcId;
         private static Bitmap safeArtBmp;
         private boolean inForeground;
+        /**
+         * Started with startForegroundService(): Android ends the whole app unless startForeground() follows, also when
+         * the song is only paused (a restored session), so the first notification always goes through it.
+         */
+        private static boolean owesForeground;
 
         /** Always returns a drawable resource ID — never TYPE_BITMAP, which crashes Samsung Media Output. */
         static int smallSourceIconRes(String src) {
@@ -1365,7 +1370,7 @@ final class LocalMusic {
 
         void post() {
             Player.Track t = Player.track;
-            if (t == null) return;
+            if (t == null) { settleForeground(); return; }
             if (Player.playing) RemoteNowBar.cancel(this);
             posts++;
             Bitmap rawArt = Img.cached(t.art);
@@ -1376,10 +1381,15 @@ final class LocalMusic {
             // keep local STREAM_MUSIC volume routing active when backgrounded during in-app Spotify playback
             String artistLine = publishSession(t, art);
             Notification n = buildNotification(t, artistLine, art);
-            if (Player.playing) {
+            if (Player.playing || owesForeground) {
+                owesForeground = false;
                 if (Build.VERSION.SDK_INT >= 29) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
                 else startForeground(7, n);
                 inForeground = true;
+                if (!Player.playing) {
+                    stopForeground(STOP_FOREGROUND_DETACH);
+                    inForeground = false;
+                }
             } else {
                 if (inForeground) {
                     stopForeground(STOP_FOREGROUND_DETACH);
@@ -1388,6 +1398,17 @@ final class LocalMusic {
                 NotificationManager nm = getSystemService(NotificationManager.class);
                 if (nm != null) nm.notify(7, n);
             }
+        }
+
+        /** The song went away before the service came up: keep the promise to Android, then leave. */
+        private void settleForeground() {
+            if (!owesForeground) return;
+            owesForeground = false;
+            Notification n = new Notification.Builder(this, CH).setSmallIcon(R.drawable.ic_stat_note).build();
+            if (Build.VERSION.SDK_INT >= 29) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            else startForeground(7, n);
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
         }
 
         private String publishSession(Player.Track track, Bitmap art) {
