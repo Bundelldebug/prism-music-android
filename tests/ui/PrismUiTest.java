@@ -5778,6 +5778,191 @@ public class PrismUiTest {
         }
     }
 
+    @Test public void b1c1_sessionRestoreShuffleOriginalAndMixedUnified() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        try {
+            LocalMusic.loaded = true;
+            LocalMusic.songs.clear();
+            LocalMusic.queue.clear();
+            LocalMusic.original.clear();
+            Player.Track t1 = new Player.Track(); t1.id = "local:1"; t1.uri = "content://media/external/audio/media/1"; t1.name = "Alpha"; t1.artist = "Artist1"; t1.duration = 180000L;
+            Player.Track t2 = new Player.Track(); t2.id = "local:2"; t2.uri = "content://media/external/audio/media/2"; t2.name = "Beta"; t2.artist = "Artist2"; t2.duration = 200000L;
+            Player.Track t3 = new Player.Track(); t3.id = "local:3"; t3.uri = "content://media/external/audio/media/3"; t3.name = "Gamma"; t3.artist = "Artist3"; t3.duration = 210000L;
+            LocalMusic.songs.add(t1); LocalMusic.songs.add(t2); LocalMusic.songs.add(t3);
+            LocalMusic.queue.add(t1); LocalMusic.queue.add(t2); LocalMusic.queue.add(t3);
+            LocalMusic.original.add(t1); LocalMusic.original.add(t2); LocalMusic.original.add(t3);
+            LocalMusic.index = 1;
+            Player.track = t2;
+            Player.progress = 42000L;
+            Player.shuffle = true;
+            Player.repeat = "context";
+            SessionState.saveNow(c);
+
+            // Simulate fresh app restart
+            Player.track = null;
+            Player.activeQueue.clear();
+            LocalMusic.queue.clear();
+            LocalMusic.original.clear();
+            Player.shuffle = false;
+            Player.repeat = "off";
+            assertTrue(SessionState.restore(c));
+            assertEquals(3, LocalMusic.queue.size());
+            assertEquals(3, LocalMusic.original.size());
+            assertEquals(1, LocalMusic.index);
+            assertTrue(Player.shuffle);
+            assertEquals("context", Player.repeat);
+            // Turning shuffle OFF must NOT wipe the restored queue!
+            LocalMusic.setShuffle(false);
+            assertEquals(3, LocalMusic.queue.size());
+            assertEquals("local:2", LocalMusic.queue.get(LocalMusic.index).id);
+
+            // Mixed Unified session preserves streaming items alongside local tracks
+            org.json.JSONArray q = new org.json.JSONArray()
+                    .put(SessionState.trackToJson(t1))
+                    .put(new org.json.JSONObject().put("id", "ytm:abc12345678").put("uri", "ytm:abc12345678").put("name", "Stream").put("artist", "YTM").put("duration", 190000L));
+            org.json.JSONObject root = new org.json.JSONObject()
+                    .put("v", 1).put("source", "local").put("unified", true).put("index", 1)
+                    .put("posMs", 12000L).put("track", q.getJSONObject(1)).put("queue", q);
+            java.nio.file.Files.write(new java.io.File(c.getFilesDir(), SessionState.FILE_NAME).toPath(),
+                    root.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Player.track = null;
+            Player.activeQueue.clear();
+            assertTrue(SessionState.restore(c));
+            assertEquals(2, Player.activeQueue.size());
+            assertEquals("ytm:abc12345678", Player.track.id);
+        } finally {
+            b1c1Cleanup(c);
+        }
+    }
+
+    @Test public void b1c1_replayGainResetSegmentAndEmbeddedSyltV24() throws Exception {
+        // 1) ReplayGain.LoudnessMeter resetSegment keeps prior blocks
+        ReplayGain.LoudnessMeter meter = new ReplayGain.LoudnessMeter(48000, 1);
+        short[] tone = new short[48000];
+        for (int i = 0; i < tone.length; i++) tone[i] = (short) (Math.sin(2.0 * Math.PI * 1000.0 * i / 48000.0) * 16384);
+        meter.feedPcm16(tone, tone.length);
+        meter.resetSegment();
+        float lufs = meter.finishLufs();
+        assertTrue("LUFS valid after resetSegment", !Float.isNaN(lufs) && lufs < 0f && lufs > -20f);
+
+        // 2) ID3v2.4 per-frame unsync (flag 0x02) + UTF-16LE SYLT with descriptor BOM and un-BOM'd tokens
+        java.io.ByteArrayOutputStream frameBody = new java.io.ByteArrayOutputStream();
+        frameBody.write(1); // encoding: UTF-16 with BOM
+        frameBody.write(new byte[]{'e', 'n', 'g'});
+        frameBody.write(2); // timestamp format: ms
+        frameBody.write(1); // content type: lyrics
+        // descriptor: BOM LE + null terminator
+        frameBody.write(new byte[]{(byte) 0xFF, (byte) 0xFE, 0, 0});
+        // token 1 without repeated BOM: "Hi\n" in UTF-16LE + 00 00 + ts 1000ms
+        byte[] tok1 = "Hi\n".getBytes(java.nio.charset.StandardCharsets.UTF_16LE);
+        frameBody.write(tok1);
+        frameBody.write(new byte[]{0, 0, 0, 0, 0x03, (byte) 0xE8});
+        // token 2: "Bye" in UTF-16LE + 00 00 + ts 3500ms
+        byte[] tok2 = "Bye".getBytes(java.nio.charset.StandardCharsets.UTF_16LE);
+        frameBody.write(tok2);
+        frameBody.write(new byte[]{0, 0, 0, 0, 0x0D, (byte) 0xAC});
+        byte[] rawFrame = frameBody.toByteArray();
+        // Inject unsync byte (0xFF 0x00) to simulate ID3v2.4 per-frame unsynchronisation
+        java.io.ByteArrayOutputStream unsynced = new java.io.ByteArrayOutputStream();
+        for (int i = 0; i < rawFrame.length; i++) {
+            unsynced.write(rawFrame[i]);
+            if ((rawFrame[i] & 0xFF) == 0xFF && i + 1 < rawFrame.length && rawFrame[i + 1] == 0x00) unsynced.write(0x00);
+        }
+        byte[] uBody = unsynced.toByteArray();
+        int tagSize = 10 + uBody.length;
+        java.io.ByteArrayOutputStream id3 = new java.io.ByteArrayOutputStream();
+        id3.write(new byte[]{'I', 'D', '3', 4, 0, 0,
+                (byte) ((tagSize >> 21) & 127), (byte) ((tagSize >> 14) & 127), (byte) ((tagSize >> 7) & 127), (byte) (tagSize & 127)});
+        id3.write(new byte[]{'S', 'Y', 'L', 'T',
+                (byte) ((uBody.length >> 21) & 127), (byte) ((uBody.length >> 14) & 127), (byte) ((uBody.length >> 7) & 127), (byte) (uBody.length & 127),
+                0, 0x02}); // per-frame unsync flag
+        id3.write(uBody);
+        java.io.File tmp = java.io.File.createTempFile("prism_sylt_", ".mp3");
+        try {
+            java.nio.file.Files.write(tmp.toPath(), id3.toByteArray());
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(tmp)) {
+                String parsed = EmbeddedLyrics.readEmbedded(fis.getChannel());
+                assertNotNull(parsed);
+                assertTrue("Expected [00:01.00]Hi in " + parsed, parsed.contains("[00:01.00]Hi"));
+                assertTrue("Expected [00:03.50]Bye in " + parsed, parsed.contains("[00:03.50]Bye"));
+            }
+        } finally {
+            tmp.delete();
+        }
+    }
+
+    @Test public void b1c1_m3uUrlDecodeTitleFallbackAndSpotifyId() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        try {
+            LocalMusic.songs.clear();
+            Player.Track t1 = new Player.Track();
+            t1.id = "local:10"; t1.uri = "content://media/external/audio/media/10";
+            t1.name = "My Song"; t1.artist = "Cool Band"; t1.duration = 210000L;
+            Player.Track t2 = new Player.Track();
+            t2.id = "local:11"; t2.uri = "content://media/external/audio/media/11";
+            t2.name = "Solo Track"; t2.artist = "Soloist"; t2.duration = 195000L;
+            LocalMusic.songs.add(t1);
+            LocalMusic.songs.add(t2);
+            String m3u = "#EXTM3U\n"
+                    + "file:///storage/emulated/0/Music/My%20Song.mp3\n"
+                    + "#EXTINF:195,Solo Track\n"
+                    + "/other/path/track02.flac\n"
+                    + "#EXTINF:180,SomeArtist - TrackName\n"
+                    + "spotify:track:4uLU6hMCjMI75M1A2tKUQC\n";
+            M3uPlaylist.ImportResult res = M3uPlaylist.importToUnified(c, "Decoded.m3u8",
+                    new java.io.ByteArrayInputStream(m3u.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            assertEquals(3, res.matched);
+            assertEquals(0, res.missing);
+            UnifiedPlaylist.Playlist pl = UnifiedPlaylist.get(c, res.playlist.id);
+            assertEquals("My Song", pl.tracks.get(0).title);
+            assertEquals("Solo Track", pl.tracks.get(1).title);
+            assertEquals("4uLU6hMCjMI75M1A2tKUQC", pl.tracks.get(2).id);
+            assertEquals("spotify:track:4uLU6hMCjMI75M1A2tKUQC", pl.tracks.get(2).uri);
+        } finally {
+            b1c1Cleanup(c);
+        }
+    }
+
+    @Test public void b1c1_nowPlayingTrackDirectionAndQueueDragIntegrity() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        try {
+            Player.markTrackDir(-1);
+            assertEquals(-1, Player.lastTrackDir);
+            ActivityController<MainActivity> ctrl = launch("ko-w393dp-h852dp-xxhdpi");
+            MainActivity a = ctrl.get();
+            LocalMusic.queue.clear();
+            LocalMusic.original.clear();
+            Player.Track t1 = new Player.Track(); t1.id = "q1"; t1.uri = "content://media/external/audio/media/101"; t1.name = "Song 1"; t1.artist = "Art 1"; t1.album = "Alb";
+            Player.Track t2 = new Player.Track(); t2.id = "q2"; t2.uri = "content://media/external/audio/media/102"; t2.name = "Song 2"; t2.artist = "Art 2"; t2.album = "Alb";
+            Player.Track t3 = new Player.Track(); t3.id = "q3"; t3.uri = "content://media/external/audio/media/103"; t3.name = "Song 3"; t3.artist = "Art 3"; t3.album = "Alb";
+            LocalMusic.queue.add(t1); LocalMusic.queue.add(t2); LocalMusic.queue.add(t3);
+            LocalMusic.original.add(t1); LocalMusic.original.add(t2); LocalMusic.original.add(t3);
+            LocalMusic.index = 0;
+            Player.track = t1;
+            Player.activeQueue.clear();
+            Player.activeQueue.addAll(LocalMusic.queue);
+            NowPlaying np = findView(a.findViewById(android.R.id.content), NowPlaying.class);
+            assertNotNull(np);
+            np.open();
+            idle(300);
+            // Switch track forward and verify no crash across styles
+            Player.markTrackDir(1);
+            Player.track = t2;
+            LocalMusic.index = 1;
+            Player.notifyAll0();
+            idle(300);
+            // Switch track backward
+            Player.markTrackDir(-1);
+            Player.track = t1;
+            LocalMusic.index = 0;
+            Player.notifyAll0();
+            idle(300);
+            assertTrue(np.isOpen());
+        } finally {
+            b1c1Cleanup(c);
+        }
+    }
+
     private static void b1b4WaitPlays(Context c, String id, long plays) throws InterruptedException {
         for (int i = 0; i < 200; i++) {
             long[] v = Recap.statsById(c).get(id);

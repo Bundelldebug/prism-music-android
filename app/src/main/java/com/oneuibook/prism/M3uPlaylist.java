@@ -116,7 +116,7 @@ final class M3uPlaylist {
             if (hit != null) matched.add(hit);
             else if (it.path.startsWith("spotify:") || it.path.startsWith("ytm:") || it.path.startsWith("tidal:")) {
                 Player.Track st = new Player.Track();
-                st.id = it.path;
+                st.id = it.path.startsWith("spotify:track:") ? it.path.substring("spotify:track:".length()) : it.path;
                 st.uri = it.path;
                 st.name = it.title;
                 st.artist = it.artist;
@@ -164,6 +164,14 @@ final class M3uPlaylist {
                 return t;
             }
         }
+        if (it.artist.isEmpty() && !it.title.isEmpty()) {
+            for (Player.Track t : LocalMusic.songs) {
+                if (t.name != null && t.name.equalsIgnoreCase(it.title)
+                        && (it.durationMs <= 0 || t.duration <= 0 || Math.abs(t.duration - it.durationMs) <= 3000L)) {
+                    return t;
+                }
+            }
+        }
         for (Player.Track t : LocalMusic.songs) {
             String n = t.name == null ? "" : t.name.toLowerCase(Locale.ROOT);
             if (!wantStem.isEmpty() && (n.equals(wantStem) || wantStem.endsWith(" - " + n))) return t;
@@ -179,8 +187,13 @@ final class M3uPlaylist {
         return uriStr;
     }
 
-    private static String stemOf(String path) {
-        String p = (path == null ? "" : path).replace('\\', '/');
+    static String stemOf(String path) {
+        String p = path == null ? "" : path.trim();
+        if (p.regionMatches(true, 0, "file://", 0, 7)) p = p.substring(7);
+        if (p.indexOf('%') >= 0) {
+            try { p = java.net.URLDecoder.decode(p.replace("+", "%2B"), "UTF-8"); } catch (Throwable ignored) {}
+        }
+        p = p.replace('\\', '/');
         int slash = p.lastIndexOf('/');
         String file = slash >= 0 ? p.substring(slash + 1) : p;
         int dot = file.lastIndexOf('.');

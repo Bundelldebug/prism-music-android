@@ -149,6 +149,9 @@ final class EmbeddedLyrics {
             boolean isUslt = starts(b, p, ver == 2 ? "ULT" : "USLT");
             if (isSylt || isUslt) {
                 byte[] frame = Arrays.copyOfRange(b, body, body + size);
+                if (ver == 4 && (b[p + 9] & 0x02) != 0) {
+                    frame = unsyncRange(frame, 0, frame.length);
+                }
                 if (ver == 4 && (b[p + 9] & 0x01) != 0 && frame.length > 4) {
                     frame = Arrays.copyOfRange(frame, 4, frame.length);
                 }
@@ -185,6 +188,12 @@ final class EmbeddedLyrics {
         Charset cs = charsetOf(enc);
         int wide = (enc == 1 || enc == 2) ? 2 : 1;
         int p = 6; // enc(1) + lang(3) + timeFmt(1) + contentType(1)
+        int utf16Endian = enc == 2 ? 2 : 0; // 0 = undecided, 1 = LE, 2 = BE
+        if (enc == 1 && p + 2 <= b.length) {
+            int b0 = b[p] & 0xFF, b1 = b[p + 1] & 0xFF;
+            if (b0 == 0xFE && b1 == 0xFF) utf16Endian = 2;
+            else if (b0 == 0xFF && b1 == 0xFE) utf16Endian = 1;
+        }
         while (p + wide <= b.length && !isZero(b, p, wide)) p += wide;
         p += wide; // skip descriptor terminator
         StringBuilder sb = new StringBuilder();
@@ -193,7 +202,17 @@ final class EmbeddedLyrics {
             int start = p;
             while (p + wide <= b.length && !isZero(b, p, wide)) p += wide;
             if (p + wide + 4 > b.length) break;
-            String tok = new String(b, start, p - start, cs);
+            int tokLen = p - start;
+            int tokStart = start;
+            if (enc == 1 && tokLen >= 2) {
+                int b0 = b[start] & 0xFF, b1 = b[start + 1] & 0xFF;
+                if (b0 == 0xFE && b1 == 0xFF) { utf16Endian = 2; tokStart += 2; tokLen -= 2; }
+                else if (b0 == 0xFF && b1 == 0xFE) { utf16Endian = 1; tokStart += 2; tokLen -= 2; }
+            }
+            Charset tokCs = enc == 1
+                    ? (utf16Endian == 2 ? StandardCharsets.UTF_16BE : StandardCharsets.UTF_16LE)
+                    : cs;
+            String tok = new String(b, tokStart, tokLen, tokCs);
             p += wide;
             long ms = be32(b, p) & 0xFFFFFFFFL;
             p += 4;
@@ -328,6 +347,15 @@ final class EmbeddedLyrics {
             p += size;
         }
         return null;
+    }
+
+    private static byte[] unsyncRange(byte[] b, int at, int end) {
+        ByteArrayOutputStream o = new ByteArrayOutputStream(Math.max(0, end - at));
+        for (int i = at; i < end; i++) {
+            o.write(b[i]);
+            if ((b[i] & 255) == 0xFF && i + 1 < end && b[i + 1] == 0) i++;
+        }
+        return o.toByteArray();
     }
 
     private static byte[] unsync(byte[] b) {

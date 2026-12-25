@@ -211,8 +211,17 @@
     return items;
   }
 
+  function decodeM3uPath(p) {
+    var s = String(p || '').trim();
+    if (/^file:\/\//i.test(s)) s = s.replace(/^file:\/\/\/?/i, function (m) { return m.length === 8 ? '' : '/'; });
+    if (s.indexOf('%') >= 0) {
+      try { s = decodeURIComponent(s); } catch (_) {}
+    }
+    return s;
+  }
+
   function stemOf(p) {
-    var s = String(p || '').replace(/\\/g, '/');
+    var s = decodeM3uPath(p).replace(/\\/g, '/');
     var idx = s.lastIndexOf('/');
     var fn = idx >= 0 ? s.slice(idx + 1) : s;
     var dot = fn.lastIndexOf('.');
@@ -220,7 +229,7 @@
   }
 
   function normPath(p) {
-    return String(p || '').replace(/\\/g, '/').toLowerCase();
+    return decodeM3uPath(p).replace(/\\/g, '/').toLowerCase();
   }
 
   function importM3u() {
@@ -239,6 +248,13 @@
           var la = it.artist.toLowerCase(), lt = it.title.toLowerCase();
           hit = allTracks.find(function (t) {
             return t.title.toLowerCase() === lt && t.artist.toLowerCase() === la
+              && (!it.duration || !t.duration || Math.abs(t.duration - it.duration) <= 3000);
+          });
+        }
+        if (!hit && !it.artist && it.title) {
+          var ltOnly = it.title.toLowerCase();
+          hit = allTracks.find(function (t) {
+            return t.title.toLowerCase() === ltOnly
               && (!it.duration || !t.duration || Math.abs(t.duration - it.duration) <= 3000);
           });
         }

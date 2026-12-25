@@ -63,6 +63,8 @@ final class Player {
     private static long lastRecapSpMs;
     static boolean playing, shuffle, liked, hasDevice;
     static boolean restoredPending;
+    static int lastTrackDir;
+    static long lastTrackDirMs;
     static boolean adPlaying, adSkippable;
     static int adRemainSec;
     static String repeat = "off";
@@ -1000,7 +1002,13 @@ final class Player {
         return to < 0 || to >= n ? null : q.get(to);
     }
 
+    static void markTrackDir(int dir) {
+        lastTrackDir = dir;
+        lastTrackDirMs = SystemClock.elapsedRealtime();
+    }
+
     static void next() {
+        markTrackDir(1);
         beginLoading();
         if (overrideRemote != null) { sendOverrideControl("next", 0); return; }
         if (UnifiedPlaylist.isActive()) { UnifiedPlaylist.next(); return; }
@@ -1018,7 +1026,7 @@ final class Player {
     }
 
     static void prev() {
-        if (position() < 3000) beginLoading();
+        if (position() < 3000) { markTrackDir(-1); beginLoading(); }
         if (overrideRemote != null) { sendOverrideControl("prev", 0); return; }
         if (UnifiedPlaylist.isActive()) { UnifiedPlaylist.prev(); return; }
         lastUserSkipMs = SystemClock.elapsedRealtime();

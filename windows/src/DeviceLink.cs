@@ -31,6 +31,7 @@ namespace PrismPC
         static byte[] token;
         static volatile LinkChannel activeChannel;
         static TcpClient activeClient;
+        static readonly object sendLock = new object();
         static Action<string, Dictionary<string, object>> emit;
 
         public static void SetEmitter(Action<string, Dictionary<string, object>> emitter) { emit = emitter; }
@@ -56,6 +57,7 @@ namespace PrismPC
 
         public static void Agree()
         {
+            if (agreed) return;
             agreed = true;
             try
             {
@@ -63,7 +65,7 @@ namespace PrismPC
                 TcpClient c = activeClient;
                 if (ch != null && c != null && c.Connected)
                 {
-                    WriteFrame(c.GetStream(), ch.Seal("{\"op\":\"agree\"}"));
+                    lock (sendLock) { WriteFrame(c.GetStream(), ch.Seal("{\"op\":\"agree\"}")); }
                 }
             }
             catch { }
@@ -137,7 +139,7 @@ namespace PrismPC
                     EmitEvent("link.phone", new Dictionary<string, object> {
                         { "name", phoneName }, { "digits", ch.Digits }, { "trusted", trusted }
                     });
-                    if (trusted) WriteFrame(stream, ch.Seal("{\"op\":\"agree\"}"));
+                    if (trusted) { lock (sendLock) { WriteFrame(stream, ch.Seal("{\"op\":\"agree\"}")); } }
 
                     client.ReceiveTimeout = 300000;
                     while (running)
@@ -151,7 +153,7 @@ namespace PrismPC
                             if (!agreed) throw new InvalidOperationException("not agreed");
                             object data = msg.ContainsKey("data") ? msg["data"] : new Dictionary<string, object>();
                             ApplyBundle(data as Dictionary<string, object>);
-                            WriteFrame(stream, ch.Seal("{\"op\":\"got\"}"));
+                            lock (sendLock) { WriteFrame(stream, ch.Seal("{\"op\":\"got\"}")); }
                             EmitEvent("link.received", new Dictionary<string, object> { { "ok", true }, { "data", data } });
                             break;
                         }
@@ -284,25 +286,49 @@ namespace PrismPC
             return buf;
         }
 
-        static List<string> LocalIpv4List()
+        public static List<string> LocalIpv4List()
         {
-            List<string> ips = new List<string>();
+            List<KeyValuePair<int, string>> ranked = new List<KeyValuePair<int, string>>();
             try
             {
                 foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
                 {
                     if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-                    foreach (UnicastIPAddressInformation ua in ni.GetIPProperties().UnicastAddresses)
+                    string desc = ((ni.Name ?? "") + " " + (ni.Description ?? "")).ToLowerInvariant();
+                    bool isVirtual = desc.Contains("wsl") || desc.Contains("hyper-v") || desc.Contains("vethernet")
+                        || desc.Contains("docker") || desc.Contains("vmware") || desc.Contains("virtualbox")
+                        || desc.Contains("bluetooth") || desc.Contains("loopback") || desc.Contains("teredo");
+                    bool hasGateway = false;
+                    IPInterfaceProperties props = ni.GetIPProperties();
+                    if (props.GatewayAddresses != null)
                     {
-                        if (ua.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ua.Address))
+                        foreach (GatewayIPAddressInformation gw in props.GatewayAddresses)
                         {
-                            string ip = ua.Address.ToString();
-                            if (!ips.Contains(ip)) ips.Add(ip);
+                            if (gw.Address != null && gw.Address.AddressFamily == AddressFamily.InterNetwork
+                                && !IPAddress.Any.Equals(gw.Address)) { hasGateway = true; break; }
                         }
+                    }
+                    foreach (UnicastIPAddressInformation ua in props.UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(ua.Address)) continue;
+                        string ip = ua.Address.ToString();
+                        if (ip.StartsWith("169.254.")) continue; // skip APIPA link-local
+                        int score = 0;
+                        if (hasGateway) score += 100;
+                        if (!isVirtual) score += 50;
+                        if (ip.StartsWith("192.168.")) score += 20;
+                        else if (ip.StartsWith("10.")) score += 15;
+                        else if (ip.StartsWith("172.")) score += 5;
+                        bool exists = false;
+                        foreach (KeyValuePair<int, string> item in ranked) { if (item.Value == ip) { exists = true; break; } }
+                        if (!exists) ranked.Add(new KeyValuePair<int, string>(score, ip));
                     }
                 }
             }
             catch { }
+            ranked.Sort(delegate(KeyValuePair<int, string> a, KeyValuePair<int, string> b) { return b.Key.CompareTo(a.Key); });
+            List<string> ips = new List<string>();
+            for (int i = 0; i < ranked.Count && ips.Count < 4; i++) ips.Add(ranked[i].Value);
             if (ips.Count == 0) ips.Add("127.0.0.1");
             return ips;
         }

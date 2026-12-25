@@ -1199,8 +1199,11 @@ final class NowPlaying extends FrameLayout {
         }
     }
 
-    /** Translation applyMode() gives the title / artist, and the Android style's blur-in rise added on top of it. */
+    /** Translation applyMode() gives the title / artist, the Android style's blur-in rise, and directional track-switch slide. */
     private float titleTy, artistTy, titleRise, artistRise;
+    private float titleSlideX, artistSlideX;
+    private ValueAnimator titleSlideAnim, artistSlideAnim;
+    private int pendingTrackDir = 1, swapDir = 1;
 
     private void applyMode() {
         layoutMode();
@@ -1226,8 +1229,8 @@ final class NowPlaying extends FrameLayout {
         artist.setScaleX(s); artist.setScaleY(s);
         titleTy = ty;
         artistTy = ty - Ui.dpf(6) * k;
-        title.setTranslationX(tx); title.setTranslationY(titleTy + titleRise);
-        artist.setTranslationX(oneui ? tx : tx - Ui.dpf(25) * (1f - s));
+        title.setTranslationX(tx + titleSlideX); title.setTranslationY(titleTy + titleRise);
+        artist.setTranslationX((oneui ? tx : tx - Ui.dpf(25) * (1f - s)) + artistSlideX);
         artist.setTranslationY(artistTy + artistRise);
         applyPanelToControls(s, tx, ty, k, rowA);
         strip.setSourceMode(panel == 1 && k > 0.5f);
@@ -1245,6 +1248,8 @@ final class NowPlaying extends FrameLayout {
                 if (!GlassMenu.isSourceHidden(v)) { v.setScaleX(1f); v.setScaleY(1f); }
             }
             titleTy = 0f; artistTy = 0f;
+            title.setTranslationX(titleSlideX);
+            artist.setTranslationX(artistSlideX);
             title.setTranslationY(titleRise);
             artist.setTranslationY(artistRise);
             sourceBadge.setAlpha(1f); sourceBadge.setVisibility(VISIBLE);
@@ -1651,16 +1656,22 @@ final class NowPlaying extends FrameLayout {
     private void drawCoverBitmap(Canvas c, float radius) {
         if (artBmp != null) {
             if (swap < 1f && prevBmp != null && prevPaint.getShader() != null) {
+                float pad = Ui.dpf(44);
+                int sc = c.save();
+                c.clipRect(art.left - pad, art.top - Ui.dpf(18), art.right + pad, art.bottom + Ui.dpf(18));
+                float dir = swapDir == 0 ? 1f : swapDir;
                 if (fluid()) {
-                    // plain cross-fade in place: the old cover stays solid underneath, so nothing shines through
-                    drawCover(c, prevBmp, prevPaint, 1f, 1f, radius);
-                    drawCover(c, artBmp, artPaint, 1f, swap, radius);
+                    float dist = Ui.dpf(26);
+                    drawCover(c, prevBmp, prevPaint, Ui.lerp(1f, 0.96f, swap), -dir * dist * swap, 1f - swap, radius);
+                    drawCover(c, artBmp, artPaint, Ui.lerp(0.97f, 1f, swap), dir * dist * (1f - swap), swap, radius);
                 } else {
-                    drawCover(c, prevBmp, prevPaint, Ui.lerp(1f, 0.88f, swap), 1f - swap, radius);
-                    drawCover(c, artBmp, artPaint, Ui.lerp(1.08f, 1f, swap), swap, radius);
+                    float dist = Ui.dpf(38);
+                    drawCover(c, prevBmp, prevPaint, Ui.lerp(1f, 0.90f, swap), -dir * dist * swap, 1f - swap, radius);
+                    drawCover(c, artBmp, artPaint, Ui.lerp(1.04f, 1f, swap), dir * dist * (1f - swap), swap, radius);
                 }
+                c.restoreToCount(sc);
             } else {
-                drawCover(c, artBmp, artPaint, 1f, 1f, radius);
+                drawCover(c, artBmp, artPaint, 1f, 0f, 1f, radius);
             }
         } else {
             bgPaint.setShader(null);
@@ -1918,14 +1929,23 @@ final class NowPlaying extends FrameLayout {
         lightAnim = Ui.animate(lightK, to, 900, Ui.FLUID, a -> { lightK = (float) a.getAnimatedValue(); invalidate(); });
     }
 
+    private int consumeTrackDir() {
+        if (Power.saving()) { Player.lastTrackDir = 0; return 0; }
+        long age = android.os.SystemClock.elapsedRealtime() - Player.lastTrackDirMs;
+        int d = (Player.lastTrackDir != 0 && age >= 0 && age <= 1500L) ? Player.lastTrackDir : 1;
+        Player.lastTrackDir = 0;
+        return d;
+    }
+
     private void onTrack() {
         Player.Track t = Player.track;
         if (t == null) return;
         refreshSourceBadge();
         if (Settings.pref(getContext(), "lyrics", true)) Lyrics.prefetch(t);
         if (Player.track != null && !ovSucking) ovDestShown = 0f;
-        skipArrived(t);
-        animateTitleChange(t);
+        boolean slidByHand = skipArrived(t);
+        pendingTrackDir = slidByHand ? 0 : consumeTrackDir();
+        animateTitleChange(t, pendingTrackDir, slidByHand);
         final String u = t.art;
         String prevUrl = artUrl;
         artUrl = u;
@@ -1935,18 +1955,72 @@ final class NowPlaying extends FrameLayout {
         loadStrip();
     }
 
-    private void animateTitleChange(Player.Track track) {
-        if (Ui.eStyle && getVisibility() == VISIBLE && !track.name.contentEquals(title.getText())) {
-            // the new title sharpens out of a blur, the way text arrives in the film
+    private void cancelTextSlides() {
+        if (titleSlideAnim != null) { titleSlideAnim.cancel(); titleSlideAnim = null; }
+        if (artistSlideAnim != null) { artistSlideAnim.cancel(); artistSlideAnim = null; }
+        titleSlideX = 0f;
+        artistSlideX = 0f;
+    }
+
+    private void animateTitleChange(Player.Track track, int dir, boolean slidByHand) {
+        if (slidByHand) { cancelTextSlides(); return; }
+        boolean visible = getVisibility() == VISIBLE && openP >= 0.5f && !Power.saving();
+        if (!visible) {
+            cancelTextSlides();
+            title.setText(track.name); title.setAlpha(1f); title.setSelected(true);
+            artist.setText(track.artist); artist.setAlpha(1f); artist.setSelected(true);
+            return;
+        }
+        if (Ui.eStyle && !track.name.contentEquals(title.getText())) {
+            cancelTextSlides();
             title.setText(track.name);
             artist.setText(track.artist);
-            // the rise rides on top of applyMode()'s translation: lyrics / queue keep the title up in the header
+            float d = dir == 0 ? 1f : dir;
+            titleSlideAnim = Ui.animate(d * Ui.dpf(14), 0f, 320, Ui.FLUID_OUT, a -> { titleSlideX = (float) a.getAnimatedValue(); applyMode(); });
+            artistSlideAnim = Ui.animate(d * Ui.dpf(14), 0f, 340, Ui.FLUID_OUT, a -> { artistSlideX = (float) a.getAnimatedValue(); applyMode(); });
+            // the new title sharpens out of a blur, the way text arrives in the film
             AiStyle.blurIn(title, 0, r -> { titleRise = r; title.setTranslationY(titleTy + r); });
             AiStyle.blurIn(artist, 70, r -> { artistRise = r; artist.setTranslationY(artistTy + r); });
         } else {
-            crossfade(title, track.name);
-            crossfade(artist, track.artist);
+            slideText(title, track.name, dir, true);
+            slideText(artist, track.artist, dir, false);
         }
+    }
+
+    private void slideText(TextView v, String s, int dir, boolean isTitle) {
+        if (s == null || s.contentEquals(v.getText())) return;
+        if (Power.saving() || getVisibility() != VISIBLE || openP < 0.5f) {
+            v.setText(s); v.setAlpha(1f); v.setSelected(true);
+            if (isTitle) titleSlideX = 0f; else artistSlideX = 0f;
+            return;
+        }
+        ValueAnimator prevAnim = isTitle ? titleSlideAnim : artistSlideAnim;
+        if (prevAnim != null) prevAnim.cancel();
+        v.animate().cancel();
+        final float d = dir == 0 ? 1f : dir;
+        ValueAnimator out = Ui.animate(0f, -d * Ui.dpf(18), 110, Ui.FLUID_OUT, a -> {
+            float x = (float) a.getAnimatedValue();
+            if (isTitle) titleSlideX = x; else artistSlideX = x;
+            v.setAlpha(1f - a.getAnimatedFraction());
+            applyMode();
+        });
+        out.addListener(new android.animation.AnimatorListenerAdapter() {
+            boolean canceled;
+            @Override public void onAnimationCancel(android.animation.Animator a) { canceled = true; }
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (canceled) return;
+                v.setText(s);
+                v.setSelected(true);
+                ValueAnimator in = Ui.animate(d * Ui.dpf(22), 0f, 240, Ui.FLUID_OUT, av -> {
+                    float x = (float) av.getAnimatedValue();
+                    if (isTitle) titleSlideX = x; else artistSlideX = x;
+                    v.setAlpha(av.getAnimatedFraction());
+                    applyMode();
+                });
+                if (isTitle) titleSlideAnim = in; else artistSlideAnim = in;
+            }
+        });
+        if (isTitle) titleSlideAnim = out; else artistSlideAnim = out;
     }
 
     private void swapCover(String u, Player.Track track, String prevUrl) {
@@ -2008,13 +2082,14 @@ final class NowPlaying extends FrameLayout {
     private void setArt(Bitmap b) {
         String id = Player.track == null ? null : Player.track.id;
         boolean newSong = artBmp != null && id != null && !id.equals(artTrackId);
-        if (newSong && getVisibility() == VISIBLE && openP > 0.5f) {
+        if (newSong && getVisibility() == VISIBLE && openP > 0.5f && !Power.saving()) {
             prevBmp = artBmp;
             prevPaint.setShader(artPaint.getShader());
             if (swapAnim != null) swapAnim.cancel();
             boolean fl = fluid();
+            swapDir = pendingTrackDir != 0 ? pendingTrackDir : 1;
             swap = 0f;
-            swapAnim = Ui.animate(0f, 1f, fl ? 420 : 520, fl ? Ui.FLUID : Ui.EMPHASIZED, a -> { swap = (float) a.getAnimatedValue(); invalidate(); });
+            swapAnim = Ui.animate(0f, 1f, fl ? 420 : 440, fl ? Ui.FLUID : Ui.EMPHASIZED, a -> { swap = (float) a.getAnimatedValue(); invalidate(); });
             if (bgSwapAnim != null) bgSwapAnim.cancel();
             prevSoft = fl ? soft() : null;
             bgSwap = fl ? 0f : 1f;
@@ -2023,6 +2098,9 @@ final class NowPlaying extends FrameLayout {
                 if (bgSwap >= 1f) prevSoft = null;
                 invalidate();
             });
+        } else if (newSong) {
+            swap = 1f;
+            prevBmp = null;
         }
         artTrackId = id;
         artBmp = b;
@@ -2031,12 +2109,13 @@ final class NowPlaying extends FrameLayout {
         invalidate();
     }
 
-    private void drawCover(Canvas c, Bitmap bmp, Paint paint, float scale, float alpha, float radius) {
-        float cx = art.centerX(), cy = art.centerY();
+    private void drawCover(Canvas c, Bitmap bmp, Paint paint, float scale, float dx, float alpha, float radius) {
+        if (alpha <= 0.005f) return;
+        float cx = art.centerX() + dx, cy = art.centerY();
         tmp.set(cx - art.width() / 2f * scale, cy - art.height() / 2f * scale, cx + art.width() / 2f * scale, cy + art.height() / 2f * scale);
         Img.centreCrop(artM, bmp, tmp);
         paint.getShader().setLocalMatrix(artM);
-        paint.setAlpha((int) (255 * alpha));
+        paint.setAlpha((int) (255 * Ui.clamp(alpha, 0f, 1f)));
         c.drawRoundRect(tmp, radius * scale, radius * scale, paint);
         paint.setAlpha(255);
     }
@@ -3165,7 +3244,7 @@ final class NowPlaying extends FrameLayout {
             if (onRemove != null && absIdx >= 0) {
                 Icons.IconView rm = new Icons.IconView(c, Icons.CLOSE, 16, el ? 0x881F1F1F : 0x88FFFFFF);
                 rm.setPadding(Ui.dp(4), Ui.dp(4), Ui.dp(4), Ui.dp(4));
-                rm.setOnClickListener(v -> { onRemove.accept(absIdx); loadQueue(); });
+                rm.setOnClickListener(v -> animateQueueRemove(row, absIdx, rm, onRemove));
                 row.addView(rm, new LinearLayout.LayoutParams(Ui.dp(26), Ui.dp(26)));
             }
             Icons.IconView handle = new Icons.IconView(c, Icons.DRAG, 20, el ? 0x661F1F1F : 0x66FFFFFF);
@@ -3183,64 +3262,130 @@ final class NowPlaying extends FrameLayout {
         return row;
     }
 
+    private void animateQueueRemove(View row, int absIdx, View btn, java.util.function.IntConsumer onRemove) {
+        btn.setEnabled(false);
+        if (Power.saving() || queueList == null) {
+            onRemove.accept(absIdx);
+            loadQueue();
+            return;
+        }
+        int myIdx = queueList.indexOfChild(row);
+        int step = row.getHeight() + Ui.dp(4);
+        row.animate().translationX(Ui.dpf(48)).alpha(0f).setDuration(170).setInterpolator(Ui.FLUID_OUT)
+                .withEndAction(() -> {
+                    onRemove.accept(absIdx);
+                    loadQueue();
+                }).start();
+        if (myIdx >= 0 && step > 0) {
+            for (int i = myIdx + 1; i < queueList.getChildCount(); i++) {
+                View below = queueList.getChildAt(i);
+                below.animate().translationY(-step).setDuration(200).setInterpolator(Ui.FLUID_OUT).start();
+            }
+        }
+    }
+
     private void wireQueueDrag(View handle, View row, int startAbsIdx, java.util.function.BiConsumer<Integer, Integer> onMove) {
-        final float[] startY = {0f};
+        final float[] downRawY = {0f};
+        final float[] slotDeltaY = {0f};
+        final float[] originMidY = {0f};
         final int[] curTarget = {startAbsIdx};
+        final boolean[] dragging = {false};
         handle.setOnTouchListener((v, ev) -> {
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    startY[0] = ev.getRawY();
+                    downRawY[0] = ev.getRawY();
+                    slotDeltaY[0] = 0f;
+                    originMidY[0] = row.getTop() + row.getHeight() * 0.5f;
                     curTarget[0] = startAbsIdx;
+                    dragging[0] = true;
                     if (queueScroll != null) queueScroll.requestDisallowInterceptTouchEvent(true);
-                    row.setElevation(Ui.dpf(8));
-                    row.setAlpha(0.92f);
+                    row.animate().cancel();
+                    if (Power.saving()) {
+                        row.setScaleX(1.03f); row.setScaleY(1.03f);
+                        row.setTranslationZ(Ui.dpf(8)); row.setAlpha(0.95f);
+                    } else {
+                        row.animate().scaleX(1.03f).scaleY(1.03f).translationZ(Ui.dpf(8)).alpha(0.95f)
+                                .setDuration(150).setInterpolator(Ui.FLUID_OUT).start();
+                    }
+                    try { handle.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
                     return true;
                 case MotionEvent.ACTION_MOVE: {
-                    float dy = ev.getRawY() - startY[0];
-                    row.setTranslationY(dy);
+                    if (!dragging[0]) return false;
+                    float totalDy = ev.getRawY() - downRawY[0];
+                    row.setTranslationY(totalDy - slotDeltaY[0]);
                     int myIdx = queueList.indexOfChild(row);
                     if (myIdx >= 0) {
-                        float myMid = row.getTop() + row.getHeight() * 0.5f + dy;
-                        if (myIdx > 0) {
+                        float visualMid = originMidY[0] + totalDy;
+                        // Moving up across sibling(s)
+                        while (myIdx > 0) {
                             View prev = queueList.getChildAt(myIdx - 1);
-                            if (prev.getTag() instanceof Integer && (Integer) prev.getTag() >= 0
-                                    && myMid < prev.getTop() + prev.getHeight() * 0.5f) {
-                                int prevAbs = (Integer) prev.getTag();
-                                queueList.removeViewAt(myIdx);
-                                queueList.addView(row, myIdx - 1);
-                                curTarget[0] = prevAbs;
-                                row.setTag(prevAbs);
-                                prev.setTag(startAbsIdx < prevAbs ? prevAbs - 1 : prevAbs + 1);
-                                startY[0] -= prev.getHeight();
-                                row.setTranslationY(ev.getRawY() - startY[0]);
+                            if (!(prev.getTag() instanceof Integer) || (Integer) prev.getTag() < 0) break;
+                            int step = prev.getHeight() + Ui.dp(4);
+                            float boundary = originMidY[0] + slotDeltaY[0] - step * 0.5f;
+                            if (visualMid >= boundary) break;
+                            int prevAbs = (Integer) prev.getTag();
+                            int oldAbs = curTarget[0];
+                            queueList.removeViewAt(myIdx);
+                            queueList.addView(row, myIdx - 1);
+                            curTarget[0] = prevAbs;
+                            row.setTag(prevAbs);
+                            prev.setTag(oldAbs);
+                            slotDeltaY[0] -= step;
+                            myIdx--;
+                            if (!Power.saving()) {
+                                prev.animate().cancel();
+                                prev.setTranslationY(-step);
+                                prev.animate().translationY(0f).setDuration(210).setInterpolator(Ui.FLUID_OUT).start();
                             }
+                            try { handle.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
                         }
-                        if (myIdx + 1 < queueList.getChildCount()) {
+                        // Moving down across sibling(s)
+                        while (myIdx + 1 < queueList.getChildCount()) {
                             View next = queueList.getChildAt(myIdx + 1);
-                            if (next.getTag() instanceof Integer && (Integer) next.getTag() >= 0
-                                    && myMid > next.getTop() + next.getHeight() * 0.5f) {
-                                int nextAbs = (Integer) next.getTag();
-                                queueList.removeViewAt(myIdx);
-                                queueList.addView(row, myIdx + 1);
-                                curTarget[0] = nextAbs;
-                                row.setTag(nextAbs);
-                                next.setTag(startAbsIdx < nextAbs ? nextAbs - 1 : nextAbs + 1);
-                                startY[0] += next.getHeight();
-                                row.setTranslationY(ev.getRawY() - startY[0]);
+                            if (!(next.getTag() instanceof Integer) || (Integer) next.getTag() < 0) break;
+                            int step = next.getHeight() + Ui.dp(4);
+                            float boundary = originMidY[0] + slotDeltaY[0] + step * 0.5f;
+                            if (visualMid <= boundary) break;
+                            int nextAbs = (Integer) next.getTag();
+                            int oldAbs = curTarget[0];
+                            queueList.removeViewAt(myIdx);
+                            queueList.addView(row, myIdx + 1);
+                            curTarget[0] = nextAbs;
+                            row.setTag(nextAbs);
+                            next.setTag(oldAbs);
+                            slotDeltaY[0] += step;
+                            myIdx++;
+                            if (!Power.saving()) {
+                                next.animate().cancel();
+                                next.setTranslationY(step);
+                                next.animate().translationY(0f).setDuration(210).setInterpolator(Ui.FLUID_OUT).start();
                             }
+                            try { handle.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
                         }
+                        row.setTranslationY(totalDy - slotDeltaY[0]);
                     }
                     return true;
                 }
                 case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
+                case MotionEvent.ACTION_CANCEL: {
+                    if (!dragging[0]) return false;
+                    dragging[0] = false;
                     if (queueScroll != null) queueScroll.requestDisallowInterceptTouchEvent(false);
-                    row.setTranslationY(0f);
-                    row.setElevation(0f);
-                    row.setAlpha(1f);
-                    if (curTarget[0] != startAbsIdx) onMove.accept(startAbsIdx, curTarget[0]);
-                    loadQueue();
+                    final int finalTarget = curTarget[0];
+                    Runnable commit = () -> {
+                        if (finalTarget != startAbsIdx) onMove.accept(startAbsIdx, finalTarget);
+                        loadQueue();
+                    };
+                    if (Power.saving()) {
+                        row.setTranslationY(0f); row.setScaleX(1f); row.setScaleY(1f);
+                        row.setTranslationZ(0f); row.setAlpha(1f);
+                        commit.run();
+                    } else {
+                        row.animate().translationY(0f).scaleX(1f).scaleY(1f).translationZ(0f).alpha(1f)
+                                .setDuration(180).setInterpolator(Ui.FLUID_OUT).withEndAction(commit).start();
+                    }
                     return true;
+                }
                 default:
                     return false;
             }
@@ -3435,7 +3580,7 @@ final class NowPlaying extends FrameLayout {
                 LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22));
                 blp.rightMargin = Ui.dp(6);
                 row.addView(badge, Math.max(0, row.getChildCount() - 1), blp);
-                tapToPlay(row, isCur, () -> { UnifiedPlaylist.jumpTo(absIdx); Spotify.MAIN.postDelayed(this::loadQueue, 80); });
+                tapToPlay(row, isCur, () -> { Player.markTrackDir(absIdx > curIdx ? 1 : -1); UnifiedPlaylist.jumpTo(absIdx); Spotify.MAIN.postDelayed(this::loadQueue, 80); });
                 queueList.addView(row);
             }
             return true;
@@ -3459,7 +3604,7 @@ final class NowPlaying extends FrameLayout {
                 boolean isCur = (i == curIdx);
                 View row = queueRow(c, tr.name, tr.artist, tr.artSmall != null ? tr.artSmall : tr.art, isCur,
                         absIdx, LocalMusic::moveQueue, LocalMusic::removeFromQueue);
-                tapToPlay(row, isCur, () -> { LocalMusic.jumpTo(absIdx); Spotify.MAIN.postDelayed(this::loadQueue, 80); });
+                tapToPlay(row, isCur, () -> { Player.markTrackDir(absIdx > curIdx ? 1 : -1); LocalMusic.jumpTo(absIdx); Spotify.MAIN.postDelayed(this::loadQueue, 80); });
                 queueList.addView(row);
             }
             return true;
@@ -3483,7 +3628,7 @@ final class NowPlaying extends FrameLayout {
                 boolean isCur = (i == curIdx);
                 View row = queueRow(c, tr.name, tr.artist, tr.artSmall != null ? tr.artSmall : tr.art, isCur,
                         absIdx, YouTubeMusic::moveQueue, YouTubeMusic::removeFromQueue);
-                tapToPlay(row, isCur, () -> { YouTubeMusic.jumpTo(absIdx); Spotify.MAIN.postDelayed(this::loadQueue, 80); });
+                tapToPlay(row, isCur, () -> { Player.markTrackDir(absIdx > curIdx ? 1 : -1); YouTubeMusic.jumpTo(absIdx); Spotify.MAIN.postDelayed(this::loadQueue, 80); });
                 queueList.addView(row);
             }
             return true;
@@ -3507,7 +3652,7 @@ final class NowPlaying extends FrameLayout {
                 boolean isCur = (i == curIdx);
                 View row = queueRow(c, tr.name, tr.artist, tr.artSmall != null ? tr.artSmall : tr.art, isCur,
                         absIdx, Tidal::moveQueue, Tidal::removeFromQueue);
-                tapToPlay(row, isCur, () -> { Tidal.jumpTo(absIdx); Spotify.MAIN.postDelayed(this::loadQueue, 80); });
+                tapToPlay(row, isCur, () -> { Player.markTrackDir(absIdx > curIdx ? 1 : -1); Tidal.jumpTo(absIdx); Spotify.MAIN.postDelayed(this::loadQueue, 80); });
                 queueList.addView(row);
             }
             return true;
@@ -3531,12 +3676,16 @@ final class NowPlaying extends FrameLayout {
 
     private void renderSpotifyQueueList(Context c, List<Player.Track> list) {
         Player.Track current = Player.track;
+        int curAt = -1;
+        for (int i = 0; i < list.size(); i++) if (sameTrack(list.get(i), current)) { curAt = i; break; }
+        final int fromIdx = curAt;
         for (int i = 0; i < list.size(); i++) {
             Player.Track tr = list.get(i);
             final int at = i;
             boolean isCur = sameTrack(tr, current);
             View r = queueRow(c, tr.name, tr.artist, tr.artSmall != null ? tr.artSmall : tr.art, isCur);
             tapToPlay(r, isCur, () -> {
+                if (fromIdx >= 0) Player.markTrackDir(at > fromIdx ? 1 : -1);
                 Player.playFromActiveQueue(list, at);
                 loadQueue();
             });
@@ -4571,6 +4720,7 @@ final class NowPlaying extends FrameLayout {
     private float skipSpan() { return Math.max(1f, title.getWidth() * title.getScaleX()); }
 
     private void dragSkip(float dx) {
+        cancelTextSlides();
         float span = skipSpan(), x = Ui.clamp(skipBase + dx, -span, span);
         setSkipTo(x < 0 ? skipNext : skipPrev);
         // with nobody to show on that side the title only gives a little
@@ -4637,10 +4787,12 @@ final class NowPlaying extends FrameLayout {
     }
 
     /** The song changed: the title that slid in becomes the title, without fading once more. */
-    private void skipArrived(Player.Track t) {
-        if (skipState == SKIP_NONE || java.util.Objects.equals(t.id, skipFromId)) return;
-        if (skipState == SKIP_BACK && skipTo == null) return;   // only the small give swinging back: let it finish
-        endSkip(skipState == SKIP_WAIT || skipState == SKIP_SETTLE);
+    private boolean skipArrived(Player.Track t) {
+        if (skipState == SKIP_NONE || java.util.Objects.equals(t.id, skipFromId)) return false;
+        if (skipState == SKIP_BACK && skipTo == null) return false;   // only the small give swinging back: let it finish
+        boolean kept = skipState == SKIP_WAIT || skipState == SKIP_SETTLE;
+        endSkip(kept);
+        return kept;
     }
 
     private void endSkip(boolean keepNew) {

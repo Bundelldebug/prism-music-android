@@ -88,6 +88,7 @@ function readZip(buf) {
   for (let i = 0; i < cdCount; i++) {
     if (pos + 46 > buf.length || buf.readUInt32LE(pos) !== 0x02014b50) throw new Error('Corrupt central directory');
     const method = buf.readUInt16LE(pos + 10);
+    const expectedCrc = buf.readUInt32LE(pos + 16);
     const compSize = buf.readUInt32LE(pos + 20);
     const rawSize = buf.readUInt32LE(pos + 24);
     const nameLen = buf.readUInt16LE(pos + 28);
@@ -111,6 +112,7 @@ function readZip(buf) {
       : method === 8 ? zlib.inflateRawSync(slice, { maxOutputLength: MAX_FILE })
       : null;
     if (!data) continue;
+    if (crc32(data) !== expectedCrc) throw new Error('CRC mismatch');
     total += data.length;
     if (total > MAX_TOTAL) throw new Error('Backup too large');
     out.push({ name, data });

@@ -435,6 +435,14 @@ final class LocalMusic {
     }
 
     static void play(List<Player.Track> list, int idx, String sourceUri, String sourceTitle, long seekMs) {
+        play(list, idx, sourceUri, sourceTitle, seekMs, false);
+    }
+
+    static void playRestored(List<Player.Track> list, int idx, long seekMs) {
+        play(list, idx, null, null, seekMs, true);
+    }
+
+    private static void play(List<Player.Track> list, int idx, String sourceUri, String sourceTitle, long seekMs, boolean preserveOrder) {
         if (list.isEmpty()) return;
         Player.restoredPending = false;
         UnifiedPlaylist.clearActive();
@@ -446,13 +454,13 @@ final class LocalMusic {
         Tidal.stopForOther();
         Player.playingSourceUri = sourceUri;
         Player.playingSourceTitle = sourceTitle;
-        Player.repeat = Spotify.prefs.getString("repeat", "off");
+        if (!preserveOrder) Player.repeat = Spotify.prefs.getString("repeat", "off");
         original.clear();
         original.addAll(list);
         queue.clear();
         queue.addAll(list);
         index = Math.max(0, Math.min(idx, list.size() - 1));
-        if (Player.shuffle) shuffleRest();
+        if (!preserveOrder && Player.shuffle) shuffleRest();
         start(Math.max(0L, seekMs));
     }
 

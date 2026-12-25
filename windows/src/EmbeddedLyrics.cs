@@ -106,15 +106,31 @@ namespace PrismPC
                 bool isUslt = Starts(b, p, ver == 2 ? "ULT" : "USLT");
                 if (isSylt || isUslt)
                 {
-                    int skip = ver == 4 && (b[p + 9] & 1) != 0 && size > 4 ? 4 : 0;
+                    byte[] frame;
+                    int fAt, fSize;
+                    bool frameUnsync = ver == 4 && (b[p + 9] & 0x02) != 0;
+                    int dataLenSkip = ver == 4 && (b[p + 9] & 1) != 0 && size > 4 ? 4 : 0;
+                    if (frameUnsync)
+                    {
+                        byte[] raw = UnsyncBytes(b, body, size);
+                        frame = raw;
+                        fAt = Math.Min(dataLenSkip, raw.Length);
+                        fSize = Math.Max(0, raw.Length - fAt);
+                    }
+                    else
+                    {
+                        frame = b;
+                        fAt = body + dataLenSkip;
+                        fSize = size - dataLenSkip;
+                    }
                     if (isSylt)
                     {
-                        string s = ParseSylt(b, body + skip, size - skip);
+                        string s = ParseSylt(frame, fAt, fSize);
                         if (!string.IsNullOrWhiteSpace(s)) return s;
                     }
                     else if (unsynced == null)
                     {
-                        unsynced = ParseUslt(b, body + skip, size - skip);
+                        unsynced = ParseUslt(frame, fAt, fSize);
                     }
                 }
                 p = body + size;
@@ -140,6 +156,12 @@ namespace PrismPC
             if (timeFmt != 2) return null;
             int wide = (enc == 1 || enc == 2) ? 2 : 1;
             int p = at + 6;
+            int utf16Endian = enc == 2 ? 2 : 0; // 0 = undecided, 1 = LE, 2 = BE
+            if (enc == 1 && p + 2 <= end)
+            {
+                if (b[p] == 0xFE && b[p + 1] == 0xFF) utf16Endian = 2;
+                else if (b[p] == 0xFF && b[p + 1] == 0xFE) utf16Endian = 1;
+            }
             while (p + wide <= end && !IsZero(b, p, wide)) p += wide;
             p += wide;
             StringBuilder sb = new StringBuilder();
@@ -149,7 +171,20 @@ namespace PrismPC
                 int start = p;
                 while (p + wide <= end && !IsZero(b, p, wide)) p += wide;
                 if (p + wide + 4 > end) break;
-                string tok = Text(b, start, p - start, enc);
+                int tokLen = p - start;
+                if (enc == 1 && tokLen >= 2)
+                {
+                    if (b[start] == 0xFE && b[start + 1] == 0xFF) utf16Endian = 2;
+                    else if (b[start] == 0xFF && b[start + 1] == 0xFE) utf16Endian = 1;
+                }
+                int useEnc = enc == 1 ? (utf16Endian == 2 ? 2 : 1) : enc;
+                int tokStart = start;
+                if (enc == 1 && tokLen >= 2 && ((b[start] == 0xFE && b[start + 1] == 0xFF) || (b[start] == 0xFF && b[start + 1] == 0xFE)))
+                {
+                    tokStart += 2;
+                    tokLen -= 2;
+                }
+                string tok = Text(b, tokStart, tokLen, useEnc);
                 p += wide;
                 uint ms = (uint)Be32(b, p);
                 p += 4;
@@ -299,6 +334,18 @@ namespace PrismPC
             if (enc == 1 && size >= 2 && b[at] == 0xFF && b[at + 1] == 0xFE) return Encoding.Unicode.GetString(b, at + 2, size - 2);
             Encoding e = enc == 1 ? Encoding.Unicode : enc == 2 ? Encoding.BigEndianUnicode : (enc == 3 ? Encoding.UTF8 : Encoding.GetEncoding("ISO-8859-1"));
             return e.GetString(b, at, size);
+        }
+
+        static byte[] UnsyncBytes(byte[] b, int at, int size)
+        {
+            MemoryStream o = new MemoryStream(size);
+            int end = Math.Min(b.Length, at + size);
+            for (int i = at; i < end; i++)
+            {
+                o.WriteByte(b[i]);
+                if (b[i] == 0xFF && i + 1 < end && b[i + 1] == 0) i++;
+            }
+            return o.ToArray();
         }
 
         static byte[] Unsync(byte[] b)

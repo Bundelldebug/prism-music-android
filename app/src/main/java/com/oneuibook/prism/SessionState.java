@@ -90,6 +90,7 @@ final class SessionState {
                     .put("v", FORMAT)
                     .put("savedAt", System.currentTimeMillis())
                     .put("source", src)
+                    .put("unified", UnifiedPlaylist.isActive())
                     .put("index", savedIdx)
                     .put("posMs", Math.max(0L, Player.position()))
                     .put("shuffle", Player.shuffle)
@@ -121,6 +122,7 @@ final class SessionState {
             if (curObj == null) return false;
             if ("local".equals(src) && !LocalMusic.loaded) return false; // wait until library loads
 
+            boolean isUnified = root.optBoolean("unified", false);
             List<Player.Track> q = new ArrayList<>();
             JSONArray qArr = root.optJSONArray("queue");
             int savedIdx = root.optInt("index", 0);
@@ -128,12 +130,12 @@ final class SessionState {
             for (int i = 0; qArr != null && i < qArr.length() && i < MAX_QUEUE; i++) {
                 JSONObject jo = qArr.optJSONObject(i);
                 if (jo == null) continue;
-                Player.Track t = resolveTrack(jo, src);
+                Player.Track t = resolveTrack(jo, isUnified ? null : src);
                 if (t == null) continue;
                 if (i == savedIdx) restoredIdx = q.size();
                 q.add(t);
             }
-            Player.Track cur = resolveTrack(curObj, src);
+            Player.Track cur = resolveTrack(curObj, isUnified ? null : src);
             if (cur == null) {
                 if (!q.isEmpty()) {
                     restoredIdx = Math.max(0, Math.min(restoredIdx, q.size() - 1));
@@ -158,10 +160,24 @@ final class SessionState {
             Player.repeat = ("track".equals(rep) || "context".equals(rep)) ? rep : "off";
             Player.activeQueue.clear();
             Player.activeQueue.addAll(q);
-            if ("local".equals(src)) {
+            if ("local".equals(src) && !isUnified) {
+                LocalMusic.original.clear();
+                LocalMusic.original.addAll(q);
                 LocalMusic.queue.clear();
                 LocalMusic.queue.addAll(q);
                 LocalMusic.index = restoredIdx;
+            } else if ("ytm".equals(src) && !isUnified) {
+                YouTubeMusic.original.clear();
+                YouTubeMusic.original.addAll(q);
+                YouTubeMusic.queue.clear();
+                YouTubeMusic.queue.addAll(q);
+                YouTubeMusic.index = restoredIdx;
+            } else if ("tidal".equals(src) && !isUnified) {
+                Tidal.unshuffled.clear();
+                Tidal.unshuffled.addAll(q);
+                Tidal.queue.clear();
+                Tidal.queue.addAll(q);
+                Tidal.index = restoredIdx;
             }
             Player.restoredPending = true;
             restoredOnce = true;
@@ -184,17 +200,23 @@ final class SessionState {
         int idx = 0;
         for (int i = 0; i < q.size(); i++) if (cur.id != null && cur.id.equals(q.get(i).id)) { idx = i; break; }
         if ("local".equals(src)) {
-            LocalMusic.play(q, idx, null, null, posMs);
+            LocalMusic.playRestored(q, idx, posMs);
             return true;
         }
         if ("ytm".equals(src)) {
-            YouTubeMusic.play(q, idx, null, null);
-            if (posMs > 1000L) Spotify.MAIN.postDelayed(() -> YouTubeMusic.seek(posMs), 900L);
+            YouTubeMusic.playRestored(q, idx, posMs);
+            if (posMs > 1000L) Spotify.MAIN.postDelayed(() -> {
+                Player.Track now = Player.track;
+                if (now != null && java.util.Objects.equals(cur.id, now.id)) YouTubeMusic.seek(posMs);
+            }, 900L);
             return true;
         }
         if ("tidal".equals(src)) {
-            Tidal.play(q, idx, null, null);
-            if (posMs > 1000L) Spotify.MAIN.postDelayed(() -> Tidal.seek(posMs), 900L);
+            Tidal.play(q, idx, null, null, posMs);
+            if (posMs > 1000L) Spotify.MAIN.postDelayed(() -> {
+                Player.Track now = Player.track;
+                if (now != null && java.util.Objects.equals(cur.id, now.id)) Tidal.seek(posMs);
+            }, 900L);
             return true;
         }
         List<String> uris = new ArrayList<>();
@@ -218,8 +240,10 @@ final class SessionState {
     private static Player.Track resolveTrack(JSONObject o, String src) {
         Player.Track t = trackFromJson(o);
         if (t == null) return null;
-        if ("local".equals(src)) {
-            return LocalMusic.findSong(t.uri, t.name, t.artist, t.duration);
+        boolean localItem = "local".equals(src)
+                || (src == null && t.uri != null && (t.uri.startsWith("content://") || t.uri.startsWith("file://")));
+        if (localItem) {
+            return LocalMusic.loaded ? LocalMusic.findSong(t.uri, t.name, t.artist, t.duration) : null;
         }
         return t;
     }

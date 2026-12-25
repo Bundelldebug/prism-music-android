@@ -324,6 +324,20 @@ final class ReplayGain {
             a2[1] = (1.0 - khp / qhp + khp * khp) / d;
         }
 
+        /** Resets filter state and partial block accumulator between seek windows while keeping completed blocks. */
+        void resetSegment() {
+            for (int s = 0; s < 2; s++) {
+                java.util.Arrays.fill(z1[s], 0.0);
+                java.util.Arrays.fill(z2[s], 0.0);
+            }
+            blockSum = 0.0;
+            blockCount = 0;
+        }
+
+        void copyBlocksFrom(LoudnessMeter other) {
+            if (other != null) blockPower.addAll(other.blockPower);
+        }
+
         private double biquad(int stage, int ch, double x) {
             double y = b0[stage] * x + z1[stage][ch];
             z1[stage][ch] = b1[stage] * x - a1[stage] * y + z2[stage][ch];
@@ -420,9 +434,11 @@ final class ReplayGain {
                 if (startUs > 0L) {
                     ex.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
                     codec.flush();
+                    meter.resetSegment();
                 }
                 long endUs = startUs + windowUs;
                 boolean inDone = false, outDone = false;
+                int eosRetries = 0;
                 while (!outDone) {
                     if (!inDone) {
                         int inIdx = codec.dequeueInputBuffer(5000);
@@ -430,7 +446,7 @@ final class ReplayGain {
                             ByteBuffer inBuf = codec.getInputBuffer(inIdx);
                             int read = inBuf != null ? ex.readSampleData(inBuf, 0) : -1;
                             long pts = ex.getSampleTime();
-                            if (read < 0 || (pts >= endUs && startUs > 0L) || pts >= endUs) {
+                            if (read < 0 || pts >= endUs) {
                                 codec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
                                 inDone = true;
                             } else {
@@ -441,6 +457,7 @@ final class ReplayGain {
                     }
                     int outIdx = codec.dequeueOutputBuffer(info, 5000);
                     if (outIdx >= 0) {
+                        eosRetries = 0;
                         ByteBuffer outBuf = codec.getOutputBuffer(outIdx);
                         if (outBuf != null && info.size > 0) {
                             outBuf.position(info.offset);
@@ -453,10 +470,17 @@ final class ReplayGain {
                         if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outDone = true;
                     } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         MediaFormat of = codec.getOutputFormat();
-                        if (of.containsKey(MediaFormat.KEY_SAMPLE_RATE)) sr = of.getInteger(MediaFormat.KEY_SAMPLE_RATE);
-                        if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) ch = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                        int newSr = of.containsKey(MediaFormat.KEY_SAMPLE_RATE) ? of.getInteger(MediaFormat.KEY_SAMPLE_RATE) : sr;
+                        int newCh = of.containsKey(MediaFormat.KEY_CHANNEL_COUNT) ? of.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : ch;
+                        if (newSr != sr || newCh != ch) {
+                            sr = newSr;
+                            ch = newCh;
+                            LoudnessMeter nextMeter = new LoudnessMeter(sr, ch);
+                            nextMeter.copyBlocksFrom(meter);
+                            meter = nextMeter;
+                        }
                     } else if (inDone && outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
-                        break;
+                        if (++eosRetries >= 20) break;
                     }
                 }
             }

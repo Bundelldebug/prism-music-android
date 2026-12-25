@@ -382,6 +382,7 @@
       ? [Math.floor(totalFrames * 0.2), Math.floor(totalFrames * 0.5), Math.floor(totalFrames * 0.8)]
       : [0];
     for (var w = 0; w < starts.length; w++) {
+      z1a.fill(0); z2a.fill(0); z1b.fill(0); z2b.fill(0);
       var from = starts[w], to = Math.min(totalFrames, from + stepFrames);
       var sum = 0, cnt = 0;
       for (var i = from; i < to; i++) {
@@ -419,12 +420,22 @@
     return Math.max(-18, Math.min(6, Math.round((-18 - lufs) * 100) / 100));
   }
 
+  var decodeCtx = null;
+  function getDecodeContext() {
+    if (decodeCtx) return decodeCtx;
+    var OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (OAC) { decodeCtx = new OAC(1, 1, 44100); return decodeCtx; }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) { decodeCtx = new AC(); return decodeCtx; }
+    return null;
+  }
+
   function measureTrack(track) {
     if (!track || track.shareUrl) return Promise.resolve(null);
     var key = track.rawId || track.id.replace(/^local:/, '');
     var url = urlFor(track);
-    var AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return Promise.resolve(null);
+    var ctx = getDecodeContext();
+    if (!ctx) return Promise.resolve(null);
     return fetch(url).then(function (res) {
       if (!res.ok) return null;
       var len = Number(res.headers.get('content-length') || 0);
@@ -432,18 +443,13 @@
       return res.arrayBuffer();
     }).then(function (ab) {
       if (!ab || ab.byteLength > 150 * 1024 * 1024) return null;
-      var ctx = new AC();
       return ctx.decodeAudioData(ab).then(function (audioBuf) {
         var g = gainForLufs(measureAudioBuffer(audioBuf));
-        try { ctx.close(); } catch (_) {}
         if (!isFinite(g)) return null;
         measuredMap[key] = { d: Math.round(track.duration || 0), g: g };
         saveMeasuredSoon();
         return g;
-      }).catch(function () {
-        try { ctx.close(); } catch (_) {}
-        return null;
-      });
+      }).catch(function () { return null; });
     }).catch(function () { return null; });
   }
 

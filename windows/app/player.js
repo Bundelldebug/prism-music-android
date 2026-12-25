@@ -266,6 +266,14 @@
         if (overrideHandedOff && !currentTrack) return;
         if (!currentTrack || currentTrack.source === 'spotify') {
           if (state.track && (!currentTrack || currentTrack.id !== state.track.id)) {
+            if (currentTrack && sleepEndOfSong) {
+              sleepEndOfSong = false;
+              currentTrack = state.track;
+              pause();
+              onTrackChanged();
+              window.Bridge.toast('현재 곡이 끝나 재생을 멈췄어요');
+              return;
+            }
             currentTrack = state.track;
             onTrackChanged();
           }
@@ -526,7 +534,7 @@
     $('mini-open-trigger').addEventListener('click', function () { openNowPlaying(); });
     $('mini-play').addEventListener('click', togglePlay);
     $('mini-prev').addEventListener('click', prev);
-    $('mini-next').addEventListener('click', next);
+    $('mini-next').addEventListener('click', function () { next(false); });
     $('mini-shuffle').addEventListener('click', toggleShuffle);
     $('mini-repeat').addEventListener('click', cycleRepeat);
     $('mini-lyrics-btn').addEventListener('click', function () { openNowPlaying('lyrics'); });
@@ -567,7 +575,7 @@
     if ($('np-close-btn')) $('np-close-btn').addEventListener('click', function (e) { e.stopPropagation(); closeNowPlaying(); });
     $('np-play').addEventListener('click', togglePlay);
     $('np-prev').addEventListener('click', prev);
-    $('np-next').addEventListener('click', next);
+    $('np-next').addEventListener('click', function () { next(false); });
     $('np-shuffle').addEventListener('click', toggleShuffle);
     $('np-repeat').addEventListener('click', cycleRepeat);
     if ($('np-cap-shuf')) $('np-cap-shuf').addEventListener('click', toggleShuffle);
@@ -1336,6 +1344,7 @@
 
   function playQueue(list, startIndex, ctxLabel, ctxNav, startPosMs) {
     if (!Array.isArray(list) || !list.length) return;
+    restoredPending = false;
     overrideHandedOff = false;
     overrideRemote = null;
     queue = list.slice();
@@ -1346,6 +1355,7 @@
 
   function playAt(index, forcedDir, startPosMs) {
     if (index < 0 || index >= queue.length) return;
+    restoredPending = false;
     overrideHandedOff = false;
     clearPendingOfflineOverride();
     var prevIdx = queueIdx;
@@ -1722,18 +1732,24 @@
     } catch (_) {}
   }
 
-  function animateTrackSwitch(dir, prevArt, metaOnly) {
+  function prefersReducedMotion() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  function animateTrackSwitch(dir, prevArt, fluid) {
+    if (prefersReducedMotion()) return;
     var dStr = dir < 0 ? '-1' : '1';
     var pairs = [
-      { wrapSel: '#mini-player .mini-art-wrap', imgId: 'mini-art', phId: 'mini-art-ph', metaSel: '#mini-player .mini-meta', outCls: 'mini-art-outgoing', ms: 290 },
-      { wrapSel: '#np-art-wrap', imgId: 'np-art', phId: 'np-art-ph', metaSel: '.np-meta-block', outCls: 'np-art-outgoing', ms: 380 }
+      { wrapSel: '#mini-player .mini-art-wrap', imgId: 'mini-art', phId: 'mini-art-ph', metaSel: '#mini-player .mini-meta', outCls: 'mini-art-outgoing', ms: fluid ? 320 : 290 },
+      { wrapSel: '#np-art-wrap', imgId: 'np-art', phId: 'np-art-ph', metaSel: '.np-meta-block', outCls: 'np-art-outgoing', ms: fluid ? 400 : 380 }
     ];
     pairs.forEach(function (config) {
       var wrap = document.querySelector(config.wrapSel);
-      if (wrap && !metaOnly) {
+      var handSwiped = !!(window.Motion.swipe.waiting && config.imgId === 'np-art');
+      if (wrap && !handSwiped) {
         Array.prototype.forEach.call(wrap.querySelectorAll('.' + config.outCls), function (n) { n.remove(); });
         var out = document.createElement('div');
-        out.className = config.outCls;
+        out.className = config.outCls + (fluid ? ' is-fluid-switch' : '');
         out.style.setProperty('--td', dStr);
         out.innerHTML = prevArt
           ? ('<img src="' + window.Bridge.escapeHtml(prevArt) + '" alt="">')
@@ -1743,18 +1759,20 @@
 
         [$(config.imgId), $(config.phId)].forEach(function (el) {
           if (!el) return;
-          el.classList.remove('track-slide-in');
+          el.classList.remove('track-slide-in', 'is-fluid-switch');
           el.style.setProperty('--td', dStr);
           void el.offsetWidth;
           el.classList.add('track-slide-in');
+          if (fluid) el.classList.add('is-fluid-switch');
         });
       }
       var meta = document.querySelector(config.metaSel);
-      if (meta && !(window.Motion.swipe.waiting && config.imgId === 'np-art')) {   // dragged in by hand: already there
-        meta.classList.remove('track-meta-in');
+      if (meta && !handSwiped) {   // dragged in by hand: already there
+        meta.classList.remove('track-meta-in', 'is-fluid-switch');
         meta.style.setProperty('--td', dStr);
         void meta.offsetWidth;
         meta.classList.add('track-meta-in');
+        if (fluid) meta.classList.add('is-fluid-switch');
       }
     });
   }
@@ -2457,17 +2475,79 @@
     }
   }
 
-  // ---- Queue Panel (with drag-reorder/remove/clear/save-as-Unified) & 60fps Synced Lyrics ----
+  // ---- Queue Panel (with drag-reorder FLIP/remove/clear/save-as-Unified) & 60fps Synced Lyrics ----
   var qDragIdx = -1;
+  function buildQueueItemKeys(list) {
+    var counts = Object.create(null);
+    return list.map(function (t) {
+      var base = (t && (t.id || t.uri || t.title)) || 'item';
+      var c = counts[base] || 0;
+      counts[base] = c + 1;
+      return base + '#' + c;
+    });
+  }
+
+  function snapshotQueueRects(panel) {
+    var map = Object.create(null);
+    if (!panel) return map;
+    var items = panel.querySelectorAll('.q-item[data-q-key]');
+    for (var i = 0; i < items.length; i++) {
+      var k = items[i].dataset.qKey;
+      if (k) map[k] = items[i].getBoundingClientRect().top;
+    }
+    return map;
+  }
+
+  function animateQueueFlip(panel, beforeMap, movedKey) {
+    if (!panel || prefersReducedMotion()) return;
+    var items = panel.querySelectorAll('.q-item[data-q-key]');
+    var moving = [];
+    for (var i = 0; i < items.length; i++) {
+      var el = items[i];
+      var k = el.dataset.qKey;
+      if (!k || !(k in beforeMap)) continue;
+      var dy = beforeMap[k] - el.getBoundingClientRect().top;
+      if (Math.abs(dy) >= 1) {
+        el.style.transition = 'none';
+        el.style.transform = 'translateY(' + dy.toFixed(1) + 'px)';
+        moving.push(el);
+      }
+      if (movedKey && k === movedKey) {
+        el.classList.remove('is-settled');
+        void el.offsetWidth;
+        el.classList.add('is-settled');
+      }
+    }
+    if (!moving.length) return;
+    void panel.offsetHeight;
+    requestAnimationFrame(function () {
+      for (var j = 0; j < moving.length; j++) {
+        moving[j].style.transition = 'transform 300ms cubic-bezier(0.22, 1, 0.36, 1)';
+        moving[j].style.transform = 'translateY(0)';
+      }
+      setTimeout(function () {
+        for (var j = 0; j < moving.length; j++) {
+          moving[j].style.transition = '';
+          moving[j].style.transform = '';
+        }
+      }, 340);
+    });
+  }
+
   function moveQueueItem(from, to) {
     var n = queue.length;
     if (from < 0 || from >= n || to < 0 || to >= n || from === to) return;
+    var panel = $('np-queue-panel');
+    var beforeKeys = buildQueueItemKeys(queue);
+    var movedKey = beforeKeys[from];
+    var beforeMap = snapshotQueueRects(panel);
     var item = queue.splice(from, 1)[0];
     queue.splice(to, 0, item);
     if (queueIdx === from) queueIdx = to;
     else if (from < queueIdx && to >= queueIdx) queueIdx--;
     else if (from > queueIdx && to <= queueIdx) queueIdx++;
     renderQueuePanel();
+    animateQueueFlip(panel, beforeMap, movedKey);
     saveSessionSoon();
     pushOverrideSnapshot();
   }
@@ -2481,6 +2561,7 @@
       panel.innerHTML = '<div style="padding:36px 4px;color:var(--np-dim,rgba(255,255,255,0.52));font-size:16px;font-weight:700">대기 목록에 항목이 없습니다.</div>';
       return;
     }
+    var keys = buildQueueItemKeys(queue);
     var frag = document.createDocumentFragment();
     queue.forEach(function (track, i) {
       var isCur = i === queueIdx;
@@ -2488,6 +2569,7 @@
       row.className = 'q-item' + (isCur ? ' is-current' : '');
       row.draggable = true;
       row.dataset.qIdx = String(i);
+      row.dataset.qKey = keys[i];
       row.innerHTML = '<span class="q-drag-handle" title="드래그하여 순서 변경" aria-hidden="true">⋮⋮</span>'
         + '<div class="q-art' + window.Motion.wideCls(track.art) + '">' + (track.art ? '<img src="' + window.Bridge.escapeHtml(track.art) + '">' : '<div class="m-art-ph" style="background:rgba(255,255,255,0.12);color:var(--np-dim,rgba(255,255,255,0.55))">' + window.Icons.svg('music') + '</div>') + '</div>'
         + '<div class="q-meta"><div class="q-title">' + window.Bridge.escapeHtml(track.title) + '</div>'
@@ -2500,11 +2582,20 @@
         rm.innerHTML = window.Icons.svg('close');
         rm.onclick = function (event) {
           event.stopPropagation();
-          queue.splice(i, 1);
-          if (i < queueIdx) queueIdx--;
-          renderQueuePanel();
-          saveSessionSoon();
-          pushOverrideSnapshot();
+          if (row.classList.contains('is-removing')) return;
+          rm.disabled = true;
+          var doRemove = function () {
+            var beforeMap = snapshotQueueRects(panel);
+            queue.splice(i, 1);
+            if (i < queueIdx) queueIdx--;
+            renderQueuePanel();
+            animateQueueFlip(panel, beforeMap, '');
+            saveSessionSoon();
+            pushOverrideSnapshot();
+          };
+          if (prefersReducedMotion()) { doRemove(); return; }
+          row.classList.add('is-removing');
+          setTimeout(doRemove, 170);
         };
         row.appendChild(rm);
       }

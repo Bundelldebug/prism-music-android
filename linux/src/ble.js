@@ -279,38 +279,44 @@ class Bluetooth {
     await within(advertiser.RegisterAdvertisement(ADV_PATH, {}), 3000);
   }
 
-  async stopServer() {
+  async stopServer(disconnectBus = false) {
     this.serverActive = false;
     const adapterPath = this.adapter || '';
-    if (this.bus && this.persistentAdv) {
-      try {
-        if (adapterPath) {
-          const advertiser = await this.api(adapterPath, ADVERTISER);
-          await advertiser.UnregisterAdvertisement(ADV_PATH).catch(() => {});
-        }
-      } catch {}
-      try { this.bus.unexport(ADV_PATH, this.persistentAdv); } catch {}
-      this.persistentAdv = null;
-    }
-    if (this.bus && this.gattExports.length) {
-      try {
-        if (adapterPath) {
-          const mgr = await this.api(adapterPath, GATT_MANAGER);
-          await mgr.UnregisterApplication(GATT_APP_PATH).catch(() => {});
-        }
-      } catch {}
-      for (const [p, iface] of this.gattExports) {
-        try { this.bus.unexport(p, iface); } catch {}
+    const bus = this.bus;
+    try {
+      if (bus && this.persistentAdv) {
+        try {
+          if (adapterPath) {
+            const advertiser = await this.api(adapterPath, ADVERTISER);
+            await within(advertiser.UnregisterAdvertisement(ADV_PATH), 2000).catch(() => {});
+          }
+        } catch {}
+        try { bus.unexport(ADV_PATH, this.persistentAdv); } catch {}
+        this.persistentAdv = null;
       }
-      this.gattExports = [];
+      if (bus && this.gattExports.length) {
+        try {
+          if (adapterPath) {
+            const mgr = await this.api(adapterPath, GATT_MANAGER);
+            await within(mgr.UnregisterApplication(GATT_APP_PATH), 2000).catch(() => {});
+          }
+        } catch {}
+        for (const [p, iface] of this.gattExports) {
+          try { bus.unexport(p, iface); } catch {}
+        }
+        this.gattExports = [];
+      }
+    } finally {
+      if (disconnectBus && bus && this.bus === bus) {
+        try { bus.disconnect(); } catch {}
+        this.bus = null;
+      }
     }
   }
 
   stop() {
     this.listening = false;
-    this.stopServer().catch(() => {});
-    if (this.bus) { try { this.bus.disconnect(); } catch {} }
-    this.bus = null;
+    this.stopServer(true).catch(() => {});
   }
 
   /** Listens for a few seconds; false when this computer has no Bluetooth to listen with. */
@@ -338,28 +344,34 @@ class Bluetooth {
 
   /** Calls out for a moment so a sleeping phone opens its ears, then restores persistent advertising if running. */
   async wake(tag, deviceId) {
-    const p = await this.adapterPath();
-    if (!p) return;
-    const { Variant } = this.dbus;
-    const advertiser = await this.api(p, ADVERTISER);
-    const hadPersistent = !!this.persistentAdv;
-    if (hadPersistent) {
-      await advertiser.UnregisterAdvertisement(ADV_PATH).catch(() => {});
-      try { this.bus.unexport(ADV_PATH, this.persistentAdv); } catch {}
-      this.persistentAdv = null;
-    }
-    const values = { Type: new Variant('s', 'broadcast'), ManufacturerData: new Variant('a{qv}', { [COMPANY]: new Variant('ay', wakePayload(tag, deviceId)) }) };
-    const adv = new (advertisementClass(this.dbus))(values);
-    this.bus.export(ADV_PATH, adv);
+    if (this.waking) return;
+    this.waking = true;
     try {
-      await within(advertiser.RegisterAdvertisement(ADV_PATH, {}), 3000);
-      await sleep(2600);
-      await advertiser.UnregisterAdvertisement(ADV_PATH).catch(() => {});
-    } finally {
-      try { this.bus.unexport(ADV_PATH, adv); } catch {}
-      if (hadPersistent && this.serverActive && this.serverOpts) {
-        await this.startPersistentAdvert(p, this.serverOpts.tag, this.serverOpts.deviceId, this.serverOpts.playing).catch(() => {});
+      const p = await this.adapterPath();
+      if (!p) return;
+      const { Variant } = this.dbus;
+      const advertiser = await this.api(p, ADVERTISER);
+      const hadPersistent = !!this.persistentAdv;
+      if (hadPersistent) {
+        await advertiser.UnregisterAdvertisement(ADV_PATH).catch(() => {});
+        try { this.bus.unexport(ADV_PATH, this.persistentAdv); } catch {}
+        this.persistentAdv = null;
       }
+      const values = { Type: new Variant('s', 'broadcast'), ManufacturerData: new Variant('a{qv}', { [COMPANY]: new Variant('ay', wakePayload(tag, deviceId)) }) };
+      const adv = new (advertisementClass(this.dbus))(values);
+      this.bus.export(ADV_PATH, adv);
+      try {
+        await within(advertiser.RegisterAdvertisement(ADV_PATH, {}), 3000);
+        await sleep(2600);
+        await advertiser.UnregisterAdvertisement(ADV_PATH).catch(() => {});
+      } finally {
+        try { this.bus.unexport(ADV_PATH, adv); } catch {}
+        if (hadPersistent && this.serverActive && this.serverOpts) {
+          await this.startPersistentAdvert(p, this.serverOpts.tag, this.serverOpts.deviceId, this.serverOpts.playing).catch(() => {});
+        }
+      }
+    } finally {
+      this.waking = false;
     }
   }
 

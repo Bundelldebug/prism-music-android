@@ -25,12 +25,15 @@ namespace PrismPC
                 case "sys":
                 case "device":
                 case "net":
+                case "link":
                     return DispatchSystem(method, args);
                 case "win":
                     return DispatchWindow(method, args);
                 case "vault":
                 case "store":
                 case "lib":
+                case "playlist":
+                case "backup":
                 case "lyrics":
                 case "cache":
                     return DispatchLibrary(method, args);
@@ -42,7 +45,6 @@ namespace PrismPC
                 case "tidal":
                     return DispatchTidal(method, args);
                 case "override":
-                case "link":
                 case "localShare":
                 case "hasOverridePasskey":
                 case "get_override_passkey":

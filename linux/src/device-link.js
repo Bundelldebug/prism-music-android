@@ -113,6 +113,7 @@ function createFrameReader(socket) {
     }
     flush();
   });
+  socket.on('timeout', () => { err = new Error('Timeout'); closed = true; socket.destroy(); flush(); });
   socket.on('error', (e) => { err = e; closed = true; flush(); });
   socket.on('close', () => { closed = true; flush(); });
 
@@ -124,13 +125,26 @@ function createFrameReader(socket) {
 }
 
 function localIpv4List() {
-  const ips = [];
+  const ranked = [];
+  const seen = new Set();
   const ifaces = os.networkInterfaces();
-  for (const list of Object.values(ifaces)) {
+  for (const [name, list] of Object.entries(ifaces)) {
+    const low = String(name || '').toLowerCase();
+    const isVirtual = /^(docker|br-|veth|virbr|tun|tap|lo|wsl|vmnet|vbox)/.test(low);
     for (const info of list || []) {
-      if (info.family === 'IPv4' && !info.internal && !ips.includes(info.address)) ips.push(info.address);
+      if (info.family !== 'IPv4' || info.internal) continue;
+      const ip = info.address;
+      if (!ip || ip.startsWith('169.254.') || seen.has(ip)) continue;
+      seen.add(ip);
+      let score = isVirtual ? 0 : 50;
+      if (ip.startsWith('192.168.')) score += 20;
+      else if (ip.startsWith('10.')) score += 15;
+      else if (ip.startsWith('172.')) score += 5;
+      ranked.push({ score, ip });
     }
   }
+  ranked.sort((a, b) => b.score - a.score);
+  const ips = ranked.slice(0, 4).map((x) => x.ip);
   return ips.length ? ips : ['127.0.0.1'];
 }
 
@@ -165,6 +179,7 @@ class DeviceLinkServer {
   }
 
   agree() {
+    if (this.agreed) return;
     this.agreed = true;
     if (this.channel && this.socket && !this.socket.destroyed) {
       try { writeFrame(this.socket, this.channel.seal(JSON.stringify({ op: 'agree' }))); } catch {}
