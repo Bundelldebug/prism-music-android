@@ -2261,9 +2261,12 @@
 
   // ---- EXACT Android NowPlaying.java drawHiResAura() (Gold / Blue / Master Rainbow + 12 Sparkles!) ----
   function fitCanvas(canvas, w, h, dpr) {
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    var nw = Math.round(w * dpr), nh = Math.round(h * dpr);
+    if (canvas.width !== nw || canvas.height !== nh) {
+      canvas.width = nw; canvas.height = nh;
+      return true;
     }
+    return false;
   }
 
   function drawHiResAura(now) {
@@ -2383,32 +2386,36 @@
     var dpr = window.devicePixelRatio || 1;
     var w = canvas.clientWidth || 320;
     var h = canvas.clientHeight || 42;
-    fitCanvas(canvas, w, h, dpr);
+    var resized = fitCanvas(canvas, w, h, dpr);
+    var isE = document.documentElement.getAttribute('data-e') === '1';
+    var isG = document.documentElement.getAttribute('data-style') === 'g';
+    var f = Math.max(0, Math.min(1, frac));
+
+    if (!isE && !isG) {
+      // EXACT A-Style Seekbar (NowPlaying.java:2321-2332): sleek rounded bar, thickens on hover/scrub!
+      // Skip BEFORE clearRect so an unchanged frame never flashes blank.
+      var qPx = Math.round(f * w * 2);
+      if (!resized && !waveDragging && !seekHover && seekThick < 0.005 && qPx === lastPlainSeekPx) {
+        return;
+      }
+      lastPlainSeekPx = qPx;
+    } else {
+      lastPlainSeekPx = -1;
+    }
+
     var g = canvas.getContext('2d');
     g.save();
     g.scale(dpr, dpr);
     g.clearRect(0, 0, w, h);
 
-    var isG = document.documentElement.getAttribute('data-style') === 'g';
-    var f = Math.max(0, Math.min(1, frac));
-
-    if (document.documentElement.getAttribute('data-e') === '1') {
+    if (isE) {
       // 안드로이드 스타일: M3 Expressive wavy progress with a bar handle (AiBar.wavy)
-      lastPlainSeekPx = -1;
       return drawWavyBar(now, w, h, g, f);
     }
 
     if (!isG) {
-      // EXACT A-Style Seekbar (NowPlaying.java:2321-2332): sleek rounded bar, thickens on hover/scrub!
-      var qPx = Math.round(f * w * 2);
-      if (!waveDragging && !seekHover && seekThick < 0.005 && qPx === lastPlainSeekPx) {
-        g.restore();
-        return;
-      }
-      lastPlainSeekPx = qPx;
       return drawPlainBar(w, h, g, f);
     }
-    lastPlainSeekPx = -1;
 
     // EXACT G-Style One UI 9.5 MediaWave 3-Layer Rolling Mountain Wave (NowPlaying.java:2368-2430!)
     drawRollingWave(now, w, h, g, f);
@@ -2452,6 +2459,7 @@
   function drawPlainBar(w, h, g, f) {
     var targetT = (waveDragging || seekHover) ? 1 : 0;
     seekThick += (targetT - seekThick) * 0.22;
+    if (!waveDragging && !seekHover && seekThick < 0.005) seekThick = 0;
     var pad = 6 - 4 * seekThick;
     var bh = 6 + 5 * seekThick;
     var cy = h * 0.5;
@@ -2941,6 +2949,7 @@
     else setNpPane(npPane);
     var already = npOpen;
     npOpen = true;
+    lastPlainSeekPx = -1;
     renderQueuePanel();
     if (!currentTrack || lyricsTrackId !== currentTrack.id) loadLyrics(false);
     updateTrackVisuals();
