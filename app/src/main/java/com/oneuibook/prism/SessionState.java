@@ -12,6 +12,8 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * B1C1: remembers the last playing song, position, queue, shuffle and repeat across app restarts.
@@ -23,10 +25,47 @@ final class SessionState {
     static final String FILE_NAME = "playback_session_v1.json";
     private static final int FORMAT = 1;
     private static final int MAX_QUEUE = 300;
+    private static final Object WRITE_LOCK = new Object();
+    private static final ExecutorService SERIAL_IO = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "prism-session-io");
+        t.setDaemon(true);
+        return t;
+    });
     private static Context appCtx;
     private static boolean restoredOnce;
+
+    private static final class Snapshot {
+        final long savedAt;
+        final String source;
+        final boolean unified;
+        final int savedIdx;
+        final long posMs;
+        final boolean shuffle;
+        final String repeat;
+        final Player.Track cur;
+        final List<Player.Track> queueSlice;
+
+        Snapshot(long savedAt, String source, boolean unified, int savedIdx, long posMs, boolean shuffle,
+                 String repeat, Player.Track cur, List<Player.Track> queueSlice) {
+            this.savedAt = savedAt;
+            this.source = source;
+            this.unified = unified;
+            this.savedIdx = savedIdx;
+            this.posMs = posMs;
+            this.shuffle = shuffle;
+            this.repeat = repeat;
+            this.cur = cur;
+            this.queueSlice = queueSlice;
+        }
+    }
+
     private static final Runnable SAVE_TASK = () -> {
-        if (appCtx != null) saveNow(appCtx);
+        Context ctx = appCtx;
+        if (ctx == null) return;
+        Snapshot snap = captureSnapshot();
+        if (snap == null) return;
+        final File target = file(ctx);
+        SERIAL_IO.execute(() -> persistSnapshot(target, snap));
     };
 
     private static File file(Context c) {
@@ -51,53 +90,79 @@ final class SessionState {
     static void saveNow(Context c) {
         if (c == null) return;
         Spotify.MAIN.removeCallbacks(SAVE_TASK);
+        Snapshot snap = captureSnapshot();
+        if (snap == null) return;
+        persistSnapshot(file(c), snap);
+    }
+
+    private static Snapshot captureSnapshot() {
         Player.Track cur = Player.track;
-        if (cur == null || LocalShare.isSharedTrack(cur) || Player.overrideRemote != null) return;
+        if (cur == null || LocalShare.isSharedTrack(cur) || Player.overrideRemote != null) return null;
+        String src = sourceOf(cur);
+        List<Player.Track> srcQueue = currentQueueFor(src);
+        int idx = srcQueue.indexOf(cur);
+        if (idx < 0) {
+            for (int i = 0; i < srcQueue.size(); i++) {
+                Player.Track q = srcQueue.get(i);
+                if (q != null && cur.id != null && cur.id.equals(q.id)) { idx = i; break; }
+            }
+        }
+        if (srcQueue.isEmpty()) {
+            srcQueue = Collections.singletonList(cur);
+            idx = 0;
+        }
+        // Keep a window up to MAX_QUEUE centered on the current track
+        int start = 0;
+        int end = srcQueue.size();
+        if (end > MAX_QUEUE) {
+            start = Math.max(0, Math.min(idx - MAX_QUEUE / 3, end - MAX_QUEUE));
+            end = start + MAX_QUEUE;
+        }
+        List<Player.Track> slice = new ArrayList<>(end - start);
+        int savedIdx = -1;
+        for (int i = start; i < end; i++) {
+            Player.Track t = srcQueue.get(i);
+            if (t == null || LocalShare.isSharedTrack(t)) continue;
+            if (i == idx) savedIdx = slice.size();
+            slice.add(t);
+        }
+        if (savedIdx < 0) {
+            savedIdx = 0;
+            if (slice.isEmpty()) slice.add(cur);
+        }
+        return new Snapshot(
+                System.currentTimeMillis(),
+                src,
+                UnifiedPlaylist.isActive(),
+                savedIdx,
+                Math.max(0L, Player.position()),
+                Player.shuffle,
+                Player.repeat == null ? "off" : Player.repeat,
+                cur,
+                slice
+        );
+    }
+
+    private static void persistSnapshot(File target, Snapshot snap) {
         try {
-            String src = sourceOf(cur);
-            List<Player.Track> srcQueue = currentQueueFor(src);
-            int idx = srcQueue.indexOf(cur);
-            if (idx < 0) {
-                for (int i = 0; i < srcQueue.size(); i++) {
-                    Player.Track q = srcQueue.get(i);
-                    if (q != null && cur.id != null && cur.id.equals(q.id)) { idx = i; break; }
-                }
-            }
-            if (srcQueue.isEmpty()) {
-                srcQueue = Collections.singletonList(cur);
-                idx = 0;
-            }
-            // Keep a window up to MAX_QUEUE centered on the current track
-            int start = 0;
-            int end = srcQueue.size();
-            if (end > MAX_QUEUE) {
-                start = Math.max(0, Math.min(idx - MAX_QUEUE / 3, end - MAX_QUEUE));
-                end = start + MAX_QUEUE;
-            }
             JSONArray qArr = new JSONArray();
-            int savedIdx = -1;
-            for (int i = start; i < end; i++) {
-                Player.Track t = srcQueue.get(i);
-                if (t == null || LocalShare.isSharedTrack(t)) continue;
-                if (i == idx) savedIdx = qArr.length();
-                qArr.put(trackToJson(t));
-            }
-            if (savedIdx < 0) {
-                savedIdx = 0;
-                if (qArr.length() == 0) qArr.put(trackToJson(cur));
+            for (int i = 0; i < snap.queueSlice.size(); i++) {
+                qArr.put(trackToJson(snap.queueSlice.get(i)));
             }
             JSONObject root = new JSONObject()
                     .put("v", FORMAT)
-                    .put("savedAt", System.currentTimeMillis())
-                    .put("source", src)
-                    .put("unified", UnifiedPlaylist.isActive())
-                    .put("index", savedIdx)
-                    .put("posMs", Math.max(0L, Player.position()))
-                    .put("shuffle", Player.shuffle)
-                    .put("repeat", Player.repeat == null ? "off" : Player.repeat)
-                    .put("track", trackToJson(cur))
+                    .put("savedAt", snap.savedAt)
+                    .put("source", snap.source)
+                    .put("unified", snap.unified)
+                    .put("index", snap.savedIdx)
+                    .put("posMs", snap.posMs)
+                    .put("shuffle", snap.shuffle)
+                    .put("repeat", snap.repeat)
+                    .put("track", trackToJson(snap.cur))
                     .put("queue", qArr);
-            writeAtomic(file(c), root.toString());
+            synchronized (WRITE_LOCK) {
+                writeAtomic(target, root.toString());
+            }
         } catch (Throwable ignored) {}
     }
 

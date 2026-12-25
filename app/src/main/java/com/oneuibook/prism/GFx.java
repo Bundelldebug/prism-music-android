@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.CornerPathEffect;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
@@ -86,6 +87,7 @@ final class GFx {
     static void apply(Context c) {
         String key = Ui.eStyle ? mainColorKey(MainActivity.prefs(c), MainActivity.source(c)) : "google";
         main = pairFor(c, key);
+        for (int i = 0; i < HUES; i++) { UNIT_H[i] = null; UNIT_V[i] = null; RIM_G[i] = null; }
         AiStyle.retint();
     }
 
@@ -117,12 +119,49 @@ final class GFx {
     static int[] colors(int h) { return new int[]{base(h), base(h), tail(h)}; }
     static float[] stops(float solid) { return new float[]{0f, solid, 1f}; }
 
+    private static final LinearGradient[] UNIT_H = new LinearGradient[HUES];
+    private static final LinearGradient[] UNIT_V = new LinearGradient[HUES];
+    private static final LinearGradient[] RIM_G = new LinearGradient[HUES];
+    private static final Matrix SHARED_M = new Matrix();
+    private static final float[] STOPS_50 = {0f, 0.50f, 1f};
+    private static final float[] STOPS_54 = {0f, 0.54f, 1f};
+    private static final float[] STOPS_55 = {0f, 0.55f, 1f};
+    private static final float[] STOPS_62 = {0f, 0.62f, 1f};
+    private static final float[] RIM_WIDTHS = {11f, 6f, 2.2f};
+    private static final float[] RIM_STRENGTH = {0.13f, 0.26f, 0.95f};
+
     /** Wide boxes run left to right, tall or square ones top to bottom, the way the brand art lays them out. */
     static Shader shader(int h, float l, float t, float r, float b) {
         boolean wide = (r - l) > (b - t) * 1.6f;
         return wide
                 ? new LinearGradient(l, 0, Math.max(l + 1, r), 0, colors(h), stops(0.54f), Shader.TileMode.CLAMP)
                 : new LinearGradient(0, t, 0, Math.max(t + 1, b), colors(h), stops(0.50f), Shader.TileMode.CLAMP);
+    }
+
+    /** Cached unit gradient + matrix for immediate draw-and-clear callers (avoids per-frame Shader allocation). */
+    static Shader sharedShader(int h, float l, float t, float r, float b) {
+        int slot = hue(h);
+        boolean wide = (r - l) > (b - t) * 1.6f;
+        LinearGradient g;
+        if (wide) {
+            g = UNIT_H[slot];
+            if (g == null) {
+                g = new LinearGradient(0f, 0f, 1f, 0f, colors(slot), STOPS_54, Shader.TileMode.CLAMP);
+                UNIT_H[slot] = g;
+            }
+            SHARED_M.setScale(Math.max(1f, r - l), 1f);
+            SHARED_M.postTranslate(l, 0f);
+        } else {
+            g = UNIT_V[slot];
+            if (g == null) {
+                g = new LinearGradient(0f, 0f, 0f, 1f, colors(slot), STOPS_50, Shader.TileMode.CLAMP);
+                UNIT_V[slot] = g;
+            }
+            SHARED_M.setScale(1f, Math.max(1f, b - t));
+            SHARED_M.postTranslate(0f, t);
+        }
+        g.setLocalMatrix(SHARED_M);
+        return g;
     }
 
     // ---------------------------------------------------------------- transport glyphs
@@ -281,15 +320,21 @@ final class GFx {
         rimClip.addRoundRect(r, radius, radius, Path.Direction.CW);
         c.clipPath(rimClip);
         float from = r.bottom - Math.min(r.height() * 0.78f, Ui.dpf(84));
-        LinearGradient g = new LinearGradient(0, from, 0, r.bottom,
-                new int[]{base(h) & 0x00FFFFFF, base(h), tail(h)}, stops(0.62f), Shader.TileMode.CLAMP);
+        int slot = hue(h);
+        LinearGradient g = RIM_G[slot];
+        if (g == null) {
+            int b = base(slot);
+            g = new LinearGradient(0f, 0f, 0f, 1f, new int[]{b & 0x00FFFFFF, b, tail(slot)}, STOPS_62, Shader.TileMode.CLAMP);
+            RIM_G[slot] = g;
+        }
+        SHARED_M.setScale(1f, Math.max(1f, r.bottom - from));
+        SHARED_M.postTranslate(0f, from);
+        g.setLocalMatrix(SHARED_M);
         rim.setShader(g);
         rim.setStyle(Paint.Style.STROKE);
-        float[] widths = {11f, 6f, 2.2f};
-        float[] strength = {0.13f, 0.26f, 0.95f};
-        for (int i = 0; i < widths.length; i++) {
-            rim.setStrokeWidth(Ui.dpf(widths[i]));
-            rim.setAlpha(Math.round(255 * Ui.clamp(strength[i] * alpha, 0f, 1f)));
+        for (int i = 0; i < RIM_WIDTHS.length; i++) {
+            rim.setStrokeWidth(Ui.dpf(RIM_WIDTHS[i]));
+            rim.setAlpha(Math.round(255 * Ui.clamp(RIM_STRENGTH[i] * alpha, 0f, 1f)));
             rimBox.set(r);
             c.drawRoundRect(rimBox, radius, radius, rim);
         }

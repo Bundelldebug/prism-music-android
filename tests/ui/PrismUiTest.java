@@ -5963,6 +5963,264 @@ public class PrismUiTest {
         }
     }
 
+    @Test public void opt_imgHashIsDarkAndAsyncDisk() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        Img.init(c);
+        Bitmap black = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888);
+        black.eraseColor(0xFF050505);
+        Bitmap white = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888);
+        white.eraseColor(0xFFF5F5F5);
+        try {
+            assertTrue("black bitmap detected dark", Img.isDark(black));
+            assertTrue("white bitmap detected light", !Img.isDark(white));
+            // Second call hits DARK_CACHE
+            long t0 = System.nanoTime();
+            for (int i = 0; i < 200; i++) {
+                assertTrue(Img.isDark(black));
+                assertTrue(!Img.isDark(white));
+            }
+            long cachedUs = (System.nanoTime() - t0) / 1000L;
+            System.out.println("BENCH Img.isDark 400x cached: " + cachedUs + " us");
+
+            // Hash matches standard lowercase SHA-1 hex (40 chars)
+            java.lang.reflect.Method hashM = Img.class.getDeclaredMethod("hash", String.class);
+            hashM.setAccessible(true);
+            String url = "https://example.invalid/cover-opt-test.jpg";
+            String gotHash = (String) hashM.invoke(null, url);
+            byte[] d = java.security.MessageDigest.getInstance("SHA-1").digest(url.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder exp = new StringBuilder();
+            for (byte b : d) exp.append(String.format("%02x", b));
+            assertEquals(exp.toString(), gotHash);
+
+            // Seed disk file and confirm Img.load delivers off UI thread
+            java.io.File cachedFile = new java.io.File(Img.dir, gotHash);
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(cachedFile)) {
+                white.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+            final Bitmap[] loaded = new Bitmap[1];
+            final boolean[] done = new boolean[1];
+            Img.load(url, bmp -> { loaded[0] = bmp; done[0] = true; });
+            for (int i = 0; i < 200 && !done[0]; i++) { Thread.sleep(10); idle(5); }
+            assertTrue("async disk image delivered", done[0]);
+            assertNotNull("async disk image decoded", loaded[0]);
+            cachedFile.delete();
+
+            // trimMemory clears caches cleanly without throwing
+            Img.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
+            assertTrue(Img.isDark(black));
+            Img.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL);
+            assertTrue(!Img.isDark(white));
+        } finally {
+            black.recycle();
+            white.recycle();
+        }
+    }
+
+    @Test public void opt_localMusicIndexedLookupAndBenchmark() throws Exception {
+        java.util.List<Player.Track> backup = new java.util.ArrayList<>(LocalMusic.songs);
+        try {
+            LocalMusic.songs.clear();
+            for (int i = 0; i < 1000; i++) {
+                Player.Track t = new Player.Track();
+                t.id = "local:" + i;
+                t.uri = "content://media/external/audio/media/" + i;
+                t.name = "Track " + i;
+                t.artist = "Artist " + (i % 50);
+                t.artistUri = "lartist:" + t.artist;
+                t.album = "Album " + (i % 100);
+                t.albumUri = "lalbum:" + (i % 100);
+                t.folder = "Music/Folder" + (i % 20);
+                t.duration = 180_000L + (i % 30) * 1000L;
+                LocalMusic.songs.add(t);
+            }
+            assertEquals(10, LocalMusic.tracksFor("lalbum:7").size());
+            assertEquals(20, LocalMusic.tracksFor("lartist:Artist 3").size());
+            assertEquals(50, LocalMusic.tracksFor(LocalMusic.FOLDER_URI_PREFIX + "Music/Folder5").size());
+            assertEquals(0, LocalMusic.tracksFor(null).size());
+
+            // Exact URI match + title/artist fallback
+            Player.Track hitUri = LocalMusic.findSong("content://media/external/audio/media/777", "Track 777", "Artist 27", 180_000L + 27_000L);
+            assertNotNull(hitUri);
+            assertEquals("local:777", hitUri.id);
+            Player.Track hitMeta = LocalMusic.findSong("content://other/999999", "  track 512 ", "artist 12", 180_000L + (512 % 30) * 1000L);
+            assertNotNull(hitMeta);
+            assertEquals("local:512", hitMeta.id);
+
+            // Microbenchmark: 300x findSong (indexed) vs 300x linear scan
+            long tLin = System.nanoTime();
+            for (int i = 0; i < 300; i++) {
+                int idx = (i * 3) % 1000;
+                String wantTitle = "Track " + idx, wantArtist = "Artist " + (idx % 50);
+                Player.Track found = null;
+                for (Player.Track cand : LocalMusic.songs) {
+                    if (wantTitle.equalsIgnoreCase(cand.name) && wantArtist.equalsIgnoreCase(cand.artist)) { found = cand; break; }
+                }
+                assertNotNull(found);
+            }
+            long linearUs = (System.nanoTime() - tLin) / 1000L;
+            long t0 = System.nanoTime();
+            for (int i = 0; i < 300; i++) {
+                int idx = (i * 3) % 1000;
+                Player.Track found = LocalMusic.findSong("content://other/none", "Track " + idx, "Artist " + (idx % 50), 180_000L + (idx % 30) * 1000L);
+                assertNotNull(found);
+            }
+            long indexedUs = (System.nanoTime() - t0) / 1000L;
+            System.out.println("BENCH LocalMusic.findSong 300x (1000 songs): linear=" + linearUs + " us vs indexed=" + indexedUs + " us");
+
+            // Freshness guard detects direct mutation of LocalMusic.songs
+            Player.Track extra = new Player.Track();
+            extra.id = "local:9999";
+            extra.uri = "content://media/external/audio/media/9999";
+            extra.name = "Brand New Song";
+            extra.artist = "New Artist";
+            extra.artistUri = "lartist:New Artist";
+            extra.albumUri = "lalbum:999";
+            extra.folder = "Music/New";
+            extra.duration = 200_000L;
+            LocalMusic.songs.add(extra);
+            assertEquals(1, LocalMusic.tracksFor("lalbum:999").size());
+            assertNotNull(LocalMusic.findSong(extra.uri, extra.name, extra.artist, 200_000L));
+        } finally {
+            LocalMusic.songs.clear();
+            LocalMusic.songs.addAll(backup);
+        }
+    }
+
+    @Test public void opt_lyricsSyncOffsetCacheAndAsyncSaved() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        Img.init(c);
+        Player.Track t = new Player.Track();
+        t.id = "opt_lyr_1";
+        t.uri = "content://media/external/audio/media/8881";
+        t.name = "Offset Song";
+        t.artist = "Offset Artist";
+        try {
+            Lyrics.setSyncOffsetMs(c, t.id, 350L);
+            assertEquals(350L, Lyrics.syncOffsetMs(c, t.id));
+            Lyrics.setSyncOffsetMs(c, t.id, 99999L);
+            assertEquals(5000L, Lyrics.syncOffsetMs(c, t.id));
+            Lyrics.setSyncOffsetMs(c, t.id, -99999L);
+            assertEquals(-5000L, Lyrics.syncOffsetMs(c, t.id));
+            Lyrics.clearCache(c);
+            assertEquals(-5000L, Lyrics.syncOffsetMs(c, t.id));
+
+            assertTrue(Lyrics.saveLocalLyrics(c, t, "[00:01.00]First line\n[00:03.00]Second line", "로컬"));
+            final Lyrics.Result[] got = new Lyrics.Result[1];
+            final boolean[] done = new boolean[1];
+            Lyrics.fetch(t, r -> { got[0] = r; done[0] = true; });
+            for (int i = 0; i < 200 && !done[0]; i++) { Thread.sleep(10); idle(5); }
+            assertTrue("saved local lyrics delivered asynchronously", done[0]);
+            assertNotNull(got[0]);
+            assertEquals(2, got[0].lines.size());
+        } finally {
+            Lyrics.deleteLocalLyrics(c, t);
+            Lyrics.setSyncOffsetMs(c, t.id, 0L);
+            MainActivity.prefs(c).edit().remove("lyr_off_" + t.id).commit();
+        }
+    }
+
+    @Test public void opt_sessionStateAsyncSaveSoonAndSyncSaveNow() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        java.util.List<Player.Track> backupSongs = new java.util.ArrayList<>(LocalMusic.songs);
+        boolean backupLoaded = LocalMusic.loaded;
+        try {
+            SessionState.clearForTest(c);
+            Player.Track t = new Player.Track();
+            t.id = "local:7001";
+            t.uri = "content://media/external/audio/media/7001";
+            t.name = "Async Session Song";
+            t.artist = "Session Artist";
+            t.album = "Session Album";
+            t.duration = 210_000L;
+            LocalMusic.songs.clear();
+            LocalMusic.songs.add(t);
+            LocalMusic.loaded = true;
+            LocalMusic.original.clear();
+            LocalMusic.original.add(t);
+            LocalMusic.queue.clear();
+            LocalMusic.queue.add(t);
+            LocalMusic.index = 0;
+            Player.track = t;
+            Player.progress = 42_000L;
+            Player.playing = false;
+            Player.overrideRemote = null;
+
+            // Async debounced saveSoon
+            SessionState.saveSoon(c);
+            idle(950);
+            java.io.File sf = new java.io.File(c.getFilesDir(), SessionState.FILE_NAME);
+            for (int i = 0; i < 200 && !sf.isFile(); i++) Thread.sleep(10);
+            assertTrue("saveSoon wrote session file asynchronously", sf.isFile());
+
+            // Sync saveNow
+            Player.progress = 55_000L;
+            SessionState.saveNow(c);
+            Player.track = null;
+            Player.progress = 0L;
+            assertTrue(SessionState.restore(c));
+            assertEquals("local:7001", Player.track.id);
+            assertEquals(55_000L, Player.progress);
+        } finally {
+            SessionState.clearForTest(c);
+            LocalMusic.songs.clear();
+            LocalMusic.songs.addAll(backupSongs);
+            LocalMusic.loaded = backupLoaded;
+            b1c1Cleanup(c);
+        }
+    }
+
+    @Test public void opt_zeroAllocDrawPathsSmoke() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        boolean prevE = Ui.eStyle, prevG = Ui.gStyle, prevDark = Ui.dark;
+        try {
+            ActivityController<MainActivity> ctrl = launch("ko-w393dp-h852dp-xxhdpi");
+            MainActivity a = ctrl.get();
+            Player.Track t = new Player.Track();
+            t.id = "draw_smoke_1"; t.uri = "content://media/external/audio/media/901";
+            t.name = "Smoke Track"; t.artist = "Smoke Artist"; t.album = "Smoke Album"; t.duration = 200_000L;
+            Player.track = t;
+            Player.playing = true;
+            NowPlaying np = findView(a.findViewById(android.R.id.content), NowPlaying.class);
+            assertNotNull(np);
+            np.open();
+            idle(250);
+
+            Bitmap bmp = Bitmap.createBitmap(400, 800, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bmp);
+            RectF box = new RectF(0, 0, 400, 800);
+            try {
+                // Draw E-style stage, halftone, BlobDrawable, GFx rimLight/sharedShader, AiBar wavy
+                Ui.eStyle = true; Ui.gStyle = false; Ui.dark = true;
+                GFx.apply(a);
+                AiStyle.playerStage(canvas, box, 0xFF3186FF, true, 1.5f);
+                AiStyle.playerStage(canvas, box, 0xFF3186FF, true, 2.0f);
+                AiStyle.loader(canvas, 200, 200, 40, 1.2f);
+                AiStyle.sparkle(canvas, 200, 300, 24, 0.8f, 1f);
+                AiStyle.BlobDrawable blob = new AiStyle.BlobDrawable();
+                blob.setBounds(140, 340, 260, 460);
+                blob.setPlaying(true);
+                blob.draw(canvas);
+                AiBar.wavy(canvas, 20, 380, 500, 0.6f, 1f, 8f, GFx.colors(GFx.BLUE), 0x44FFFFFF, 1.2f, 1f);
+                GFx.rimLight(canvas, new RectF(20, 520, 380, 620), 24f, GFx.BLUE, 0.9f);
+                assertNotNull(GFx.sharedShader(GFx.BLUE, 20, 520, 380, 620));
+                assertNotNull(GFx.sharedShader(GFx.RED, 20, 520, 80, 620));
+                np.draw(canvas);
+                np.draw(canvas);
+
+                // Also draw A and G styles
+                Ui.eStyle = false; Ui.gStyle = false;
+                np.draw(canvas);
+                Ui.eStyle = false; Ui.gStyle = true;
+                np.draw(canvas);
+            } finally {
+                bmp.recycle();
+            }
+        } finally {
+            Ui.eStyle = prevE; Ui.gStyle = prevG; Ui.dark = prevDark;
+            b1c1Cleanup(c);
+        }
+    }
+
     private static void b1b4WaitPlays(Context c, String id, long plays) throws InterruptedException {
         for (int i = 0; i < 200; i++) {
             long[] v = Recap.statsById(c).get(id);

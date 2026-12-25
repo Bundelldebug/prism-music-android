@@ -64,6 +64,8 @@ final class AiStyle {
             if (AURORA[i] != now[i]) unit[i] = null;
             AURORA[i] = now[i];
         }
+        loaderGrad = null;
+        sparkleSweep = null;
     }
     private static BlurMaskFilter soft;
 
@@ -152,6 +154,13 @@ final class AiStyle {
 
 
     private static final RectF loaderArc = new RectF();
+    private static LinearGradient loaderGrad;
+    private static RadialGradient stageCoverGrad;
+    private static int stageCoverCol;
+    private static boolean stageCoverDark;
+    private static SweepGradient sparkleSweep;
+    private static float[] htSinAEven = new float[0], htCosBEven = new float[0], htSinBEven = new float[0];
+    private static float[] htSinAOdd = new float[0], htCosBOdd = new float[0], htSinBOdd = new float[0];
 
     /** The 10.5-13.5s two-tone thick rounded-cap progress ring with a subtle inner glow. */
     static void loader(Canvas c, float cx, float cy, float radius, float t) {
@@ -169,9 +178,16 @@ final class AiStyle {
         float trackSweep = Math.max(24f, 360f - activeSweep - gap * 2f);
         c.drawArc(loaderArc, spin + activeSweep + gap, trackSweep, false, strokePaint);
         // Bright gradient active arc
-        int b = GFx.base(GFx.BLUE), tail = GFx.tail(GFx.BLUE);
-        strokePaint.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r,
-                new int[]{b, Ui.mix(b, tail, 0.5f), Ui.mix(tail, 0xFFEAF7FF, 0.35f)}, null, Shader.TileMode.CLAMP));
+        if (loaderGrad == null) {
+            int b = GFx.base(GFx.BLUE), tail = GFx.tail(GFx.BLUE);
+            loaderGrad = new LinearGradient(0f, 0f, 1f, 1f,
+                    new int[]{b, Ui.mix(b, tail, 0.5f), Ui.mix(tail, 0xFFEAF7FF, 0.35f)}, null, Shader.TileMode.CLAMP);
+        }
+        float d = Math.max(1f, r * 2f);
+        mx.setScale(d, d);
+        mx.postTranslate(cx - r, cy - r);
+        loaderGrad.setLocalMatrix(mx);
+        strokePaint.setShader(loaderGrad);
         strokePaint.setColor(0xFFFFFFFF);
         c.drawArc(loaderArc, spin, activeSweep, false, strokePaint);
         strokePaint.setShader(null);
@@ -181,6 +197,10 @@ final class AiStyle {
     static final class BlobDrawable extends Drawable implements Runnable {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
+        private final Matrix bloomM = new Matrix();
+        private RadialGradient bloomGrad;
+        private int bloomTail;
+        private float bloomAmt = -1f;
         private boolean playing;
         private float amount, phase, spin;
         private long last;
@@ -205,13 +225,23 @@ final class AiStyle {
             float rad = Math.min(getBounds().width(), getBounds().height()) * 0.47f;
             blobPath(path, cx, cy, rad * 0.94f, phase, spin, amount);
             spot(c, S_BLUE, cx, cy, rad * 1.5f, rad * 1.5f, 0.30f + 0.18f * amount);
-            p.setShader(GFx.shader(GFx.BLUE, cx - rad, cy - rad, cx + rad, cy + rad));
+            p.setShader(GFx.sharedShader(GFx.BLUE, cx - rad, cy - rad, cx + rad, cy + rad));
             c.drawPath(path, p);
             // 10.5-11.5s bottom-right luminous radial bloom inside the active AI shape
-            int hot = Ui.mix(GFx.tail(GFx.BLUE), 0xFFE8F7FF, 0.72f);
-            p.setShader(new RadialGradient(cx + rad * 0.22f, cy + rad * 0.76f, rad * 1.15f,
-                    new int[]{Ui.alpha(hot, 0.76f + 0.18f * amount), Ui.alpha(GFx.tail(GFx.BLUE), 0.34f), 0x00FFFFFF},
-                    new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+            int tail = GFx.tail(GFx.BLUE);
+            if (bloomGrad == null || bloomTail != tail || Math.abs(amount - bloomAmt) > 0.02f) {
+                bloomTail = tail;
+                bloomAmt = amount;
+                int hot = Ui.mix(tail, 0xFFE8F7FF, 0.72f);
+                bloomGrad = new RadialGradient(0f, 0f, 1f,
+                        new int[]{Ui.alpha(hot, 0.76f + 0.18f * amount), Ui.alpha(tail, 0.34f), 0x00FFFFFF},
+                        new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP);
+            }
+            float br = Math.max(1f, rad * 1.15f);
+            bloomM.setScale(br, br);
+            bloomM.postTranslate(cx + rad * 0.22f, cy + rad * 0.76f);
+            bloomGrad.setLocalMatrix(bloomM);
+            p.setShader(bloomGrad);
             c.drawPath(path, p);
             p.setShader(null);
             if ((playing || amount != target) && !scheduled && isVisible() && getCallback() != null && ValueAnimator.areAnimatorsEnabled()) {
@@ -237,18 +267,54 @@ final class AiStyle {
 
     /** Halftone wave: a field of dots whose size follows two slow interfering waves. */
     static void halftone(Canvas c, float left, float top, float right, float bottom, int color, float strength, float t) {
-        if (strength <= 0.01f) return;
+        if (strength <= 0.01f || right <= left || bottom <= top) return;
         float g = Ui.dpf(11);
-        for (float y = top + g / 2; y < bottom; y += g) {
-            float v = (y - top) / Math.max(1f, bottom - top);
-            for (float x = left + g / 2 + (((int) (y / g)) % 2) * g / 2; x < right; x += g) {
-                double w = Math.sin(x / (g * 5.2) + t * 0.55) + Math.cos(y / (g * 4.1) - t * 0.42 + x / (g * 11.0));
-                float k = Ui.clamp((float) (w - 0.15) / 1.6f, 0f, 1f) * v * strength;
+        float halfG = g * 0.5f;
+        float dotBase = Ui.dpf(1.7f);
+        float invSpanY = 1f / Math.max(1f, bottom - top);
+        float invGx = 1f / (g * 5.2f);
+        float invGy = 1f / (g * 4.1f);
+        float invGxy = 1f / (g * 11.0f);
+        int cols = (int) Math.ceil((right - left) / g) + 2;
+        if (htSinAEven.length < cols) {
+            htSinAEven = new float[cols]; htCosBEven = new float[cols]; htSinBEven = new float[cols];
+            htSinAOdd = new float[cols]; htCosBOdd = new float[cols]; htSinBOdd = new float[cols];
+        }
+        double tA = t * 0.55;
+        double tB = t * 0.42;
+        for (int ci = 0; ci < cols; ci++) {
+            float xe = left + halfG + ci * g;
+            double ae = xe * invGx + tA, be = xe * invGxy;
+            htSinAEven[ci] = (float) Math.sin(ae);
+            htCosBEven[ci] = (float) Math.cos(be);
+            htSinBEven[ci] = (float) Math.sin(be);
+            float xo = xe + halfG;
+            double ao = xo * invGx + tA, bo = xo * invGxy;
+            htSinAOdd[ci] = (float) Math.sin(ao);
+            htCosBOdd[ci] = (float) Math.cos(bo);
+            htSinBOdd[ci] = (float) Math.sin(bo);
+        }
+        dots.setColor(color);
+        for (float y = top + halfG; y < bottom; y += g) {
+            float v = (y - top) * invSpanY;
+            boolean odd = (((int) (y / g)) & 1) != 0;
+            float[] sA = odd ? htSinAOdd : htSinAEven;
+            float[] cB = odd ? htCosBOdd : htCosBEven;
+            float[] sB = odd ? htSinBOdd : htSinBEven;
+            double yt = y * invGy - tB;
+            float cy = (float) Math.cos(yt), sy = (float) Math.sin(yt);
+            float xStart = left + halfG + (odd ? halfG : 0f);
+            float vStr = v * strength;
+            int ci = 0;
+            for (float x = xStart; x < right && ci < cols; x += g, ci++) {
+                float w = sA[ci] + (cy * cB[ci] - sy * sB[ci]);
+                float k = Ui.clamp((w - 0.15f) / 1.6f, 0f, 1f) * vStr;
                 if (k < 0.06f) continue;
-                dots.setColor(Ui.alpha(color, 0.55f * k));
-                c.drawCircle(x, y, Ui.dpf(1.7f) * (0.45f + 0.55f * k), dots);
+                dots.setAlpha(Math.round(255 * 0.55f * k));
+                c.drawCircle(x, y, dotBase * (0.45f + 0.55f * k), dots);
             }
         }
+        dots.setAlpha(255);
     }
 
     /** Full-screen player backdrop: black (or white in light mode) stage, cover colour, halftone swell and aurora. */
@@ -258,8 +324,17 @@ final class AiStyle {
         c.drawRect(r, fillPaint);
         spot(c, S_LAVENDER, r.centerX(), r.top - r.height() * 0.06f, r.width() * 0.9f, r.height() * 0.30f, Ui.dark ? 0.16f : 0.10f);
         fillPaint.setColor(0xFFFFFFFF);
-        fillPaint.setShader(new RadialGradient(r.centerX(), r.top + r.height() * 0.34f, Math.max(1f, r.width() * 0.86f),
-                Ui.alpha(coverColor, Ui.dark ? 0.34f : 0.14f), coverColor & 0x00FFFFFF, Shader.TileMode.CLAMP));
+        if (stageCoverGrad == null || stageCoverCol != coverColor || stageCoverDark != Ui.dark) {
+            stageCoverCol = coverColor;
+            stageCoverDark = Ui.dark;
+            stageCoverGrad = new RadialGradient(0f, 0f, 1f,
+                    Ui.alpha(coverColor, Ui.dark ? 0.34f : 0.14f), coverColor & 0x00FFFFFF, Shader.TileMode.CLAMP);
+        }
+        float rad = Math.max(1f, r.width() * 0.86f);
+        mx.setScale(rad, rad);
+        mx.postTranslate(r.centerX(), r.top + r.height() * 0.34f);
+        stageCoverGrad.setLocalMatrix(mx);
+        fillPaint.setShader(stageCoverGrad);
         c.drawRect(r, fillPaint);
         fillPaint.setShader(null);
         halftone(c, r.left, r.top + r.height() * 0.62f, r.right, r.bottom, Ui.dark ? 0xFF9C8CFF : 0xFF5A7FFF, Ui.dark ? 0.65f : 0.24f, t);
@@ -282,11 +357,14 @@ final class AiStyle {
         star.cubicTo(cx - k, cy + k * 2.2f, cx - k * 2.2f, cy + k, cx - radius, cy);
         star.cubicTo(cx - k * 2.2f, cy - k, cx - k, cy - k * 2.2f, cx, cy - radius);
         star.close();
-        SweepGradient s = new SweepGradient(cx, cy, new int[]{BLUE, CYAN, GREEN, YELLOW, RED, PINK, LAVENDER, BLUE}, null);
-        mx.setRotate((float) Math.toDegrees(spin), cx, cy);
-        s.setLocalMatrix(mx);
+        if (sparkleSweep == null) {
+            sparkleSweep = new SweepGradient(0f, 0f, new int[]{BLUE, CYAN, GREEN, YELLOW, RED, PINK, LAVENDER, BLUE}, null);
+        }
+        mx.setRotate((float) Math.toDegrees(spin));
+        mx.postTranslate(cx, cy);
+        sparkleSweep.setLocalMatrix(mx);
         fillPaint.setColor(0xFFFFFFFF);
-        fillPaint.setShader(s);
+        fillPaint.setShader(sparkleSweep);
         fillPaint.setAlpha(Math.round(255 * Ui.clamp(alpha, 0f, 1f)));
         c.save();
         c.rotate((float) Math.sin(spin) * 8f, cx, cy);

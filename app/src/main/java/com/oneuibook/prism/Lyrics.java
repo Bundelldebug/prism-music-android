@@ -140,6 +140,7 @@ final class Lyrics {
     static void clearCache(Context c) {
         synchronized (CACHE) { CACHE.clear(); MISSING.clear(); generation++; }
         synchronized (PROBED) { PROBED.clear(); }
+        SYNC_OFFSETS.clear();
         Context ctx = c != null ? c : Img.appContext;
         if (ctx != null) {
             for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7"}) {
@@ -212,15 +213,23 @@ final class Lyrics {
         } catch (Throwable t) { return false; }
     }
 
+    private static final java.util.concurrent.ConcurrentHashMap<String, Long> SYNC_OFFSETS = new java.util.concurrent.ConcurrentHashMap<>();
+
     /** Per-track fine sync offset in ms (negative = earlier, positive = later). */
     static long syncOffsetMs(Context c, String trackId) {
         if (c == null || trackId == null) return 0L;
-        return MainActivity.prefs(c).getLong("lyr_off_" + trackId, 0L);
+        Long cached = SYNC_OFFSETS.get(trackId);
+        if (cached != null) return cached;
+        long v = MainActivity.prefs(c).getLong("lyr_off_" + trackId, 0L);
+        SYNC_OFFSETS.put(trackId, v);
+        return v;
     }
 
     static void setSyncOffsetMs(Context c, String trackId, long ms) {
         if (c == null || trackId == null) return;
-        MainActivity.prefs(c).edit().putLong("lyr_off_" + trackId, Math.max(-5000L, Math.min(5000L, ms))).apply();
+        long clamped = Math.max(-5000L, Math.min(5000L, ms));
+        SYNC_OFFSETS.put(trackId, clamped);
+        MainActivity.prefs(c).edit().putLong("lyr_off_" + trackId, clamped).apply();
     }
 
     private static android.net.ConnectivityManager network(Context c) {
@@ -271,8 +280,6 @@ final class Lyrics {
             miss = cached == null && missingNow(track.id);
         }
         if (cached != null || miss) { if (cb != null) cb.accept(cached); return; }
-        Result saved = savedNow(track);
-        if (saved != null) { if (cb != null) cb.accept(saved); return; }
         List<Consumer<Result>> waiting = PENDING.get(track.id);
         if (waiting != null) { if (cb != null) waiting.add(cb); return; }
         waiting = new ArrayList<>();

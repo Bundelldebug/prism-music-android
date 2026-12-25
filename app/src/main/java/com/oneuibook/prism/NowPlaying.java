@@ -1583,6 +1583,15 @@ final class NowPlaying extends FrameLayout {
         bgPaint.setColor(Ui.mix(0x1F000000, 0x40000000, lightK));
         c.drawRect(rect, bgPaint);
     }
+    private final int[] bgMixPal = new int[4];
+    private static final float[][] BG_BLOBS = {{0.15f, 0.12f, 0.31f, 0f}, {0.85f, 0.3f, 0.23f, 1.7f}, {0.2f, 0.75f, 0.19f, 3.1f}, {0.8f, 0.88f, 0.27f, 4.4f}};
+    private LinearGradient bgFallbackGrad;
+    private int bgFallbackC0, bgFallbackC3;
+    private float bgFallbackL, bgFallbackT, bgFallbackR, bgFallbackB;
+    private final RadialGradient[] bgBlobGrads = new RadialGradient[4];
+    private final int[] bgBlobCols = new int[4];
+    private final Matrix bgBlobM = new Matrix();
+
     private void drawBackground(Canvas c, float alpha) {
         if (Ui.eStyle) {
             int es = alpha >= 0.999f ? c.save() : c.saveLayerAlpha(rect.left, rect.top, rect.right, rect.bottom, (int) (255 * alpha));
@@ -1594,23 +1603,37 @@ final class NowPlaying extends FrameLayout {
         }
         if (drawArtBackground(c, alpha)) return;
         long t = bgClockMs();
-        int[] p = new int[4];
+        int[] p = bgMixPal;
         for (int i = 0; i < 4; i++) p[i] = Ui.mix(palFrom[i], pal[i], palMix);
         float W = rect.width(), H = rect.height();
         int sc = alpha >= 0.999f ? c.save() : c.saveLayerAlpha(rect.left, rect.top, rect.right, rect.bottom, (int) (255 * alpha));
         if (alpha >= 0.999f) c.clipRect(rect);
         bgPaint.setColor(0xFF000000); // paint alpha multiplies into shaders: reset after last frame's overlay
-        bgPaint.setShader(new LinearGradient(rect.left, rect.top, rect.right, rect.bottom, p[0], p[3], Shader.TileMode.CLAMP));
+        if (bgFallbackGrad == null || bgFallbackC0 != p[0] || bgFallbackC3 != p[3]
+                || bgFallbackL != rect.left || bgFallbackT != rect.top || bgFallbackR != rect.right || bgFallbackB != rect.bottom) {
+            bgFallbackC0 = p[0]; bgFallbackC3 = p[3];
+            bgFallbackL = rect.left; bgFallbackT = rect.top; bgFallbackR = rect.right; bgFallbackB = rect.bottom;
+            bgFallbackGrad = new LinearGradient(rect.left, rect.top, rect.right, rect.bottom, p[0], p[3], Shader.TileMode.CLAMP);
+        }
+        bgPaint.setShader(bgFallbackGrad);
         c.drawRect(rect, bgPaint);
         double time = t / 1000.0;
-        float[][] blob = {{0.15f, 0.12f, 0.31f, 0f}, {0.85f, 0.3f, 0.23f, 1.7f}, {0.2f, 0.75f, 0.19f, 3.1f}, {0.8f, 0.88f, 0.27f, 4.4f}};
+        float r = Math.max(W, H) * 0.62f;
         for (int i = 0; i < 4; i++) {
-            float bx = rect.left + W * (blob[i][0] + 0.18f * (float) Math.cos(time * blob[i][2] + blob[i][3]));
-            float by = rect.top + H * (blob[i][1] + 0.12f * (float) Math.sin(time * blob[i][2] * 0.8 + blob[i][3]));
-            float r = Math.max(W, H) * 0.62f;
+            float[] b = BG_BLOBS[i];
+            float bx = rect.left + W * (b[0] + 0.18f * (float) Math.cos(time * b[2] + b[3]));
+            float by = rect.top + H * (b[1] + 0.12f * (float) Math.sin(time * b[2] * 0.8 + b[3]));
             int col = p[(i + 1) % 4];
-            bgPaint.setShader(new RadialGradient(bx, by, r, new int[]{Ui.alpha(col, 0.95f), Ui.alpha(col, 0.45f), Ui.alpha(col, 0f)},
-                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+            if (bgBlobGrads[i] == null || bgBlobCols[i] != col) {
+                bgBlobCols[i] = col;
+                bgBlobGrads[i] = new RadialGradient(0f, 0f, 1f,
+                        new int[]{Ui.alpha(col, 0.95f), Ui.alpha(col, 0.45f), Ui.alpha(col, 0f)},
+                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+            }
+            bgBlobM.setScale(r, r);
+            bgBlobM.postTranslate(bx, by);
+            bgBlobGrads[i].setLocalMatrix(bgBlobM);
+            bgPaint.setShader(bgBlobGrads[i]);
             c.drawRect(rect, bgPaint);
         }
         bgPaint.setShader(null);
@@ -1736,37 +1759,42 @@ final class NowPlaying extends FrameLayout {
         hiResPaint.setAlpha(255);
     }
 
+    private static final int[] AURA_BLUES = {0xFF2563EB, 0xFF38BDF8, 0xFF7DD3FC, 0xFFBAE6FD};
+    private static final float[] AURA_BLUE_SPREADS_DP = {11f, 6.5f, 3.2f, 1.1f};
+    private static final float[] AURA_BLUE_WIDTHS_DP = {11f, 6.5f, 3.2f, 1.5f};
+    private static final float[] AURA_BLUE_ALPHAS = {0.16f, 0.28f, 0.46f, 0.88f};
+    private static final float[] AURA_GOLD_SPREADS_DP = {8f, 4f, 1.2f};
+    private static final float[] AURA_GOLD_WIDTHS_DP = {8f, 4f, 1.4f};
+    private static final float[] AURA_GOLD_ALPHAS = {0.14f, 0.26f, 0.72f};
+    private static final float[] AURA_MASTER_SPREADS_DP = {12f, 7.5f, 3.8f, 1.2f};
+    private static final float[] AURA_MASTER_WIDTHS_DP = {12f, 7f, 3.5f, 1.6f};
+    private static final float[] AURA_MASTER_ALPHAS = {0.15f, 0.26f, 0.44f, 0.90f};
+
     private void drawAuraRings(double time, float alpha, float pulse, Canvas c, float radius) {
+        float dp = Ui.dpf(1f);
         if (hiResTier == AudioInfo.TIER_MASTER) {
             drawMasterAura(time, alpha, pulse, c, radius);
         } else if (hiResTier == AudioInfo.TIER_BLUE) {
             // 2 conditions: luminous electric sapphire-blue glow
             hiResPaint.setShader(null);
-            int[] blues = {0xFF2563EB, 0xFF38BDF8, 0xFF7DD3FC, 0xFFBAE6FD};
-            float[] spreads = {Ui.dpf(11), Ui.dpf(6.5f), Ui.dpf(3.2f), Ui.dpf(1.1f)};
-            float[] widths  = {Ui.dpf(11), Ui.dpf(6.5f), Ui.dpf(3.2f), Ui.dpf(1.5f)};
-            float[] alphas  = {0.16f,      0.28f,        0.46f,        0.88f};
-            for (int i = 0; i < spreads.length; i++) {
-                float sp = spreads[i];
+            for (int i = 0; i < AURA_BLUE_SPREADS_DP.length; i++) {
+                float sp = AURA_BLUE_SPREADS_DP[i] * dp;
                 auraR.set(art.left - sp, art.top - sp, art.right + sp, art.bottom + sp);
-                hiResPaint.setColor(blues[i]);
-                hiResPaint.setStrokeWidth(widths[i]);
-                hiResPaint.setAlpha((int) (255 * alpha * alphas[i] * (i == 3 ? 1f : pulse)));
+                hiResPaint.setColor(AURA_BLUES[i]);
+                hiResPaint.setStrokeWidth(AURA_BLUE_WIDTHS_DP[i] * dp);
+                hiResPaint.setAlpha((int) (255 * alpha * AURA_BLUE_ALPHAS[i] * (i == 3 ? 1f : pulse)));
                 c.drawRoundRect(auraR, radius + sp, radius + sp, hiResPaint);
             }
         } else {
             // 1 condition: refined breathing gold halo
             hiResPaint.setShader(null);
             int gold = 0xFFFFD56B;
-            float[] spreads = {Ui.dpf(8), Ui.dpf(4), Ui.dpf(1.2f)};
-            float[] widths  = {Ui.dpf(8), Ui.dpf(4), Ui.dpf(1.4f)};
-            float[] alphas  = {0.14f,     0.26f,     0.72f};
-            for (int i = 0; i < spreads.length; i++) {
-                float sp = spreads[i];
+            for (int i = 0; i < AURA_GOLD_SPREADS_DP.length; i++) {
+                float sp = AURA_GOLD_SPREADS_DP[i] * dp;
                 auraR.set(art.left - sp, art.top - sp, art.right + sp, art.bottom + sp);
                 hiResPaint.setColor(gold);
-                hiResPaint.setStrokeWidth(widths[i]);
-                hiResPaint.setAlpha((int) (255 * alpha * alphas[i] * (i == 2 ? 1f : pulse)));
+                hiResPaint.setStrokeWidth(AURA_GOLD_WIDTHS_DP[i] * dp);
+                hiResPaint.setAlpha((int) (255 * alpha * AURA_GOLD_ALPHAS[i] * (i == 2 ? 1f : pulse)));
                 c.drawRoundRect(auraR, radius + sp, radius + sp, hiResPaint);
             }
         }
@@ -1778,14 +1806,12 @@ final class NowPlaying extends FrameLayout {
         ultraM.postTranslate(art.centerX(), art.centerY());
         ultraSweep.setLocalMatrix(ultraM);
         hiResPaint.setShader(ultraSweep);
-        float[] spreads = {Ui.dpf(12), Ui.dpf(7.5f), Ui.dpf(3.8f), Ui.dpf(1.2f)};
-        float[] widths  = {Ui.dpf(12), Ui.dpf(7f),   Ui.dpf(3.5f), Ui.dpf(1.6f)};
-        float[] alphas  = {0.15f,      0.26f,        0.44f,        0.90f};
-        for (int i = 0; i < spreads.length; i++) {
-            float sp = spreads[i];
+        float dp = Ui.dpf(1f);
+        for (int i = 0; i < AURA_MASTER_SPREADS_DP.length; i++) {
+            float sp = AURA_MASTER_SPREADS_DP[i] * dp;
             auraR.set(art.left - sp, art.top - sp, art.right + sp, art.bottom + sp);
-            hiResPaint.setStrokeWidth(widths[i]);
-            hiResPaint.setAlpha((int) (255 * alpha * alphas[i] * (i == 3 ? 1f : pulse)));
+            hiResPaint.setStrokeWidth(AURA_MASTER_WIDTHS_DP[i] * dp);
+            hiResPaint.setAlpha((int) (255 * alpha * AURA_MASTER_ALPHAS[i] * (i == 3 ? 1f : pulse)));
             c.drawRoundRect(auraR, radius + sp, radius + sp, hiResPaint);
         }
         hiResPaint.setShader(null);
@@ -1839,46 +1865,84 @@ final class NowPlaying extends FrameLayout {
         prismPaint.setBlendMode(null);
     }
 
+    private LinearGradient masterVelvetGrad;
+    private RadialGradient masterGoldGrad;
+    private RadialGradient masterBlueGrad;
+    private LinearGradient beamGrad;
+    private final Matrix masterM = new Matrix();
+    private final Matrix beamM = new Matrix();
+    private final float[] beamVals = new float[9];
+
     private void drawMasterGlow(double time, float w, float h, Canvas c) {
         if (masterBgP > 0.01f) {
             float mp = Ui.clamp(masterBgP, 0f, 1f);
             float driftX = (float) Math.cos(time * 0.22) * w * 0.14f;
             float driftY = (float) Math.sin(time * 0.18) * h * 0.10f;
+            if (masterVelvetGrad == null) {
+                masterVelvetGrad = new LinearGradient(0f, 0f, 1f, 0f,
+                        new int[]{0xB80A1238, 0xAD2E1254, 0xA33E260C},
+                        new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP);
+                masterGoldGrad = new RadialGradient(0f, 0f, 1f,
+                        new int[]{0x70FFD56B, 0x3DA855F7, 0x00000000},
+                        new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP);
+                masterBlueGrad = new RadialGradient(0f, 0f, 1f,
+                        new int[]{0x5C38BDF8, 0x387B61FF, 0x00000000},
+                        new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP);
+            }
+            int mpAlpha = Math.round(255 * mp);
             // 1) Deep luxury sapphire -> royal amethyst -> warm obsidian-gold velvet wash (clearly visible!)
             prismPaint.setBlendMode(null);
-            prismPaint.setShader(new LinearGradient(rect.left + driftX, rect.top, rect.right - driftX, rect.bottom,
-                    new int[]{Ui.alpha(0xFF0A1238, 0.72f * mp), Ui.alpha(0xFF2E1254, 0.68f * mp), Ui.alpha(0xFF3E260C, 0.64f * mp)},
-                    new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
-            prismPaint.setAlpha(255);
+            float vx0 = rect.left + driftX, vx1 = rect.right - driftX;
+            float vdx = vx1 - vx0, vdy = rect.bottom - rect.top;
+            if (Math.abs(vdx) > 0.5f || Math.abs(vdy) > 0.5f) {
+                beamVals[0] = vdx; beamVals[1] = -vdy; beamVals[2] = vx0;
+                beamVals[3] = vdy; beamVals[4] = vdx;  beamVals[5] = rect.top;
+                beamVals[6] = 0f;  beamVals[7] = 0f;   beamVals[8] = 1f;
+                masterM.setValues(beamVals);
+                masterVelvetGrad.setLocalMatrix(masterM);
+            }
+            prismPaint.setShader(masterVelvetGrad);
+            prismPaint.setAlpha(mpAlpha);
             c.drawRect(rect, prismPaint);
             // 2) Flowing champagne-gold & sapphire aurora radial blooms (Screen blend)
             prismPaint.setBlendMode(android.graphics.BlendMode.SCREEN);
-            prismPaint.setShader(new RadialGradient(rect.left + w * 0.78f + driftX * 0.6f, rect.top + h * 0.20f + driftY,
-                    Math.max(w, h) * 0.65f,
-                    new int[]{Ui.alpha(0xFFFFD56B, 0.44f * mp), Ui.alpha(0xFFA855F7, 0.24f * mp), 0x00000000},
-                    new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+            float gr = Math.max(w, h) * 0.65f;
+            masterM.setScale(gr, gr);
+            masterM.postTranslate(rect.left + w * 0.78f + driftX * 0.6f, rect.top + h * 0.20f + driftY);
+            masterGoldGrad.setLocalMatrix(masterM);
+            prismPaint.setShader(masterGoldGrad);
             c.drawRect(rect, prismPaint);
-            prismPaint.setShader(new RadialGradient(rect.left + w * 0.18f - driftX * 0.5f, rect.top + h * 0.78f - driftY,
-                    Math.max(w, h) * 0.62f,
-                    new int[]{Ui.alpha(0xFF38BDF8, 0.36f * mp), Ui.alpha(0xFF7B61FF, 0.22f * mp), 0x00000000},
-                    new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
+            float br = Math.max(w, h) * 0.62f;
+            masterM.setScale(br, br);
+            masterM.postTranslate(rect.left + w * 0.18f - driftX * 0.5f, rect.top + h * 0.78f - driftY);
+            masterBlueGrad.setLocalMatrix(masterM);
+            prismPaint.setShader(masterBlueGrad);
             c.drawRect(rect, prismPaint);
+            prismPaint.setAlpha(255);
         }
     }
 
     private void drawBeams(double time, float ox, float len, float oy, Canvas c) {
+        if (beamGrad == null) beamGrad = new LinearGradient(0f, 0f, 1f, 0f, SPECTRUM, null, Shader.TileMode.CLAMP);
         for (int i = 0; i < 3; i++) {
             double ang = Math.toRadians(14 + i * 13 + 6 * Math.sin(time * 0.21 + i * 1.7));
             float spread = (float) Math.toRadians(5.5 + 1.5 * Math.sin(time * 0.33 + i));
             float ex1 = ox + (float) Math.cos(ang - spread) * len, ey1 = oy + (float) Math.sin(ang - spread) * len;
             float ex2 = ox + (float) Math.cos(ang + spread) * len, ey2 = oy + (float) Math.sin(ang + spread) * len;
+            float dx = ex2 - ex1, dy = ey2 - ey1;
+            if (Math.abs(dx) < 0.01f && Math.abs(dy) < 0.01f) continue;
             beamPath.reset();
             beamPath.moveTo(ox, oy);
             beamPath.lineTo(ex1, ey1);
             beamPath.lineTo(ex2, ey2);
             beamPath.close();
             // colour runs across the beam (red edge → violet edge), fading out along its length
-            prismPaint.setShader(new LinearGradient(ex1, ey1, ex2, ey2, SPECTRUM, null, Shader.TileMode.CLAMP));
+            beamVals[0] = dx; beamVals[1] = -dy; beamVals[2] = ex1;
+            beamVals[3] = dy; beamVals[4] = dx;  beamVals[5] = ey1;
+            beamVals[6] = 0f; beamVals[7] = 0f;  beamVals[8] = 1f;
+            beamM.setValues(beamVals);
+            beamGrad.setLocalMatrix(beamM);
+            prismPaint.setShader(beamGrad);
             prismPaint.setAlpha((int) (Ui.lerp(54f, 36f, lightK) * (0.75f + 0.25f * (float) Math.sin(time * 0.5 + i * 2.1))));
             c.save();
             c.clipPath(beamPath);
@@ -3185,6 +3249,13 @@ final class NowPlaying extends FrameLayout {
             }
         }
 
+        private static final float[] Q_FREQS = {5.4f, 7.1f, 6.2f, 4.9f};
+        private static final float[] Q_PHASES = {0.0f, 1.4f, 2.7f, 0.8f};
+        private static final float[] Q_IDLE = {0.32f, 0.55f, 0.42f, 0.28f};
+        private LinearGradient eGrad;
+        private float eGradTop, eGradBot;
+        private int eGradCol0, eGradCol2;
+
         @Override protected void onDraw(Canvas c) {
             int w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
@@ -3197,17 +3268,23 @@ final class NowPlaying extends FrameLayout {
             float minH = Ui.dpf(3.2f);
             float cy = h * 0.5f;
             double t = Power.motionMs() / 1000.0;
-            float[] freqs = {5.4f, 7.1f, 6.2f, 4.9f};
-            float[] phases = {0.0f, 1.4f, 2.7f, 0.8f};
-            float[] idle = {0.32f, 0.55f, 0.42f, 0.28f};
             p.setColor(Player.playing ? 0xFFFFFFFF : 0xB8FFFFFF);
             // Android style: the voice-input waveform of the film, blue turning lavender
-            p.setShader(Ui.eStyle ? new android.graphics.LinearGradient(0, cy - maxH / 2f, 0, cy + maxH / 2f,
-                    GFx.colors(GFx.BLUE), GFx.stops(0.45f), android.graphics.Shader.TileMode.CLAMP) : null);
+            if (Ui.eStyle) {
+                float top = cy - maxH / 2f, bot = cy + maxH / 2f;
+                int c0 = GFx.base(GFx.BLUE), c2 = GFx.tail(GFx.BLUE);
+                if (eGrad == null || eGradTop != top || eGradBot != bot || eGradCol0 != c0 || eGradCol2 != c2) {
+                    eGradTop = top; eGradBot = bot; eGradCol0 = c0; eGradCol2 = c2;
+                    eGrad = new LinearGradient(0, top, 0, bot, GFx.colors(GFx.BLUE), GFx.stops(0.45f), Shader.TileMode.CLAMP);
+                }
+                p.setShader(eGrad);
+            } else {
+                p.setShader(null);
+            }
             for (int i = 0; i < bars; i++) {
                 float k = Player.playing
-                        ? (0.5f + 0.5f * (float) Math.sin(t * freqs[i] + phases[i]) * (0.78f + 0.22f * (float) Math.cos(t * 2.3 + i)))
-                        : idle[i];
+                        ? (0.5f + 0.5f * (float) Math.sin(t * Q_FREQS[i] + Q_PHASES[i]) * (0.78f + 0.22f * (float) Math.cos(t * 2.3 + i)))
+                        : Q_IDLE[i];
                 float bh = minH + (maxH - minH) * Ui.clamp(k, 0f, 1f);
                 float bx = x0 + i * (bw + gap);
                 r.set(bx, cy - bh * 0.5f, bx + bw, cy + bh * 0.5f);
@@ -5309,6 +5386,8 @@ final class NowPlaying extends FrameLayout {
         private long waveLast;
         private final long waveT0 = Power.motionMs();
         private final Path wavePath = new Path();
+        private final float[] waveSlope = new float[1];
+        private final int[] waveCols = new int[3];
 
         /** Height of one wave layer at t (0..1 along the played part) and its slope, as in MediaWave.Height. */
         private static float waveHeight(double t, double phase, int layer, float[] slope) {
@@ -5324,7 +5403,7 @@ final class NowPlaying extends FrameLayout {
             out.reset();
             int samples = Math.max(16, Math.min(64, (int) Math.ceil(length / Ui.dpf(20))));
             float step = 1f / samples;
-            float[] s = new float[1];
+            float[] s = waveSlope;
             waveHeight(0, phase, layer, s);
             float prevSlope = s[0], px = x0, py = base;
             out.moveTo(px, py);
@@ -5380,11 +5459,13 @@ final class NowPlaying extends FrameLayout {
         private void drawWave(float len, long now, int light, int acc, float y, float pad, Canvas c) {
             if (waveK > 0.001f && len > 0) {
                 double phase = (now - waveT0) / 1000.0 * 2.7;
-                int[] cols = {Ui.alpha(light, 112 / 255f), Ui.alpha(0xFFFFFFFF, 144 / 255f), Ui.alpha(acc, 144 / 255f)};
+                waveCols[0] = Ui.alpha(light, 112 / 255f);
+                waveCols[1] = Ui.alpha(0xFFFFFFFF, 144 / 255f);
+                waveCols[2] = Ui.alpha(acc, 144 / 255f);
                 for (int layer = 0; layer < 3; layer++) {
                     float amp = Math.max(0, y - Ui.dpf(3)) * (1 - layer * .14f) * waveK;
                     waveShape(wavePath, pad, len, y, amp, phase, layer);
-                    p.setColor(cols[layer]);
+                    p.setColor(waveCols[layer]);
                     c.drawPath(wavePath, p);
                 }
             }
@@ -5862,6 +5943,17 @@ final class NowPlaying extends FrameLayout {
         private long manualUntil;
         private float lastY, startY, dragAcc;
         private final Paint fade = new Paint();
+        private LinearGradient fadeGrad;
+        private int fadeH = -1;
+        private LinearGradient fillRowGrad;
+        private boolean fillRowLight;
+        private int fillRowC0, fillRowC2;
+        private LinearGradient featherGrad;
+        private boolean featherEStyle, featherLight;
+        private int featherSolid, featherMid;
+        private final Matrix fillM = new Matrix();
+        private float[] blockHeights = new float[0];
+        private float[] blockTops = new float[0];
         private final float gap = Ui.dpf(22);
         private final float transGap = Ui.dpf(4);
 
@@ -5907,11 +5999,29 @@ final class NowPlaying extends FrameLayout {
             return Math.max(0L, rawPos + off);
         }
 
+        private int findLineIndex(long pos) {
+            List<Lyrics.Line> lines = res.lines;
+            int n = lines.size();
+            if (n == 0) return -1;
+            long target = pos + 80;
+            // Fast path: playback advances sequentially one line at a time
+            if (current >= 0 && current < n && lines.get(current).time <= target) {
+                if (current + 1 >= n || lines.get(current + 1).time > target) return current;
+                if (current + 1 < n && (current + 2 >= n || lines.get(current + 2).time > target)) return current + 1;
+            }
+            int lo = 0, hi = n - 1, ans = -1;
+            while (lo <= hi) {
+                int mid = (lo + hi) >>> 1;
+                if (lines.get(mid).time <= target) { ans = mid; lo = mid + 1; }
+                else hi = mid - 1;
+            }
+            return ans;
+        }
+
         void setPosition(long rawPos) {
             if (res == null || !res.synced) return;
             long pos = effectivePos(rawPos);
-            int idx = -1;
-            for (int i = 0; i < res.lines.size(); i++) if (res.lines.get(i).time <= pos + 80) idx = i;
+            int idx = findLineIndex(pos);
             if (idx != current) {
                 current = idx;
                 ensureLayouts();
@@ -5976,7 +6086,8 @@ final class NowPlaying extends FrameLayout {
         private void drawFillingLine(Canvas c, StaticLayout l, float progress) {
             // Base unfilled layer
             tp.setShader(null);
-            tp.setColor(eLight() ? 0x481F1F1F : 0x54FFFFFF);
+            boolean light = eLight();
+            tp.setColor(light ? 0x481F1F1F : 0x54FFFFFF);
             l.draw(c);
             if (progress <= 0.001f) return;
 
@@ -5984,17 +6095,13 @@ final class NowPlaying extends FrameLayout {
             float totalW = 0f;
             for (int r = 0; r < rows; r++) totalW += Math.max(1f, l.getLineWidth(r));
             float filledW = totalW * Ui.clamp(progress, 0f, 1f);
-            float acc = 0f;
             float feather = Ui.dpf(20);
-            int actSolid = eLight() ? 0xFF1F1F1F : 0xFFFFFFFF;
-            int[] eGrad = eLight()
-                    ? new int[]{GFx.deep(), GFx.base(GFx.BLUE), 0xFF1F1F1F}
-                    : new int[]{0xFF9CC2FF, 0xFFFFFFFF, 0xFFFFC2DC};
-
-            fillRow(rows, l, filledW, acc, c, actSolid, eGrad, feather);
+            int actSolid = light ? 0xFF1F1F1F : 0xFFFFFFFF;
+            fillRow(rows, l, filledW, 0f, c, actSolid, light, feather);
         }
 
-        private void fillRow(int rows, StaticLayout l, float filledW, float acc, Canvas c, int actSolid, int[] eGrad, float feather) {
+        private void fillRow(int rows, StaticLayout l, float filledW, float acc, Canvas c, int actSolid, boolean light, float feather) {
+            boolean es = Ui.eStyle;
             for (int r = 0; r < rows; r++) {
                 float rw = Math.max(1f, l.getLineWidth(r));
                 float rTop = l.getLineTop(r);
@@ -6004,7 +6111,21 @@ final class NowPlaying extends FrameLayout {
                     c.save();
                     c.clipRect(rLeft - Ui.dpf(4), rTop, rLeft + rw + Ui.dpf(4), rBot);
                     tp.setColor(actSolid);
-                    tp.setShader(Ui.eStyle ? new LinearGradient(rLeft, 0, rLeft + rw + 1, 0, eGrad, null, Shader.TileMode.CLAMP) : null);
+                    if (es) {
+                        int c0 = light ? GFx.deep() : 0xFF9CC2FF;
+                        int c1 = light ? GFx.base(GFx.BLUE) : 0xFFFFFFFF;
+                        int c2 = light ? 0xFF1F1F1F : 0xFFFFC2DC;
+                        if (fillRowGrad == null || fillRowLight != light || fillRowC0 != c0 || fillRowC2 != c2) {
+                            fillRowLight = light; fillRowC0 = c0; fillRowC2 = c2;
+                            fillRowGrad = new LinearGradient(0f, 0f, 1f, 0f, new int[]{c0, c1, c2}, null, Shader.TileMode.CLAMP);
+                        }
+                        fillM.setScale(rw + 1f, 1f);
+                        fillM.postTranslate(rLeft, 0f);
+                        fillRowGrad.setLocalMatrix(fillM);
+                        tp.setShader(fillRowGrad);
+                    } else {
+                        tp.setShader(null);
+                    }
                     l.draw(c);
                     tp.setShader(null);
                     c.restore();
@@ -6013,9 +6134,17 @@ final class NowPlaying extends FrameLayout {
                     c.save();
                     c.clipRect(rLeft - Ui.dpf(4), rTop, rLeft + rw + Ui.dpf(4), rBot);
                     tp.setColor(actSolid);
-                    tp.setShader(new LinearGradient(edge - feather, 0, edge + feather * 0.45f, 0,
-                            new int[]{actSolid, Ui.eStyle ? (eLight() ? GFx.base(GFx.BLUE) : 0xFF8FD8FF) : actSolid, actSolid & 0x00FFFFFF},
-                            new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                    int mid = es ? (light ? GFx.base(GFx.BLUE) : 0xFF8FD8FF) : actSolid;
+                    if (featherGrad == null || featherEStyle != es || featherLight != light || featherSolid != actSolid || featherMid != mid) {
+                        featherEStyle = es; featherLight = light; featherSolid = actSolid; featherMid = mid;
+                        featherGrad = new LinearGradient(0f, 0f, 1f, 0f,
+                                new int[]{actSolid, mid, actSolid & 0x00FFFFFF},
+                                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+                    }
+                    fillM.setScale(Math.max(1f, feather * 1.45f), 1f);
+                    fillM.postTranslate(edge - feather, 0f);
+                    featherGrad.setLocalMatrix(fillM);
+                    tp.setShader(featherGrad);
                     l.draw(c);
                     tp.setShader(null);
                     c.restore();
@@ -6031,38 +6160,45 @@ final class NowPlaying extends FrameLayout {
             int w = getWidth() - Ui.dp(56);
             if (w <= 0 || w == laidW || res == null) return;
             laidW = w;
+            int n = res.lines.size();
             layouts.clear();
             transLayouts.clear();
             romanLayouts.clear();
-            for (int i = 0; i < res.lines.size(); i++) {
+            blockHeights = new float[n];
+            blockTops = new float[n];
+            float topAcc = 0f;
+            for (int i = 0; i < n; i++) {
                 Lyrics.Line l = res.lines.get(i);
                 String s = l.text.isEmpty() ? "♪" : l.text;
-                layouts.add(StaticLayout.Builder.obtain(s, 0, s.length(), tp, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, 1.05f).build());
+                StaticLayout ml = StaticLayout.Builder.obtain(s, 0, s.length(), tp, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, 1.05f).build();
+                layouts.add(ml);
                 String ro = exRoman != null && i < exRoman.length ? exRoman[i] : null;
                 if (ro != null && (ro.trim().isEmpty() || ro.trim().equalsIgnoreCase(l.text.trim()))) ro = null;
-                romanLayouts.add(ro == null ? null : StaticLayout.Builder.obtain(ro, 0, ro.length(), romanTp, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, 1.05f).build());
+                StaticLayout rl = ro == null ? null : StaticLayout.Builder.obtain(ro, 0, ro.length(), romanTp, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, 1.05f).build();
+                romanLayouts.add(rl);
                 String tr = null;
                 if (exShowTrans) {
                     if (l.trans != null && !l.trans.isEmpty()) tr = l.trans;
                     else if (exTrans != null && i < exTrans.length) tr = exTrans[i];
                 }
                 if (tr != null && (tr.trim().isEmpty() || tr.trim().equalsIgnoreCase(l.text.trim()))) tr = null;
-                transLayouts.add(tr == null ? null : StaticLayout.Builder.obtain(tr, 0, tr.length(), transTp, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, 1.05f).build());
+                StaticLayout tl = tr == null ? null : StaticLayout.Builder.obtain(tr, 0, tr.length(), transTp, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, 1.05f).build();
+                transLayouts.add(tl);
+                float bh = ml.getHeight();
+                if (rl != null) bh += transGap + rl.getHeight();
+                if (tl != null) bh += transGap + tl.getHeight();
+                blockHeights[i] = bh;
+                blockTops[i] = topAcc;
+                topAcc += bh + gap;
             }
         }
 
         private float blockHeight(int i) {
-            float h = layouts.get(i).getHeight();
-            StaticLayout rl = i < romanLayouts.size() ? romanLayouts.get(i) : null;
-            if (rl != null) h += transGap + rl.getHeight();
-            StaticLayout tl = i < transLayouts.size() ? transLayouts.get(i) : null;
-            if (tl != null) h += transGap + tl.getHeight();
-            return h;
+            return i >= 0 && i < blockHeights.length ? blockHeights[i] : 0f;
         }
 
         private float targetOffset() {
-            float y = 0;
-            for (int i = 0; i < Math.max(0, current) && i < layouts.size(); i++) y += blockHeight(i) + gap;
+            float y = (current > 0 && current < blockTops.length) ? blockTops[current] : 0f;
             return y - getHeight() * 0.22f;
         }
 
@@ -6078,19 +6214,23 @@ final class NowPlaying extends FrameLayout {
             ensureLayouts();
             long pos = effectivePos(Player.position());
             if (res.synced) {
-                int idx = -1;
-                for (int i = 0; i < res.lines.size(); i++) if (res.lines.get(i).time <= pos + 80) idx = i;
+                int idx = findLineIndex(pos);
                 if (idx != current) {
                     current = idx;
                     if (SystemClock.uptimeMillis() > manualUntil) { manual = 0; offset.to(targetOffset()); }
                 }
             }
-            int sc = c.saveLayer(0, 0, getWidth(), getHeight(), null);
+            int h = getHeight();
+            int sc = c.saveLayer(0, 0, getWidth(), h, null);
             float y = -offset.value - manual + Ui.dpf(16);
             drawBlocks(y, c, pos);
-            fade.setShader(new LinearGradient(0, 0, 0, getHeight(), new int[]{0, 0xFF000000, 0xFF000000, 0},
-                    new float[]{0f, 0.08f, 0.85f, 1f}, Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, getWidth(), getHeight(), fade);
+            if (fadeGrad == null || fadeH != h) {
+                fadeH = h;
+                fadeGrad = new LinearGradient(0, 0, 0, Math.max(1, h), new int[]{0, 0xFF000000, 0xFF000000, 0},
+                        new float[]{0f, 0.08f, 0.85f, 1f}, Shader.TileMode.CLAMP);
+            }
+            fade.setShader(fadeGrad);
+            c.drawRect(0, 0, getWidth(), h, fade);
             c.restoreToCount(sc);
             long again = res.synced && Player.playing && isShown() ? frameDelay(pos) : 0L;
             drawnProgress = current >= 0 ? lineProgress(res.lines.get(current), current, pos) : 0f;
@@ -6098,8 +6238,10 @@ final class NowPlaying extends FrameLayout {
         }
 
         private void drawBlocks(float y, Canvas c, long pos) {
+            float limit = getHeight() + gap;
             for (int i = 0; i < layouts.size(); i++) {
                 y = drawBlock(i, y, c, pos);
+                if (y > limit) break;
             }
         }
 

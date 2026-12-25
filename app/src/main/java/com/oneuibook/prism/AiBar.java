@@ -4,6 +4,7 @@ import android.animation.ValueAnimator;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -35,6 +36,7 @@ final class AiBar {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint label = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final RectF r = new RectF();
+    private final RectF pill = new RectF();
     private final Path path = new Path();
 
     AiBar(View host) {
@@ -159,7 +161,7 @@ final class AiBar {
         if (on > 0.01f) {
             float grow = Ui.lerp(0.55f, 1f, on);
             float cx = r.centerX(), cy = r.centerY(), hw = r.width() / 2f * grow, hh = r.height() / 2f * Ui.lerp(0.8f, 1f, on);
-            RectF pill = new RectF(cx - hw, cy - hh, cx + hw, cy + hh);
+            pill.set(cx - hw, cy - hh, cx + hw, cy + hh);
             gradient(c, pill, Math.min(rad, pill.height() / 2f), TAB_HUE[i], on * a);
         }
         if (p > 0.01f && on < 0.9f) flat(c, r, rad, Ui.alpha(Ui.text(), 0.09f * Math.min(1f, p) * a));
@@ -206,7 +208,7 @@ final class AiBar {
 
     private void gradient(Canvas c, RectF box, float radius, int hue, float alpha) {
         fill.setColor(0xFFFFFFFF);
-        fill.setShader(GFx.shader(hue, box.left, box.top, box.right, box.bottom));
+        fill.setShader(GFx.sharedShader(hue, box.left, box.top, box.right, box.bottom));
         fill.setAlpha(Math.round(255 * Ui.clamp(alpha, 0f, 1f)));
         c.drawRoundRect(box, radius, radius, fill);
         fill.setShader(null);
@@ -304,6 +306,9 @@ final class AiBar {
 
     private static final Paint wavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Path wavePath = new Path();
+    private static final Matrix waveM = new Matrix();
+    private static LinearGradient waveGrad;
+    private static int waveC0, waveC1, waveLen;
 
     /**
      * Material 3 Expressive wavy progress: the played part waves (and flows while playing, lies flat when paused),
@@ -348,8 +353,16 @@ final class AiBar {
             }
             wavePaint.setColor(0xFFFFFFFF);
             // product gradients hold their hue and turn only towards the head
-            wavePaint.setShader(new LinearGradient(left, 0, Math.max(left + 1, head), 0, colors,
-                    colors.length == 3 ? GFx.stops(0.55f) : null, Shader.TileMode.CLAMP));
+            int c0 = colors[0], cLast = colors[colors.length - 1], clen = colors.length;
+            if (waveGrad == null || waveC0 != c0 || waveC1 != cLast || waveLen != clen) {
+                waveC0 = c0; waveC1 = cLast; waveLen = clen;
+                waveGrad = new LinearGradient(0f, 0f, 1f, 0f, colors,
+                        clen == 3 ? GFx.stops(0.55f) : null, Shader.TileMode.CLAMP);
+            }
+            waveM.setScale(Math.max(1f, head - left), 1f);
+            waveM.postTranslate(left, 0f);
+            waveGrad.setLocalMatrix(waveM);
+            wavePaint.setShader(waveGrad);
             wavePaint.setAlpha(Math.round(255 * alpha));
             c.drawPath(wavePath, wavePaint);
             wavePaint.setShader(null);

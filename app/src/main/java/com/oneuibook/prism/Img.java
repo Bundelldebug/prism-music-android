@@ -19,6 +19,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -49,13 +50,18 @@ final class Img {
     });
     private static final long MAX_BYTES = 12L * 1024 * 1024;
     private static final LruCache<Bitmap, int[]> PAL_CACHE = new LruCache<>(16);
+    private static final LruCache<Bitmap, Boolean> DARK_CACHE = new LruCache<>(64);
+    private static final char[] HEX = "0123456789abcdef".toCharArray();
+    private static final ThreadLocal<MessageDigest> SHA1 = new ThreadLocal<>();
 
     static void trimMemory(int level) {
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             MEM.evictAll();
             PAL_CACHE.evictAll();
+            DARK_CACHE.evictAll();
         } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             MEM.trimToSize(Math.max(1, MEM.maxSize() / 2));
+            DARK_CACHE.evictAll();
         }
     }
 
@@ -127,11 +133,14 @@ final class Img {
         }
         if (url.startsWith("content://") || url.startsWith("file://")) { POOL.execute(() -> deliver(url, localArt(url))); return; }
         if (!url.startsWith("https://")) { deliver(url, null); return; }
-        File file = new File(dir, hash(url));
-        if (file.exists()) { POOL.execute(() -> deliver(url, decode(url, file))); return; }
-        NET.execute(() -> {
-            try { download(url, file); } catch (Exception ignored) {}
-            POOL.execute(() -> deliver(url, decode(url, file)));
+        POOL.execute(() -> {
+            if (dir == null) { deliver(url, null); return; }
+            File file = new File(dir, hash(url));
+            if (file.exists()) { deliver(url, decode(url, file)); return; }
+            NET.execute(() -> {
+                try { download(url, file); } catch (Exception ignored) {}
+                POOL.execute(() -> deliver(url, decode(url, file)));
+            });
         });
     }
 
@@ -252,10 +261,21 @@ final class Img {
 
     private static String hash(String s) {
         try {
-            byte[] d = MessageDigest.getInstance("SHA-1").digest(s.getBytes("UTF-8"));
-            StringBuilder sb = new StringBuilder();
-            for (byte b : d) sb.append(String.format("%02x", b));
-            return sb.toString();
+            MessageDigest md = SHA1.get();
+            if (md == null) {
+                md = MessageDigest.getInstance("SHA-1");
+                SHA1.set(md);
+            } else {
+                md.reset();
+            }
+            byte[] d = md.digest(s.getBytes(StandardCharsets.UTF_8));
+            char[] out = new char[d.length * 2];
+            for (int i = 0; i < d.length; i++) {
+                int v = d[i] & 0xFF;
+                out[i * 2] = HEX[v >>> 4];
+                out[i * 2 + 1] = HEX[v & 0x0F];
+            }
+            return new String(out);
         } catch (Exception e) {
             return Integer.toHexString(s.hashCode());
         }
@@ -286,13 +306,18 @@ final class Img {
 
     static boolean isDark(Bitmap b) {
         if (b == null) return true;
+        Boolean cached = DARK_CACHE.get(b);
+        if (cached != null) return cached;
         Bitmap s = Bitmap.createScaledBitmap(b, 1, 1, true);
+        boolean dark;
         try {
             int c = s.getPixel(0, 0);
-            return (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000 < 150;
+            dark = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000 < 150;
         } finally {
             if (s != b) s.recycle();
         }
+        DARK_CACHE.put(b, dark);
+        return dark;
     }
 
     /** Rounded, center-cropped artwork with a placeholder and a short fade-in. */

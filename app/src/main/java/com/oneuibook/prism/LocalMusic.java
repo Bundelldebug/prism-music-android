@@ -101,12 +101,36 @@ final class LocalMusic {
             filtered.add(t);
         }
         pickRepresentatives(filtered);
-        for (Player.Track t : filtered) setArt(t);
+        File coversDir = new File(app.getFilesDir(), "covers");
+        Map<String, Long> coverModTimes = new java.util.HashMap<>();
+        File[] existingCovers = coversDir.listFiles();
+        if (existingCovers != null) {
+            for (File f : existingCovers) coverModTimes.put(f.getName(), f.lastModified());
+        }
+        Map<String, String> artByAlbum = new java.util.HashMap<>();
+        for (Player.Track t : filtered) {
+            String key = t.albumUri;
+            String a = artByAlbum.get(key);
+            if (a == null) {
+                Long mod = coverModTimes.get(coverFileName(key));
+                if (mod != null) {
+                    a = "file://" + new File(coversDir, coverFileName(key)).getAbsolutePath() + "?v=" + mod;
+                } else {
+                    Player.Track r = reps.get(key);
+                    if (r == null) r = t;
+                    a = ContentUris.withAppendedId(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, r.albumId) + "#song=" + r.uri;
+                }
+                artByAlbum.put(key, a);
+            }
+            t.art = a;
+            t.artSmall = a;
+        }
         Spotify.MAIN.post(() -> {
             allFolders.clear();
             allFolders.putAll(folderCounts);
             songs.clear();
             songs.addAll(filtered);
+            songsStamp++;
             loaded = true;
             loading = false;
             List<Runnable> cbs = new ArrayList<>(afterLoad);
@@ -259,11 +283,13 @@ final class LocalMusic {
      * Where the user's cover for an album is kept. Plain albums keep the old "<id>.jpg" name (covers picked in
      * earlier versions still work); merged disc albums use a hash of their key.
      */
+    private static String coverFileName(String albumKey) {
+        if (albumKey.startsWith("lalbum:")) return albumKey.substring(7) + ".jpg";
+        return "x_" + Integer.toHexString(albumKey.hashCode()) + "_" + albumKey.length() + ".jpg";
+    }
+
     static File coverFile(String albumKey) {
-        String name;
-        if (albumKey.startsWith("lalbum:")) name = albumKey.substring(7) + ".jpg";
-        else name = "x_" + Integer.toHexString(albumKey.hashCode()) + "_" + albumKey.length() + ".jpg";
-        return new File(new File(app.getFilesDir(), "covers"), name);
+        return new File(new File(app.getFilesDir(), "covers"), coverFileName(albumKey));
     }
 
     /**
@@ -363,16 +389,64 @@ final class LocalMusic {
         return m;
     }
 
-    static List<Player.Track> tracksFor(String key) {
-        if (key != null && key.startsWith(FOLDER_URI_PREFIX)) {
-            String want = key.substring(FOLDER_URI_PREFIX.length());
-            List<Player.Track> fl = new ArrayList<>();
-            for (Player.Track t : songs) if (want.equals(t.folder)) fl.add(t);
-            return fl;
+    private static final Map<String, List<Player.Track>> idxByUri = new java.util.HashMap<>();
+    private static final Map<String, List<Player.Track>> idxByAlbum = new java.util.HashMap<>();
+    private static final Map<String, List<Player.Track>> idxByArtist = new java.util.HashMap<>();
+    private static final Map<String, List<Player.Track>> idxByFolder = new java.util.HashMap<>();
+    private static final Map<String, List<Player.Track>> idxByTitleLower = new java.util.HashMap<>();
+    private static int idxSize = -1, idxStamp, songsStamp;
+    private static Player.Track idxFirst, idxMid, idxLast;
+
+    private static void addIdx(Map<String, List<Player.Track>> map, String key, Player.Track t) {
+        if (key == null) return;
+        List<Player.Track> l = map.get(key);
+        if (l == null) { l = new ArrayList<>(4); map.put(key, l); }
+        l.add(t);
+    }
+
+    private static void ensureIndex() {
+        int n = songs.size();
+        Player.Track f = n > 0 ? songs.get(0) : null;
+        Player.Track m = n > 2 ? songs.get(n / 2) : null;
+        Player.Track last = n > 0 ? songs.get(n - 1) : null;
+        if (idxStamp == songsStamp && idxSize == n && idxFirst == f && idxMid == m && idxLast == last) return;
+        idxByUri.clear();
+        idxByAlbum.clear();
+        idxByArtist.clear();
+        idxByFolder.clear();
+        idxByTitleLower.clear();
+        for (int i = 0; i < n; i++) {
+            Player.Track t = songs.get(i);
+            if (t == null) continue;
+            addIdx(idxByUri, t.uri, t);
+            addIdx(idxByAlbum, t.albumUri, t);
+            addIdx(idxByArtist, t.artistUri, t);
+            addIdx(idxByFolder, t.folder, t);
+            if (t.name != null) addIdx(idxByTitleLower, t.name.trim().toLowerCase(java.util.Locale.ROOT), t);
         }
-        List<Player.Track> l = new ArrayList<>();
-        for (Player.Track t : songs) if (key.equals(t.albumUri) || key.equals(t.artistUri)) l.add(t);
-        return l;
+        idxStamp = songsStamp;
+        idxSize = n;
+        idxFirst = f;
+        idxMid = m;
+        idxLast = last;
+    }
+
+    static List<Player.Track> tracksFor(String key) {
+        if (key == null) return new ArrayList<>();
+        ensureIndex();
+        if (key.startsWith(FOLDER_URI_PREFIX)) {
+            List<Player.Track> fl = idxByFolder.get(key.substring(FOLDER_URI_PREFIX.length()));
+            return fl == null ? new ArrayList<>() : new ArrayList<>(fl);
+        }
+        List<Player.Track> byAlbum = idxByAlbum.get(key);
+        List<Player.Track> byArtist = idxByArtist.get(key);
+        if (byAlbum == null && byArtist == null) return new ArrayList<>();
+        if (byArtist == null) return new ArrayList<>(byAlbum);
+        if (byAlbum == null) return new ArrayList<>(byArtist);
+        List<Player.Track> merged = new ArrayList<>(byAlbum.size() + byArtist.size());
+        merged.addAll(byAlbum);
+        for (Player.Track t : byArtist) if (!merged.contains(t)) merged.add(t);
+        return merged;
     }
 
     /**
@@ -380,14 +454,24 @@ final class LocalMusic {
      * id counts only together with the title or the exact length. Main thread; null when it isn't here.
      */
     static Player.Track findSong(String uri, String title, String artist, long durationMs) {
-        for (Player.Track t : songs) {
-            if (!uri.equals(t.uri)) continue;
-            boolean sameLength = durationMs > 0 && Math.abs(t.duration - durationMs) < 500L;
-            if (sameText(title, t.name) || sameLength) return t;
+        ensureIndex();
+        if (uri != null) {
+            List<Player.Track> byUri = idxByUri.get(uri);
+            if (byUri != null) {
+                for (Player.Track t : byUri) {
+                    boolean sameLength = durationMs > 0 && Math.abs(t.duration - durationMs) < 500L;
+                    if (sameText(title, t.name) || sameLength) return t;
+                }
+            }
         }
-        for (Player.Track t : songs) {
-            boolean lengthFits = durationMs <= 0 || t.duration <= 0 || Math.abs(t.duration - durationMs) <= 3000L;
-            if (lengthFits && sameText(title, t.name) && sameText(artist, t.artist)) return t;
+        if (title != null) {
+            List<Player.Track> byTitle = idxByTitleLower.get(title.trim().toLowerCase(java.util.Locale.ROOT));
+            if (byTitle != null) {
+                for (Player.Track t : byTitle) {
+                    boolean lengthFits = durationMs <= 0 || t.duration <= 0 || Math.abs(t.duration - durationMs) <= 3000L;
+                    if (lengthFits && sameText(title, t.name) && sameText(artist, t.artist)) return t;
+                }
+            }
         }
         return null;
     }
