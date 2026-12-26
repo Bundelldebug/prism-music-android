@@ -246,7 +246,7 @@ final class AiStyle {
             p.setShader(null);
             if ((playing || amount != target) && !scheduled && isVisible() && getCallback() != null && ValueAnimator.areAnimatorsEnabled()) {
                 scheduled = true;
-                scheduleSelf(this, now + Power.next(Power.saving() && amount == target ? 1000L : Power.SMOOTH));
+                scheduleSelf(this, SystemClock.uptimeMillis() + (Power.saving() && amount == target ? Power.next(1000L) : Power.smooth(null)));
             }
         }
 

@@ -293,6 +293,15 @@ final class TidalWeb {
             + "};\n"
             + "window.__tidalQuality = function(){};\n"
             // B1B8 battery: hidden and well before the end of the song, looking every 2 s is enough
+            + "function fmtOf(c){\n"
+            + "  if(!c) return '';\n"
+            + "  const q = String(c.actualAudioQuality || ''), k = String(c.codec || '').toLowerCase(), less = q.indexOf('LOSSLESS') >= 0;\n"
+            + "  const name = k.indexOf('flac') >= 0 ? 'FLAC' : (k.indexOf('mp4a') >= 0 || k === 'aac') ? 'AAC' : k ? k.toUpperCase() : less ? 'FLAC' : q ? 'AAC' : '';\n"
+            + "  if(!name) return '';\n"
+            + "  const bits = Number(c.bitDepth) || (q === 'LOSSLESS' ? 16 : 0), rate = Number(c.sampleRate) || (q === 'LOSSLESS' ? 44100 : 0);\n"
+            + "  const res = [name !== 'AAC' && bits ? bits + 'bit' : '', rate ? Math.round(rate / 100) / 10 + 'kHz' : ''].filter(Boolean).join(' / ');\n"
+            + "  return [name, name === 'AAC' && q === 'HIGH' ? '320kbps' : name === 'AAC' && q === 'LOW' ? '96kbps' : '', res].filter(Boolean).join(' · ');\n"
+            + "}\n"
             + "const watch = () => {\n"
             + "  try {\n"
             + "    if (navigator.mediaSession) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; }\n"
@@ -319,6 +328,7 @@ final class TidalWeb {
             + "    const durSec = (ctx && ctx.actualDuration > 0) ? ctx.actualDuration : (me && Number.isFinite(me.duration) ? me.duration : 0);\n"
             + "    const durMs = durSec > 0 ? Math.round(durSec * 1000) : 0;\n"
             + "    const posMs = me && Number.isFinite(me.currentTime) ? Math.round(me.currentTime * 1000) : 0;\n"
+            + "    PrismTidal.onFormat(__N, curGen, fmtOf(ctx));\n"
             + "    if (reportedCtxGen !== curGen && durMs > 0) {\n"
             + "      reportedCtxGen = curGen;\n"
             + "      const aq = ctx && ctx.actualAudioQuality ? String(ctx.actualAudioQuality) : '';\n"
@@ -416,6 +426,15 @@ final class TidalWeb {
             + "    return me;\n"
             + "  } catch(_) { return null; }\n"
             + "}\n"
+            + "function fmtOf(c){\n"
+            + "  if(!c) return '';\n"
+            + "  const q = String(c.actualAudioQuality || ''), k = String(c.codec || '').toLowerCase(), less = q.indexOf('LOSSLESS') >= 0;\n"
+            + "  const name = k.indexOf('flac') >= 0 ? 'FLAC' : (k.indexOf('mp4a') >= 0 || k === 'aac') ? 'AAC' : k ? k.toUpperCase() : less ? 'FLAC' : q ? 'AAC' : '';\n"
+            + "  if(!name) return '';\n"
+            + "  const bits = Number(c.bitDepth) || (q === 'LOSSLESS' ? 16 : 0), rate = Number(c.sampleRate) || (q === 'LOSSLESS' ? 44100 : 0);\n"
+            + "  const res = [name !== 'AAC' && bits ? bits + 'bit' : '', rate ? Math.round(rate / 100) / 10 + 'kHz' : ''].filter(Boolean).join(' / ');\n"
+            + "  return [name, name === 'AAC' && q === 'HIGH' ? '320kbps' : name === 'AAC' && q === 'LOW' ? '96kbps' : '', res].filter(Boolean).join(' · ');\n"
+            + "}\n"
             + "function pushState(){\n"
             + "  if (!ready || !playerMod) return;\n"
             + "  try {\n"
@@ -423,6 +442,7 @@ final class TidalWeb {
             + "    const st = playerMod.getPlaybackState ? playerMod.getPlaybackState() : 'IDLE';\n"
             + "    const posSec = playerMod.getAssetPosition ? playerMod.getAssetPosition() : 0;\n"
             + "    PrismTidal.onState(__N, curGen, st === 'PLAYING', Math.round((posSec||0)*1000), curDurMs);\n"
+            + "    PrismTidal.onFormat(__N, curGen, fmtOf(playerMod.getPlaybackContext ? playerMod.getPlaybackContext() : null));\n"
             + "  } catch(_) {}\n"
             + "}\n"
             + "window.__tidalLoad = async function(trackId, seekMs, gen){\n"
@@ -717,6 +737,11 @@ final class TidalWeb {
                     dispatchLoad(pendingTrackId, pendingAlbumId, pendingSeekMs, playGen);
                 }
             });
+        }
+
+        @JavascriptInterface public void onFormat(String nonce, int gen, String text) {
+            if (!verifyNonce(nonce)) return;
+            Spotify.MAIN.post(() -> { if (gen == playGen && Player.tidal()) SongFormat.playing(Player.track, text); });
         }
 
         @JavascriptInterface public void onQuality(String nonce, String q) {

@@ -206,6 +206,34 @@ final class GlassMenu extends FrameLayout {
     }
 
 
+    private PickBar pill;
+    private final Glass.Surface pillGlass = new Glass.Surface();
+
+    /** The whole pill turns into the menu, and the menu turns back into the pill. */
+    static GlassMenu fromPill(MainActivity m, PickBar pill, List<Entry> entries) {
+        RectF at = pill.pillRect();
+        float[] root = Glass.abs(m.root);
+        at.offset(-root[0], -root[1]);
+        GlassMenu menu = new GlassMenu(m, at, entries, false, false);
+        menu.pill = pill;
+        pill.material(menu.pillGlass);
+        menu.applyMaterial(0f);   // the first frame is drawn before the spring moves
+        menu.morphGlyphDrawer = (c, a) -> {
+            if (!pill.isAttachedToWindow()) return;
+            float[] o = Glass.abs(pill), me = Glass.abs(menu);
+            int layer = c.saveLayerAlpha(null, Math.round(255f * a));
+            c.translate(o[0] - me[0], o[1] - me[1]);
+            pill.drawContents(c);
+            c.restoreToCount(layer);
+        };
+        menu.onDismissSync = () -> pill.setAlpha(1f);
+        pill.animate().cancel();
+        pill.setTranslationY(0f);
+        pill.setAlpha(0f);
+        m.root.addView(menu, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return menu;
+    }
+
     static GlassMenu show(MainActivity m, RectF anchor, List<Entry> entries, boolean darkStyle) {
         GlassMenu g = new GlassMenu(m, anchor, entries, darkStyle);
         m.root.addView(g, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -308,7 +336,7 @@ final class GlassMenu extends FrameLayout {
         cur.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f);
         blobRadius = Ui.lerp(Math.min(anchor.width(), anchor.height()) / 2f, Ui.dpf(24f), k);
         applyMaterial(k);
-        glass.alpha = Ui.clamp(v * 5f, 0f, 1f);
+        if (pill == null) glass.alpha = Ui.clamp(v * 5f, 0f, 1f);
         glass.shadowAlpha = 0.22f * k;
         glass.energy = 0f;
         list.setAlpha(1f);
@@ -365,6 +393,7 @@ final class GlassMenu extends FrameLayout {
         boolean below = anchor.centerY() < H * 0.55f;
         boolean alignRight = anchor.centerX() > W / 2f;
         float left = alignRight ? Math.min(anchor.right, W - Ui.dpf(16)) - w : Math.max(anchor.left, Ui.dpf(16));
+        if (pill != null) left = anchor.centerX() - w / 2f;
         left = Ui.clamp(left, Ui.dpf(12), W - Ui.dpf(12) - w);
         float top = below ? anchor.top : anchor.bottom - h;
         top = Ui.clamp(top, Ui.statusInset + Ui.dpf(4), H - Ui.dpf(12) - h);
@@ -383,7 +412,7 @@ final class GlassMenu extends FrameLayout {
             expressiveProgress(v);
             return;
         }
-        if (Ui.gStyle) {
+        if (Ui.gStyle && pill == null) {
             // One UI 8.5/9.x popup card: clean corner-anchored scale 0.78 -> 1.0 + alpha fade, no liquid blob
             float sc = Ui.lerp(0.78f, 1f, Ui.clamp(v, 0f, 1.08f));
             float px = anchor.centerX() > getWidth() / 2f ? target.right : target.left;
@@ -417,10 +446,15 @@ final class GlassMenu extends FrameLayout {
         float blob = Math.min(anchor.width(), anchor.height()) * 1.18f;
         float bw = Ui.lerp(anchor.width(), blob, gather), bh = Ui.lerp(anchor.height(), blob, gather);
         float w = Ui.lerp(bw, target.width(), swell), h = Ui.lerp(bh, target.height(), swell);
+        if (pill != null) {   // already a pill: it only grows
+            swell = Ui.clamp(v, 0f, 1.15f);
+            w = Ui.lerp(anchor.width(), target.width(), swell);
+            h = Ui.lerp(anchor.height(), target.height(), swell);
+        }
         float t = Ui.clamp(v, 0f, 1.15f);
         float cx = Ui.lerp(anchor.centerX(), target.centerX(), t), cy = Ui.lerp(anchor.centerY(), target.centerY(), t);
         // stretch slightly along the direction of travel while moving fastest
-        float travel = (float) Math.sin(Math.PI * Ui.clamp(v, 0f, 1f)) * 0.08f;
+        float travel = pill != null ? 0f : (float) Math.sin(Math.PI * Ui.clamp(v, 0f, 1f)) * 0.08f;
         w *= 1f + travel;
         h *= 1f - travel * 0.5f;
         cur.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f);
@@ -498,11 +532,22 @@ final class GlassMenu extends FrameLayout {
         glass.outerDp = Ui.lerp(5f, 7f, k);
         glass.outerRefractDp = Ui.lerp(11f, 12f, k);
         glass.rim = Ui.lerp(0.32f, 0.4f, k);
-        glass.shadowAlpha = Ui.lerp(fromHeader ? 0.07f : 0f, 0.22f, k);
+        glass.shadowAlpha = Ui.lerp(pill != null ? 0.12f : fromHeader ? 0.07f : 0f, 0.22f, k);
         glass.chroma = 0f;
+        if (pill != null) {   // from the pill's own glass to the menu's
+            glass.tint = Ui.mix(pillGlass.tint, glass.tint, k);
+            glass.blurDp = Ui.lerp(pillGlass.blurDp, glass.blurDp, k);
+            glass.refractDp = Ui.lerp(pillGlass.refractDp, 17f, k);
+            glass.edgeDp = Ui.lerp(pillGlass.edgeDp, 26f, k);
+            glass.outerRefractDp = Ui.lerp(pillGlass.outerRefractDp, 12f, k);
+            glass.rim = Ui.lerp(pillGlass.rim, 0.4f, k);
+            glass.strokeColor = Ui.mix(pillGlass.strokeColor, Ui.glassStroke(), k);
+        }
         float v = p.value;
         // full-strength glass at every size; a drop from a plain button only fades in over its first few frames
         glass.alpha = fromHeader ? 1f : Ui.clamp(v / 0.1f, 0f, 1f);
+        // a pill stays solid all the way; when the chosen action ended the picking there is none to go back to
+        if (pill != null) glass.alpha = closing && !pill.isAttachedToWindow() ? Ui.clamp(v / 0.5f, 0f, 1f) : 1f;
     }
 
     @Override protected void dispatchDraw(Canvas c) {

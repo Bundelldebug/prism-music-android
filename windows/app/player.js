@@ -106,7 +106,7 @@
   var waveK = 0;
   var waveLastTs = 0;
   var t0 = performance.now();
-  var rafId = 0, npTimer = 0;
+  var rafId = 0, npTimer = 0, screenFrame = 1000 / 60;
   var miniTimerId = 0;
   var lastBgFrameTs = 0;
   var pausedSettled = false;
@@ -304,6 +304,7 @@
     window.YouTubeMusic.init({
       onState: function (state) {
         if (!currentTrack || currentTrack.source !== 'ytm') return;
+        noteStreamFormat(state.adShowing ? '' : state.format);
         adShowing = !!state.adShowing;
         adRemainSec = state.adRemainSec;
         adSkippable = state.adSkippable;
@@ -327,6 +328,7 @@
     window.Tidal.init({
       onState: function (state) {
         if (!currentTrack || currentTrack.source !== 'tidal') return;
+        noteStreamFormat(state.format);
         playing = state.playing;
         posMs = state.posMs;
         if (state.durMs > 15000 && !(state.durMs <= 35000 && durMs > 60000)) durMs = state.durMs;
@@ -339,7 +341,18 @@
     });
   }
 
+  /** The edge-to-edge cover is centred over the title and the controls, whatever the window's width. */
+  function centreWideCover() {
+    var np = $('now-playing'), left = np && np.querySelector('.np-left');
+    if (!left || !window.ResizeObserver) return;
+    new ResizeObserver(function () {
+      var r = left.getBoundingClientRect();
+      if (r.width) np.style.setProperty('--fs-w', ((r.left - np.getBoundingClientRect().left + r.width / 2) * 2).toFixed(1) + 'px');
+    }).observe(left);
+  }
+
   function bindPlayerEvents() {
+    centreWideCover();
     window.Bridge.on('media.key', function (cmd) {
       if (cmd === 'toggle') togglePlay();
       else if (cmd === 'play') resume();
@@ -1994,11 +2007,40 @@
     el.title = src === 'spotify' ? 'Spotify' : (src === 'ytm' ? 'YouTube Music' : L('내 기기 음악'));
   }
 
+  /** What the playing page says it is really playing right now (YouTube Music, TIDAL). */
+  var streamFormat = { id: '', text: '' };
+
+  function noteStreamFormat(text) {
+    if (!text || (streamFormat.id === currentTrack.id && streamFormat.text === text)) return;
+    streamFormat = { id: currentTrack.id, text: String(text).slice(0, 48) };
+    showSourceFormat();
+  }
+
+  /** The song's own format: the file, or what the service sends; empty when this PC cannot know it. */
+  function sourceFormat() {
+    var t = currentTrack;
+    if (!t || overrideRemote) return '';
+    if (t.source === 'spotify') return hearsHere() ? 'AAC · 256kbps' : '';   // Spotify's own figure for its web player
+    if (t.source === 'ytm' || t.source === 'tidal') return streamFormat.id === t.id ? streamFormat.text : '';
+    return t.codec || t.ext ? window.DSP.sourceOf(t).spec : '';
+  }
+
+  function hearsHere() {
+    var S = window.Spotify;
+    return !(S && S.activeDeviceId && S.activeDeviceId !== S.sdkDeviceId);
+  }
+
+  function showSourceFormat() {
+    var el = $('np-format'), text = sourceFormat();
+    if (el && el.textContent !== text) el.textContent = text;
+  }
+
   function refreshHiResBadge() {
+    showSourceFormat();
     var t = currentTrack;
     var hr = t ? window.DSP.evaluateHiRes(t, sysDevice) : { tier: 'none', label: '', spec: '' };
     hiResTier = hr.tier;
-    var badgeText = hr.tier !== 'none' ? [hr.label, hr.spec].filter(Boolean).join(' · ') : '';
+    var badgeText = hr.tier !== 'none' ? hr.label + ' · ' + hr.spec : '';
     var aWrap = $('np-hires-center-wrap');
     var aBadge = $('np-hires-badge');
     var gBadge = $('np-g-hires-badge');
@@ -2286,8 +2328,8 @@
 
   var cachedAccent = '';
   var cachedEbRgb = '';
-  var cachedAuraGeom = null;
   var auraCleared = false;
+  var paletteAt = 0;
   var lastPlainSeekPx = -1;
   var stripOver = -1;
   var cachedLyricLines = [];
@@ -2297,12 +2339,10 @@
     var cs = getComputedStyle(document.documentElement);
     cachedAccent = cs.getPropertyValue('--accent').trim() || '#387aff';
     cachedEbRgb = cs.getPropertyValue('--eb-rgb').trim() || '49, 134, 255';
-    cachedAuraGeom = null;
     stripOver = -1;
     lastPlainSeekPx = -1;
   }
   window.addEventListener('resize', function () {
-    cachedAuraGeom = null;
     stripOver = -1;
     lastPlainSeekPx = -1;
   });
@@ -2323,10 +2363,12 @@
     g.save();
     g.globalCompositeOperation = 'source-over';
 
-    // Smoothly interpolate background palette across track switches
+    // Smoothly interpolate background palette across track switches, equally fast at any frame rate
+    var blend = 1 - Math.pow(0.915, Math.min(200, now - paletteAt) / 50);
+    paletteAt = now;
     for (var pi = 0; pi < 4; pi++) {
       for (var ci = 0; ci < 3; ci++) {
-        curPaletteRgb[pi][ci] += (targetPaletteRgb[pi][ci] - curPaletteRgb[pi][ci]) * 0.085;
+        curPaletteRgb[pi][ci] += (targetPaletteRgb[pi][ci] - curPaletteRgb[pi][ci]) * blend;
       }
     }
     var isELight = document.documentElement.getAttribute('data-e') === '1'
@@ -2479,23 +2521,10 @@
     g.scale(dpr, dpr);
     g.clearRect(0, 0, w, h);
 
-    if (!cachedAuraGeom || cachedAuraGeom.w !== w || cachedAuraGeom.h !== h) {
-      var stageR = canvas.getBoundingClientRect();
-      var artR = wrap.getBoundingClientRect();
-      cachedAuraGeom = {
-        w: w, h: h,
-        left: artR.left - stageR.left,
-        top: artR.top - stageR.top,
-        aw: artR.width,
-        ah: artR.height,
-        rad: parseFloat(getComputedStyle(wrap).borderTopLeftRadius) || 20
-      };
-    }
-    var left = cachedAuraGeom.left;
-    var top = cachedAuraGeom.top;
-    var aw = cachedAuraGeom.aw;
-    var ah = cachedAuraGeom.ah;
-    var rad = cachedAuraGeom.rad;
+    // measured every time: the cover changes shape between songs (16:9 and square) and shrinks while paused
+    var stageR = canvas.getBoundingClientRect(), artR = wrap.getBoundingClientRect();
+    var left = artR.left - stageR.left, top = artR.top - stageR.top, aw = artR.width, ah = artR.height;
+    var rad = 20 * aw / (wrap.offsetWidth || aw);
     var time = (now - t0) / 1000;
     var pulse = 0.78 + 0.22 * Math.sin(time * 1.9);
 
@@ -2856,6 +2885,8 @@
       else openQueuePicked(b);
     };
     renderQueuePanel();
+    window.Glass.attachSurface(bar);
+    window.Glass.refreshAll();
   }
 
   function endQueuePick() {
@@ -2922,7 +2953,7 @@
       { icon: 'queue', label: L('다음에 재생'), onClick: function () { rearrangePicked(songs, true); } },
       { icon: 'plus', label: L('공용 플레이리스트에 추가'), onClick: function () { endQueuePick(); window.Unified.openAddSheet(songs); } },
       { icon: 'trash', label: L('대기열에서 제거'), danger: true, onClick: function () { rearrangePicked(songs, false); } }
-    ]);
+    ], { pill: $('np-q-pickbar') });
   }
 
   function lengthOf(track) { return track && track.duration > 0 ? window.Bridge.fmtTime(track.duration) : ''; }
@@ -3217,19 +3248,34 @@
     }
   }
 
-  /**
-   * How long the next frame of the full player may wait. A fast screen (165 Hz) would redraw far more often than
-   * the music needs: 60 a second for the waves and a gliding line, 30 for a plain bar, all of them under a hand.
-   */
-  function npFrameGap(fading) {
-    var root = document.documentElement, wavy = root.getAttribute('data-e') === '1' || root.getAttribute('data-style') === 'g';
-    if (waveDragging || seekHover || fading || window.Motion.sheet.moving || (!wavy && seekThick > 0)) return 0;
-    return wavy || stripOver > 1 ? 15 : 31;
+  /** B1E9: how long one frame of this screen takes (180 Hz: 5.6 ms); asked again when the window moves or the player opens. */
+  function measureScreen() {
+    var gaps = [], last = 0;
+    requestAnimationFrame(function step(now) {
+      if (last) gaps.push(now - last);
+      last = now;
+      if (gaps.length < 12) { requestAnimationFrame(step); return; }
+      gaps.sort(function (a, b) { return a - b; });
+      if (gaps[5] > 2 && gaps[5] < 40) screenFrame = gaps[5];
+    });
   }
 
-  function nextNpFrame(gap) {
-    if (gap < 10) { rafId = requestAnimationFrame(tickNp); return; }
-    npTimer = setTimeout(function () { npTimer = 0; rafId = requestAnimationFrame(tickNp); }, gap - 6);
+  /** A hand on the bar, a fading cover and the moving sheet get every frame, everything else 60 a second. */
+  function npFrameGap(fading) {
+    return waveDragging || seekHover || fading || window.Motion.sheet.moving || seekThick > 0 && !wavySeek() ? 0 : 1000 / 60;
+  }
+
+  function wavySeek() {
+    var root = document.documentElement;
+    return root.getAttribute('data-e') === '1' || root.getAttribute('data-style') === 'g';
+  }
+
+  /** Waits whole frames of this screen: a plain timer drifts against them, and motion then stutters. */
+  function nextNpFrame(gap, drawnAt) {
+    var frames = Math.max(1, Math.round(gap / screenFrame));
+    var wait = (frames - 0.5) * screenFrame - (performance.now() - drawnAt);
+    if (frames === 1 || wait < 1) { rafId = requestAnimationFrame(tickNp); return; }
+    npTimer = setTimeout(function () { npTimer = 0; rafId = requestAnimationFrame(tickNp); }, wait);
   }
 
   function tickNp(now) {
@@ -3240,12 +3286,11 @@
     var activeCanvas = playing || waveDragging || seekHover || fading;
     if (activeCanvas || !pausedSettled) {
       // while the sheet moves its frames come first: the slow light behind it can wait
-      var bgGap = window.Motion.sheet.moving ? 400 : (fading ? 30 : 50);
-      if (now - lastBgFrameTs >= bgGap || (bgGap === 30 && (fading || waveDragging || !pausedSettled))) {
+      if (now - lastBgFrameTs >= (window.Motion.sheet.moving ? 400 : 30)) {
         lastBgFrameTs = now;
         drawPrismBg(now);
-        drawHiResAura(now);
       }
+      if (!window.Motion.sheet.moving) drawHiResAura(now);
       drawSeekbar(now, durMs > 0 ? posMs / durMs : 0);
       syncTimeDisplays(false);
       updateLyricsHighlight(posMs);
@@ -3253,7 +3298,7 @@
       pausedSettled = !activeCanvas && (!prevBlurredCoverCanvas || !coverFadeStart);
     }
     if (npOpen && !document.hidden && !window.__prismWinHidden && (playing || waveDragging || seekHover || fading || !pausedSettled)) {
-      nextNpFrame(pausedSettled || playing ? npFrameGap(fading) : 0);
+      nextNpFrame(pausedSettled || playing ? npFrameGap(fading) : 0, now);
     }
   }
 
@@ -3264,6 +3309,7 @@
     if (document.hidden || window.__prismWinHidden) return;
     if (npOpen) {
       pausedSettled = false;
+      measureScreen();
       rafId = requestAnimationFrame(tickNp);
     } else if (playing) {
       syncTimeDisplays(false);
@@ -3596,7 +3642,7 @@
     if (!t) return;
     window.Glass.sheet(L('오디오 음질 정보'), function (body) {
       var dsp = window.Bridge.prefs.dsp || {};
-      var format = (t.format || t.codec || (t.source === 'spotify' ? 'OGG' : (t.source === 'ytm' ? 'Opus / AAC' : (t.source === 'tidal' ? 'FLAC / Hi-Res' : 'PCM')))).toUpperCase();
+      var format = (sourceFormat() || t.format || t.codec || (t.source === 'spotify' ? 'AAC' : (t.source === 'ytm' ? 'Opus / AAC' : (t.source === 'tidal' ? 'FLAC / Hi-Res' : 'PCM')))).toUpperCase();
       var sampleRate = t.sampleRate ? (t.sampleRate >= 1000 ? (t.sampleRate / 1000).toFixed(1).replace(/\.0$/, '') + ' kHz' : t.sampleRate + ' Hz') : '48 kHz';
       var bdVal = t.bitDepth || t.bits || 0;
       var bd = bdVal ? (bdVal + '-bit') : (t.source === 'local' ? '16-bit' : L('스트리밍'));

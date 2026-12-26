@@ -2,6 +2,23 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1E9
+
+- **Larger cover on a wide foldable's outer screen**: with the buttons in the right-hand column, the album cover now uses the space they left free. It has the same gap on both sides, and the seek bar, playback buttons and volume are centred under it (Android).
+- **The real audio format under the seek bar**: for example "MP3 · 320kbps · 44.1kHz" (Android, Windows, Linux). The Hi-Res badge is back to how it was before 9.5 B1E5. For Spotify it shows the official figure for Premium in the web player, because the player does not report it.
+- **Choosing several songs**: the black bar is now a glass pill that shows the list behind it. Its menu grows out of the whole pill and turns back into it when closed (Android, Windows, Linux).
+- **Smoother movement**: the waves, lyrics and background light on the player screen now move in step with the display.
+  - Background on a PC: every 50–61 ms, unevenly → an even 33 ms
+  - Background light on Android: every 100 ms → about 33 ms. This uses more processor time than 9.5 B1E8; the battery saver goes back to fewer frames.
+- **Sharper cover in the system media player**: up to 720 pixels, was 256 (Android).
+- **Fixed**:
+  - The search icon was cut off at the bottom while dragging along the tabs in the side column of a foldable (Android).
+  - The glow around the cover kept the shape of a wide video after changing to a square cover (Windows, Linux).
+  - The queue heading and the shuffle and repeat buttons were white on white in the light Android style (Android).
+  - The full-screen cover and the output device were slightly off-centre (Windows, Linux).
+
+**Not yet tried:** a real phone or foldable, running the Linux build, and the format of a signed-in TIDAL account.
+
 ## 9.5 B1E8
 
 Three rounds of debugging and performance work, and nothing else. The figures were measured with 3,960 test songs.

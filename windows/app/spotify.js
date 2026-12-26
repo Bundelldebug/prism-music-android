@@ -401,8 +401,8 @@
           albumId: s.album_uri ? s.album_uri.split(':').pop() : '',
           art: bestImg(s.images),
           duration: Number(s.duration || 0),
-          codec: 'OGG',
-          bitrate: 320
+          codec: 'AAC',
+          bitrate: 256
         } : null
       });
     }
@@ -523,8 +523,8 @@
       albumId: (track.album && track.album.id) || '',
       art: bestImg(imgs) || fallbackArt || '',
       duration: Number(track.duration_ms || 0),
-      codec: 'OGG',
-      bitrate: 320
+      codec: 'AAC',
+      bitrate: 256
     };
   }
 

@@ -79,6 +79,11 @@ foreach ($name in $WearAars) {
 }
 
 Write-Host "[1/5] aapt2 compile + link"
+# version.txt is the only place that names the version
+$VersionName, $VersionCode = Get-Content (Join-Path $PSScriptRoot 'version.txt') -TotalCount 2 | ForEach-Object Trim
+$ManifestFile = Join-Path $AppDir "AndroidManifest.xml"
+$ManifestText = [System.IO.File]::ReadAllText($ManifestFile).Replace('package="com.oneuibook.prism"', "package=`"com.oneuibook.prism`" android:versionCode=`"$VersionCode`" android:versionName=`"$VersionName`"")
+[System.IO.File]::WriteAllText($ManifestFile, $ManifestText, (New-Object System.Text.UTF8Encoding($false)))
 $ResZip = Join-Path $BuildDir "compiled_res\res.zip"
 & $Aapt2 compile --dir "$AppDir\res" -o $ResZip
 if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }

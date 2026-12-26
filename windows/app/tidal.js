@@ -222,7 +222,8 @@
       onStateCb({
         playing: !!msg.playing,
         posMs: Number(msg.posMs || 0),
-        durMs: Number(msg.durMs || 0)
+        durMs: Number(msg.durMs || 0),
+        format: String(msg.format || '')
       });
     }
   }

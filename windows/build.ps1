@@ -2,8 +2,9 @@
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$version = '9.5 B1E8'
-$asmVer = '9.5.2181.0'
+# version.txt: 버전 이름, 안드로이드 빌드 번호. Windows 숫자는 빌드 번호 + 1852 (B1E8 = 329 = 9.5.2181.0)
+$version, $code = Get-Content (Join-Path $root '..\version.txt') -TotalCount 2 | ForEach-Object Trim
+$asmVer = "9.5.$([int]$code + 1852).0"
 $dist = Join-Path $root 'dist'
 $build = Join-Path $root 'build'
 $sdk = Join-Path $root 'sdk'

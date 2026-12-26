@@ -2187,9 +2187,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E8", MainActivity.version());
-        assertEquals("9.5 B1E9", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1E9", MainActivity.version()));
+        assertEquals(builtVersion(), MainActivity.version());
+        assertTrue(Updater.newer(Updater.nextVersion(MainActivity.version()), MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2941,8 +2940,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1E8", MainActivity.version());
-        assertEquals("9.5 B1E8", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals(builtVersion(), MainActivity.version());
+        assertEquals(builtVersion(), a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3128,8 +3127,7 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E8", MainActivity.version());
-        assertEquals("9.5 B1E9", Updater.nextVersion(MainActivity.version()));
+        assertEquals(builtVersion(), MainActivity.version());
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4111,7 +4109,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E8", MainActivity.version());
+        assertEquals(builtVersion(), MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4186,7 +4184,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1E9", MainActivity.version()));
+        assertTrue(Updater.newer(Updater.nextVersion(MainActivity.version()), MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -8545,18 +8543,134 @@ public class PrismUiTest {
         } finally { p.edit().remove(SilenceSkip.PREF).commit(); b1c7Stop(); }
     }
 
-    @Test public void b1e5_badgeTellsTheTruth() {
-        assertEquals("", AudioInfo.badge(AudioInfo.TIER_NONE, "", true, false, false));
-        assertEquals("NPU", AudioInfo.badge(AudioInfo.TIER_GOLD, "", true, true, false));
-        assertEquals("LDAC 24bit/96kHz", AudioInfo.badge(AudioInfo.TIER_BLUE, "LDAC 24bit/96kHz", true, false, true));
-        assertEquals("HI-RES+ · LDAC 24bit/96kHz", AudioInfo.badge(AudioInfo.TIER_BLUE, "LDAC 24bit/96kHz", false, false, true));
-        assertEquals("HI-RES ULTRA", AudioInfo.badge(AudioInfo.TIER_MASTER, "", false, true, false));
-        assertEquals("HI-RES · NPU", AudioInfo.badge(AudioInfo.TIER_GOLD, "", false, true, false));
-        Player.Track t = b1c4Song(1);
-        t.lossless = false;
-        assertTrue(AudioInfo.lossy(t));
-        t.lossless = true;
-        assertFalse(AudioInfo.lossy(t));
+    /** The version the build was asked to make, from version.txt. */
+    private static String builtVersion() throws Exception {
+        return java.nio.file.Files.readAllLines(java.nio.file.Paths.get(System.getProperty("prism.version"))).get(0).trim();
+    }
+
+    @Test public void b1e9_badgeWords() {
+        assertEquals("", AudioInfo.badge(AudioInfo.TIER_NONE, "", false));
+        assertEquals("SBC", AudioInfo.badge(AudioInfo.TIER_NONE, "SBC", true));
+        assertEquals("HI-RES · NPU", AudioInfo.badge(AudioInfo.TIER_GOLD, "", false));
+        assertEquals("HI-RES+ · LDAC 24bit/96kHz", AudioInfo.badge(AudioInfo.TIER_BLUE, "LDAC 24bit/96kHz", true));
+        assertEquals("HI-RES ULTRA", AudioInfo.badge(AudioInfo.TIER_MASTER, "", false));
+        assertEquals("ULTRA · 24bit/96kHz", AudioInfo.badge(AudioInfo.TIER_MASTER, "24bit/96kHz", false));
+    }
+
+    @Test public void b1e9_systemPlayerCover() {
+        android.graphics.Bitmap big = android.graphics.Bitmap.createBitmap(1280, 720, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Bitmap art = LocalMusic.PlaybackService.safeMediaArt(big);
+        assertEquals(720, art.getWidth());
+        assertEquals(405, art.getHeight());
+        assertEquals(256, LocalMusic.PlaybackService.iconArt(art).getWidth());
+    }
+
+    private static Object field(NowPlaying np, String name) throws Exception {
+        java.lang.reflect.Field f = NowPlaying.class.getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(np);
+    }
+
+    /** The wide foldable's cover screen: a large cover, as far from the edge as from the safe column, nothing overlapping. */
+    @Test public void b1e9_coverScreenPlayer() throws Exception {
+        android.content.SharedPreferences p = MainActivity.prefs(RuntimeEnvironment.getApplication());
+        p.edit().putBoolean("cover_right_rail", true).commit();
+        try {
+            for (String style : new String[]{"prism", "oneui", "google"}) {
+                p.edit().putString("player_style", style).commit();
+                MainActivity a = launch("ko-w412dp-h659dp-xxhdpi").get();
+                Ui.coverRightRail = true;
+                Ui.gStyle = !"prism".equals(style); Ui.eStyle = "google".equals(style);
+                fakeTrack();
+                Bitmap art = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888);
+                art.eraseColor(0xFFE08A3C);
+                Player.track.art = "https://x/cover"; Img.remember(Player.track.art, art);
+                for (Runnable r : new java.util.ArrayList<>(Player.trackListeners)) r.run();
+                a.np.applyStyle(); idle(400);
+                a.np.open(); idle(1200);
+                shot(a, "b1e9_cover_" + style);
+                RectF box = (RectF) field(a.np, "artBig");
+                View pill = (View) field(a.np, "actionPill"), title = (View) field(a.np, "title"), play = (View) field(a.np, "play");
+                View line = (View) field(a.np, "formatLine"), vol = (View) field(a.np, "vol"), next = (View) field(a.np, "next"), prev = (View) field(a.np, "prev");
+                assertTrue(style + " cover " + box.width() / Ui.density, box.width() >= Ui.dpf(260));
+                assertEquals(style + " same gap on both sides", box.left, pill.getLeft() - box.right, Ui.dpf(2));
+                assertTrue(style + " title below the cover", title.getTop() >= box.bottom + Ui.dp(8));
+                float mid = box.centerX();
+                assertEquals(style + " format", mid, (line.getLeft() + line.getRight()) / 2f, 2f);
+                assertEquals(style + " play", mid, (play.getLeft() + play.getRight()) / 2f, 2f);
+                assertEquals(style + " previous / next", mid, (prev.getLeft() + next.getRight()) / 2f, 2f);
+                assertEquals(style + " volume shown", View.VISIBLE, vol.getVisibility());
+                assertTrue(style + " volume below play", vol.getTop() >= (play.getTop() + play.getBottom()) / 2 + Ui.dp(24));
+                assertTrue(style + " volume on screen", vol.getBottom() <= a.np.getHeight() - Ui.navInset);
+                a.np.close(); idle(400); a.finish(); idle(200);
+            }
+        } finally {
+            p.edit().remove("cover_right_rail").remove("player_style").commit();
+            Ui.coverRightRail = false; Ui.gStyle = false; Ui.eStyle = false;
+        }
+    }
+
+    /** The choosing pill turns into its menu and back; after an action that ends the choosing nothing is left over. */
+    @Test public void b1e9_pillBecomesMenu() throws Exception {
+        for (String style : new String[]{"prism", "oneui", "google"}) {
+            MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().putString("player_style", style).commit();
+            MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+            Ui.gStyle = !"prism".equals(style); Ui.eStyle = "google".equals(style);
+            try {
+                b1c7Play(9, 1); Player.notifyAll0();
+                m.np.open(); idle(1000); m.np.setPanel(2); idle(800);
+                m.np.startQueuePicks(4); idle(500);
+                PickBar bar = (PickBar) field(m.np, "queuePickBar");
+                RectF pill = bar.pillRect();
+                View more = bar.getChildAt(bar.getChildCount() - 1);
+                shot(m, "b1e9_pick_" + style);
+                more.performClick(); idle(1200);
+                assertEquals(style + " the pill is the menu now", 0f, bar.getAlpha(), 0f);
+                shot(m, "b1e9_pickmenu_" + style);
+                assertTrue(GlassMenu.dismissAny(m.root)); idle(1200);
+                assertEquals(style + " and is back", 1f, bar.getAlpha(), 0f);
+                assertEquals(style, pill, bar.pillRect());
+                assertFalse(style + " menu gone", GlassMenu.dismissAny(m.root));
+                more.performClick(); idle(900);
+                ((View) findText(m.root, m.getString(R.string.queue_remove)).getParent()).performClick(); idle(1500);
+                assertFalse(m.np.isPickingQueue());
+                assertFalse(style + " menu gone after the action", GlassMenu.dismissAny(m.root));
+            } finally { b1c7Stop(); }
+            m.finish(); idle(200);
+        }
+        MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().remove("player_style").commit();
+        Ui.gStyle = false; Ui.eStyle = false;
+    }
+
+    /** The output pill stays clear of the format line, with the lyrics closed and open. */
+    @Test public void b1e9_deviceUnderFormat() throws Exception {
+        for (String screen : new String[]{"w412dp-h915dp-xxhdpi", "w360dp-h640dp-xhdpi", "w412dp-h659dp-xhdpi", "w840dp-h700dp-xhdpi"}) {
+            MainActivity a = launch(screen).get();
+            fakeTrack(); a.np.open(); idle(1000);
+            for (int panel = 0; panel < 2; panel++) {
+                a.np.setPanel(panel); idle(900);
+                View line = (View) field(a.np, "formatLine"), chip = (View) field(a.np, "chip"), play = (View) field(a.np, "play");
+                if (chip.getVisibility() != View.VISIBLE) continue;
+                assertTrue(screen + " " + panel + " pill " + chip.getTop() + " under line " + line.getBottom(), chip.getTop() >= line.getBottom());
+                assertTrue(screen + " " + panel + " pill over play", chip.getBottom() <= (play.getTop() + play.getBottom()) / 2 - Ui.dp(11));   // the play icon itself
+            }
+            shot(a, "b1e9_device_" + screen);
+            a.np.close(); idle(300); a.finish(); idle(200);
+        }
+    }
+
+    @Test public void b1e9_songFormat() {
+        assertEquals("FLAC · 24bit / 96kHz", SongFormat.describe("audio/flac", 24, 96000, 0));
+        assertEquals("MP3 · 320kbps · 44.1kHz", SongFormat.describe("audio/mpeg", 0, 44100, 320000));
+        assertEquals("AAC · 48kHz", SongFormat.describe("audio/mp4a-latm", 0, 48000, 0));
+        Player.Track t = new Player.Track();
+        t.id = "x"; t.uri = "ytm:video:abcdefghijk";
+        assertEquals("the page has not said yet", "", SongFormat.of(RuntimeEnvironment.getApplication(), t));
+        SongFormat.playing(t, "Opus · 133kbps · 48kHz");
+        if (YouTubeMusic.isYtm(t)) assertEquals("Opus · 133kbps · 48kHz", SongFormat.of(RuntimeEnvironment.getApplication(), t));
+        Player.Track other = new Player.Track();
+        other.id = "y"; other.uri = "ytm:video:zzzzzzzzzzz";
+        assertEquals("another song's words are not shown", "", SongFormat.of(RuntimeEnvironment.getApplication(), other));
     }
 
     @Test public void b1e5_hiddenSongs() throws Exception {

@@ -600,9 +600,10 @@
     morph.portal.appendChild(backdrop);
 
     // Resolve anchor rect & optional source pill element
+    morph.pill = (opts && opts.pill) || null;   // B1E9: the whole pill turns into the menu, and back
     var sourceEl = (anchorOrPoint && anchorOrPoint.nodeType === 1) ? anchorOrPoint : null;
-    morph.headerPill = sourceEl && sourceEl.closest('.header-actions');
-    var morphSource = (currentStyle === 'a' && morph.headerPill) ? morph.headerPill : sourceEl;
+    morph.headerPill = morph.pill || (sourceEl && sourceEl.closest('.header-actions'));
+    var morphSource = morph.pill || (currentStyle === 'a' && morph.headerPill) ? morph.headerPill : sourceEl;
     morph.aRect = anchorRect(morphSource, anchorOrPoint);
 
     // Build menu droplet container
@@ -619,7 +620,8 @@
     placeMenu(morph, opts);
     Glass.attachSurface(morph.menu);
 
-    if (currentStyle === 'a' && morph.headerPill) {
+    if (morph.pill) addPillGhost(morph);
+    if (morph.pill || (currentStyle === 'a' && morph.headerPill)) {
       morph.headerPill.style.visibility = 'hidden';
       activeHeaderRestore = function () { restoreHeaderPill(morph); };
     }
@@ -660,7 +662,9 @@
     var moving = morph.pSpring.step(dt);
     var v = morph.pSpring.value;
 
-    if (currentStyle === 'g') {
+    if (morph.pill) {
+      growFromPill(morph, v);
+    } else if (currentStyle === 'g') {
       // Exact GlassMenu.java:193-212: One UI 9.5 clean corner-anchored scale 0.78 -> 1.0
       growFromCorner(morph.menu, morph.inner, morph.below, morph.alignRight, morph.tRect, v);
     } else {
@@ -738,6 +742,7 @@
     tl = clamp(tl, 12, window.innerWidth - 12 - tw);
     var tt = morph.below ? morph.aRect.top : (morph.aRect.bottom - th);
     tt = clamp(tt, 12, window.innerHeight - 12 - th);
+    if (morph.pill) tl = clamp(morph.aRect.cx - tw / 2, 12, window.innerWidth - 12 - tw);
     morph.tRect = { left: tl, top: tt, width: tw, height: th, cx: tl + tw * 0.5, cy: tt + th * 0.5 };
   }
 
@@ -794,6 +799,35 @@
     menu.style.borderRadius = (26 * sc).toFixed(1) + 'px';
     menu.style.opacity = clamp(v * 1.4, 0, 1).toFixed(3);
     inner.style.opacity = clamp((v - 0.15) / 0.65, 0, 1).toFixed(3);
+  }
+
+  /** A copy of the pill's buttons fades out inside the growing menu. */
+  function addPillGhost(morph) {
+    var ghost = morph.ghost = makeDiv('gm-ghost dt-pick');
+    ghost.innerHTML = morph.pill.innerHTML;
+    ghost.style.width = morph.aRect.width + 'px';
+    ghost.setAttribute('aria-hidden', 'true');
+    morph.menu.appendChild(ghost);
+    morph.pillTint = getComputedStyle(morph.pill).backgroundColor;
+  }
+
+  function growFromPill(morph, v) {
+    var a = morph.aRect, t = morph.tRect, menu = morph.menu, k = clamp(v, 0, 1.14);
+    var w = lerp(a.width, t.width, k), h = lerp(a.height, t.height, k);
+    menu.style.left = (lerp(a.cx, t.cx, k) - w / 2).toFixed(1) + 'px';
+    menu.style.top = (lerp(a.cy, t.cy, k) - h / 2).toFixed(1) + 'px';
+    menu.style.width = w.toFixed(1) + 'px';
+    menu.style.height = h.toFixed(1) + 'px';
+    menu.style.borderRadius = lerp(a.height / 2, 22, clamp(v, 0, 1)).toFixed(1) + 'px';
+    menu.style.background = v < 0.995 || morph.closing
+      ? 'color-mix(in srgb, var(--glass-bg) ' + (clamp(v / 0.7, 0, 1) * 100).toFixed(1) + '%, ' + morph.pillTint + ')' : '';
+    // when the chosen action ended the picking there is no pill to go back to
+    var gone = morph.closing && !(morph.pill.isConnected && morph.pill.offsetParent);
+    menu.style.opacity = gone ? clamp(v / 0.5, 0, 1).toFixed(3) : '1';
+    morph.ghost.style.opacity = gone ? '0' : (1 - clamp(v / 0.4, 0, 1)).toFixed(3);
+    var shown = clamp((v - 0.42) / 0.5, 0, 1);
+    morph.inner.style.opacity = shown.toFixed(3);
+    morph.inner.style.transform = 'scale(' + lerp(0.94, 1, shown).toFixed(3) + ')';
   }
 
   function growFromDroplet(headerPill, aRect, menu, inner, tRect, v) {

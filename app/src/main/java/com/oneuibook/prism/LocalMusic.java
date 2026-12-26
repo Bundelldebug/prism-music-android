@@ -1506,14 +1506,36 @@ final class LocalMusic {
             return R.drawable.ic_stat_note;
         }
 
-        /** Safe downscaled immutable <=256px ARGB_8888 copy for MediaMetadata & Notification largeIcon. */
-        private static synchronized Bitmap safeMediaArt(Bitmap src) {
+        /**
+         * The system player spreads the cover over its whole card, so it gets this many pixels (B1E9; 256 looked soft).
+         * The session hands bitmaps over in shared memory, so this does not count towards the size of a system call.
+         */
+        static final int MEDIA_ART_PX = 720, ICON_ART_PX = 256;
+        private static Bitmap iconArtBmp;
+        private static int iconArtSrcId;
+
+        /** The small picture beside a plain notification. */
+        static synchronized Bitmap iconArt(Bitmap src) {
+            if (src == null || src.isRecycled()) return null;
+            int side = Math.max(src.getWidth(), src.getHeight());
+            if (side <= ICON_ART_PX) return src;
+            int id = System.identityHashCode(src);
+            if (iconArtBmp == null || iconArtSrcId != id) {
+                float sc = (float) ICON_ART_PX / side;
+                iconArtBmp = Bitmap.createScaledBitmap(src, Math.max(1, Math.round(src.getWidth() * sc)), Math.max(1, Math.round(src.getHeight() * sc)), true);
+                iconArtSrcId = id;
+            }
+            return iconArtBmp;
+        }
+
+        /** An immutable ARGB_8888 copy of the cover, never larger than the system player needs. */
+        static synchronized Bitmap safeMediaArt(Bitmap src) {
             if (src == null || src.isRecycled()) return null;
             int id = System.identityHashCode(src);
             if (safeArtBmp != null && !safeArtBmp.isRecycled() && safeArtSrcId == id) return safeArtBmp;
             int w = src.getWidth(), h = src.getHeight();
             if (w <= 0 || h <= 0) return null;
-            int max = 256;
+            int max = MEDIA_ART_PX;
             int nw = w, nh = h;
             if (w > max || h > max) {
                 float sc = (float) max / Math.max(w, h);
@@ -1672,7 +1694,7 @@ final class LocalMusic {
             } else {
                 nb.setSmallIcon(R.drawable.ic_stat_prism);
             }
-            if (art != null && !art.isRecycled()) nb.setLargeIcon(art);
+            if (art != null && !art.isRecycled()) nb.setLargeIcon(iconArt(art));
             Notification n = nb
                     .setContentTitle(track.name == null ? "" : track.name)
                     .setContentText(artistLine == null ? "" : artistLine)

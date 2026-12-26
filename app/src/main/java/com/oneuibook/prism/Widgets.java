@@ -391,7 +391,7 @@ final class Widgets {
                 // a row further down the page keeps still until it is scrolled into view
                 boolean move = !Power.saving() && Power.onScreen(RowWaveView.this);
                 if (move) invalidate();
-                postDelayed(this, Power.next(move ? Power.SMOOTH : 264L));
+                Power.again(RowWaveView.this, this, move, 264L);
             }
         };
 

@@ -309,7 +309,8 @@
     this.lastPick = -1;
     this.root.classList.add('is-picking');
     var bar = this.pickBar = document.createElement('div');
-    bar.className = 'dt-pick';
+    bar.className = 'dt-pick pg-surface';
+    bar.setAttribute('data-pg-refract', '');
     bar.innerHTML = L('<button data-pick="end" title="선택 끝내기">') + icon('close') + '</button><span></span>'
       + L('<button class="dt-pick-all" data-pick="all">전체</button><button data-pick="more" title="고른 곡으로 할 일">') + icon('more') + '</button>';
     bar.onclick = function (e) {
@@ -320,6 +321,7 @@
       else page.openPicked(b);
     };
     this.root.appendChild(bar);
+    window.Glass.attachSurface(bar);
     this.syncPicked();
   };
 
@@ -370,7 +372,7 @@
       { icon: 'plus', label: L('공용 플레이리스트에 추가'), onClick: then(function () { window.Unified.openAddSheet(songs); }) }
     ];
     if (this.spec.onRemove) entries.push({ icon: 'trash', label: L('플레이리스트에서 삭제'), danger: true, onClick: then(function () { page.spec.onRemove(songs); }) });
-    window.Glass.menu(button, entries);
+    window.Glass.menu(button, entries, { pill: this.pickBar });
   };
 
   // B1C7: the whole list joins the queue, in the order on screen

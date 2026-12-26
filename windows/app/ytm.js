@@ -90,7 +90,8 @@
       durMs: Number(msg.durMs || 0),
       adShowing: adNow,
       adRemainSec: Number(msg.adRemainSec || 0),
-      adSkippable: !!msg.adSkippable
+      adSkippable: !!msg.adSkippable,
+      format: String(msg.format || '')
     });
   }
 

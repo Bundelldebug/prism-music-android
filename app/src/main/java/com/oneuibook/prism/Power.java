@@ -26,7 +26,7 @@ final class Power {
 
     static final String PREF = "battery_saver";
     static final String AUTO = "auto", ON = "on", OFF = "off";
-    /** Frame spacing of visible motion (waves, spinning disc: ~30 fps) and of the drifting background (~10 fps). */
+    /** Frame spacing of small shimmers (~30 fps; see {@link #smooth} for waves, discs and lyrics) and of the drifting background (~10 fps). */
     static final long SMOOTH = 33L, SLOW = 99L;
     /** The soft glow around the Android style's bar, which hardly moves (~15 fps). */
     static final long GLOW = 66L;
@@ -84,6 +84,38 @@ final class Power {
 
     /** Main thread: some of the view is inside the scrolled part of the page, not just attached somewhere below it. */
     static boolean onScreen(android.view.View v) { return v.isShown() && v.getGlobalVisibleRect(seen); }
+
+    // ---- B1E9: visible motion follows the screen's own frames, not a clock of its own ----
+    private static float frameMs = 1000f / 60f;
+    private static long rateAt = -10_000L, beat;
+
+    /**
+     * Milliseconds to wait before asking for the next frame of a wave, a disc or a gliding line: every frame of a 60 Hz
+     * screen, every second one at 120 Hz. A fixed 33 ms fell between the screen's frames, so a step took sometimes two
+     * and sometimes three of them, which is seen as stutter. Views that move together share the same frames.
+     */
+    static long smooth(android.view.View v) { return smooth(v, 1); }
+
+    /** Every {@code half}-th of those frames, for large soft pictures (2 = ~30 a second). */
+    static long smooth(android.view.View v, int half) {
+        long now = SystemClock.uptimeMillis(), at = android.view.animation.AnimationUtils.currentAnimationTimeMillis();
+        if (v != null && now - rateAt >= 1000L) {
+            rateAt = now;
+            android.view.Display d = v.getDisplay();
+            float hz = d == null ? 60f : d.getRefreshRate();
+            frameMs = 1000f / (hz >= 30f ? hz : 60f);
+        }
+        int every = Math.max(1, Math.round(1000f / 60f / frameMs));
+        int phase = Math.abs(at - beat) > 1000L ? 0 : Math.floorMod(Math.round((at - beat) / frameMs), every);
+        if (phase == 0) beat = at;
+        return Math.max(1L, Math.round(at + (every * half - phase - 0.5f) * frameMs) - now);
+    }
+
+    /** Runs {@code r} in the next frame of moving things, or after {@code idle} while nothing moves. */
+    static void again(android.view.View v, Runnable r, boolean moving, long idle) {
+        if (moving) v.postOnAnimationDelayed(r, smooth(v));
+        else v.postDelayed(r, next(idle));
+    }
 
     /**
      * Milliseconds until the next beat of {@code period}. A frame drawn a moment before a beat already is that beat's

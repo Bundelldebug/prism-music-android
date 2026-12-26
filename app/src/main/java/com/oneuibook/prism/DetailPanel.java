@@ -581,7 +581,7 @@ final class DetailPanel {
             endPicking();
             remover.accept(places);
         }));
-        GlassMenu.show(main, Widgets.rectOf(anchor), e);
+        GlassMenu.fromPill(main, pickBar, e);
     }
 
     private void enqueuePicked(List<Widgets.Item> songs, boolean next) {

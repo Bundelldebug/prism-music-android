@@ -167,10 +167,10 @@ final class WrappedStory extends View {
         if (!paused && kind != POSTER && el > SLIDE_MS) { go(1); return; }
         drawSlide(c, kind, getWidth(), getHeight(), el, now, true);
         drawChrome(c, el);
-        // everything has risen in after two seconds: the slow glow and the clock need no more than 30 frames a second
+        // everything has risen in after two seconds: the slow glow and the clock need no more than 60 frames a second
         if (paused || !Power.onScreen(this)) return;
         if (el < 2200) postInvalidateOnAnimation();
-        else postInvalidateDelayed(Power.next(Power.SMOOTH));
+        else postInvalidateDelayed(Power.smooth(this));
     }
 
     private void drawChrome(Canvas c, long elapsed) {

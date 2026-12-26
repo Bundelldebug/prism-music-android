@@ -2522,8 +2522,28 @@ final class YouTubeMusic {
             + "    fireEnded();return;"
             + "  }"
             + "  if(Date.now()<(window.__prismSeekGuardUntil||0)){return;}"
-            + "  try{PrismYtm.onState(__prismN,window.__prismGen,playing,Math.round(ct*1000),Math.round(dur*1000),ad,adRem,canSkip);}catch(e){}"
+            + "  try{PrismYtm.onState(__prismN,window.__prismGen,playing,Math.round(ct*1000),Math.round(dur*1000),ad,adRem,canSkip);if(!ad)PrismYtm.onFormat(__prismN,window.__prismGen,streamFormat(p,curVid));}catch(e){}"
             + "}"
+            + "function streamFormat(p, vid){\n"
+            + "if(window.__pFmtVid === vid && Date.now() - window.__pFmtAt < 5000) return window.__pFmt;\n"
+            + "window.__pFmtVid = vid; window.__pFmtAt = Date.now(); window.__pFmt = '';\n"
+            + "try {\n"
+            + "var s = p && p.getStatsForNerds ? p.getStatsForNerds() : null;\n"
+            + "var m = /(opus|mp4a|vorbis)[^(\\/]*\\((\\d+)\\)/i.exec((s && s.codecs) || '');\n"
+            + "if(!m) return '';\n"
+            + "var out = [{ opus: 'Opus', mp4a: 'AAC', vorbis: 'Vorbis' }[m[1].toLowerCase()]];\n"
+            + "var r = p.getPlayerResponse ? p.getPlayerResponse() : null;\n"
+            + "((r && r.streamingData && r.streamingData.adaptiveFormats) || []).some(function(f){\n"
+            + "if(String(f.itag) !== m[2]) return false;\n"
+            + "var rate = f.averageBitrate || f.bitrate || 0;\n"
+            + "if(rate) out.push(Math.round(rate / 1000) + 'kbps');\n"
+            + "if(f.audioSampleRate) out.push(Math.round(f.audioSampleRate / 100) / 10 + 'kHz');\n"
+            + "return true;\n"
+            + "});\n"
+            + "window.__pFmt = out.join(' · ');\n"
+            + "} catch(e){}\n"
+            + "return window.__pFmt;\n"
+            + "}\n"
             + "enforceAdMute(getP(),getV());"
             + "var __prismTid=0;"
             + "function scheduleTick(ms){"
@@ -2845,6 +2865,11 @@ final class YouTubeMusic {
         @JavascriptInterface public void onState(String nonce, int gen, boolean isPlaying, long posMs, long durMs, boolean adShowing, int adRemainSec, boolean adSkippable) {
             if (!validWebNonce(nonce)) return;
             Spotify.MAIN.post(() -> handleWebState(gen, isPlaying, posMs, durMs, adShowing, adRemainSec, adSkippable));
+        }
+
+        @JavascriptInterface public void onFormat(String nonce, int gen, String text) {
+            if (!validWebNonce(nonce)) return;
+            Spotify.MAIN.post(() -> { if (gen == playGen && isYtm(Player.track)) SongFormat.playing(Player.track, text); });
         }
 
         @JavascriptInterface public void onEnded(String nonce, int gen) {

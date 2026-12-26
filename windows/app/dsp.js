@@ -461,33 +461,45 @@
 
   /** B1E5: what the song itself is. Effects and outputs can't add what an MP3, AAC or Opus file has lost. */
   function sourceOf(t) {
-    var codec = String(t.codec || t.ext || (t.source === 'spotify' ? 'OGG' : (t.source === 'ytm' ? 'OPUS' : ''))).toUpperCase();
+    var codec = String(t.codec || t.ext || (t.source === 'spotify' ? 'AAC' : (t.source === 'ytm' ? 'OPUS' : ''))).toUpperCase();
     var lossless = !!t.lossless || codec === 'FLAC' || codec === 'WAV' || codec === 'ALAC';
     var bits = Number(t.bits || t.bitDepth || 16);
     var rate = Number(t.sampleRate || (t.source === 'ytm' ? 48000 : 44100));
     var kbps = Math.round(Number(t.bitrate || 0) / (t.bitrate > 5000 ? 1000 : 1));
-    var khz = String(Math.round(rate / 100) / 10) + 'kHz';
     var hires = lossless && bits > 16 && rate >= 48000 || lossless && rate >= 88200;
-    return { codec: codec, lossless: lossless, bits: bits, rate: rate, hires: hires,
-      spec: (codec ? codec + ' · ' : '') + (lossless ? bits + 'bit / ' : (kbps > 0 ? kbps + 'kbps · ' : '')) + khz };
+    return { codec: codec, lossless: lossless, bits: bits, rate: rate, kbps: kbps, hires: hires,
+      spec: (codec ? codec + ' · ' : '') + (lossless ? bits + 'bit / ' : (kbps > 0 ? kbps + 'kbps · ' : '')) + khzText(rate) };
   }
 
-  /** {tier: how strong the cover's glow is, label + spec: what the badge says, grade: what the song itself is}. */
+  /** The badge: what the assist, the output and the song make together. grade says what the song file itself is. */
   function evaluateHiRes(track, device) {
     if (!track) return { tier: 'none', label: '', spec: '', grade: 'lossy' };
     var d = (window.Bridge && window.Bridge.prefs && window.Bridge.prefs.dsp) || {};
     var assistOn = d.enabled !== false && !bypassActive;
     var isBp = !!d.bitPerfect && !bypassActive;
     var src = sourceOf(track);
-    var conds = (assistOn ? 1 : 0) + (assistOn || src.bits > 16 ? 1 : 0) + (Math.max(src.rate, Number(d.sampleRate || 0)) >= 96000 ? 1 : 0);
-    var tier = 'none';
-    if (isBp || (isSpeakerDevice(device) && !bypassActive) || conds >= 3 || (src.lossless && src.bits >= 24 && src.rate >= 176400)) tier = 'master';
-    else if (conds === 2 || (src.lossless && src.bits >= 24 && src.rate >= 88200)) tier = 'blue';
-    else if (conds === 1 || src.lossless) tier = 'gold';
-    var label = src.hires ? (tier === 'master' ? 'HI-RES ULTRA' : (tier === 'blue' ? 'HI-RES+' : 'HI-RES')) : (src.lossless ? 'LOSSLESS' : '');
-    if (isBp && src.lossless) label = 'BIT-PERFECT';
-    return { tier: tier, label: label, spec: src.spec, grade: src.hires ? 'hires' : (src.lossless ? 'lossless' : 'lossy') };
+    var grade = src.hires ? 'hires' : (src.lossless ? 'lossless' : 'lossy');
+    var bits = Number(track.bits || track.bitDepth || (assistOn ? 24 : 16));
+    var cfgRate = Number(d.sampleRate || 0);
+    var rate = Math.max(cfgRate, Number(track.sampleRate || (cfgRate > 0 ? cfgRate : 48000)));
+    var conds = (assistOn ? 1 : 0) + (bits > 16 ? 1 : 0) + (rate >= 96000 ? 1 : 0);
+    var tier = 'none', label = '';
+    if (isBp || (isSpeakerDevice(device) && !bypassActive) || conds >= 3 || (src.lossless && bits >= 24 && rate >= 176400)) {
+      tier = 'master';
+      label = isBp ? 'BIT-PERFECT ULTRA' : 'HI-RES ULTRA';
+    } else if (conds === 2 || (src.lossless && bits >= 24 && rate >= 88200)) {
+      tier = 'blue';
+      label = 'HI-RES+';
+    } else if (conds === 1 || src.lossless) {
+      tier = 'gold';
+      label = src.lossless ? 'LOSSLESS' : 'HI-RES ASSIST';
+    }
+    var spec = (src.codec ? src.codec + ' · ' : '')
+      + (tier === 'gold' && !src.lossless && src.kbps ? src.kbps + 'kbps · ' : '') + bits + 'bit / ' + khzText(rate);
+    return { tier: tier, label: label, spec: tier === 'none' ? '' : spec, grade: grade };
   }
+
+  function khzText(rate) { return String(Math.round(rate / 100) / 10) + 'kHz'; }
 
   window.DSP = {
     EQ_FREQS: EQ_FREQS,
@@ -505,6 +517,7 @@
     setBypass: setBypass,
     isBypassed: function () { return bypassActive; },
     drawCurve: drawCurve,
-    evaluateHiRes: evaluateHiRes
+    evaluateHiRes: evaluateHiRes,
+    sourceOf: sourceOf
   };
 })();

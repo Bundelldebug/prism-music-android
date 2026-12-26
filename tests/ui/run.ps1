@@ -39,7 +39,7 @@ $env:CLASSPATH = $Cp   # too long for the command line
 for ($i = 0; $i -lt $Shards; $i++) {
     New-Item -ItemType Directory -Force -Path "$Work\tmp$i" | Out-Null
     $list = @('--add-opens=java.base/java.io=ALL-UNNAMED', "-Duser.home=$ViewerCache/home", "-Dmaven.repo.local=$ViewerCache/m2", "-Djava.io.tmpdir=$Work\tmp$i",
-        '-Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2', "-Dprism.output=$Work\out", 'com.oneuibook.prism.ShardRunner', "$i", "$Shards")
+        '-Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2', "-Dprism.output=$Work\out", "-Dprism.version=$ProjectRoot\version.txt", 'com.oneuibook.prism.ShardRunner', "$i", "$Shards")
     if ($env:PRISM_TEST_ONLY) { $list += $env:PRISM_TEST_ONLY }
     $quoted = ($list | ForEach-Object { '"' + $_.Replace('\', '/') + '"' }) -join ' '
     $runs += Start-Process (Join-Path $JavaHome 'bin/java.exe') -ArgumentList $quoted -PassThru -NoNewWindow -RedirectStandardOutput "$Work\log$i.txt" -RedirectStandardError "$Work\err$i.txt"

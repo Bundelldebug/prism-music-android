@@ -222,6 +222,15 @@ window.__tidalCmd = function(cmd, arg){
     allPlayers().forEach(p => { try { p.volume = v; } catch(_) {} });
   }
 };
+function fmtOf(c){
+  if(!c) return '';
+  const q = String(c.actualAudioQuality || ''), k = String(c.codec || '').toLowerCase(), less = q.indexOf('LOSSLESS') >= 0;
+  const name = k.indexOf('flac') >= 0 ? 'FLAC' : (k.indexOf('mp4a') >= 0 || k === 'aac') ? 'AAC' : k ? k.toUpperCase() : less ? 'FLAC' : q ? 'AAC' : '';
+  if(!name) return '';
+  const bits = Number(c.bitDepth) || (q === 'LOSSLESS' ? 16 : 0), rate = Number(c.sampleRate) || (q === 'LOSSLESS' ? 44100 : 0);
+  const res = [name !== 'AAC' && bits ? bits + 'bit' : '', rate ? Math.round(rate / 100) / 10 + 'kHz' : ''].filter(Boolean).join(' / ');
+  return [name, name === 'AAC' && q === 'HIGH' ? '320kbps' : name === 'AAC' && q === 'LOW' ? '96kbps' : '', res].filter(Boolean).join(' · ');
+}
 setInterval(() => {
   try { if (navigator.mediaSession) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; } } catch(_) {}
   if (curGen <= 0 || !targetId) return;
@@ -258,7 +267,7 @@ setInterval(() => {
       }
     }
     const playing = pbState ? (pbState === 'PLAYING') : (!!me && !me.paused && !me.ended && me.readyState >= 2);
-    __post({ type:'state', gen: curGen, playing: playing, posMs: posMs, durMs: durMs });
+    __post({ type:'state', gen: curGen, playing: playing, posMs: posMs, durMs: durMs, format: fmtOf(ctx) });
   } catch(_) {}
 }, 500);
 __post({ type:'ready' });
@@ -362,7 +371,16 @@ return '';
             + "    ready = true; __post({ type:'ready' }); setInterval(pushState, 600);\n"
             + "  } catch(err) { __post({ type:'error', message: String(err && err.message || err) }); }\n"
             + "}\n"
-            + "function pushState(){ if(!ready||!playerMod) return; try{ const st = playerMod.getPlaybackState ? playerMod.getPlaybackState() : 'IDLE'; const pos = playerMod.getAssetPosition ? playerMod.getAssetPosition() : 0; __post({ type:'state', gen:curGen, playing: st==='PLAYING', posMs: Math.round((pos||0)*1000), durMs: curDurMs }); }catch(_){} }\n"
+            + "function fmtOf(c){\n"
+            + "  if(!c) return '';\n"
+            + "  const q = String(c.actualAudioQuality || ''), k = String(c.codec || '').toLowerCase(), less = q.indexOf('LOSSLESS') >= 0;\n"
+            + "  const name = k.indexOf('flac') >= 0 ? 'FLAC' : (k.indexOf('mp4a') >= 0 || k === 'aac') ? 'AAC' : k ? k.toUpperCase() : less ? 'FLAC' : q ? 'AAC' : '';\n"
+            + "  if(!name) return '';\n"
+            + "  const bits = Number(c.bitDepth) || (q === 'LOSSLESS' ? 16 : 0), rate = Number(c.sampleRate) || (q === 'LOSSLESS' ? 44100 : 0);\n"
+            + "  const res = [name !== 'AAC' && bits ? bits + 'bit' : '', rate ? Math.round(rate / 100) / 10 + 'kHz' : ''].filter(Boolean).join(' / ');\n"
+            + "  return [name, name === 'AAC' && q === 'HIGH' ? '320kbps' : name === 'AAC' && q === 'LOW' ? '96kbps' : '', res].filter(Boolean).join(' · ');\n"
+            + "}\n"
+            + "function pushState(){ if(!ready||!playerMod) return; try{ const st = playerMod.getPlaybackState ? playerMod.getPlaybackState() : 'IDLE'; const pos = playerMod.getAssetPosition ? playerMod.getAssetPosition() : 0; __post({ type:'state', gen:curGen, playing: st==='PLAYING', posMs: Math.round((pos||0)*1000), durMs: curDurMs, format: fmtOf(playerMod.getPlaybackContext ? playerMod.getPlaybackContext() : null) }); }catch(_){} }\n"
             + "window.__tidalLoad = async function(id, seekMs, gen){ curGen=gen; endedGen=-1; previewGen=-1; curDurMs=0; if(!ready||!playerMod){ __post({type:'error',message:'SDK not ready'}); return; } try{ await playerMod.load({ productId:String(id), productType:'track', sourceId:'', sourceType:'' }, Math.max(0,(seekMs||0)/1000)); const pc = playerMod.getPlaybackContext ? playerMod.getPlaybackContext() : null; if (pc && pc.actualAssetPresentation === 'PREVIEW' && previewGen !== curGen) { previewGen = curGen; __post({ type:'preview' }); } await playerMod.play(); pushState(); }catch(e){ __post({type:'error',message:String(e&&e.message||e)}); } };\n"
             + "window.__tidalCmd = function(cmd, arg, str){ if(!playerMod) return; try{ if(cmd==='play') playerMod.play(); else if(cmd==='pause') playerMod.pause(); else if(cmd==='seek') playerMod.seek(Math.max(0,(arg||0)/1000)); else if(cmd==='vol' && playerMod.setVolumeLevel) playerMod.setVolumeLevel(Math.max(0,Math.min(1,arg))); else if(cmd==='quality' && str && playerMod.setStreamingWifiAudioQuality) playerMod.setStreamingWifiAudioQuality(String(str)); }catch(_){} };\n"
             + "boot();\n"
@@ -831,6 +849,27 @@ function switchedAway(now, target){
 function reachedEnd(v, now, isPl){
   return !now.ad && window.__pSawTarget && (now.state === 0 || (v && v.ended && now.dur > 5) || (window.__pWant && now.dur > 8 && now.sec >= now.dur - 0.35 && (isPl || (v && v.paused))));
 }
+// What is really playing, from the player itself; asked again now and then because the stream may change
+function streamFormat(p, vid){
+  if(window.__pFmtVid === vid && Date.now() - window.__pFmtAt < 5000) return window.__pFmt;
+  window.__pFmtVid = vid; window.__pFmtAt = Date.now(); window.__pFmt = '';
+  try {
+    var s = p && p.getStatsForNerds ? p.getStatsForNerds() : null;
+    var m = /(opus|mp4a|vorbis)[^(\/]*\((\d+)\)/i.exec((s && s.codecs) || '');
+    if(!m) return '';
+    var out = [{ opus: 'Opus', mp4a: 'AAC', vorbis: 'Vorbis' }[m[1].toLowerCase()]];
+    var r = p.getPlayerResponse ? p.getPlayerResponse() : null;
+    ((r && r.streamingData && r.streamingData.adaptiveFormats) || []).some(function(f){
+      if(String(f.itag) !== m[2]) return false;
+      var rate = f.averageBitrate || f.bitrate || 0;
+      if(rate) out.push(Math.round(rate / 1000) + 'kbps');
+      if(f.audioSampleRate) out.push(Math.round(f.audioSampleRate / 100) / 10 + 'kHz');
+      return true;
+    });
+    window.__pFmt = out.join(' · ');
+  } catch(e){}
+  return window.__pFmt;
+}
 function postState(now, isPl){
   var posMs = isFinite(now.sec) ? Math.round(now.sec * 1000) : 0;
   var durMs = (isFinite(now.dur) && now.dur > 0) ? Math.round(now.dur * 1000) : 0;
@@ -839,7 +878,8 @@ function postState(now, isPl){
   window.__pLastStateKey = sk;
   __post({
     type:'state', gen:window.__pGen, playing:isPl,
-    posMs:posMs, durMs:durMs, adShowing:now.ad, adRemainSec:now.adRemain, adSkippable:now.adSkippable
+    posMs:posMs, durMs:durMs, adShowing:now.ad, adRemainSec:now.adRemain, adSkippable:now.adSkippable,
+    format: now.ad ? '' : streamFormat(getP(), now.curVid)
   });
 }
 function __pTick(){

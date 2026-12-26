@@ -12,10 +12,10 @@ work="${WORK:-$PWD/build}"
 out=$PWD/dist
 app="$work/prism-music"
 
-# "9.5 B1B3" and 9.5.2149, from the Windows build so that they cannot differ
-version="$(sed -n "s/^\$version = '\(.*\)'\r\?$/\1/p" $windows/build.ps1)"
-number="$(sed -n "s/^\$asmVer = '\(.*\)\.0'\r\?$/\1/p" $windows/build.ps1)"
-test -n "$version" && test -n "$number"
+# version.txt holds the name and the Android build number; 1852 is added for the Windows and Linux number
+{ read -r version; read -r code; } < <(tr -d '\r' < ../version.txt)
+number="9.5.$((code + 1852))"
+test -n "$version" && test -n "$code"
 
 echo "[1/4] Electron $electron"
 mkdir -p "$work" "$out"

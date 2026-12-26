@@ -932,14 +932,16 @@ html[data-theme="dark"] .dt-search { background: rgba(255, 255, 255, 0.12); box-
 /* B1D3: choosing several songs */
 .dt-pick {
   position: sticky; bottom: 14px; z-index: 5; width: max-content; margin: 12px auto 0; height: 50px; padding: 0 6px; border-radius: 999px;
-  display: flex; align-items: center; gap: 4px; color: #fff; background: rgba(42, 42, 48, 0.94); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  display: flex; align-items: center; gap: 4px; color: var(--fg);
   animation: dtPickIn 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 @keyframes dtPickIn { from { opacity: 0; transform: translateY(16px); } }
 .dt-pick span { padding: 0 12px 0 4px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .dt-pick button { width: 38px; height: 38px; border-radius: 999px; display: grid; place-items: center; color: inherit; }
-.dt-pick button:hover { background: rgba(255, 255, 255, 0.14); }
-.dt-pick .dt-pick-all { width: auto; height: 34px; padding: 0 14px; font-size: 13px; font-weight: 700; background: rgba(255, 255, 255, 0.2); }
+.dt-pick button { position: relative; z-index: 5; }
+.dt-pick button:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.gm-ghost.dt-pick { position: absolute; left: 50%; top: 50%; margin: 0; translate: -50% -50%; animation: none; pointer-events: none; }
+.dt-pick .dt-pick-all { width: auto; height: 34px; padding: 0 14px; font-size: 13px; font-weight: 700; background: color-mix(in srgb, currentColor 12%, transparent); }
 .dt-pick svg { width: 18px; height: 18px; }
 .dt-page.is-picking .t-row { user-select: none; }
 .dt-page.is-picking .t-more-btn { width: 22px; height: 22px; margin: 4px; box-shadow: inset 0 0 0 1.6px currentColor; opacity: 0.7; }
@@ -949,6 +951,8 @@ html[data-theme="dark"] .dt-search { background: rgba(255, 255, 255, 0.12); box-
 .dt-page.is-picking .is-picked .t-more-btn::after { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg); }
 /* B1E4: choosing several songs of the queue */
 .np-q-pickbar { position: relative; bottom: 0; flex: none; }
+/* over the player it is as clear as the other pills there */
+html:not([data-e="1"]) .np-overlay .np-q-pickbar { color: #fff; background: rgba(255, 255, 255, 0.16); }
 .np-pane-body.is-picking .q-item { user-select: none; }
 .np-pane-body.is-picking :is(.q-drag-handle, .q-add-pl, .q-rm) { display: none; }
 .q-mark { width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center; color: var(--np-dim, rgba(255, 255, 255, 0.7)); box-shadow: inset 0 0 0 1.6px currentColor; }
@@ -1620,8 +1624,19 @@ html[data-style="g"] .np-artist-link { text-align: center; }
 .np-wave-canvas { width: 100%; height: 42px; display: block; }
 .np-times-row {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  min-height: 30px;
+  min-height: 48px;
 }
+.np-times-row { position: relative; align-items: flex-start; }
+/* both sides equally wide, or a longer time pushes the pill off the middle */
+.np-times-row .np-time-txt { flex: 1 0 44px; }
+.np-times-row #np-time-rem { text-align: right; }
+/* the song's own format, right under the middle of the bar; the output pill or the badge follows below it */
+.np-format {
+  position: absolute; left: 50%; top: 0; transform: translateX(-50%); max-width: calc(100% - 110px);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+  font-size: 11px; line-height: 15px; font-weight: 600; color: rgba(255, 255, 255, 0.6); font-variant-numeric: tabular-nums;
+}
+.np-times-row .np-a-device-pill, .np-times-row .np-g-badge { margin-top: 18px; }
 .np-time-txt { font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.65); font-variant-numeric: tabular-nums; }
 
 /* Transport Row: Exact A-style (plain white icons!) vs G-style (frosted circular discs!) */
@@ -2663,7 +2678,7 @@ html[data-e="1"] .mc-btn.is-tap::before { display: none; }
   #now-playing.is-fs-cover :is(.np-body, .np-art-stage) { position: static; }
   #now-playing.is-fs-cover :is(.np-left > :not(.np-art-stage), .np-right) { position: relative; z-index: 4; }
   #now-playing.is-fs-cover .np-art-wrap, #now-playing.is-fs-cover .np-art-wrap.is-wide {
-    position: absolute; left: 0; top: 0; z-index: 1; width: 49vw; height: 74vh; aspect-ratio: auto; background: transparent;
+    position: absolute; left: 0; top: 0; z-index: 1; width: var(--fs-w, 49vw); height: 74vh; aspect-ratio: auto; background: transparent;
     --fs-side: linear-gradient(to right, #000 56%, rgba(0,0,0,0.86) 66%, rgba(0,0,0,0.46) 80%, rgba(0,0,0,0.12) 92%, transparent);
   }
   #now-playing.is-fs-cover.is-cover-only .np-art-wrap { width: 100%; --fs-side: linear-gradient(#000, #000); }

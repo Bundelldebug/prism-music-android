@@ -107,19 +107,12 @@ final class AudioInfo {
         return TIER_NONE;
     }
 
-    /** B1E5: the song itself has lost sound (MP3, AAC, Opus…): no output and no effect makes it Hi-Res. */
-    static boolean lossy(Player.Track t) {
-        if (t == null || Tidal.isTidal(t) || LocalShare.isSharedTrack(t)) return false;
-        return !LocalMusic.isLocal(t) || !t.lossless;
-    }
-
-    /** The words on the player's badge. */
-    static String badge(int tier, String format, boolean lossy, boolean assist, boolean external) {
-        if (tier == TIER_NONE) return external ? format : "";
-        String name = lossy ? (assist ? "NPU" : "")
-                : tier == TIER_MASTER ? (format.isEmpty() ? "HI-RES ULTRA" : "ULTRA")
-                : (tier == TIER_BLUE ? "HI-RES+" : "HI-RES") + (format.isEmpty() ? " · NPU" : "");
-        return name.isEmpty() || format.isEmpty() ? name + format : name + " · " + format;
+    /** The words on the player's badge: the output and the assist together ({@link SongFormat} names the song itself). */
+    static String badge(int tier, String format, boolean external) {
+        if (tier == TIER_MASTER) return format.isEmpty() ? "HI-RES ULTRA" : "ULTRA · " + format;
+        if (tier == TIER_BLUE) return "HI-RES+ · " + (format.isEmpty() ? "NPU" : format);
+        if (tier == TIER_GOLD) return "HI-RES · " + (format.isEmpty() ? "NPU" : format);
+        return external ? format : "";
     }
 
     static int hiResTier(Context c, OutputSpec spec) {
