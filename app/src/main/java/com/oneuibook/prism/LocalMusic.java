@@ -430,7 +430,9 @@ final class LocalMusic {
     private static final Map<String, List<Player.Track>> idxByArtist = new java.util.HashMap<>();
     private static final Map<String, List<Player.Track>> idxByFolder = new java.util.HashMap<>();
     private static final Map<String, List<Player.Track>> idxByTitleLower = new java.util.HashMap<>();
-    private static int idxSize = -1, idxStamp, songsStamp;
+    private static int idxSize = -1, idxStamp;
+    /** Raised whenever the songs change. */
+    static int songsStamp;
     private static Player.Track idxFirst, idxMid, idxLast;
 
     private static void addIdx(Map<String, List<Player.Track>> map, String key, Player.Track t) {
@@ -533,6 +535,21 @@ final class LocalMusic {
         i.image = t.artSmall;
         i.track = t;
         return i;
+    }
+
+    /** B1D9: the albums with a song of this artist, newest first, without {@code except}. */
+    static List<Widgets.Item> albumsOf(String artistUri, String except) {
+        List<Widgets.Item> out = new ArrayList<>();
+        Map<String, Integer> years = new java.util.HashMap<>();
+        for (Player.Track t : tracksFor(artistUri)) {
+            if (t.albumUri == null || t.albumUri.equals(except) || knownArtist(t.artist).isEmpty() || String.valueOf(t.album).isEmpty()) continue;
+            Integer known = years.get(t.albumUri);
+            if (known == null) out.add(group(t.albumUri, tracksFor(t.albumUri), true));
+            years.put(t.albumUri, Math.max(known == null ? 0 : known, t.year));
+        }
+        out.sort((a, b) -> Integer.compare(years.get(b.uri), years.get(a.uri)));
+        for (Widgets.Item a : out) if (years.get(a.uri) > 0) a.subtitle = String.valueOf(years.get(a.uri));
+        return out;
     }
 
     static Widgets.Item group(String key, List<Player.Track> l, boolean album) {
@@ -640,6 +657,9 @@ final class LocalMusic {
         resumeOnFocus = false;
         Player.Track t = queue.get(index);
         release();
+        long left = seekTo > 0 ? 0 : LongSongs.placeOf(t);
+        if (left > 0) seekTo = left;
+        LongSongs.opened(t);
         boolean shared = LocalShare.isSharedTrack(t);
         boolean changed = Player.track == null || !t.id.equals(Player.track.id);
         Player.track = t;
@@ -664,6 +684,7 @@ final class LocalMusic {
         }
         Player.notifyAll0();
         PlaybackService.update(app);
+        if (left > 0) Player.toast(app.getString(R.string.resume_long_from, Ui.time(left)));
 
         if (startShared(shared, t, gen, seekTo)) return;
         attachAndPrepareMediaPlayer(null, Uri.parse(t.uri), false, seekTo);
@@ -824,6 +845,7 @@ final class LocalMusic {
 
     private static void onComplete() {
         failedInARow = 0;
+        LongSongs.forget(current());
         if (TrackActions.sleepAtSongEnd()) { Transitions.dropNext(); Player.playing = false; Player.progress = 0; sync(); return; }
         if (AbRepeat.active()) { start(AbRepeat.a); return; }
         if (Transitions.takeOverGapless()) return;
@@ -896,6 +918,7 @@ final class LocalMusic {
             } catch (IllegalStateException ignored) {}
         }
         Player.stamp = SystemClock.elapsedRealtime();
+        if (mp != null) LongSongs.follow(Player.playing, Player.progress);
         AbRepeat.check();
         Player.notifyAll0();
         PlaybackService.update(app);
@@ -967,6 +990,7 @@ final class LocalMusic {
 
     static void jump(long ms) {
         Transitions.finishFade();
+        LongSongs.jumped(ms);
         try { if (mp != null) mp.seekTo((int) ms); } catch (IllegalStateException ignored) {}
         Player.progress = ms;
         sync();
@@ -1036,6 +1060,8 @@ final class LocalMusic {
 
     private static void release() {
         Transitions.cancel();
+        if (mp != null) { try { LongSongs.at(mp.getCurrentPosition()); } catch (IllegalStateException ignored) {} }
+        LongSongs.opened(null);
         if (mp != null) { try { mp.release(); } catch (Exception ignored) {} mp = null; }
     }
 
@@ -1104,6 +1130,7 @@ final class LocalMusic {
             if (LocalShare.isSharedTrack(cur) || LocalShare.isSharedTrack(nxt)) return false;
             if (UnifiedPlaylist.isActive()) return false;
             if (AbRepeat.active()) return false;   // the end of the song is not reached
+            if (LongSongs.placeOf(nxt) > 0) return false;   // it does not start at its beginning
             if (speed != 1f) return false;   // each song sets its own speed when it starts
             if (app != null && BitPerfect.enabled(app) && BitPerfect.isActive()) return false;
             return gaplessOn() || crossfadeSeconds() > 0;
@@ -1236,6 +1263,8 @@ final class LocalMusic {
         /** What {@link #start} does for a new song, without opening anything. */
         private static void becameCurrent() {
             Player.Track t = queue.get(index);
+            LongSongs.forget(Player.track);   // played to its end
+            LongSongs.opened(t);
             Player.track = t;
             Player.playing = true;
             Player.progress = 0;

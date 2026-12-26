@@ -314,6 +314,7 @@
     onStateCb = callbacks && callbacks.onState;
     onAdvanceCb = callbacks && callbacks.onAdvance;
     peekNextCb = callbacks && callbacks.peekNext;
+    loadPlaces();
     audioEl = document.getElementById('local-audio');
     if (audioEl) {
       spareEl = audioEl.cloneNode(false);
@@ -437,11 +438,49 @@
     return true;
   }
 
-  function pause() { finishFade(); if (audioEl) audioEl.pause(); if (window.DSP.suspendIdle) window.DSP.suspendIdle(); }
+  // B1D9: long files (mixes, radio shows, audio books) go on where they were left. Same rules as LongSongs on Android.
+  var LONG_MS = 15 * 60000, EDGE_MS = 30000, places = {}, placesTimer = 0;
+  function isLong(t) { return !!t && t.source === 'local' && !t.shareUrl && Number(t.duration || 0) >= LONG_MS; }
+
+  function loadPlaces() {
+    window.Bridge.invoke('store.read', { name: 'long_songs', fallback: '{}' }).then(function (raw) {
+      var kept = JSON.parse(raw || '{}');
+      if (kept && typeof kept === 'object' && !Array.isArray(kept)) places = Object.assign(kept, places);
+    }).catch(function () {});
+  }
+
+  function savePlaces() {
+    if (placesTimer) return;
+    placesTimer = setTimeout(function () {
+      placesTimer = 0;
+      var ids = Object.keys(places);
+      if (ids.length > 200) ids.sort(function (a, b) { return places[a].at - places[b].at; }).slice(0, ids.length - 200).forEach(function (id) { delete places[id]; });
+      window.Bridge.invoke('store.write', { name: 'long_songs', data: JSON.stringify(places) }).catch(function () {});
+    }, 400);
+  }
+
+  /** Where this song was left, in ms, or 0. */
+  function placeOf(track) {
+    var p = isLong(track) && window.Bridge.prefs.resumeLong !== false ? places[track.id] : null;
+    return p && Math.abs(p.d - track.duration) <= 2000 && p.p < track.duration - EDGE_MS ? p.p : 0;
+  }
+
+  /** The first seconds say nothing: a file that is still opening reports 0. */
+  function notePlace(track, ms, always) {
+    if (!isLong(track) || ms < EDGE_MS) return;
+    var known = places[track.id];
+    if (ms >= track.duration - EDGE_MS) { if (known) { delete places[track.id]; savePlaces(); } return; }
+    if (known && Math.abs(known.p - ms) < (always ? 1000 : 10000)) return;
+    places[track.id] = { p: Math.round(ms), d: track.duration, at: Date.now() };
+    savePlaces();
+  }
+
+  function pause() { if (audioEl && currentTrackRef) notePlace(currentTrackRef, audioEl.currentTime * 1000, true); finishFade(); if (audioEl) audioEl.pause(); if (window.DSP.suspendIdle) window.DSP.suspendIdle(); }
   function resume() { if (audioEl) { if (window.DSP.cancelSuspend) window.DSP.cancelSuspend(); window.DSP.attachAudio(audioEl); audioEl.play().catch(function () {}); } }
   function stop() { finishFade(); dropPrepared(); handedOver = ''; if (audioEl) { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load(); } if (window.DSP.suspendIdle) window.DSP.suspendIdle(); }
   function seek(ms) {
     finishFade();
+    if (ms < EDGE_MS && currentTrackRef && places[currentTrackRef.id]) { delete places[currentTrackRef.id]; savePlaces(); }   // from the beginning again
     if (loopActive() && ms / 1000 > loop.b) { clearLoop(); window.Bridge.toast(L('구간 반복을 껐어요')); }
     if (audioEl && isFinite(audioEl.duration)) audioEl.currentTime = Math.max(0, Math.min(audioEl.duration, ms / 1000));
     if (prepared && prepared.el) prepared.el.currentTime = 0;
@@ -460,7 +499,7 @@
 
   // ------------------------------------------------------------------ B1B4: gapless + crossfade
   function wireElement(el) {
-    el.addEventListener('timeupdate', function () { if (el === audioEl) { if (el.currentTime > 0) failedInARow = 0; emitState(); } });
+    el.addEventListener('timeupdate', function () { if (el === audioEl) { if (el.currentTime > 0) failedInARow = 0; if (currentTrackRef) notePlace(currentTrackRef, el.currentTime * 1000); emitState(); } });
     el.addEventListener('play', function () { if (el === audioEl) { emitState(); startWatch(); } });
     el.addEventListener('pause', function () { if (el === audioEl) emitState(); });
     el.addEventListener('loadedmetadata', function () {
@@ -949,6 +988,7 @@
     /** Songs with more than one file, also while the extra files are hidden. */
     get duplicates() { return duplicates; },
     find: find,
+    placeOf: placeOf,
     similar: similar,
     songsAfter: songsAfter,
     knownArtist: knownArtist,

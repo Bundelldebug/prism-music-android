@@ -138,7 +138,7 @@ final class Pages {
         final Widgets.Item group;
 
         LocalListPage(MainActivity m, Widgets.Item group) {
-            super(m, group.title, !isAlbum(group));
+            super(m, group.title, !isAlbum(group) && !(group.uri != null && group.uri.startsWith("lartist:")));   // the artist's photo carries the name
             this.group = group;
             back = true;
             headerIcons = isAlbum() ? DetailPanel.HEADER_ICONS : new int[0];
@@ -193,6 +193,7 @@ final class Pages {
                 String meta = main.getString(R.string.n_tracks, l.size());
                 content.addView(ArtistView.buildHero(main, group.title, art, meta, null, false, acb), Widgets.MW);
                 ArtistView.addPopularTracks(main, content, l, acb);
+                addAlbums(main.getString(R.string.albums), LocalMusic.albumsOf(group.uri, null));
                 return;
             }
             content.addView(playRow(l), Widgets.MW);
@@ -234,6 +235,17 @@ final class Pages {
             });
             detail.build(group.title, group.subtitle, group.image, group.image);
             detail.setTracks(songs);
+            if (tracks.isEmpty()) return;
+            Player.Track first = tracks.get(0);
+            addAlbums(main.getString(R.string.more_albums_of, first.artist), LocalMusic.albumsOf(first.artistUri, group.uri));
+        }
+
+        private void addAlbums(String title, List<Widgets.Item> albums) {
+            if (albums.isEmpty()) return;
+            content.addView(Widgets.section(main, title));
+            LinearLayout row = Widgets.rail(content, 10);
+            for (Widgets.Item a : albums.subList(0, Math.min(30, albums.size())))
+                Widgets.addToRail(row, Widgets.squareCard(main, a, 140, v -> main.push(new LocalListPage(main, a))), Ui.dp(140));
         }
 
         /** Several discs (merged "Disc 1 / Disc 2" albums, or disc tags): a heading before each disc. */

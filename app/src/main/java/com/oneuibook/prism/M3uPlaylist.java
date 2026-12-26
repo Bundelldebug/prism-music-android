@@ -34,9 +34,22 @@ final class M3uPlaylist {
     }
 
     static final class ImportResult {
+        /** What could not be found here, as "title — artist". */
+        List<String> lost = new ArrayList<>();
         UnifiedPlaylist.Playlist playlist;
         int matched;
         int missing;
+    }
+
+    /** B1D9: the comma before the title, not one inside a quoted value (tvg-name="Rock, Pop"). */
+    private static int commaAfterLength(String s) {
+        boolean quoted = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"') quoted = !quoted;
+            else if (c == ',' && !quoted) return i;
+        }
+        return s.indexOf(',');   // a quote that is never closed
     }
 
     static List<Item> parse(String text) {
@@ -50,7 +63,7 @@ final class M3uPlaylist {
             if (line.isEmpty()) continue;
             if (line.startsWith("#EXTINF:")) {
                 String rest = line.substring(8);
-                int comma = rest.indexOf(',');
+                int comma = commaAfterLength(rest);
                 if (comma >= 0) {
                     try {
                         // "#EXTINF:215 tvg-id=\"x\",…": some programs write more than the length
@@ -112,6 +125,7 @@ final class M3uPlaylist {
         List<Item> items = parse(text);
         List<Player.Track> matched = new ArrayList<>();
         int missing = 0;
+        List<String> lost = new ArrayList<>();
         java.util.Map<String, String> files = filesById(c);
         for (Item it : items) {
             Player.Track hit = byFile(it, LocalMusic.songs, files);
@@ -128,6 +142,7 @@ final class M3uPlaylist {
                 matched.add(st);
             } else {
                 missing++;
+                lost.add(it.artist.isEmpty() ? it.title : it.title + " — " + it.artist);
             }
         }
         String cleanName = playlistName == null ? "M3U" : playlistName.replaceAll("\\.(?i)m3u8?$", "").trim();
@@ -140,6 +155,7 @@ final class M3uPlaylist {
         res.playlist = pl;
         res.matched = matched.size();
         res.missing = missing;
+        res.lost = lost;
         return res;
     }
 

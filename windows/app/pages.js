@@ -2086,10 +2086,22 @@
     how.load(function (partial) { show(partial, false); }).then(function (data) {
       if (!page.alive()) return;
       if (data) show(data, true);
+      if (data && how.view === 'album' && params.source === 'local') addOtherAlbums(container, data);
       else paintLoadError(container, failed, '', how.retry);
     }).catch(function (err) {
       if (page.alive()) paintLoadError(container, failed, (err && err.message) || '', how.retry);
     });
+  }
+
+  /** B1D9: below an album of this PC, the other albums of its artist, newest first. */
+  function addOtherAlbums(container, album) {
+    var by = window.LocalMusic.knownArtist(album.artist) && window.LocalMusic.artists.find(function (a) { return a.name === album.artist; });
+    var others = (by && by.albums || []).filter(function (a) { return a.id !== album.id; })
+      .sort(function (a, b) { return (b.year || 0) - (a.year || 0); }).slice(0, 30);
+    if (!others.length) return;
+    container.appendChild(makeRailSection(album.artist + L('의 다른 앨범'), others.map(function (a) {
+      return makeMediaCard(a, { kind: 'album', sub: a.year ? String(a.year) : a.artist, onOpen: function () { window.App.pushView('album', { source: 'local', item: a, name: a.name || a.title }); } });
+    })));
   }
 
   function openArtistOf(album, source) {
@@ -3338,6 +3350,9 @@
     g.appendChild(makeToggleRow('album', L('같은 앨범 곡끼리는 페이드 없이 잇기'), '', prefs.crossfadeKeepAlbum !== false, function (v) {
       prefs.crossfadeKeepAlbum = v; window.Bridge.savePrefs();
     }));
+    g.appendChild(makeToggleRow('clock', L('긴 곡은 들은 곳부터 이어 듣기'), L('15분 이상인 파일'), prefs.resumeLong !== false, function (v) {
+      prefs.resumeLong = v; window.Bridge.savePrefs();
+    }));
     wrap.appendChild(g);
     wrap.appendChild(makeCaption(L('기기 음악에 적용돼요. 다음 곡을 미리 불러 두었다가 바로 이어서 재생합니다.')));
   }
@@ -3857,7 +3872,7 @@
     var safePrefs = {
       lang: prefs.lang, theme: prefs.theme, style: prefs.style,
       localHome: prefs.localHome, homeRecap: prefs.homeRecap, homeArtists: prefs.homeArtists,
-      mergeDiscs: prefs.mergeDiscs, hideDuplicates: !!prefs.hideDuplicates, localMinDurSec: prefs.localMinDurSec || 0,
+      mergeDiscs: prefs.mergeDiscs, hideDuplicates: !!prefs.hideDuplicates, resumeLong: prefs.resumeLong !== false, localMinDurSec: prefs.localMinDurSec || 0,
       gapless: prefs.gapless, crossfade: prefs.crossfade || 0, crossfadeKeepAlbum: prefs.crossfadeKeepAlbum,
       ytmAdBlock: prefs.ytmAdBlock, lyricsKeep: prefs.lyricsKeep, lyricsKoTrans: prefs.lyricsKoTrans,
       lyricsSize: Number(prefs.lyricsSize) || 100,
@@ -3901,6 +3916,8 @@
     else if (typeof incoming.home_artists === 'boolean') prefs.homeArtists = incoming.home_artists;
     if (typeof incoming.mergeDiscs === 'boolean') prefs.mergeDiscs = incoming.mergeDiscs;
     else if (typeof incoming.merge_discs === 'boolean') prefs.mergeDiscs = incoming.merge_discs;
+    if (typeof incoming.resumeLong === 'boolean') prefs.resumeLong = incoming.resumeLong;
+    else if (typeof incoming.resume_long === 'boolean') prefs.resumeLong = incoming.resume_long;
     if (typeof incoming.hideDuplicates === 'boolean') prefs.hideDuplicates = incoming.hideDuplicates;
     else if (typeof incoming.hide_duplicates === 'boolean') prefs.hideDuplicates = incoming.hide_duplicates;
     if (typeof incoming.gapless === 'boolean') prefs.gapless = incoming.gapless;

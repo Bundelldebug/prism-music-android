@@ -300,7 +300,7 @@
       t.textContent = L('못 찾은 곡 ') + missing.length;
       var list = document.createElement('div');
       list.className = 'xfer-missing';
-      list.textContent = missing.map(function (s) { return s.title + ' — ' + s.artist; }).join('\n');
+      list.textContent = missing.map(function (s) { return s.title + (s.artist ? ' — ' + s.artist : ''); }).join('\n');
       body.appendChild(t); body.appendChild(list);
     }
     var ok = document.createElement('button');
@@ -310,5 +310,5 @@
     body.appendChild(ok);
   }
 
-  window.Transfer = { start: start, score: score, best: best, near: near, find: find, norm: norm, firstArtist: firstArtist, targets: targets, songOf: songOf, hitOf: hitOf };
+  window.Transfer = { start: start, report: report, score: score, best: best, near: near, find: find, norm: norm, firstArtist: firstArtist, targets: targets, songOf: songOf, hitOf: hitOf };
 })();

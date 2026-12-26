@@ -1637,6 +1637,19 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         try { startActivityForResult(i, 80); } catch (Exception e) { Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show(); }
     }
 
+    /** B1D9: an imported list says which songs are not on this device, not only how many. */
+    private void showLostSongs(M3uPlaylist.ImportResult r) {
+        if (isFinishing()) return;
+        String songs = String.join("\n", r.lost.subList(0, Math.min(500, r.lost.size())));
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(getString(R.string.m3u_imported_missing, r.matched, r.missing))
+                .setMessage(songs)
+                .setPositiveButton(android.R.string.ok, null)
+                .setNeutralButton(android.R.string.copy, (d, w) -> ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                        .setPrimaryClip(android.content.ClipData.newPlainText("Prism", songs)))
+                .show();
+    }
+
     void pickCover(String albumKey) {
         coverAlbum = albumKey;
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
@@ -1796,7 +1809,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 final M3uPlaylist.ImportResult fin = res;
                 Spotify.MAIN.post(() -> {
                     if (fin == null) Toast.makeText(this, R.string.m3u_import_failed, Toast.LENGTH_SHORT).show();
-                    else if (fin.missing > 0) Toast.makeText(this, getString(R.string.m3u_imported_missing, fin.matched, fin.missing), Toast.LENGTH_LONG).show();
+                    else if (fin.missing > 0) showLostSongs(fin);
                     else Toast.makeText(this, getString(R.string.m3u_imported, fin.matched), Toast.LENGTH_SHORT).show();
                     if (done != null) done.run();
                 });

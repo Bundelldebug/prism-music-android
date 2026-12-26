@@ -855,7 +855,7 @@
     <string name="crossfade_off">オフ</string>
     <string name="crossfade_secs">%1$d秒</string>
     <string name="crossfade_album">同じアルバムの曲はフェードせずにつなぐ</string>
-    <string name="transitions_note">この端末の音楽に使われます。別のスマホの曲とビットパーフェクト出力はこれまでどおり再生されます。</string>
+    <string name="transitions_note">この端末の音楽に使われます。別のスマホの曲とビットパーフェクト出力はこれまでどおり再生されます。 長い曲は15分以上のファイルです。</string>
     <string name="smart_title">スマートプレイリスト</string>
     <string name="smart_new">新しいスマートプレイリスト</string>
     <string name="smart_edit">ルールを編集</string>
@@ -1104,4 +1104,7 @@
     <string name="lyrics_card">歌詞を画像で共有</string>
     <string name="lyrics_card_pick">画像に入れる歌詞を%1$d行まで選んでください</string>
     <string name="lyrics_card_full">選べるのは%1$d行までです</string>
+    <string name="resume_long">長い曲は続きから再生</string>
+    <string name="resume_long_from">%1$sから再生します。最初から聴くには前へボタンを押してください。</string>
+    <string name="more_albums_of">%1$sの他のアルバム</string>
 </resources>

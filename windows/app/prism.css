@@ -591,6 +591,7 @@ body.np-is-open .win-controls .win-btn.win-close:hover {
 
 /* Sections & Rails */
 .sec-block { margin-bottom: 26px; }
+.dt-page + .sec-block { margin: 30px auto 26px; max-width: 1180px; }
 .sec-head {
   display: flex;
   align-items: center;

@@ -2180,9 +2180,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D8", MainActivity.version());
-        assertEquals("9.5 B1D9", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1D9", MainActivity.version()));
+        assertEquals("9.5 B1D9", MainActivity.version());
+        assertEquals("9.5 B1E1", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E1", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2934,8 +2934,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1D8", MainActivity.version());
-        assertEquals("9.5 B1D8", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1D9", MainActivity.version());
+        assertEquals("9.5 B1D9", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3121,8 +3121,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D8", MainActivity.version());
-        assertEquals("9.5 B1D9", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1D9", MainActivity.version());
+        assertEquals("9.5 B1E1", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4104,7 +4104,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D8", MainActivity.version());
+        assertEquals("9.5 B1D9", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4179,7 +4179,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1D9", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E1", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -7488,6 +7488,91 @@ public class PrismUiTest {
         Player.Track t = b1c4Song(n);
         t.artist = artist; t.genre = genre; t.year = year;
         return t;
+    }
+
+    @Test public void b1d9_longSongsGoOn() throws Exception {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        LocalMusic.app = m.getApplicationContext();
+        Player.Track mix = b1c4Song(71), song = b1c4Song(72);
+        mix.duration = 60 * 60_000L;
+        try {
+            LongSongs.opened(song); LongSongs.at(100_000);
+            assertEquals("a normal song starts at its beginning", 0, LongSongs.placeOf(song));
+            LongSongs.opened(mix);
+            LongSongs.at(0);
+            assertEquals(0, LongSongs.placeOf(mix));
+            LongSongs.at(1_500_000);
+            LongSongs.at(0);
+            assertEquals("a file that is still opening says 0", 1_500_000, LongSongs.placeOf(mix));
+            Player.Track other = b1c4Song(71);
+            other.duration = 30 * 60_000L;
+            assertEquals("another file with that id", 0, LongSongs.placeOf(other));
+
+            b1c7Stop();
+            LocalMusic.play(new java.util.ArrayList<>(java.util.Arrays.asList(mix)), 0, null, null);
+            assertEquals(1_500_000, Player.progress);
+            LocalMusic.play(new java.util.ArrayList<>(java.util.Arrays.asList(mix)), 0, null, null, 5_000);
+            assertEquals("a place asked for wins", 5_000, Player.progress);
+            LocalMusic.stopForOther();
+            assertFalse("not joined to the song before it", LocalMusic.Transitions.eligible(song, mix));
+
+            LongSongs.opened(mix);
+            LongSongs.jumped(2_000);
+            assertEquals("back to the beginning", 0, LongSongs.placeOf(mix));
+            LongSongs.at(900_000);
+            LongSongs.at(mix.duration - 10_000);
+            assertEquals("heard to the end", 0, LongSongs.placeOf(mix));
+            LongSongs.at(900_000);
+            MainActivity.prefs(m).edit().putBoolean(LongSongs.PREF, false).commit();
+            assertEquals("switched off", 0, LongSongs.placeOf(mix));
+        } finally {
+            LocalMusic.stopForOther(); LongSongs.forget(mix); LongSongs.opened(null);
+            MainActivity.prefs(m).edit().remove(LongSongs.PREF).commit();
+            b1c7Stop(); wipe(m.getFilesDir()); forgetStores();
+        }
+    }
+
+    @Test public void b1d9_m3uQuotedCommas() throws Exception {
+        java.util.List<M3uPlaylist.Item> l = M3uPlaylist.parse("#EXTM3U\n#EXTINF:215 tvg-name=\"Rock, Pop\" x=\"1\",IU - Good Day, Again\na.mp3\n#EXTINF:9 x=\"open,IU - B\nb.mp3");
+        assertEquals("IU", l.get(0).artist);
+        assertEquals("Good Day, Again", l.get(0).title);
+        assertEquals(215_000, l.get(0).durationMs);
+        assertEquals("B", l.get(1).title);
+        Context c = RuntimeEnvironment.getApplication();
+        try {
+            LocalMusic.songs.clear();
+            M3uPlaylist.ImportResult r = M3uPlaylist.importToUnified(c, "x.m3u", new java.io.ByteArrayInputStream("#EXTINF:215,IU - Good Day\na.mp3\nlonely.mp3".getBytes("UTF-8")));
+            assertEquals(java.util.Arrays.asList("Good Day — IU", "lonely"), r.lost);
+        } finally { wipe(c.getFilesDir()); forgetStores(); }
+    }
+
+    @Test public void b1d9_otherAlbumsOfTheArtist() throws Exception {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        try {
+            for (int i = 0; i < 150 && !LocalMusic.loaded; i++) { Thread.sleep(20); idle(20); }
+            LocalMusic.songs.clear();
+            String[] albums = {"First", "Second", "Third", "Third"};
+            for (int i = 0; i < 4; i++) {
+                Player.Track t = b1d7Song(80 + i, i == 3 ? "Someone" : "IU", "", 2015 + i);
+                t.album = albums[i]; t.albumUri = "lalbum:" + albums[i]; t.artistUri = "lartist:" + t.artist; t.trackNo = i + 1;
+                LocalMusic.songs.add(t);
+            }
+            LocalMusic.songsStamp++;
+            java.util.List<Widgets.Item> l = LocalMusic.albumsOf("lartist:IU", "lalbum:First");
+            assertEquals(2, l.size());
+            assertEquals("newest first", "Third", l.get(0).title);
+            assertEquals("the whole album", 2, l.get(0).count);
+            Pages.LocalListPage page = new Pages.LocalListPage(m, LocalMusic.group("lalbum:First", LocalMusic.tracksFor("lalbum:First"), true));
+            m.push(page); idle(900);
+            assertNotNull(findText(page, m.getString(R.string.more_albums_of, "IU")));
+            assertNotNull(findText(page, "Second"));
+            shot(m, "b1d9_album");
+            Pages.LocalListPage artist = new Pages.LocalListPage(m, LocalMusic.group("lartist:IU", LocalMusic.tracksFor("lartist:IU"), false));
+            m.push(artist); idle(900);
+            assertNotNull("albums of the artist", findText(artist, "Third"));
+            assertNull("the name stands on the photo, not under the back button too", artist.bigTitle);
+            shot(m, "b1d9_artist");
+        } finally { LocalMusic.songs.clear(); LocalMusic.songsStamp++; b1c7Stop(); wipe(m.getFilesDir()); forgetStores(); }
     }
 
     @Test public void b1d8_searchText() throws Exception {

@@ -323,6 +323,15 @@
   }
 
   // ------------------------------------------------------------------ B1C1: M3U / M3U8 import & export
+  /** B1D9: the comma before the title, not one inside a quoted value (tvg-name="Rock, Pop"). */
+  function commaAfterLength(s) {
+    for (var i = 0, quoted = false; i < s.length; i++) {
+      if (s[i] === '"') quoted = !quoted;
+      else if (s[i] === ',' && !quoted) return i;
+    }
+    return s.indexOf(',');   // a quote that is never closed
+  }
+
   function parseM3u(text) {
     var lines = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
     var items = [], pendingArtist = '', pendingTitle = '', pendingDur = 0;
@@ -331,7 +340,7 @@
       if (!line) continue;
       if (line.indexOf('#EXTINF:') === 0) {
         var rest = line.slice(8);
-        var comma = rest.indexOf(',');
+        var comma = commaAfterLength(rest);
         if (comma >= 0) {
           var sec = parseFloat(rest.slice(0, comma));   // "215 tvg-id=…": some programs write more than the length
           pendingDur = isFinite(sec) && sec > 0 ? Math.round(sec * 1000) : 0;
@@ -389,7 +398,7 @@
       var allTracks = (window.LocalMusic && window.LocalMusic.tracks) || [];
       var byPath = new Map();
       allTracks.forEach(function (t) { if (t.path) byPath.set(normPath(t.path), t); });
-      var matched = [], missing = 0;
+      var matched = [], lost = [];
       var baseDir = String(picked.dir || '').replace(/\\/g, '/');
       items.forEach(function (it) {
         var norm = normPath(it.path);
@@ -418,13 +427,15 @@
         if (hit) matched.push(hit);
         else if (/^(spotify:|ytm:|tidal:)/.test(it.path)) {
           matched.push(identify({ id: it.path, uri: it.path, source: it.path.split(':')[0], title: it.title, artist: it.artist, duration: it.duration }));
-        } else missing++;
+        } else lost.push(it);
       });
+      var missing = lost.length;
       var pl = create(picked.name || 'M3U', '');
       if (matched.length) addTracks(pl.id, matched, true);
-      window.Bridge.toast(missing > 0
-        ? (matched.length + L('곡을 가져왔어요 (') + missing + L('곡 못 찾음)'))
-        : (matched.length + L('곡을 가져왔어요')));
+      if (!missing) window.Bridge.toast(matched.length + L('곡을 가져왔어요'));
+      else window.Glass.sheet(L('M3U/M3U8 가져오기'), function (body, close) {   // B1D9: which songs are not here
+        window.Transfer.report(body, close, matched.length + L('곡을 가져왔어요'), lost);
+      });
       return { playlist: pl, matched: matched.length, missing: missing };
     }).catch(function (e) {
       if (e && e.message) window.Bridge.toast(L('M3U 가져오기 실패: ') + e.message);

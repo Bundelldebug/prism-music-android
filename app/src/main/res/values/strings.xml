@@ -885,7 +885,7 @@
     <string name="crossfade_off">Off</string>
     <string name="crossfade_secs">%1$d s</string>
     <string name="crossfade_album">No fade between songs of one album</string>
-    <string name="transitions_note">For music on this device. Songs from another phone and Bit-Perfect output play as before.</string>
+    <string name="transitions_note">For music on this device. Songs from another phone and Bit-Perfect output play as before. Long tracks are files of 15 minutes or more.</string>
     <string name="smart_title">Smart playlists</string>
     <string name="smart_new">New smart playlist</string>
     <string name="smart_edit">Edit rules</string>
@@ -1104,4 +1104,7 @@
     <string name="lyrics_card">Share lyrics as a picture</string>
     <string name="lyrics_card_pick">Choose up to %1$d lines</string>
     <string name="lyrics_card_full">You can choose up to %1$d lines</string>
+    <string name="resume_long">Resume long tracks where you left off</string>
+    <string name="resume_long_from">Resuming from %1$s. Press Previous to start over.</string>
+    <string name="more_albums_of">More by %1$s</string>
 </resources>

@@ -2,6 +2,15 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1D9
+
+- **Long tracks resume where you left off** (music on the device): mixes, radio shows and audiobooks of 15 minutes or more remember where you stopped and start there next time. To start over, choose "Start over" in the message on PC, or press Previous on Android. The position is cleared once you reach the end. You can turn this off in the settings for song transitions (Android, Windows, Linux).
+- **See which songs an M3U import could not find**: Prism now lists their titles and artists instead of only a count. On Android you can copy the list. Titles are also read correctly from M3U files that have commas inside quotes (Android, Windows, Linux).
+- **More albums by the artist** (music on the device): below an album's songs you now see the artist's other albums, newest first. On Android, the artist screen for music on the device also lists albums (Android, Windows, Linux).
+- **Fixed**: the artist's name appeared a second time under the back button on the artist screen for music on the device (Android).
+
+**Not yet tried:** real phones, resuming a real long file on Android, and running the Linux build.
+
 ## 9.5 B1D8
 
 - **Better search**: Korean first consonants work ("ㅈㅇㄴ", "좋ㅇ"), words can be in any order, and spaces in Korean do not matter. Titles that start with what you typed come first. Shared and smart playlists now appear in the results, and on Android so do artists and albums on the device. Searching inside an album or playlist works the same way (Android, Windows, Linux).

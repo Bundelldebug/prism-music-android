@@ -1152,6 +1152,7 @@ final class Settings {
             };
             g.card.addView(sl, Widgets.MW);
             toggleRow(g, Icons.ALBUM, m.getString(R.string.crossfade_album), LocalMusic.PREF_CROSSFADE_ALBUM, true, LocalMusic.Transitions::arm);
+            toggleRow(g, Icons.CLOCK, m.getString(R.string.resume_long), LongSongs.PREF, true, LocalMusic.Transitions::arm);
             content.addView(g, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.transitions_note)));
         }

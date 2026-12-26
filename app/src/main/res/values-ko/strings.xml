@@ -885,7 +885,7 @@
     <string name="crossfade_off">끔</string>
     <string name="crossfade_secs">%1$d초</string>
     <string name="crossfade_album">같은 앨범 곡끼리는 페이드 없이 잇기</string>
-    <string name="transitions_note">기기 음악에 적용돼요. 다른 폰에서 가져온 곡과 비트퍼펙트 출력은 지금처럼 재생돼요.</string>
+    <string name="transitions_note">기기 음악에 적용돼요. 다른 폰에서 가져온 곡과 비트퍼펙트 출력은 지금처럼 재생돼요. 긴 곡은 15분 이상인 파일이에요.</string>
     <string name="smart_title">스마트 플레이리스트</string>
     <string name="smart_new">새 스마트 플레이리스트</string>
     <string name="smart_edit">규칙 편집</string>
@@ -1104,4 +1104,7 @@
     <string name="lyrics_card">가사 이미지로 공유</string>
     <string name="lyrics_card_pick">이미지에 넣을 가사를 %1$d줄까지 고르세요</string>
     <string name="lyrics_card_full">%1$d줄까지만 고를 수 있어요</string>
+    <string name="resume_long">긴 곡은 들은 곳부터 이어 듣기</string>
+    <string name="resume_long_from">%1$s부터 이어서 재생해요. 처음부터 들으려면 이전 버튼을 누르세요.</string>
+    <string name="more_albums_of">%1$s의 다른 앨범</string>
 </resources>

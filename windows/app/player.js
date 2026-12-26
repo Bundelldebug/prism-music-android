@@ -253,7 +253,8 @@
         var repeatMode = Number(window.Bridge.prefs.repeat || 0);
         if (repeatMode === 2) return null;
         if (repeatMode !== 1 && queueRanOut()) return null;
-        return neighbour(true);
+        var after = neighbour(true);
+        return after && window.LocalMusic.placeOf(after) ? null : after;   // it does not start at its beginning
       },
       onAdvance: function () {
         if (sleepEndOfSong) {
@@ -1503,6 +1504,11 @@
     heard.add(track);
     currentTrack = track;
     var seekMs = Math.max(0, Number(startPosMs || 0));
+    var left = !seekMs && track.source === 'local' ? window.LocalMusic.placeOf(track) : 0;
+    if (left) {
+      seekMs = left;
+      window.Bridge.toast(window.Bridge.fmtTime(left) + L('부터 이어서 재생해요'), 0, { label: L('처음부터'), onClick: function () { if (currentTrack === track) seek(0); } });
+    }
     posMs = seekMs;
     durMs = Number(track.duration || 0);
     lastTickTs = performance.now();
