@@ -695,7 +695,7 @@
       post('search', { query: q }).catch(function () { return null; }),
       post('search', { query: q, params: 'EgWKAQIIAWoMEAMQBBAJEAoQBRAV' }).catch(function () { return null; })
     ]).then(function (rs) {
-      var result = { tracks: [], albums: [], artists: [], playlists: [] };
+      var result = { tracks: [], albums: [], artists: [], playlists: [], failed: !rs[0] && !rs[1] };
       var seen = new Set();
       var add = function (item) {
         if (!item || !item.id || seen.has(item.id)) return;

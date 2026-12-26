@@ -2177,9 +2177,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C9", MainActivity.version());
-        assertEquals("9.5 B1D1", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1D1", MainActivity.version()));
+        assertEquals("9.5 B1D1", MainActivity.version());
+        assertEquals("9.5 B1D2", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1D2", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2931,8 +2931,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1C9", MainActivity.version());
-        assertEquals("9.5 B1C9", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1D1", MainActivity.version());
+        assertEquals("9.5 B1D1", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3118,8 +3118,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C9", MainActivity.version());
-        assertEquals("9.5 B1D1", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1D1", MainActivity.version());
+        assertEquals("9.5 B1D2", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4101,7 +4101,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C9", MainActivity.version());
+        assertEquals("9.5 B1D1", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4176,7 +4176,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1D1", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1D2", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -7034,6 +7034,111 @@ public class PrismUiTest {
     private static void b1c8Pick(MainActivity m, Widgets.Item item, int title) {
         for (GlassMenu.Entry e : CardMenu.entries(m, item)) if (e.title.equals(m.getString(title))) { e.run.run(); idle(300); return; }
         fail("no such entry");
+    }
+
+    @Test public void b1d1_transferLeavesSongsToPick() {
+        Context c = RuntimeEnvironment.getApplication();
+        java.util.List<Player.Track> library = new java.util.ArrayList<>();
+        String[][] here = {{"Hype Boy", "NewJeans"}, {"Starlight", "Muse"}, {"Night Letter", "IU"}};
+        for (int i = 0; i < here.length; i++) {
+            Player.Track t = b1c4Song(i);
+            t.name = here[i][0]; t.artist = here[i][1]; t.duration = 200_000L;
+            library.add(t);
+        }
+        java.util.List<PlaylistTransfer.Song> songs = new java.util.ArrayList<>();
+        for (String[] s : new String[][]{{"Night Letter (밤편지)", "아이유"}, {"Hype Boy", "NewJeans"}, {"Nowhere", "Nobody"}}) {
+            PlaylistTransfer.Song x = new PlaylistTransfer.Song();
+            x.title = s[0]; x.artist = s[1]; x.ms = "NewJeans".equals(s[1]) ? 200_000L : 260_000L;
+            songs.add(x);
+        }
+        PlaylistTransfer.Result r = new PlaylistTransfer.Result(PlaylistTransfer.T_LOCAL, songs);
+        assertEquals(3, r.open().size());
+        PlaylistTransfer.lookUp(c, r, library, new java.util.concurrent.atomic.AtomicBoolean(), null);
+        assertEquals("answered, so nothing to ask again", 0, r.open().size());
+        assertEquals(java.util.Arrays.asList(0, 2), r.missing());
+        assertEquals("Night Letter", r.looks[0].near.get(0).title);
+        assertTrue(r.looks[2].near.isEmpty());
+        PlaylistTransfer.Look chosen = new PlaylistTransfer.Look();
+        chosen.pick = r.looks[0].near.get(0);
+        r.looks[0] = chosen;
+        assertEquals("the order of the playlist stays", "Night Letter", r.found().get(0).title);
+        assertEquals("Hype Boy", r.found().get(1).title);
+
+        r = new PlaylistTransfer.Result(PlaylistTransfer.T_YTM, songs);
+        r.looks[1] = chosen;
+        r.looks[0] = new PlaylistTransfer.Look();
+        r.looks[0].failed = true;
+        assertEquals("only what got no answer", java.util.Arrays.asList(0, 2), r.open());
+    }
+
+    @Test public void b1d1_transferReviewWindows() throws Exception {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        LocalMusic.songs.clear();
+        try {
+            Player.Track t = b1c4Song(1);
+            t.name = "Night Letter"; t.artist = "IU"; t.duration = 200_000L;
+            LocalMusic.songs.add(t);
+            java.util.List<PlaylistTransfer.Song> songs = new java.util.ArrayList<>();
+            PlaylistTransfer.Song x = new PlaylistTransfer.Song();
+            x.title = "Night Letter"; x.artist = "아이유"; x.ms = 260_000L;
+            songs.add(x);
+            PlaylistTransfer.Result r = new PlaylistTransfer.Result(PlaylistTransfer.T_LOCAL, songs);
+            PlaylistTransfer.lookUp(m, r, LocalMusic.songs, new java.util.concurrent.atomic.AtomicBoolean(), null);
+            PlaylistTransfer.review(m, "Mix", r);
+            android.app.AlertDialog list = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestDialog();
+            assertEquals("nothing found, nothing to make", View.GONE, list.getButton(android.app.AlertDialog.BUTTON_POSITIVE).getVisibility());
+            b1d1Shot(list, "b1d1_missing");
+            list.getListView().performItemClick(null, 0, 0); idle(200);
+            android.app.AlertDialog pick = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestDialog();
+            assertTrue(list != pick);
+            android.widget.ListView hits = b1d1List(pick.getWindow().getDecorView());
+            assertEquals(1, hits.getCount());
+            b1d1Shot(pick, "b1d1_pick");
+            hits.performItemClick(null, 0, 0); idle(200);
+            for (int i = 0; i < 50 && UnifiedPlaylist.list(m).stream().noneMatch(p -> "Mix".equals(p.name)); i++) { Thread.sleep(40); idle(40); }
+            UnifiedPlaylist.Playlist made = UnifiedPlaylist.list(m).stream().filter(p -> "Mix".equals(p.name)).findFirst().get();
+            assertEquals("Night Letter", made.tracks.get(0).title);
+        } finally { LocalMusic.songs.clear(); wipe(m.getFilesDir()); forgetStores(); }
+    }
+
+    private static void b1d1Shot(android.app.AlertDialog a, String name) throws Exception {
+        View d = a.getWindow().getDecorView();
+        d.measure(View.MeasureSpec.makeMeasureSpec(Ui.dp(380), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(Ui.dp(700), View.MeasureSpec.AT_MOST));
+        d.layout(0, 0, d.getMeasuredWidth(), d.getMeasuredHeight());
+        Bitmap b = Bitmap.createBitmap(d.getWidth(), d.getHeight(), Bitmap.Config.ARGB_8888);
+        d.draw(new Canvas(b));
+        OUT.mkdirs();
+        try (FileOutputStream o = new FileOutputStream(new File(OUT, name + ".png"))) { assertTrue(b.compress(Bitmap.CompressFormat.PNG, 100, o)); }
+    }
+
+    private static android.widget.ListView b1d1List(View v) {
+        if (v instanceof android.widget.ListView) return (android.widget.ListView) v;
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) {
+            android.widget.ListView l = b1d1List(((android.view.ViewGroup) v).getChildAt(i));
+            if (l != null) return l;
+        }
+        return null;
+    }
+
+    @Test public void b1d1_smartOrders() {
+        java.util.List<Player.Track> l = new java.util.ArrayList<>();
+        java.util.Map<String, long[]> stats = new java.util.HashMap<>();
+        long now = System.currentTimeMillis();
+        String[] albums = {"B", "A", "A"};
+        for (int i = 0; i < 3; i++) {
+            Player.Track t = b1c4Song(i);
+            t.name = "S" + i; t.album = albums[i]; t.albumGroup = null; t.trackNo = 3 - i; t.duration = 100_000L + i;
+            l.add(t);
+            if (i > 0) stats.put(t.id, new long[]{1, now - i * 1000L});
+        }
+        String[][] want = {{"album", "S2S1S0"}, {"oldest", "S0S2S1"}, {"longest", "S2S1S0"}, {"shortest", "S0S1S2"}};
+        for (String[] w : want) {
+            SmartPlaylist p = new SmartPlaylist();
+            p.id = "x"; p.name = "x"; p.sort = w[0];
+            StringBuilder got = new StringBuilder();
+            for (Player.Track t : p.evaluate(l, stats, now)) got.append(t.name);
+            assertEquals(w[0], w[1], got.toString());
+        }
     }
 
     @Test public void b1c9_longListsGoOnLoading() {

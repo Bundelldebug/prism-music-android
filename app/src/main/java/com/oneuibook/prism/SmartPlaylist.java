@@ -31,7 +31,8 @@ final class SmartPlaylist {
     static final String O_CONTAINS = "contains", O_NOT_CONTAINS = "not_contains", O_IS = "is",
             O_WITHIN = "within", O_BEFORE = "before", O_GTE = "gte", O_LTE = "lte", O_NEVER = "never";
     static final String S_PLAYS = "plays", S_RECENT = "recent", S_ADDED = "added", S_TITLE = "title",
-            S_ARTIST = "artist", S_RANDOM = "random";
+            S_ARTIST = "artist", S_RANDOM = "random",
+            S_ALBUM = "album", S_OLDEST = "oldest", S_LONGEST = "longest", S_SHORTEST = "shortest";
     static final String URI_PREFIX = "smart:";
     static final int[] LIMITS = {0, 25, 50, 100, 250};
     private static final long DAY = 24L * 3600 * 1000;
@@ -267,6 +268,18 @@ final class SmartPlaylist {
             case S_ADDED: Collections.sort(l, (a, b) -> Long.compare(b.added, a.added)); break;
             case S_TITLE: Collections.sort(l, (a, b) -> col.compare(a.name, b.name)); break;
             case S_ARTIST: Collections.sort(l, (a, b) -> col.compare(a.artist, b.artist)); break;
+            case S_ALBUM: {
+                java.util.Comparator<Player.Track> inAlbum = LocalMusic.albumOrder();
+                Collections.sort(l, (a, b) -> {
+                    int c = col.compare(albumOf(a), albumOf(b));
+                    if (c == 0) c = String.valueOf(a.albumUri).compareTo(String.valueOf(b.albumUri));   // two albums of one name
+                    return c != 0 ? c : inAlbum.compare(a, b);
+                });
+                break;
+            }
+            case S_OLDEST: Collections.sort(l, (a, b) -> Long.compare(stat(stats, a, 1), stat(stats, b, 1))); break;
+            case S_LONGEST: Collections.sort(l, (a, b) -> Long.compare(b.duration, a.duration)); break;
+            case S_SHORTEST: Collections.sort(l, (a, b) -> Long.compare(a.duration, b.duration)); break;
             case S_RANDOM:
                 // the same order all day, so the list does not jump each time the page opens
                 Collections.shuffle(l, new Random(id.hashCode() * 31L + System.currentTimeMillis() / DAY));
@@ -278,6 +291,8 @@ final class SmartPlaylist {
                 });
         }
     }
+
+    private static String albumOf(Player.Track t) { return String.valueOf(t.albumGroup != null ? t.albumGroup : t.album); }
 
     private static long stat(Map<String, long[]> stats, Player.Track t, int i) {
         long[] v = stats.get(t.id);
@@ -335,7 +350,7 @@ final class SmartPlaylist {
         return r.isText() ? s + " · " + (r.value.isEmpty() ? "…" : r.value) : s;
     }
 
-    static String[] sorts() { return new String[]{S_PLAYS, S_RECENT, S_ADDED, S_TITLE, S_ARTIST, S_RANDOM}; }
+    static String[] sorts() { return new String[]{S_PLAYS, S_RECENT, S_OLDEST, S_ADDED, S_TITLE, S_ARTIST, S_ALBUM, S_LONGEST, S_SHORTEST, S_RANDOM}; }
 
     static String sortName(Context c, String s) {
         switch (s) {
@@ -343,6 +358,10 @@ final class SmartPlaylist {
             case S_ADDED: return c.getString(R.string.smart_s_added);
             case S_TITLE: return c.getString(R.string.smart_s_title);
             case S_ARTIST: return c.getString(R.string.smart_s_artist);
+            case S_ALBUM: return c.getString(R.string.smart_s_album);
+            case S_OLDEST: return c.getString(R.string.smart_s_oldest);
+            case S_LONGEST: return c.getString(R.string.smart_s_longest);
+            case S_SHORTEST: return c.getString(R.string.smart_s_shortest);
             case S_RANDOM: return c.getString(R.string.smart_s_random);
             default: return c.getString(R.string.smart_s_plays);
         }

@@ -16,8 +16,9 @@
     ['plays', '재생 횟수'], ['played', '마지막 재생'], ['length', '길이']
   ];
   var SORTS = [
-    ['plays', '많이 들은 순'], ['recent', '최근 들은 순'], ['added', '최근 추가 순'],
-    ['title', '제목 순'], ['artist', '아티스트 순'], ['random', '무작위 (매일 바뀜)']
+    ['plays', '많이 들은 순'], ['recent', '최근 들은 순'], ['oldest', '오래 안 들은 순'], ['added', '최근 추가 순'],
+    ['title', '제목 순'], ['artist', '아티스트 순'], ['album', '앨범 순'],
+    ['longest', '긴 곡부터'], ['shortest', '짧은 곡부터'], ['random', '무작위 (매일 바뀜)']
   ];
   var LIMITS = [0, 25, 50, 100, 250];
 
@@ -146,6 +147,12 @@
       case 'added': out.sort(function (a, b) { return (b.added || 0) - (a.added || 0); }); break;
       case 'title': out.sort(function (a, b) { return a.title.localeCompare(b.title); }); break;
       case 'artist': out.sort(function (a, b) { return a.artist.localeCompare(b.artist); }); break;
+      case 'album': out.sort(function (a, b) {
+        return a.album.localeCompare(b.album) || a.albumArtist.localeCompare(b.albumArtist) || window.LocalMusic.albumOrder(a, b);
+      }); break;
+      case 'oldest': out.sort(function (a, b) { return lastOf(a) - lastOf(b); }); break;
+      case 'longest': out.sort(function (a, b) { return (b.duration || 0) - (a.duration || 0); }); break;
+      case 'shortest': out.sort(function (a, b) { return (a.duration || 0) - (b.duration || 0); }); break;
       case 'random':
         var rnd = seeded(hash(String(p.id)) ^ Math.floor(now / DAY));
         for (var i = out.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)); var tmp = out[i]; out[i] = out[j]; out[j] = tmp; }

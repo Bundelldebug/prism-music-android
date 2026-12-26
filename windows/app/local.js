@@ -805,6 +805,7 @@
     get ready() { return readyPromise; },
     get tracks() { return tracks; },
     find: find,
+    albumOrder: albumOrder,
     get rawTracks() { return rawTracks; },
     get albums() { return albums; },
     get artists() { return artists; },

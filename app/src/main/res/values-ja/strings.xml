@@ -901,7 +901,6 @@
     <string name="xfer_creating">プレイリストを作成中…</string>
     <string name="xfer_cancelled">中止しました。</string>
     <string name="xfer_done">%2$d曲中%1$d曲を%3$sにコピーしました。</string>
-    <string name="xfer_none">%1$sで曲が見つかりませんでした。</string>
     <string name="xfer_failed">曲は見つかりましたが、%1$sでプレイリストを作成できませんでした。</string>
     <string name="xfer_missing">見つからない曲 %1$d</string>
     <string name="xfer_desc">Prismでコピー</string>
@@ -1026,4 +1025,16 @@
     <string name="history_all">すべて</string>
     <string name="upl_deleted">プレイリストを削除しました</string>
     <string name="undo_failed">もう元に戻せません</string>
+    <string name="xfer_review">見つからない曲 %1$d — タップして選択</string>
+    <string name="xfer_make">%1$d曲で作成</string>
+    <string name="xfer_again">再検索</string>
+    <string name="xfer_search">検索</string>
+    <string name="xfer_back">戻る</string>
+    <string name="xfer_searching">検索中…</string>
+    <string name="xfer_offline">接続エラーで検索できませんでした</string>
+    <string name="xfer_no_hits">似た曲がありません。別の言葉で検索してください。</string>
+    <string name="smart_s_album">アルバム順</string>
+    <string name="smart_s_oldest">長く聴いていない順</string>
+    <string name="smart_s_longest">長い曲から</string>
+    <string name="smart_s_shortest">短い曲から</string>
 </resources>

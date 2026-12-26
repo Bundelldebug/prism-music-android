@@ -2,6 +2,14 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1D1
+
+- **Pick the songs a playlist copy could not find**: before the playlist is made, Prism shows the songs it did not find. Choose one to see similar songs or to search yourself; your pick keeps its place in the playlist. If a song was missed because of a connection error, "Search again" looks up only those songs (Android, Windows, Linux).
+- **Better sorting of lists** (PC): you can also sort by album and date added, and choosing the same order again reverses it. Each list remembers its order. Albums show the track numbers from your files, so each disc of a multi-disc album starts at 1 (Windows, Linux).
+- **More orders for smart playlists**: album, not played for longest, longest first and shortest first (Android, Windows, Linux).
+
+**Not yet tried:** real phones, copying with signed-in Spotify, YouTube Music or TIDAL accounts, and running the Linux build.
+
 ## 9.5 B1C9
 
 - **Multi-disc albums are split by disc**: the PC app now reads disc numbers from your files, and shows and plays "disc 1", then "disc 2". It reads your music files again once after the update (Windows, Linux).

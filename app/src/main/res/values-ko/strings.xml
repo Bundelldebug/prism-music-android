@@ -931,7 +931,6 @@
     <string name="xfer_creating">플레이리스트 만드는 중…</string>
     <string name="xfer_cancelled">중지했어요.</string>
     <string name="xfer_done">%2$d곡 중 %1$d곡을 %3$s(으)로 옮겼어요.</string>
-    <string name="xfer_none">%1$s에서 곡을 하나도 찾지 못했어요.</string>
     <string name="xfer_failed">곡은 찾았지만 %1$s에서 플레이리스트를 만들지 못했어요.</string>
     <string name="xfer_missing">못 찾은 곡 %1$d</string>
     <string name="xfer_desc">프리즘으로 옮김</string>
@@ -1056,4 +1055,16 @@
     <string name="history_all">전체</string>
     <string name="upl_deleted">플레이리스트를 삭제했어요</string>
     <string name="undo_failed">이제는 되돌릴 수 없어요</string>
+    <string name="xfer_review">못 찾은 곡 %1$d — 눌러서 직접 고르기</string>
+    <string name="xfer_make">%1$d곡으로 만들기</string>
+    <string name="xfer_again">다시 찾기</string>
+    <string name="xfer_search">검색</string>
+    <string name="xfer_back">뒤로</string>
+    <string name="xfer_searching">검색 중…</string>
+    <string name="xfer_offline">연결 오류로 찾지 못했어요</string>
+    <string name="xfer_no_hits">비슷한 곡이 없어요. 다른 말로 검색해 보세요.</string>
+    <string name="smart_s_album">앨범 순</string>
+    <string name="smart_s_oldest">오래 안 들은 순</string>
+    <string name="smart_s_longest">긴 곡부터</string>
+    <string name="smart_s_shortest">짧은 곡부터</string>
 </resources>

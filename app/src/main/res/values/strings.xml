@@ -931,7 +931,6 @@
     <string name="xfer_creating">Making the playlist…</string>
     <string name="xfer_cancelled">Stopped.</string>
     <string name="xfer_done">Copied %1$d of %2$d songs to %3$s.</string>
-    <string name="xfer_none">None of the songs were found on %1$s.</string>
     <string name="xfer_failed">The songs were found, but %1$s did not make the playlist.</string>
     <string name="xfer_missing">%1$d not found</string>
     <string name="xfer_desc">Copied with Prism</string>
@@ -1056,4 +1055,16 @@
     <string name="history_all">All</string>
     <string name="upl_deleted">Playlist deleted</string>
     <string name="undo_failed">That can\'t be undone any more</string>
+    <string name="xfer_review">%1$d not found. Tap one to pick it yourself</string>
+    <string name="xfer_make">Make with %1$d</string>
+    <string name="xfer_again">Search again</string>
+    <string name="xfer_search">Search</string>
+    <string name="xfer_back">Back</string>
+    <string name="xfer_searching">Searching…</string>
+    <string name="xfer_offline">No answer from the service</string>
+    <string name="xfer_no_hits">Nothing similar. Try other words.</string>
+    <string name="smart_s_album">Album</string>
+    <string name="smart_s_oldest">Not played for longest</string>
+    <string name="smart_s_longest">Longest first</string>
+    <string name="smart_s_shortest">Shortest first</string>
 </resources>

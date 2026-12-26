@@ -8,7 +8,8 @@
   'use strict';
 
   var FIRST_ROWS = 40, STEP_ROWS = 80;
-  var SORTS = [['none', '기본 순서'], ['title', '제목'], ['artist', '아티스트'], ['duration', '길이']];
+  var SORTS = [['none', '기본 순서'], ['title', '제목'], ['artist', '아티스트'], ['album', '앨범'], ['duration', '길이'], ['added', '추가한 날']];
+  var SORTS_KEPT = 'prism_list_sort_v1', MAX_KEPT = 200;
   var openPage = null;
 
   function esc(s) { return window.Bridge.escapeHtml(s == null ? '' : String(s)); }
@@ -62,6 +63,29 @@
     if (main) main.classList.remove('is-washed');
   }
 
+  // ---------------------------------------------------------------- order of a list, remembered for each list
+  function keptSorts() {
+    try { var m = JSON.parse(localStorage.getItem(SORTS_KEPT) || '{}'); return m && typeof m === 'object' ? m : {}; } catch (_) { return {}; }
+  }
+
+  /** What names this list between visits; '' for lists without an address. */
+  function listKey(spec) {
+    var nav = spec.ctxNav, p = nav && nav.params;
+    var album = p && (p.item || p.albumObj);
+    var id = p && (p.rawId || p.id || (album && (album.id || album.coverKey)));
+    return id ? nav.view + ':' + (p.source || '') + ':' + id : '';
+  }
+
+  function keepSort(key, sort, reversed) {
+    if (!key) return;
+    var m = keptSorts();
+    delete m[key];
+    if (sort !== 'none' || reversed) m[key] = (reversed ? '-' : '') + sort;
+    var keys = Object.keys(m);
+    keys.slice(0, Math.max(0, keys.length - MAX_KEPT)).forEach(function (k) { delete m[k]; });
+    try { localStorage.setItem(SORTS_KEPT, JSON.stringify(m)); } catch (_) {}
+  }
+
   // ---------------------------------------------------------------- page
   /**
    * spec: kind, title, sub, art, numbered, showSource, ctxLabel, ctxNav, onSub(), onMore(anchor, track, index),
@@ -72,7 +96,10 @@
     this.container = container;
     this.tracks = [];
     this.shown = [];
-    this.sort = 'none';
+    var kept = String(keptSorts()[listKey(spec)] || 'none');
+    this.reversed = kept.charAt(0) === '-';
+    this.sort = kept.replace('-', '');
+    if (!SORTS.some(function (s) { return s[0] === kept.replace('-', ''); })) this.sort = 'none';
     this.filter = '';
     this.built = 0;
     this.run = 0;
@@ -164,6 +191,7 @@
     if (!this.alive()) return;
     var longer = this.built > 0 && this.natural() && tracks.length >= this.tracks.length;
     this.tracks = tracks.slice();
+    this.places = new Map(tracks.map(function (t, i) { return [t, i + 1]; }));
     this.syncMeta();
     if (!tracks.length) {
       if (finished) this.list.innerHTML = '<div class="dt-empty">표시할 곡이 없어요.</div>';
@@ -173,7 +201,7 @@
     else this.arrange();
   };
 
-  Page.prototype.natural = function () { return this.sort === 'none' && !this.filter; };
+  Page.prototype.natural = function () { return this.sort === 'none' && !this.reversed && !this.filter; };
 
   Page.prototype.arrange = function () {
     if (!this.tracks.length) return;
@@ -188,8 +216,9 @@
     var want = this.filter, key = this.sort;
     var out = this.tracks.filter(function (track) { return !want || (track.title + ' ' + track.artist).toLowerCase().indexOf(want) >= 0; });
     if (key === 'duration') out.sort(function (a, b) { return (a.duration || 0) - (b.duration || 0); });
+    else if (key === 'added') out.sort(function (a, b) { return (b.added || 0) - (a.added || 0); });
     else if (key !== 'none') out.sort(function (a, b) { return String(a[key] || '').localeCompare(String(b[key] || '')); });
-    return out;
+    return this.reversed ? out.reverse() : out;
   };
 
   /** Adds the missing rows: a screenful now, the rest while the app is idle. */
@@ -217,7 +246,7 @@
   Page.prototype.row = function (position) {
     var page = this, spec = this.spec, track = this.shown[position];
     return window.Pages.makeTrackRow(track, position, this.shown, spec.ctxLabel || spec.title, {
-      numbered: spec.numbered, noArt: spec.numbered, showSource: spec.showSource, ctxNav: spec.ctxNav,
+      numbered: spec.numbered, number: track.trackNo || this.places.get(track), noArt: spec.numbered, showSource: spec.showSource, ctxNav: spec.ctxNav,
       onMore: spec.onMore ? function (anchor, t) { spec.onMore(anchor, t, page.tracks.indexOf(track)); } : null
     });
   };
@@ -242,8 +271,21 @@
   // ---------------------------------------------------------------- sort and search
   Page.prototype.openSort = function (button) {
     var page = this;
-    window.Glass.menu(button, SORTS.map(function (s) {
-      return { icon: page.sort === s[0] ? 'check' : '', label: s[1], onClick: function () { page.sort = s[0]; page.arrange(); } };
+    var tracks = this.tracks;
+    var differ = function (key) { return tracks.some(function (t) { return t[key] && t[key] !== tracks[0][key]; }); };
+    window.Glass.menu(button, SORTS.filter(function (s) {
+      return s[0] === page.sort || (s[0] !== 'album' && s[0] !== 'added') || differ(s[0]);
+    }).map(function (s) {
+      var on = page.sort === s[0];
+      return {
+        icon: on ? 'check' : '', label: s[1] + (on ? (page.reversed ? ' · 거꾸로' : ' · 한 번 더 누르면 거꾸로') : ''),
+        onClick: function () {
+          page.reversed = on && !page.reversed;
+          page.sort = s[0];
+          keepSort(listKey(page.spec), page.sort, page.reversed);
+          page.arrange();
+        }
+      };
     }));
   };
 

@@ -271,7 +271,7 @@
     row.dataset.rawId = track.rawId || '';
     var badge = opts.showSource ? window.Unified.badgeHtml(track.source) : '';
     var eqHtml = '<span class="t-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>';
-    row.innerHTML = (opts.numbered ? '<div class="t-idx"><span class="t-idx-num">' + (index + 1) + '</span>' + eqHtml + '</div>' : '')
+    row.innerHTML = (opts.numbered ? '<div class="t-idx"><span class="t-idx-num">' + (opts.number || index + 1) + '</span>' + eqHtml + '</div>' : '')
       + (opts.noArt ? '' : '<div class="t-art' + window.Motion.wideCls(track.art) + '">' + (track.art ? '<img loading="lazy" decoding="async" src="' + esc(track.art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('music') + '</div>')
       + (opts.numbered ? '' : '<span class="t-art-eq" aria-hidden="true">' + eqHtml + '</span>') + '</div>')
       + '<div class="t-meta"><div class="t-title">' + esc(track.title) + '</div>'
