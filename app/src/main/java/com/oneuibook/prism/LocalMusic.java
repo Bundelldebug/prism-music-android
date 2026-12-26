@@ -659,6 +659,7 @@ final class LocalMusic {
         release();
         long left = seekTo > 0 ? 0 : LongSongs.placeOf(t);
         if (left > 0) seekTo = left;
+        else if (seekTo <= 0) seekTo = SilenceSkip.startOf(t);
         LongSongs.opened(t);
         boolean shared = LocalShare.isSharedTrack(t);
         boolean changed = Player.track == null || !t.id.equals(Player.track.id);
@@ -773,6 +774,7 @@ final class LocalMusic {
                 if (requestFocus()) { p.start(); applySpeed(); }
                 sync();
                 Transitions.arm();
+                silenceChanged();
             });
         });
         listen(mp);
@@ -983,12 +985,23 @@ final class LocalMusic {
         start(0);
     }
 
+    /** Skipping silence was switched on, or a song has just begun: its silence is looked for, and left if it still plays. */
+    static void silenceChanged() {
+        final Player.Track t = current();
+        if (mp == null || !SilenceSkip.on() || t == null) return;
+        SilenceSkip.whenKnown(t, () -> {
+            if (mp == null || t != current() || AbRepeat.started()) return;
+            try { if (mp.isPlaying() && mp.getCurrentPosition() < SilenceSkip.startOf(t)) jump(SilenceSkip.startOf(t)); } catch (IllegalStateException ignored) {}
+            if (SilenceSkip.endOf(t) > 0) Transitions.watchEnd();
+        });
+    }
+
     /** A part of the song is repeated, or no longer: the next song is prepared again, or let go. */
     static void loopChanged() { if (mp != null) Transitions.arm(); }
 
     static void seek(long ms) {
         AbRepeat.sought(ms);
-        jump(ms);
+        jump(AbRepeat.started() ? ms : Math.max(ms, SilenceSkip.startOf(current())));
     }
 
     static void jump(long ms) {
@@ -1133,6 +1146,7 @@ final class LocalMusic {
             if (LocalShare.isSharedTrack(cur) || LocalShare.isSharedTrack(nxt)) return false;
             if (UnifiedPlaylist.isActive()) return false;
             if (AbRepeat.active()) return false;   // the end of the song is not reached
+            if (TrackActions.sleepsAtSongEnd()) return false;   // nothing follows; a crossfade would cut this song's end
             if (LongSongs.placeOf(nxt) > 0) return false;   // it does not start at its beginning
             if (speed != 1f) return false;   // each song sets its own speed when it starts
             if (app != null && BitPerfect.enabled(app) && BitPerfect.isActive()) return false;
@@ -1157,6 +1171,20 @@ final class LocalMusic {
             dropNext();
             Spotify.MAIN.removeCallbacks(TICK);
             if (mp == null || queue.isEmpty()) return;
+            openNext();
+            if (next != null || musicEnd() > 0) Spotify.MAIN.postDelayed(TICK, TICK_MS);
+        }
+
+        /** B1E5: silence at the end of the playing song is known: the check has to run, also when no song follows. */
+        static void watchEnd() {
+            Spotify.MAIN.removeCallbacks(TICK);
+            Spotify.MAIN.postDelayed(TICK, TICK_MS);
+        }
+
+        /** Where the playing song's music is over when only silence follows, or 0. */
+        private static long musicEnd() { return AbRepeat.active() ? 0 : SilenceSkip.endOf(current()); }
+
+        private static void openNext() {
             int ni = upcoming();
             Player.Track cur = queue.get(index), nxt = ni < 0 ? null : queue.get(ni);
             if (ni < 0 || !eligible(cur, nxt)) return;
@@ -1179,14 +1207,27 @@ final class LocalMusic {
             listen(p);
             p.setOnPreparedListener(ready -> {
                 if (ready != next) return;
+                SilenceSkip.whenKnown(nxt, () -> {
+                    if (ready != next) return;
+                    long begin = SilenceSkip.startOf(nxt);
+                    if (begin <= 0) { follow(ready, nxt); return; }
+                    ready.setOnSeekCompleteListener(p1 -> {
+                        ready.setOnSeekCompleteListener(null);
+                        if (ready == next) follow(ready, nxt);
+                    });
+                    ready.seekTo((int) begin);
+                });
+            });
+            p.prepareAsync();
+        }
+
+        /** The opened song stands at its beginning: it may follow now. */
+        private static void follow(MediaPlayer ready, Player.Track nxt) {
                 nextReady = true;
                 // Android starts it on its own: its level has to be right before that
                 ReplayGain.whenKnown(app, nxt, () -> { if (ready == next) level(ready, nxt, 1f); });
                 if (fadeMode) return;
                 try { mp.setNextMediaPlayer(ready); linked = true; } catch (Exception e) { linked = false; }
-            });
-            p.prepareAsync();
-            Spotify.MAIN.postDelayed(TICK, TICK_MS);
         }
 
         /** The queue changed under the prepared song (added, moved, shuffled): the next one is opened again. */
@@ -1200,10 +1241,13 @@ final class LocalMusic {
          * when its start is near; otherwise once a second is enough to notice a changed queue.
          */
         private static long tickDelay() {
-            if (fading != null || !fadeMode || !nextReady || next == null) return 1000L;
+            boolean fades = fadeMode && nextReady && next != null;
+            long end = musicEnd();
+            if (fading != null || !fades && end <= 0) return 1000L;
             try {
                 if (!mp.isPlaying()) return 1000L;
-                long left = mp.getDuration() - mp.getCurrentPosition() - crossfadeSeconds() * 1000L;
+                long left = (end > 0 ? end : mp.getDuration()) - mp.getCurrentPosition() - (fades ? crossfadeSeconds() * 1000L : 0);
+                if (speed > 1f) left = (long) (left / speed);
                 return left > 3000L ? Math.min(1000L, left - 2000L) : TICK_MS;
             } catch (IllegalStateException e) { return TICK_MS; }
         }
@@ -1211,14 +1255,33 @@ final class LocalMusic {
         private static void tick() {
             if (fading != null) return;
             if (next != null && stale()) { arm(); return; }
-            if (next == null && upcoming() >= 0 && eligible(Player.track, queue.get(upcoming()))) { arm(); return; }
-            if (!fadeMode || !nextReady || next == null) return;
+            if (next == null && upcoming() >= 0 && eligible(Player.track, queue.get(upcoming()))
+                    && (gaplessOn() || shouldFade(Player.track, queue.get(upcoming())))) { arm(); return; }
+            boolean fades = fadeMode && nextReady && next != null;
+            long end = musicEnd();
+            if (!fades && end <= 0) return;
             try {
                 if (!mp.isPlaying()) return;
-                int dur = mp.getDuration(), pos = mp.getCurrentPosition();
+                int dur = end > 0 ? (int) end : mp.getDuration(), pos = mp.getCurrentPosition();
+                if (!fades) { if (pos >= end) skipRest(); return; }
                 int want = crossfadeSeconds() * 1000;
                 if (dur > 0 && want > 0 && pos >= dur - want) beginFade(Math.max(400, dur - pos));
             } catch (IllegalStateException ignored) {}
+        }
+
+        /** Only silence is left of this song: go on as if it had ended here. */
+        private static void skipRest() {
+            if (next != null && nextReady && !stale() && !TrackActions.sleepsAtSongEnd()) {
+                try { if (linked) mp.setNextMediaPlayer(null); } catch (Exception ignored) {}
+                linked = false;
+                beginFade(40);
+                return;
+            }
+            MediaPlayer ending = mp;
+            mp.pause();
+            onComplete();
+            // nothing followed: Play starts the song again, as after a real end
+            if (mp == ending) try { mp.seekTo((int) SilenceSkip.startOf(current())); } catch (IllegalStateException ignored) {}
         }
 
         private static void beginFade(int ms) {

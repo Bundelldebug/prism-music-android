@@ -1046,7 +1046,7 @@
     var wrap = document.createElement('div'); wrap.className = 'page-enter';
     var body = document.createElement('div'); wrap.appendChild(body); container.appendChild(wrap);
     if (src === 'local') {
-      var hires = window.LocalMusic.tracks.filter(function (t) { return window.DSP.evaluateHiRes(t).tier !== 'none'; });
+      var hires = window.LocalMusic.tracks.filter(function (t) { return window.DSP.evaluateHiRes(t).grade !== 'lossy'; });
       if (hires.length) body.appendChild(makeRailSection(L('Hi-Res · 무손실 음원'), makeGroupedTrackColumns(hires, L('Hi-Res 무손실'))));
       if (window.LocalMusic.albums.length) {
         body.appendChild(makeRailSection(L('추천 앨범'), window.LocalMusic.albums.slice(0, 14).map(function (album) {
@@ -3479,6 +3479,9 @@
     g.appendChild(makeToggleRow('album', L('같은 앨범 곡끼리는 페이드 없이 잇기'), '', prefs.crossfadeKeepAlbum !== false, function (v) {
       prefs.crossfadeKeepAlbum = v; window.Bridge.savePrefs();
     }));
+    g.appendChild(makeToggleRow('next', L('곡 앞뒤의 무음 건너뛰기'), '', prefs.skipSilence === true, function (v) {
+      prefs.skipSilence = v; window.Bridge.savePrefs();
+    }));
     g.appendChild(makeToggleRow('clock', L('긴 곡은 들은 곳부터 이어 듣기'), L('15분 이상인 파일'), prefs.resumeLong !== false, function (v) {
       prefs.resumeLong = v; window.Bridge.savePrefs();
     }));
@@ -4003,7 +4006,7 @@
       lang: prefs.lang, theme: prefs.theme, style: prefs.style,
       localHome: prefs.localHome, localHomeRows: prefs.localHomeRows || '', libSort: prefs.libSort, libList: prefs.libList, homeRecap: prefs.homeRecap, homeArtists: prefs.homeArtists,
       mergeDiscs: prefs.mergeDiscs, hideDuplicates: !!prefs.hideDuplicates, resumeLong: prefs.resumeLong !== false, localMinDurSec: prefs.localMinDurSec || 0,
-      gapless: prefs.gapless, crossfade: prefs.crossfade || 0, crossfadeKeepAlbum: prefs.crossfadeKeepAlbum,
+      gapless: prefs.gapless, crossfade: prefs.crossfade || 0, crossfadeKeepAlbum: prefs.crossfadeKeepAlbum, skipSilence: prefs.skipSilence === true,
       ytmAdBlock: prefs.ytmAdBlock, lyricsKeep: prefs.lyricsKeep, lyricsKoTrans: prefs.lyricsKoTrans,
       lyricsSize: Number(prefs.lyricsSize) || 100,
       lyricsPriority: prefs.lyricsPriority, glassT: prefs.glassT,
@@ -4050,6 +4053,8 @@
     else if (typeof incoming.home_artists === 'boolean') prefs.homeArtists = incoming.home_artists;
     if (typeof incoming.mergeDiscs === 'boolean') prefs.mergeDiscs = incoming.mergeDiscs;
     else if (typeof incoming.merge_discs === 'boolean') prefs.mergeDiscs = incoming.merge_discs;
+    if (typeof incoming.skipSilence === 'boolean') prefs.skipSilence = incoming.skipSilence;
+    else if (typeof incoming.skip_silence === 'boolean') prefs.skipSilence = incoming.skip_silence;
     if (typeof incoming.resumeLong === 'boolean') prefs.resumeLong = incoming.resumeLong;
     else if (typeof incoming.resume_long === 'boolean') prefs.resumeLong = incoming.resume_long;
     if (typeof incoming.hideDuplicates === 'boolean') prefs.hideDuplicates = incoming.hideDuplicates;

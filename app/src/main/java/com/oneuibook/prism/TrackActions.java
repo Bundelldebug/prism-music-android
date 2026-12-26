@@ -241,6 +241,7 @@ final class TrackActions {
             else fireSleep();
         };
         Player.trackListeners.add(sleepTrackListener);
+        LocalMusic.loopChanged();   // the song opened to follow must not start
         Player.toast(R.string.sleep_set);
     }
 
@@ -258,6 +259,9 @@ final class TrackActions {
         } finally { announcing = false; }
         return holdNextSong;
     }
+
+    /** The music is to stop when the playing song ends. */
+    static boolean sleepsAtSongEnd() { return sleepEndOfSong; }
 
     /** A song played to its end: true (once) when the sleep timer was waiting for that. */
     static boolean sleepAtSongEnd() {

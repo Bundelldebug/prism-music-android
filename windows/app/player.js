@@ -1994,7 +1994,7 @@
     var t = currentTrack;
     var hr = t ? window.DSP.evaluateHiRes(t, sysDevice) : { tier: 'none', label: '', spec: '' };
     hiResTier = hr.tier;
-    var badgeText = hr.tier !== 'none' ? (hr.label + (hr.spec ? ' · ' + hr.spec : '')) : '';
+    var badgeText = hr.tier !== 'none' ? [hr.label, hr.spec].filter(Boolean).join(' · ') : '';
     var aWrap = $('np-hires-center-wrap');
     var aBadge = $('np-hires-badge');
     var gBadge = $('np-g-hires-badge');
@@ -3556,14 +3556,14 @@
     if (!t) return;
     window.Glass.sheet(L('오디오 음질 정보'), function (body) {
       var dsp = window.Bridge.prefs.dsp || {};
-      var format = (t.format || t.codec || (t.source === 'spotify' ? 'OGG / Widevine' : (t.source === 'ytm' ? 'Opus / AAC' : (t.source === 'tidal' ? 'FLAC / Hi-Res' : 'PCM')))).toUpperCase();
+      var format = (t.format || t.codec || (t.source === 'spotify' ? 'OGG' : (t.source === 'ytm' ? 'Opus / AAC' : (t.source === 'tidal' ? 'FLAC / Hi-Res' : 'PCM')))).toUpperCase();
       var sampleRate = t.sampleRate ? (t.sampleRate >= 1000 ? (t.sampleRate / 1000).toFixed(1).replace(/\.0$/, '') + ' kHz' : t.sampleRate + ' Hz') : '48 kHz';
       var bdVal = t.bitDepth || t.bits || 0;
       var bd = bdVal ? (bdVal + '-bit') : (t.source === 'local' ? '16-bit' : L('스트리밍'));
       var bitrate = t.bitrate ? (Math.round(t.bitrate) + ' kbps') : L('가변 비트레이트');
-      var tierMap = { master: L('HI-RES ULTRA (24-bit / 96kHz+ · 스피커/비트퍼펙트)'), blue: 'HI-RES+ (24-bit / 48kHz+)', gold: 'LOSSLESS (CD 16-bit / 44.1kHz)', cd: L('표준 무손실'), none: L('표준 음질') };
+      var grades = { hires: 'Hi-Res', lossless: L('표준 무손실'), lossy: L('표준 음질') };
       var rows = [
-        [L('등급'), tierMap[hiResTier] || L('표준 음질')],
+        [L('등급'), grades[window.DSP.evaluateHiRes(t, sysDevice).grade]],
         [L('포맷 / 코덱'), format],
         [L('해상도'), bd + ' · ' + sampleRate],
         [L('비트레이트'), bitrate],

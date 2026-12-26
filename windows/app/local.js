@@ -411,7 +411,7 @@
     unplayable = '';
     setGain(audioEl, 1);
     maybeMeasureTrack(track);
-    pendingSeekSec = (seekMs && Number(seekMs) > 800) ? (Number(seekMs) / 1000) : 0;
+    pendingSeekSec = (seekMs && Number(seekMs) > 800) ? (Number(seekMs) / 1000) : quietOf(track).start / 1000;
     var token = (window.Bridge.info && window.Bridge.info.token) ? ('?t=' + encodeURIComponent(window.Bridge.info.token)) : '';
     var url = track.shareUrl || (window.Bridge.mediaBase() + '/audio/' + encodeURIComponent(track.rawId || track.id.replace(/^local:/, '')) + token);
     audioEl.src = url;
@@ -499,8 +499,9 @@
     finishFade();
     if (ms < EDGE_MS && currentTrackRef && places[currentTrackRef.id]) { delete places[currentTrackRef.id]; savePlaces(); }   // from the beginning again
     if (loopActive() && ms / 1000 > loop.b) { clearLoop(); window.Bridge.toast(L('구간 반복을 껐어요')); }
+    if (!loopStarted()) ms = Math.max(ms, quietOf(currentTrackRef).start);
     if (audioEl && isFinite(audioEl.duration)) audioEl.currentTime = Math.max(0, Math.min(audioEl.duration, ms / 1000));
-    if (prepared && prepared.el) prepared.el.currentTime = 0;
+    if (prepared && prepared.el) prepared.el.currentTime = quietOf(prepared.track).start / 1000;
   }
   // B1C4: playback speed, kept until Prism is closed. The browser keeps the pitch.
   var rate = 1;
@@ -660,27 +661,94 @@
     return null;
   }
 
-  function measureTrack(track) {
-    // B1E1: the whole song is unpacked in memory, over a gigabyte for an hour; long ones get the average level
-    if (!track || track.shareUrl || isLong(track)) return Promise.resolve(null);
-    var key = track.rawId || track.id.replace(/^local:/, '');
-    var url = urlFor(track);
+  // ------------------------------------------------------------------ B1E5: silence around songs. Same rules as SilenceSkip on Android.
+  var LOUD = 0.0018, QUIET_WINDOW = 30, NO_QUIET = { start: 0, end: 0 };
+  var quiet = new Map(), quietAsked = {};
+  function skipsQuiet(t) { return window.Bridge.prefs.skipSilence === true && !!t && t.source === 'local' && !t.shareUrl && t.duration > 0 && !isLong(t); }
+
+  /** Where the music of a song starts and ends in ms; 0 = at the file's own start or end, or not known yet. */
+  function quietOf(track) { return skipsQuiet(track) && quiet.get(track.id) || NO_QUIET; }
+
+  /** {length, first sound, end of the last sound} in ms → what to skip. */
+  function quietBounds(length, first, last) {
+    var start = first - 80, end = last + 250;
+    if (start < 600) start = 0;
+    if (length - end < 600) end = 0;
+    return (end || length) - start < 10000 ? NO_QUIET : { start: start, end: end };
+  }
+
+  function findQuiet(buf) {
+    var n = buf.length, sr = buf.sampleRate, win = Math.min(n, Math.round(QUIET_WINDOW * sr)), first = win, last = n - win;
+    for (var c = 0; c < buf.numberOfChannels; c++) {
+      var d = buf.getChannelData(c);
+      for (var i = 0; i < first; i++) if (Math.abs(d[i]) > LOUD) { first = i; break; }
+      for (var j = n - 1; j > last; j--) if (Math.abs(d[j]) > LOUD) { last = j; break; }
+    }
+    return quietBounds(n / sr * 1000, first / sr * 1000, last / sr * 1000);
+  }
+
+  /** Reads the song once; an element that already plays its opening silence moves on to the music. */
+  function learnQuiet(track) {
+    if (!skipsQuiet(track) || quiet.has(track.id) || quietAsked[track.id]) return;
+    quietAsked[track.id] = true;
+    decodeTrack(track).then(function (buf) {
+      delete quietAsked[track.id];
+      if (!quiet.has(track.id)) quiet.set(track.id, NO_QUIET);   // it could not be read
+      if (quiet.size > 400) quiet.delete(quiet.keys().next().value);
+      if (!buf || loopStarted()) return;
+      var start = quietOf(track).start / 1000;
+      [audioEl, prepared && prepared.el].forEach(function (el) {
+        if (el && start && el._track && el._track.id === track.id && el.currentTime < start) el.currentTime = start;
+      });
+    });
+  }
+
+  /** When the playing song is over, in seconds of the song: its last sound, or the end of the file. */
+  function songEnd() { return quietOf(currentTrackRef).end / 1000 || audioEl.duration; }
+
+  /** Only silence is left: go on as if the file had ended. */
+  function endEarly() {
+    audioEl.pause();
+    audioEl.currentTime = quietOf(currentTrackRef).start / 1000;   // Play starts the song again when nothing follows
+    if (onEndedCb) onEndedCb();
+  }
+
+  var decoding = {};
+  /** The unpacked sound of a song, or null. Asked for twice at once, it is unpacked once. */
+  function decodeTrack(track) {
+    if (decoding[track.id]) return decoding[track.id];
+    var done = decoding[track.id] = unpack(track).then(function (buf) {
+      delete decoding[track.id];
+      if (buf) quiet.set(track.id, findQuiet(buf));
+      return buf;
+    });
+    return done;
+  }
+
+  function unpack(track) {
     var ctx = getDecodeContext();
     if (!ctx) return Promise.resolve(null);
-    return fetch(url).then(function (res) {
+    return fetch(urlFor(track)).then(function (res) {
       if (!res.ok) return null;
       var len = Number(res.headers.get('content-length') || 0);
       if (len > 150 * 1024 * 1024) return null;
       return res.arrayBuffer();
     }).then(function (ab) {
-      if (!ab || ab.byteLength > 150 * 1024 * 1024) return null;
-      return ctx.decodeAudioData(ab).then(function (audioBuf) {
-        var g = gainForLufs(measureAudioBuffer(audioBuf));
-        if (!isFinite(g)) return null;
-        measuredMap[key] = { d: Math.round(track.duration || 0), g: g };
-        saveMeasuredSoon();
-        return g;
-      }).catch(function () { return null; });
+      return ab && ab.byteLength <= 150 * 1024 * 1024 ? ctx.decodeAudioData(ab) : null;
+    }).catch(function () { return null; });
+  }
+
+  function measureTrack(track) {
+    // B1E1: the whole song is unpacked in memory, over a gigabyte for an hour; long ones get the average level
+    if (!track || track.shareUrl || isLong(track)) return Promise.resolve(null);
+    var key = track.rawId || track.id.replace(/^local:/, '');
+    return decodeTrack(track).then(function (audioBuf) {
+      if (!audioBuf) return null;
+      var g = gainForLufs(measureAudioBuffer(audioBuf));
+      if (!isFinite(g)) return null;
+      measuredMap[key] = { d: Math.round(track.duration || 0), g: g };
+      saveMeasuredSoon();
+      return g;
     }).catch(function () { return null; });
   }
 
@@ -796,7 +864,7 @@
     clearTimeout(watchTimer);
     if (!audioEl || audioEl.paused) { watchTimer = 0; return; }
     // B1B8: exact only near the end of the song, once a second before that
-    var togo = (audioEl.duration - audioEl.currentTime) / rate;
+    var togo = (songEnd() - audioEl.currentTime) / rate;
     if (loopActive()) {
       if (audioEl.currentTime >= loop.b) audioEl.currentTime = loop.a;
       watchTimer = setTimeout(watch, Math.max(10, Math.min(1000, (loop.b - audioEl.currentTime) / rate * 1000)));
@@ -809,17 +877,26 @@
   function watchSong() {
     var dur = audioEl.duration;
     if (!isFinite(dur) || dur <= 0) return;
-    var left = (dur - audioEl.currentTime) / rate;   // real seconds, not song seconds
+    learnQuiet(currentTrackRef);
+    var trimmed = quietOf(currentTrackRef).end > 0;
+    var left = (songEnd() - audioEl.currentTime) / rate;   // real seconds, not song seconds
     var fade = fadeSeconds();
-    if (!gaplessOn() && fade <= 0) return;
+    if (goOn(dur, left, fade) || !trimmed || left > 0.05) return;
+    endEarly();
+  }
+
+  /** Opens the next song in time and starts it at the right moment; true once it plays. */
+  function goOn(dur, left, fade) {
+    if (!gaplessOn() && fade <= 0) return false;
     var next = peekNextCb ? peekNextCb() : null;
-    if (!next || next.source !== 'local') { dropPrepared(); return; }
+    if (!next || next.source !== 'local') { dropPrepared(); return false; }
     if (prepared && prepared.track.id !== next.id) dropPrepared();
     if (!prepared && left <= fade + 8 && next.id !== unplayable) prepare(next);
-    if (!prepared || !prepared.ready) return;
+    if (!prepared || !prepared.ready) return false;
     var useFade = fade > 0 && dur > fade * 3 && !(window.Bridge.prefs.crossfadeKeepAlbum !== false && sameAlbum(currentOf(), next));
-    if (useFade && left <= fade) handOver(true);
-    else if (!useFade && gaplessOn() && left <= 0.05) handOver(false);
+    if (useFade ? left > fade : !gaplessOn() || left > 0.05) return false;
+    handOver(useFade);
+    return true;
   }
 
   var currentTrackRef = null;
@@ -835,7 +912,9 @@
     el.src = urlFor(track);
     el.volume = Math.max(0, Math.min(1, volumePref()));
     el.preload = 'auto';
-    var mine = prepared;
+    var mine = prepared, begin = quietOf(track).start / 1000;
+    if (begin) el.addEventListener('loadedmetadata', function () { if (prepared === mine) el.currentTime = begin; }, { once: true });
+    learnQuiet(track);
     el.addEventListener('canplaythrough', function ok() {
       el.removeEventListener('canplaythrough', ok);
       if (prepared === mine) mine.ready = true;
@@ -855,10 +934,10 @@
     var p = prepared;
     if (!p) return;
     prepared = null;
-    var old = audioEl, secs = fadeSeconds();
+    var old = audioEl, secs = fadeSeconds(), over = quietOf(currentTrackRef).end / 1000;
     audioEl = p.el;
     spareEl = old;
-    var left = isFinite(old.duration) ? Math.max(0.05, (old.duration - old.currentTime) / rate) : secs;
+    var left = isFinite(old.duration) ? Math.max(0.05, ((over || old.duration) - old.currentTime) / rate) : secs;
     if (fade) {
       setGain(audioEl, 0);
       ramp(audioEl, 0, 1, left);
@@ -997,6 +1076,8 @@
     setCustomAlbumCover: setCustomAlbumCover,
     search: search,
     relevel: relevel,
+    quietOf: quietOf,
+    quietBounds: quietBounds,
     analyzeLoudness: analyzeLoudness,
     cancelLoudness: cancelLoudness,
     measuredCount: measuredCount,

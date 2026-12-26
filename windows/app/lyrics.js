@@ -20,7 +20,7 @@
     return String(s || '')
       .replace(/\s*\((feat|ft|prod|ver|version|official|audio|mv|lyric|remaster|live|acoustic)[^)]*\)/gi, '')
       .replace(/\s*\[(feat|ft|official|mv|audio|remaster|live)[^\]]*\]/gi, '')
-      .replace(/\s*-\s*(remaster|single version|radio edit|live).*$/i, '')
+      .replace(/\s+-\s+(.*\bremaster(ed)?\b|single version|radio edit|live\b).*$/i, '')
       .trim();
   }
 
@@ -160,6 +160,24 @@
     }).catch(function () { return parseLrc(raw); });
   }
 
+  /**
+   * B1E5: a search answers with other songs and other versions too. The closest one of the same length (4.5 s), or null.
+   * read(x) → { title, sec, words: false when it has no synced text }. Same rule as in Lyrics.java on Android.
+   */
+  var OTHER_VERSION = ['live', 'remix', 'acoustic', 'instrumental', 'karaoke', 'sped up', 'slowed', 'nightcore', 'cover', 'piano ver'];
+  function closest(list, read, title, durSec) {
+    var low = String(title || '').toLowerCase();
+    var plain = function (s) { return cleanTitle(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); }, want = plain(title), best = null, bestScore = Infinity;
+    (Array.isArray(list) ? list : []).forEach(function (x, i) {
+      var r = read(x), sec = Number(r.sec || 0), off = durSec > 0 && sec > 0 ? Math.abs(sec - durSec) : 0;
+      if (off > 4.5 || OTHER_VERSION.some(function (v) { return String(r.title || '').toLowerCase().indexOf(v) >= 0 && low.indexOf(v) < 0; })) return;
+      var name = plain(r.title), alike = !!name && (name.indexOf(want) >= 0 || want.indexOf(name) >= 0);
+      var score = off * 1000 + i * 150 + (alike ? 0 : 3000) + (r.words === false ? 8000 : 0);
+      if (score < bestScore) { bestScore = score; best = x; }
+    });
+    return best;
+  }
+
   // 1. LRCLIB
   function fetchLrclib(title, artist, album, durSec) {
     var q = 'https://lrclib.net/api/get?track_name=' + encodeURIComponent(title) + '&artist_name=' + encodeURIComponent(artist)
@@ -175,8 +193,9 @@
       return netGet('https://lrclib.net/api/search?q=' + encodeURIComponent(title + ' ' + artist)).then(function (sr) {
         if (sr.status !== 200) return null;
         var list = JSON.parse(sr.body);
-        if (!Array.isArray(list) || !list.length) return null;
-        var pick = list.find(function (x) { return x.syncedLyrics; }) || list[0];
+        var pick = closest(Array.isArray(list) && list.filter(function (x) { return x.syncedLyrics || x.plainLyrics || x.instrumental; }),
+          function (x) { return { title: x.trackName, sec: x.duration, words: !!x.syncedLyrics }; }, title, durSec);
+        if (!pick) return null;
         if (pick.instrumental && !pick.syncedLyrics && !pick.plainLyrics) return { provider: 'LRCLIB', synced: true, instrumental: true, lines: [] };
         if (pick.syncedLyrics) return parseLrcFast(pick.syncedLyrics).then(function (ls) { return { provider: 'LRCLIB', synced: true, lines: ls.some(function (x) { return x.interlude; }) ? ls : addInterludes(ls) }; });
         if (pick.plainLyrics) return { provider: 'LRCLIB', synced: false, lines: toPlainLines(pick.plainLyrics) };
@@ -201,14 +220,15 @@
   }
 
   // 2. NetEase Cloud Music (YRC word-sync + LRC + Korean translation)
-  function fetchNetease(title, artist) {
-    var url = 'https://music.163.com/api/search/get?s=' + encodeURIComponent(title + ' ' + artist) + '&type=1&limit=5';
+  function fetchNetease(title, artist, durSec) {
+    var url = 'https://music.163.com/api/search/get?s=' + encodeURIComponent(title + ' ' + artist) + '&type=1&limit=10';
     return netGet(url, 'https://music.163.com/').then(function (response) {
       if (response.status !== 200) return null;
       var json = JSON.parse(response.body);
       var songs = json && json.result && json.result.songs;
-      if (!songs || !songs.length) return null;
-      var id = songs[0].id;
+      var song = closest(songs, function (x) { return { title: x.name, sec: x.duration / 1000 }; }, title, durSec);
+      if (!song) return null;
+      var id = song.id;
       return netGet('https://interface.music.163.com/api/song/lyric?id=' + id + '&lv=1&tv=1&yv=1', 'https://music.163.com/').then(function (lr) {
         if (lr.status !== 200) return null;
         var lyricsJson = JSON.parse(lr.body);
@@ -229,14 +249,14 @@
   }
 
   // 3. QQ Music
-  function fetchQq(title, artist) {
-    var url = 'https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=' + encodeURIComponent(title + ' ' + artist) + '&format=json&n=3';
+  function fetchQq(title, artist, durSec) {
+    var url = 'https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=' + encodeURIComponent(title + ' ' + artist) + '&format=json&n=8';
     return netGet(url, 'https://y.qq.com/').then(function (response) {
       if (response.status !== 200) return null;
       var json = JSON.parse(response.body);
       var list = json && json.data && json.data.song && json.data.song.list;
-      if (!list || !list.length) return null;
-      var mid = list[0].songmid;
+      var song = closest(list, function (x) { return { title: x.songname, sec: x.interval }; }, title, durSec);
+      var mid = song && song.songmid;
       if (!mid) return null;
       var lurl = 'https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=' + encodeURIComponent(mid) + '&format=json&nobase64=0';
       return netGet(lurl, 'https://y.qq.com/').then(function (lr) {
@@ -258,8 +278,8 @@
       if (response.status !== 200) return null;
       var json = JSON.parse(response.body);
       var cands = json && json.candidates;
-      if (!cands || !cands.length) return null;
-      var c = cands[0];
+      var c = closest(cands, function (x) { return { title: x.song, sec: x.duration / 1000 }; }, title, durMs / 1000);
+      if (!c) return null;
       var durl = 'https://lyrics.kugou.com/download?ver=1&client=pc&id=' + encodeURIComponent(c.id) + '&accesskey=' + encodeURIComponent(c.accesskey) + '&fmt=lrc&charset=utf8';
       return netGet(durl).then(function (dr) {
         if (dr.status !== 200) return null;
@@ -272,14 +292,17 @@
   }
 
   // 5. SimpMusic
-  function fetchSimpMusic(title, artist) {
+  function fetchSimpMusic(title, artist, durSec) {
     var url = 'https://api-lyrics.simpmusic.org/v1/search?q=' + encodeURIComponent(title + ' ' + artist);
     return netGet(url).then(function (response) {
       if (response.status !== 200) return null;
       var json = JSON.parse(response.body);
       var list = Array.isArray(json) ? json : (json && json.data) || [];
-      if (!list.length) return null;
-      var pick = list.find(function (x) { return x.syncedLyrics; }) || list[0];
+      var pick = closest(list.filter(function (x) { return x.syncedLyrics || x.plainLyrics; }), function (x) {
+        var d = Number(x.durationSeconds || x.duration || 0);
+        return { title: x.songTitle || x.title, sec: d > 10000 ? d / 1000 : d, words: !!x.syncedLyrics };
+      }, title, durSec);
+      if (!pick) return null;
       if (pick.syncedLyrics) {
         var lines = parseLrc(pick.syncedLyrics);
         if (lines.length) return { provider: 'SimpMusic', synced: true, lines: addInterludes(lines) };
@@ -626,10 +649,10 @@
     var labelMap = { namuwiki: L('나무위키'), lrclib: 'LRCLIB', netease: 'NetEase', qq: 'QQ Music', kugou: 'Kugou', simpmusic: 'SimpMusic' };
     if (providerId === 'namuwiki') p = fetchNamuwiki(cleanTitle(tStr), aStr, urlStr);
     else if (providerId === 'lrclib') p = fetchLrclib(cleanTitle(tStr), aStr, '', (trackDurMs || 0) / 1000);
-    else if (providerId === 'netease') p = fetchNetease(cleanTitle(tStr), aStr);
-    else if (providerId === 'qq') p = fetchQq(cleanTitle(tStr), aStr);
+    else if (providerId === 'netease') p = fetchNetease(cleanTitle(tStr), aStr, (trackDurMs || 0) / 1000);
+    else if (providerId === 'qq') p = fetchQq(cleanTitle(tStr), aStr, (trackDurMs || 0) / 1000);
     else if (providerId === 'kugou') p = fetchKugou(cleanTitle(tStr), aStr, trackDurMs || 0);
-    else if (providerId === 'simpmusic') p = fetchSimpMusic(cleanTitle(tStr), aStr);
+    else if (providerId === 'simpmusic') p = fetchSimpMusic(cleanTitle(tStr), aStr, (trackDurMs || 0) / 1000);
     else p = Promise.resolve(null);
 
     return p.then(function (result) {
@@ -703,10 +726,10 @@
       case 'unison': return S.unison(title, artist, album, durMs);
       case 'genius': return S.genius(title, artist);
       case 'lrclib': return fetchLrclib(title, artist, album, durMs / 1000);
-      case 'netease': return fetchNetease(title, artist);
-      case 'qq': return fetchQq(title, artist);
+      case 'netease': return fetchNetease(title, artist, durMs / 1000);
+      case 'qq': return fetchQq(title, artist, durMs / 1000);
       case 'kugou': return fetchKugou(title, artist, durMs);
-      case 'simpmusic': return fetchSimpMusic(title, artist);
+      case 'simpmusic': return fetchSimpMusic(title, artist, durMs / 1000);
       case 'namuwiki': return fetchNamuwiki(title, artist, '');
       case 'lyricsovh': return fetchLyricsOvh(title, artist);
     }
@@ -1002,5 +1025,5 @@
     allProviders: function () { return PROVIDERS.slice(); },
     providerOn: providerOn
   };
-  window.LyricsParse = { parseLrc: parseLrc, toPlainLines: toPlainLines, addInterludes: addInterludes };
+  window.LyricsParse = { closest: closest, cleanTitle: cleanTitle, parseLrc: parseLrc, toPlainLines: toPlainLines, addInterludes: addInterludes };
 })();

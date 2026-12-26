@@ -2465,6 +2465,10 @@ final class Pages {
                 showArtistSongs(d);
             } else if (tracks.isEmpty() && !d.shelves.isEmpty()) detail.clearList();
             else detail.setTracks(tracks);
+            if (detail != null) {
+                Runnable tell = () -> { if (d.hides()) detail.tellHidden(d.told, d.sent); };
+                if (d.complete) tell.run(); else d.onComplete = tell;
+            }
             showShelves(d);
         }
 

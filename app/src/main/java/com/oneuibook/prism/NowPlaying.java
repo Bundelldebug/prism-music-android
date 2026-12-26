@@ -2646,16 +2646,7 @@ final class NowPlaying extends FrameLayout {
         if (showAdBadge(adLbl)) return;
         String fmt = spec.formatLine();
         String shortFmt = fmt.replace(" · ", " ").replace(" / ", "/").replace("USB Bit-Perfect", "USB BP");
-        String label = "";
-        if (tier == AudioInfo.TIER_MASTER) {
-            label = shortFmt.isEmpty() ? "HI-RES ULTRA" : ("ULTRA · " + shortFmt);
-        } else if (tier == AudioInfo.TIER_BLUE) {
-            label = shortFmt.isEmpty() ? "HI-RES+ · NPU" : ("HI-RES+ · " + shortFmt);
-        } else if (tier == AudioInfo.TIER_GOLD) {
-            label = shortFmt.isEmpty() ? "HI-RES · NPU" : ("HI-RES · " + shortFmt);
-        } else if (spec.external && !shortFmt.isEmpty()) {
-            label = shortFmt;
-        }
+        String label = AudioInfo.badge(tier, shortFmt, AudioInfo.lossy(Player.track), NpuAudio.enabled(getContext()), spec.external);
         boolean show = !label.isEmpty();
         boolean changed = !label.equals(lastBadgeLabel) || tier != lastBadgeTier;
         lastBadgeLabel = label;
@@ -2711,7 +2702,7 @@ final class NowPlaying extends FrameLayout {
         String sheetTitle = dev + "  ·  " + fmt;
 
         List<GlassMenu.Entry> entries = new ArrayList<>();
-        int tierRes = tier == AudioInfo.TIER_MASTER ? R.string.hires_master
+        int tierRes = AudioInfo.lossy(Player.track) ? R.string.hires_none : tier == AudioInfo.TIER_MASTER ? R.string.hires_master
                 : (tier == AudioInfo.TIER_BLUE ? R.string.hires_blue
                 : (tier == AudioInfo.TIER_GOLD ? R.string.hires_active : R.string.hires_none));
         entries.add(new GlassMenu.Entry(c.getString(tierRes), Icons.WAVE, tier > AudioInfo.TIER_NONE, () -> {}));
@@ -3112,12 +3103,12 @@ final class NowPlaying extends FrameLayout {
     /** The dialog for a song's own lyrics: fetch a template, open Namuwiki, import a file, edit and save. */
     private final class LocalLyricsEditor {
         private final String[][] PROVIDERS = {
-                {Lyrics.SRC_NAMU, "나무위키"},
+                {Lyrics.SRC_NAMU, getContext().getString(R.string.lyr_namu)},
                 {Lyrics.SRC_LRCLIB, "LRCLIB"},
                 {Lyrics.SRC_NETEASE, "NetEase"},
                 {Lyrics.SRC_QQ, "QQ Music"},
                 {Lyrics.SRC_KUGOU, "Kugou"},
-                {"current", "현재 가사"}
+                {"current", getContext().getString(R.string.lyr_now)}
         };
 
         private final Context c;
@@ -3125,7 +3116,7 @@ final class NowPlaying extends FrameLayout {
         private final LinearLayout box;
         private final List<TextView> pills = new ArrayList<>();
         private String provider = Lyrics.SRC_NAMU;
-        private String sourceLabel = "로컬 가사";
+        private String sourceLabel = getContext().getString(R.string.lyr_local);
         private TextView fetchBtn, checkTv;
         private android.widget.EditText titleOrUrlEd, artistEd, bodyEd;
 
@@ -3274,7 +3265,7 @@ final class NowPlaying extends FrameLayout {
             }
             int transCnt = 0;
             for (Lyrics.Line ln : parsed.lines) if (ln.trans != null && !ln.trans.isEmpty()) transCnt++;
-            String extra = transCnt > 0 ? (" · 번역 " + transCnt + "줄") : "";
+            String extra = transCnt > 0 ? c.getString(R.string.lyr_trans_count, transCnt) : "";
             checkTv.setText(c.getString(parsed.synced ? R.string.lyrics_check_synced : R.string.lyrics_check_plain,
                     parsed.lines.size(), extra));
             checkTv.setTextColor(Ui.ACCENT);
@@ -3285,7 +3276,7 @@ final class NowPlaying extends FrameLayout {
             String a = artistEd.getText().toString().trim();
             String customUrl = q.startsWith("http://") || q.startsWith("https://") ? q : "";
             String qTitle = customUrl.isEmpty() ? q : (t.name == null ? "" : t.name);
-            String provLbl = "current".equals(provider) ? "현재 가사" : Lyrics.providerName(provider);
+            String provLbl = "current".equals(provider) ? c.getString(R.string.lyr_now) : Lyrics.SRC_NAMU.equals(provider) ? c.getString(R.string.lyr_namu) : Lyrics.providerName(provider);
             checkTv.setText(c.getString(R.string.lyrics_template_loading, provLbl));
             checkTv.setTextColor(Ui.text2());
             fetchBtn.setEnabled(false);
@@ -3295,10 +3286,10 @@ final class NowPlaying extends FrameLayout {
         private void showTemplate(Lyrics.TemplateResult tr, String provLbl) {
             fetchBtn.setEnabled(true);
             if (tr != null && tr.ok) {
-                sourceLabel = "로컬 (" + tr.providerLabel + ")";
+                sourceLabel = c.getString(R.string.lyr_local) + " (" + tr.providerLabel + ")";
                 bodyEd.setText(tr.rawText);
-                String extra = tr.synced ? " · 싱크" : "";
-                if (tr.hasTrans) extra += " · 번역";
+                String extra = tr.synced ? c.getString(R.string.lyr_synced_mark) : "";
+                if (tr.hasTrans) extra += c.getString(R.string.lyr_trans_mark);
                 checkTv.setText(c.getString(R.string.lyrics_template_ok, tr.providerLabel, tr.lineCount, extra));
                 checkTv.setTextColor(Ui.ACCENT);
             } else {
@@ -3317,7 +3308,7 @@ final class NowPlaying extends FrameLayout {
                 start = "https://namu.wiki/Search?q=" + Spotify.enc(query).replace("+", "%20");
             }
             showNamuPicker(c, start, page -> {
-                checkTv.setText(c.getString(R.string.lyrics_template_loading, "나무위키"));
+                checkTv.setText(c.getString(R.string.lyrics_template_loading, c.getString(R.string.lyr_namu)));
                 checkTv.setTextColor(Ui.text2());
                 importPage(page);
             });
@@ -3329,13 +3320,13 @@ final class NowPlaying extends FrameLayout {
 
         private void showNamuResult(Lyrics.TemplateResult tr) {
             if (tr != null && tr.ok) {
-                sourceLabel = "로컬 (나무위키)";
+                sourceLabel = c.getString(R.string.lyr_local) + " (" + c.getString(R.string.lyr_namu) + ")";
                 bodyEd.setText(tr.rawText);
                 if (tr.error.startsWith("merged:")) {
                     int matched = Integer.parseInt(tr.error.substring(7));
                     checkTv.setText(c.getString(R.string.lyrics_namu_merged, matched, tr.lineCount));
                 } else {
-                    String extra = tr.hasTrans ? " · 번역" : "";
+                    String extra = tr.hasTrans ? c.getString(R.string.lyr_trans_mark) : "";
                     checkTv.setText(c.getString(R.string.lyrics_template_ok, tr.providerLabel, tr.lineCount, extra));
                 }
                 checkTv.setTextColor(Ui.ACCENT);
@@ -3349,7 +3340,7 @@ final class NowPlaying extends FrameLayout {
             if (main == null) return;
             main.pickLyricsFile(txt -> {
                 if (txt != null && !txt.trim().isEmpty()) {
-                    sourceLabel = "로컬 (파일)";
+                    sourceLabel = c.getString(R.string.lyr_local) + " (" + c.getString(R.string.lyr_file) + ")";
                     bodyEd.setText(txt);
                 }
             });

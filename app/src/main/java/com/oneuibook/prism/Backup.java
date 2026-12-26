@@ -41,7 +41,7 @@ final class Backup {
     // the value types matter: a setting read back with another type would crash the app at every start
     private static final String BOOLS = " home_recap home_artists merge_discs hide_duplicates show_total shrink_paused keep_expanded autoplay"
             + " cover_right_rail glass aod_auto_bright aod_dim aod_on_screen_off lyrics lyrics_keep lyrics_ko_trans lyrics_namuwiki"
-            + " lyr_show_ro lyr_show_tr eq_on gapless crossfade_keep_album resume_long resume_headphones player_screen_on haptics lib_grid_album lib_grid_artist hires_glow media_notif_source_icon ytm_adblock ytm_automix"
+            + " lyr_show_ro lyr_show_tr eq_on gapless crossfade_keep_album skip_silence resume_long resume_headphones player_screen_on haptics lib_grid_album lib_grid_artist hires_glow media_notif_source_icon ytm_adblock ytm_automix"
             + " npu_audio_on npu_bt_deess npu_limiter npu_per_device bp_crossfeed bp_mono bp_replaygain update_auto ";
     private static final String INTS = " raise_dp lyrics_size eq_preset crossfade_s local_min_dur_s npu_air npu_dyn npu_vocal npu_bass npu_space npu_strength"
             + " bp_balance bp_buffer_ms bp_sample_rate ";
@@ -310,6 +310,7 @@ final class Backup {
         if (p.has("homeRecap") && p.opt("homeRecap") instanceof Boolean) e.putBoolean("home_recap", p.optBoolean("homeRecap"));
         if (p.has("homeArtists") && p.opt("homeArtists") instanceof Boolean) e.putBoolean("home_artists", p.optBoolean("homeArtists"));
         if (p.has("mergeDiscs") && p.opt("mergeDiscs") instanceof Boolean) e.putBoolean("merge_discs", p.optBoolean("mergeDiscs"));
+        if (p.opt("skipSilence") instanceof Boolean) e.putBoolean("skip_silence", p.optBoolean("skipSilence"));
         if (p.opt("resumeLong") instanceof Boolean) e.putBoolean("resume_long", p.optBoolean("resumeLong"));
         if (p.opt("hideDuplicates") instanceof Boolean) e.putBoolean("hide_duplicates", p.optBoolean("hideDuplicates"));
         if (p.has("gapless") && p.opt("gapless") instanceof Boolean) e.putBoolean("gapless", p.optBoolean("gapless"));

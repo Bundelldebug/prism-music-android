@@ -89,6 +89,7 @@ final class DetailPanel {
     private int headHeight;
     private boolean searching;
     private LinearLayout listSlot;
+    private TextView note;
     private RowWindow rows;
     private int accent = Ui.text2();
 
@@ -297,6 +298,14 @@ final class DetailPanel {
         rows = null;
         listSlot.removeAllViews();
         return listSlot;
+    }
+
+    /** B1E5: says so when the service sent fewer songs than it counts. */
+    void tellHidden(int told, int got) {
+        if (note != null) page.content.removeView(note);
+        if (tracks.isEmpty()) clearList();
+        note = Widgets.caption(main, main.getString(R.string.ytm_hidden, told, got));
+        page.content.addView(note, page.content.indexOfChild(listSlot));
     }
 
     void setTracks(List<Widgets.Item> list) {

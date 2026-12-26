@@ -821,6 +821,7 @@
     var seenCont = new Set();
     function nextStep(doc, pageIdx) {
       var cont = doc ? findContinuationToken(doc) : '';
+      if (!cont) parsed.whole = true;   // every page was read
       if (!cont || pageIdx >= 25 || parsed.tracks.length >= 2500 || seenCont.has(cont)) return Promise.resolve(parsed);
       seenCont.add(cont);
       if (onPage) onPage(describe(parsed));
@@ -844,7 +845,7 @@
       desc: parsed.desc,
       art: parsed.art || (parsed.tracks[0] && parsed.tracks[0].art) || '',
       // YouTube Music leaves out songs it will not play for this account or country, but still counts them
-      hidden: browseId.indexOf('VL') === 0 && parsed.told > parsed.rows ? { told: parsed.told, got: parsed.rows } : null,
+      hidden: browseId.indexOf('VL') === 0 && parsed.whole && parsed.told > parsed.rows ? { told: parsed.told, got: parsed.rows } : null,
       tracks: parsed.tracks
     };
   }

@@ -2187,9 +2187,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E4", MainActivity.version());
-        assertEquals("9.5 B1E5", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1E5", MainActivity.version()));
+        assertEquals("9.5 B1E5", MainActivity.version());
+        assertEquals("9.5 B1E6", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E6", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2941,8 +2941,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1E4", MainActivity.version());
-        assertEquals("9.5 B1E4", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1E5", MainActivity.version());
+        assertEquals("9.5 B1E5", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3128,8 +3128,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E4", MainActivity.version());
-        assertEquals("9.5 B1E5", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1E5", MainActivity.version());
+        assertEquals("9.5 B1E6", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4111,7 +4111,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E4", MainActivity.version());
+        assertEquals("9.5 B1E5", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4186,7 +4186,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1E5", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E6", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -8515,5 +8515,82 @@ public class PrismUiTest {
             assertEquals(-1, org.robolectric.Shadows.shadowOf(w).lastHapticFeedbackPerformed());
             assertEquals('B', Backup.typeOf(Ui.PREF_HAPTICS));
         } finally { MainActivity.prefs(m).edit().remove(Ui.PREF_HAPTICS).commit(); }
+    }
+
+    @Test public void b1e5_silenceRules() throws Exception {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        android.content.SharedPreferences p = MainActivity.prefs(m);
+        try {
+            org.junit.Assert.assertArrayEquals(new long[]{1920, 170250}, SilenceSkip.bounds(180000, 2000, 170000));
+            org.junit.Assert.assertArrayEquals("too short to matter", new long[]{0, 0}, SilenceSkip.bounds(180000, 500, 179800));
+            org.junit.Assert.assertArrayEquals("hardly any music", new long[]{0, 0}, SilenceSkip.bounds(12000, 4000, 9000));
+            java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(16).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            b.putShort(6, (short) 900).putShort(10, (short) -900);
+            assertEquals(1, SilenceSkip.frameOf(b, android.media.AudioFormat.ENCODING_PCM_16BIT, 2, true));
+            assertEquals(2, SilenceSkip.frameOf(b, android.media.AudioFormat.ENCODING_PCM_16BIT, 2, false));
+            assertEquals(-1, SilenceSkip.frameOf(java.nio.ByteBuffer.allocate(16), android.media.AudioFormat.ENCODING_PCM_FLOAT, 2, true));
+            assertEquals('B', Backup.typeOf(SilenceSkip.PREF));
+
+            b1c7Play(3, 0);
+            Player.Track t = Player.track;
+            SilenceSkip.put(t.id, 1500, 90000);
+            assertEquals("off", 0, SilenceSkip.startOf(t));
+            p.edit().putBoolean(SilenceSkip.PREF, true).commit();
+            assertEquals(1500, SilenceSkip.startOf(t));
+            assertEquals(90000, SilenceSkip.endOf(t));
+            assertTrue(LocalMusic.Transitions.eligible(t, LocalMusic.queue.get(1)));
+            TrackActions.setSleepEndOfSong();
+            assertFalse("the timer stops the music here: nothing may follow", LocalMusic.Transitions.eligible(t, LocalMusic.queue.get(1)));
+            TrackActions.cancelSleep();
+        } finally { p.edit().remove(SilenceSkip.PREF).commit(); b1c7Stop(); }
+    }
+
+    @Test public void b1e5_badgeTellsTheTruth() {
+        assertEquals("", AudioInfo.badge(AudioInfo.TIER_NONE, "", true, false, false));
+        assertEquals("NPU", AudioInfo.badge(AudioInfo.TIER_GOLD, "", true, true, false));
+        assertEquals("LDAC 24bit/96kHz", AudioInfo.badge(AudioInfo.TIER_BLUE, "LDAC 24bit/96kHz", true, false, true));
+        assertEquals("HI-RES+ · LDAC 24bit/96kHz", AudioInfo.badge(AudioInfo.TIER_BLUE, "LDAC 24bit/96kHz", false, false, true));
+        assertEquals("HI-RES ULTRA", AudioInfo.badge(AudioInfo.TIER_MASTER, "", false, true, false));
+        assertEquals("HI-RES · NPU", AudioInfo.badge(AudioInfo.TIER_GOLD, "", false, true, false));
+        Player.Track t = b1c4Song(1);
+        t.lossless = false;
+        assertTrue(AudioInfo.lossy(t));
+        t.lossless = true;
+        assertFalse(AudioInfo.lossy(t));
+    }
+
+    @Test public void b1e5_hiddenSongs() throws Exception {
+        assertEquals(50, YouTubeMusic.songCount("플레이리스트 • 50곡 • 3시간"));
+        assertEquals(1234, YouTubeMusic.songCount("트랙 1,234개"));
+        assertEquals(61, YouTubeMusic.songCount("61 songs • 4 hours"));
+        assertEquals(1, YouTubeMusic.songCount("1 track"));
+        assertEquals(50, YouTubeMusic.songCount("50 曲"));
+        assertEquals(0, YouTubeMusic.songCount("2024"));
+        YouTubeMusic.DetailData d = new YouTubeMusic.DetailData();
+        d.browseId = "VLPL1"; d.told = 61; d.sent = 60;
+        assertFalse("a page is still missing", d.hides());
+        d.complete = true;
+        assertTrue(d.hides());
+        d.browseId = "MPREb_1";
+        assertFalse(d.hides());
+
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        b1c7Play(4, 0);
+        try {
+            java.util.List<Widgets.Item> songs = new java.util.ArrayList<>();
+            for (Player.Track t : LocalMusic.queue) songs.add(LocalMusic.item(t));
+            YouTubeMusic.testFixtures = k -> songs;
+            Widgets.Item pl = new Widgets.Item();
+            pl.type = "ytm_playlist"; pl.id = "VLPL1"; pl.uri = "ytm:browse:VLPL1"; pl.title = "Mix"; pl.subtitle = "Me";
+            Pages.YtmDetailPage page = new Pages.YtmDetailPage(m, pl);
+            m.push(page); idle(1200);
+            page.detail.tellHidden(6, 4); idle(300);
+            assertNotNull(findText(m.root, m.getString(R.string.ytm_hidden, 6, 4)));
+            shot(m, "b1e5_hidden");
+            page.detail.setTracks(new java.util.ArrayList<>());
+            page.detail.tellHidden(6, 0); idle(300);
+            assertNull("one note, not two", findText(m.root, m.getString(R.string.ytm_hidden, 6, 4)));
+            assertNull(findText(m.root, m.getString(R.string.empty)));
+        } finally { YouTubeMusic.testFixtures = null; b1c7Stop(); }
     }
 }

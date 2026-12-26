@@ -459,45 +459,34 @@
     return nm.indexOf('speaker') >= 0 || nm.indexOf('스피커') >= 0 || nm.indexOf('pebble') >= 0 || nm.indexOf('edifier') >= 0;
   }
 
-  // Exact Android AudioInfo.java:101-115 4-tier Hi-Res & Bit-Perfect Assist evaluation!
-  // Also auto-elevates to Ultra mode when a speaker output device is active.
-  function evaluateHiRes(format, device) {
-    if (!format) return { tier: 'none', label: '', spec: '' };
+  /** B1E5: what the song itself is. Effects and outputs can't add what an MP3, AAC or Opus file has lost. */
+  function sourceOf(t) {
+    var codec = String(t.codec || t.ext || (t.source === 'spotify' ? 'OGG' : (t.source === 'ytm' ? 'OPUS' : ''))).toUpperCase();
+    var lossless = !!t.lossless || codec === 'FLAC' || codec === 'WAV' || codec === 'ALAC';
+    var bits = Number(t.bits || t.bitDepth || 16);
+    var rate = Number(t.sampleRate || (t.source === 'ytm' ? 48000 : 44100));
+    var kbps = Math.round(Number(t.bitrate || 0) / (t.bitrate > 5000 ? 1000 : 1));
+    var khz = String(Math.round(rate / 100) / 10) + 'kHz';
+    var hires = lossless && bits > 16 && rate >= 48000 || lossless && rate >= 88200;
+    return { codec: codec, lossless: lossless, bits: bits, rate: rate, hires: hires,
+      spec: (codec ? codec + ' · ' : '') + (lossless ? bits + 'bit / ' : (kbps > 0 ? kbps + 'kbps · ' : '')) + khz };
+  }
+
+  /** {tier: how strong the cover's glow is, label + spec: what the badge says, grade: what the song itself is}. */
+  function evaluateHiRes(track, device) {
+    if (!track) return { tier: 'none', label: '', spec: '', grade: 'lossy' };
     var d = (window.Bridge && window.Bridge.prefs && window.Bridge.prefs.dsp) || {};
     var assistOn = d.enabled !== false && !bypassActive;
     var isBp = !!d.bitPerfect && !bypassActive;
-    var speakerUltra = isSpeakerDevice(device) && !bypassActive;
-    var cfgRate = Number(d.sampleRate || 0);
-
-    var bits = Number(format.bits || format.bitDepth || (assistOn ? 24 : 16));
-    var sampleRate = Number(format.sampleRate || (cfgRate > 0 ? cfgRate : 48000));
-    if (cfgRate > sampleRate) sampleRate = cfgRate;
-    var bitrate = Number(format.bitrate || 0);
-    var codec = String(format.codec || (format.source === 'spotify' ? 'OGG' : (format.source === 'ytm' ? 'OPUS' : ''))).toUpperCase();
-    var lossless = !!format.lossless || codec === 'FLAC' || codec === 'WAV' || codec === 'ALAC';
-    var khzNum = sampleRate / 1000;
-    var khz = (Math.abs(khzNum - Math.round(khzNum)) < 0.05 ? Math.round(khzNum) : khzNum.toFixed(1)) + 'kHz';
-
-    // Exact AudioInfo.evaluateHiResTier(assistOn, bits, khz, isBitPerfect) + speaker Ultra elevation
-    var conds = (assistOn ? 1 : 0) + (bits > 16 ? 1 : 0) + (khzNum >= 96 ? 1 : 0);
+    var src = sourceOf(track);
+    var conds = (assistOn ? 1 : 0) + (assistOn || src.bits > 16 ? 1 : 0) + (Math.max(src.rate, Number(d.sampleRate || 0)) >= 96000 ? 1 : 0);
     var tier = 'none';
-    if (isBp || speakerUltra || conds >= 3 || (lossless && bits >= 24 && sampleRate >= 176400)) tier = 'master';
-    else if (conds === 2 || (lossless && bits >= 24 && sampleRate >= 88200)) tier = 'blue';
-    else if (conds === 1 || lossless) tier = 'gold';
-
-    if (tier === 'master') {
-      return { tier: 'master', label: isBp ? 'BIT-PERFECT ULTRA' : 'HI-RES ULTRA', spec: (codec ? codec + ' · ' : '') + bits + 'bit / ' + khz };
-    }
-    if (tier === 'blue') {
-      return { tier: 'blue', label: 'HI-RES+', spec: (codec ? codec + ' · ' : '') + bits + 'bit / ' + khz };
-    }
-    if (tier === 'gold') {
-      var label = lossless ? 'LOSSLESS' : 'HI-RES ASSIST';
-      var sp = lossless ? ((codec ? codec + ' · ' : '') + bits + 'bit / ' + khz) : ((codec ? codec + ' · ' : '') + (bitrate ? bitrate + 'kbps · ' : '') + bits + 'bit / ' + khz);
-      return { tier: 'gold', label: label, spec: sp };
-    }
-    if (codec) return { tier: 'none', label: codec, spec: codec + (bitrate ? ' · ' + bitrate + 'kbps' : '') };
-    return { tier: 'none', label: '', spec: '' };
+    if (isBp || (isSpeakerDevice(device) && !bypassActive) || conds >= 3 || (src.lossless && src.bits >= 24 && src.rate >= 176400)) tier = 'master';
+    else if (conds === 2 || (src.lossless && src.bits >= 24 && src.rate >= 88200)) tier = 'blue';
+    else if (conds === 1 || src.lossless) tier = 'gold';
+    var label = src.hires ? (tier === 'master' ? 'HI-RES ULTRA' : (tier === 'blue' ? 'HI-RES+' : 'HI-RES')) : (src.lossless ? 'LOSSLESS' : '');
+    if (isBp && src.lossless) label = 'BIT-PERFECT';
+    return { tier: tier, label: label, spec: src.spec, grade: src.hires ? 'hires' : (src.lossless ? 'lossless' : 'lossy') };
   }
 
   window.DSP = {

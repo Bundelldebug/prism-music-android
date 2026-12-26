@@ -1105,6 +1105,17 @@
     <string name="lyrics_card">歌詞を画像で共有</string>
     <string name="lyrics_card_pick">画像に入れる歌詞を%1$d行まで選んでください</string>
     <string name="lyrics_card_full">選べるのは%1$d行までです</string>
+    <string name="lyr_now">現在の歌詞</string>
+    <string name="lyr_synced_mark">" · 同期"</string>
+    <string name="lyr_trans_mark">" · 翻訳"</string>
+    <string name="lyr_trans_count">" · 翻訳 %1$d行"</string>
+    <string name="lyr_google_ro">Googleローマ字</string>
+    <string name="lyr_google_tr">Google翻訳</string>
+    <string name="lyr_local">ローカル歌詞</string>
+    <string name="lyr_namu">ナムウィキ</string>
+    <string name="lyr_file">ファイル</string>
+    <string name="skip_silence">曲の前後の無音をスキップ</string>
+    <string name="ytm_hidden">YouTube Musicは%1$d曲中%2$d曲だけを送りました。今のアカウントや地域で再生できない曲はYouTube Musicが隠します。</string>
     <string name="resume_long">長い曲は続きから再生</string>
     <string name="resume_long_from">%1$sから再生します。最初から聴くには前へボタンを押してください。</string>
     <string name="more_albums_of">%1$sの他のアルバム</string>

@@ -104,6 +104,15 @@ final class YouTubeMusic {
         String channelId;
         Boolean subscribed;
         String subscriberText = "";
+        /** B1E5: songs the service counts, songs it sent, and whether all of its pages were read. */
+        int told, sent;
+        boolean complete;
+        /** The page that shows this, told once the last page was read. */
+        Runnable onComplete;
+
+        /** YouTube Music leaves out songs it will not play for this account or country, but still counts them. */
+        boolean hides() { return complete && browseId != null && browseId.startsWith("VL") && told > sent; }
+
         final List<Widgets.Item> tracks = new ArrayList<>();
         final Map<String, List<Widgets.Item>> shelves = new LinkedHashMap<>();
     }
@@ -1243,6 +1252,11 @@ final class YouTubeMusic {
         DetailData rest = copyOf(detail);
         Spotify.MAIN.post(() -> cb.accept(detail));
         if (fetchRemainingSongs(rest, continuation, more)) rememberDetail(rest);
+        Spotify.MAIN.post(() -> {
+            detail.sent = rest.sent;
+            detail.complete = rest.complete;
+            if (detail.onComplete != null) detail.onComplete.run();
+        });
     }
 
     /** Albums, playlists and artists opened in the last minutes: going back to one shows it without a request. */
@@ -1269,6 +1283,9 @@ final class YouTubeMusic {
         detail.channelId = from.channelId;
         detail.subscribed = from.subscribed;
         detail.meta = from.meta;
+        detail.told = from.told;
+        detail.sent = from.sent;
+        detail.complete = from.complete;
         detail.subscriberText = from.subscriberText;
         detail.tracks.addAll(from.tracks);
         detail.shelves.putAll(from.shelves);
@@ -1293,6 +1310,7 @@ final class YouTubeMusic {
                 }
                 token = findContinuationToken(res);
             }
+            detail.complete = token.isEmpty();
             return true;
         } catch (Exception e) { return false; }
     }
@@ -1343,6 +1361,17 @@ final class YouTubeMusic {
         readLooseTracks(detail, response, headerArtist);
     }
 
+    private static final java.util.regex.Pattern SONG_COUNT = java.util.regex.Pattern.compile(
+            "(?:트랙\\s*)([\\d,]+)\\s*개|([\\d,]+)\\s*(?:곡|曲|(?:songs?|tracks?)\\b)", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** The number in "… • 50곡", "트랙 61개", "61 songs" or "50 曲"; 0 when there is none. Same rule as on the PC. */
+    static int songCount(String text) {
+        java.util.regex.Matcher hit = SONG_COUNT.matcher(text == null ? "" : text);
+        if (!hit.find()) return 0;
+        String n = (hit.group(1) != null ? hit.group(1) : hit.group(2)).replace(",", "");
+        try { return Integer.parseInt(n); } catch (NumberFormatException e) { return 0; }
+    }
+
     private static String readHeader(List<JSONObject> hdrs, YouTubeMusic.DetailData detail, String headerArtist) {
         if (!hdrs.isEmpty()) {
             JSONObject h = hdrs.get(0);
@@ -1364,6 +1393,8 @@ final class YouTubeMusic {
             String sec = extractText(h.optJSONObject("secondSubtitle"));
             if (sec.isEmpty()) sec = extractText(h.optJSONObject("description"));
             if (!sec.isEmpty()) detail.meta = sec;
+            detail.told = songCount(extractText(h.optJSONObject("secondSubtitle")));
+            if (detail.told == 0) detail.told = songCount(hs);
             // Strictly read the primary header "thumbnail" first so straplineThumbnail (artist avatar) NEVER overwrites album cover!
             String img = extractDirectThumb(h.optJSONObject("thumbnail"));
             if (img.isEmpty() && "ytm_artist".equals(detail.type)) {
@@ -1404,6 +1435,7 @@ final class YouTubeMusic {
                 if (bucket == null) detail.shelves.put(e.getKey(), entitiesInShelf);
                 else for (Widgets.Item x : entitiesInShelf) if (!containsId(bucket, x.id)) bucket.add(x);
             }
+            detail.sent += tracksInShelf.size();
             if (!tracksInShelf.isEmpty()) {
                 if (detail.tracks.isEmpty() || !isArtist) {
                     for (Widgets.Item tr : tracksInShelf) {
@@ -1425,6 +1457,7 @@ final class YouTubeMusic {
             extractAnyItemsRecursive(response, all, 500);
             for (Widgets.Item it : all) {
                 if (it.track != null) {
+                    detail.sent++;
                     decorateAlbumTrack(it, detail, headerArtist);
                     if (!containsId(detail.tracks, it.id)) detail.tracks.add(it);
                 }
@@ -1439,6 +1472,7 @@ final class YouTubeMusic {
         extractAnyItemsRecursive(response, all, 500);
         for (Widgets.Item it : all) {
             if (it.track != null) {
+                detail.sent++;
                 decorateAlbumTrack(it, detail, headerArtist);
                 if (!containsId(detail.tracks, it.id)) detail.tracks.add(it);
             }

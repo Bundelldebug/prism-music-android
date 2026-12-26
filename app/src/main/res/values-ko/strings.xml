@@ -1105,6 +1105,17 @@
     <string name="lyrics_card">가사 이미지로 공유</string>
     <string name="lyrics_card_pick">이미지에 넣을 가사를 %1$d줄까지 고르세요</string>
     <string name="lyrics_card_full">%1$d줄까지만 고를 수 있어요</string>
+    <string name="lyr_now">현재 가사</string>
+    <string name="lyr_synced_mark">" · 싱크"</string>
+    <string name="lyr_trans_mark">" · 번역"</string>
+    <string name="lyr_trans_count">" · 번역 %1$d줄"</string>
+    <string name="lyr_google_ro">Google 로마자</string>
+    <string name="lyr_google_tr">Google 번역</string>
+    <string name="lyr_local">로컬 가사</string>
+    <string name="lyr_namu">나무위키</string>
+    <string name="lyr_file">파일</string>
+    <string name="skip_silence">곡 앞뒤의 무음 건너뛰기</string>
+    <string name="ytm_hidden">YouTube Music이 %1$d곡 중 %2$d곡만 보냈어요. 지금 계정이나 지역에서 재생할 수 없는 곡은 YouTube Music이 숨겨요.</string>
     <string name="resume_long">긴 곡은 들은 곳부터 이어 듣기</string>
     <string name="resume_long_from">%1$s부터 이어서 재생해요. 처음부터 들으려면 이전 버튼을 누르세요.</string>
     <string name="more_albums_of">%1$s의 다른 앨범</string>

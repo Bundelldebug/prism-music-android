@@ -2,6 +2,22 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1E5
+
+- **Skip silence at the start and end of songs**: for music on the device, long silent parts at either end are skipped and the next song follows right away. It is off at first; turn it on under song transitions in settings (Android, Windows, Linux).
+- **Hidden songs are explained on phones too**: Prism shows how many songs of a YouTube Music playlist arrived out of how many it says it has (Android).
+- **Honest quality badge**: streamed songs and MP3s no longer say "HI-RES"; the badge shows the real format instead. On PC it reads like "OPUS · 48kHz" or "MP3 · 320kbps · 44.1kHz" (Android, Windows, Linux).
+- **Fixes**:
+  - With crossfade on, the "end of this song" sleep timer cut off up to 12 seconds of the song (Android).
+  - Lyrics were taken from the first search result, which could be another song or a live version. Prism now takes the one closest in length and title (Windows, Linux).
+  - Translated lines stayed the same after you edited the lyrics or changed the translator (Android).
+  - Chinese lyrics were not translated when the app was in Japanese (Android).
+  - The lyrics editor showed some Korean text in English and Japanese (Android).
+  - Playlists over 2,500 songs were wrongly said to have hidden songs (Windows, Linux).
+  - With Bit-Perfect Assist on, the "Hi-Res" list held every song (Windows, Linux).
+
+**Not yet tried:** a real phone, a signed-in TIDAL account, running the Linux build, and the Android note about hidden songs on a real account.
+
 ## 9.5 B1E4
 
 - **Choose several songs in the queue**: long-press a song in the queue on a phone, or press "Select" in the queue on PC. Play the chosen songs next, add them to a shared playlist, or remove them from the queue, all at once. On PC, Shift+click chooses everything in between (Android, Windows, Linux).

@@ -1105,6 +1105,17 @@
     <string name="lyrics_card">Share lyrics as a picture</string>
     <string name="lyrics_card_pick">Choose up to %1$d lines</string>
     <string name="lyrics_card_full">You can choose up to %1$d lines</string>
+    <string name="lyr_now">Current lyrics</string>
+    <string name="lyr_synced_mark">" · synced"</string>
+    <string name="lyr_trans_mark">" · translated"</string>
+    <string name="lyr_trans_count">" · %1$d translated"</string>
+    <string name="lyr_google_ro">Google romanization</string>
+    <string name="lyr_google_tr">Google Translate</string>
+    <string name="lyr_local">Local lyrics</string>
+    <string name="lyr_namu">Namuwiki</string>
+    <string name="lyr_file">File</string>
+    <string name="skip_silence">Skip silence at the start and end of songs</string>
+    <string name="ytm_hidden">YouTube Music sent only %2$d of %1$d songs. It hides songs that can\'t be played with this account or in this region.</string>
     <string name="resume_long">Resume long tracks where you left off</string>
     <string name="resume_long_from">Resuming from %1$s. Press Previous to start over.</string>
     <string name="more_albums_of">More by %1$s</string>

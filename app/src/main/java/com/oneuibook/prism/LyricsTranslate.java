@@ -284,7 +284,7 @@ final class LyricsTranslate {
         if (c == null) c = Img.appContext;
         if (c == null || result == null || result.lines.isEmpty()) return null;
         String target = appLang(c);
-        String key = trackId + "|" + result.source + "|" + result.lines.size() + "|" + (romanize ? "ro" : target);
+        String key = trackId + "|" + result.source + "|" + result.lines.size() + "|" + (romanize ? "ro" : target + "|" + engine(c)) + "|" + textHash(result);   // edited lyrics or another engine: asked again
         synchronized (OD_CACHE) { OnDemand hit = OD_CACHE.get(key); if (hit != null) return hit; }
         OnDemand od = new OnDemand();
         od.lines = new String[result.lines.size()];
@@ -305,7 +305,7 @@ final class LyricsTranslate {
             out = translateWithEngine(romanize, e, c, src, out, od);
             if (out == null) {
                 out = googleFree(src, romanize ? "rm" : "t", romanize ? "en" : target);
-                od.engine = romanize ? "Google 로마자" : "Google 번역";
+                od.engine = c.getString(romanize ? R.string.lyr_google_ro : R.string.lyr_google_tr);
             }
             if (out == null || out.size() != src.size()) return null;
             boolean any = false;
@@ -314,6 +314,12 @@ final class LyricsTranslate {
         }
         synchronized (OD_CACHE) { OD_CACHE.put(key, od); }
         return od;
+    }
+
+    private static int textHash(Lyrics.Result r) {
+        int h = 0;
+        for (Lyrics.Line l : r.lines) h = 31 * h + (l.text + "|" + l.trans).hashCode();
+        return h;
     }
 
     /** True when the lines are already in Latin script (romanize) or mostly in the target language (translate). */
@@ -326,6 +332,7 @@ final class LyricsTranslate {
             }
             return !nonLatin;
         } else {
+            if ("ja".equals(target) && "zh".equals(guessLang(src))) return false;   // Chinese and Japanese share characters
             int same = 0, letters = 0;
             for (String s : src) if (hasLetters(s)) { letters++; if (alreadyIn(s, target)) same++; }
             return letters > 0 && same * 10 >= letters * 9;
