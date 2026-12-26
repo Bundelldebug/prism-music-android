@@ -229,9 +229,9 @@
   function fmtTime(ms) {
     if (!isFinite(ms) || ms < 0) return '0:00';
     var total = Math.floor(ms / 1000);
-    var m = Math.floor(total / 60);
+    var h = Math.floor(total / 3600), m = Math.floor(total / 60) % 60;
     var s = total % 60;
-    return m + ':' + (s < 10 ? '0' : '') + s;
+    return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (s < 10 ? '0' : '') + s;
   }
 
   function escapeHtml(s) {

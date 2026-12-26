@@ -478,7 +478,7 @@ fn decode_lrc_bytes(data: &[u8]) -> String {
     }
     match std::str::from_utf8(data) {
         Ok(s) => s.trim_start_matches('\u{FEFF}').to_string(),
-        Err(_) => data.iter().map(|&c| c as char).collect(),
+        Err(_) => crate::decode_cp949(data).unwrap_or_else(|| data.iter().map(|&c| c as char).collect()),
     }
 }
 
@@ -524,7 +524,7 @@ fn decode_frame_text(b: &[u8], enc: u8) -> String {
             String::from_utf16_lossy(&u16s)
         }
         3 => String::from_utf8_lossy(b).into_owned(),
-        _ => b.iter().map(|&c| c as char).collect(),
+        _ => crate::decode_legacy(b),
     }
 }
 
@@ -966,7 +966,7 @@ fn parse_ts_ms(s: &str) -> Option<i64> {
     } else if frac_s.len() == 2 {
         frac_s.parse::<i64>().ok()? * 10
     } else {
-        frac_s[..3].parse::<i64>().ok()?
+        frac_s.get(..3)?.parse::<i64>().ok()?   // a cut inside a letter would end the whole app
     };
     Some((min * 60 + sec) * 1000 + frac_ms)
 }
@@ -1778,6 +1778,25 @@ mod tests {
         let out2 = parse_lyrics_json(yrc);
         assert!(out2.contains("\"wordSynced\":true"), "{}", out2);
         assert!(out2.contains("\"text\":\"Hello\""), "{}", out2);
+    }
+
+    #[test]
+    fn odd_time_tags_are_no_crash() {
+        let out = parse_lyrics_json("[00:05.1\u{AC00}]x\n[00:06.5]y\n[00:07:25]z");
+        assert!(out.contains("6500") && out.contains("7250"), "{}", out);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn old_korean_tags() {
+        let iu = [0xBE, 0xC6, 0xC0, 0xCC, 0xC0, 0xAF];
+        assert_eq!(crate::decode_legacy(&iu), "\u{C544}\u{C774}\u{C720}");
+        assert_eq!(crate::decode_legacy(&[0xBE, 0xC6, 0xC0, 0xCC, 0xC0]), "\u{C544}\u{C774}");
+        assert_eq!(crate::decode_legacy("\u{C544}\u{C774}\u{C720}".as_bytes()), "\u{C544}\u{C774}\u{C720}");
+        assert_eq!(crate::decode_legacy(b"Beyonc\xE9"), "Beyonc\u{E9}");
+        assert_eq!(crate::decode_legacy(b"\xC7\xD6Z"), "\u{C7}\u{D6}Z");
+        assert_eq!(crate::decode_legacy(b"Sigur R\xF3s \xC1g\xE6tis"), "Sigur R\u{F3}s \u{C1}g\u{E6}tis");
+        assert_eq!(super::decode_lrc_bytes(&iu), "\u{C544}\u{C774}\u{C720}");
     }
 
     #[test]

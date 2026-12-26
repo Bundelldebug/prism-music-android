@@ -384,6 +384,7 @@
         addArtistShelf(artists, descs);
       }
     });
+    addUnfinishedShelf(descs);
     appendAdaptiveShelves(body, descs);
   }
 
@@ -407,6 +408,7 @@
     var albums = showcaseAlbums(st);
     if (albums.length) body.appendChild(makeShowcase(albums, playLocalAlbum));
     var descs = [];
+    addUnfinishedShelf(descs);
     addSmartShelf(descs, st);
     if (window.Unified.list.length) addUnifiedShelf(descs);
     var tracks = window.LocalMusic.tracks;
@@ -425,6 +427,30 @@
     var artists = window.LocalMusic.artists.slice().sort(function (a, b) { return (playsOfArtist(b) - playsOfArtist(a)) || (b.tracks.length - a.tracks.length); });
     if (window.Bridge.prefs.homeArtists !== false && artists.length) addArtistShelf(artists, descs);
     appendAdaptiveShelves(body, descs);
+  }
+
+  /** B1E1: mixes and audio books left in the middle; one click goes on where they stopped. */
+  function addUnfinishedShelf(descs) {
+    var left = window.LocalMusic.unfinished();
+    if (left.length) descs.unshift({ title: L('이어 듣기'), count: left.length, canPair: false, makeNodes: function () { return left.map(unfinishedCard); } });
+  }
+
+  function unfinishedCard(x) {
+    var play = function () { window.Player.playQueue([x.track], 0, L('이어 듣기')); };
+    var card = makeMediaCard(x.track, { kind: 'song', sub: window.Bridge.fmtTime(x.left) + L(' 남음'), onOpen: play });
+    var bar = document.createElement('i');
+    bar.className = 'm-left-bar';
+    bar.style.setProperty('--share', x.share);
+    card.querySelector('.m-art-box').appendChild(bar);
+    card.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      window.Glass.menu({ x: e.clientX, y: e.clientY }, [
+        { icon: 'play', label: L('이어서 재생'), onClick: play },
+        { icon: 'refresh', label: L('처음부터 재생'), onClick: function () { window.LocalMusic.forgetPlace(x.track); play(); } },
+        { icon: 'close', label: L('이어 듣기에서 지우기'), onClick: function () { window.LocalMusic.forgetPlace(x.track); var row = card.parentNode; (row.children.length > 1 ? card : row.closest('.sec-block') || card).remove(); } }
+      ]);
+    });
+    return card;
   }
 
   function addSmartShelf(descs, st) {

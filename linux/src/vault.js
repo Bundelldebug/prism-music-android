@@ -90,7 +90,12 @@ class Vault {
   }
 
   readStore(name, fallback) {
-    try { return fs.readFileSync(this.storePath(name), 'utf8'); } catch { return fallback; }
+    try {
+      const text = fs.readFileSync(this.storePath(name), 'utf8');
+      // B1E1: the app starts a store it cannot read empty and saves over it, so what is left is kept beside it
+      if (text.length && !/^[\s\uFEFF]*(\{[^]*\}|\[[^]*\])\s*$/.test(text)) fs.copyFileSync(this.storePath(name), `${this.storePath(name)}.damaged-${Date.now()}`);
+      return text;
+    } catch { return fallback; }
   }
 
   writeStore(name, text) {

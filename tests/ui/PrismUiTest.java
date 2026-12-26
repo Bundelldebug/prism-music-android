@@ -2180,9 +2180,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D9", MainActivity.version());
-        assertEquals("9.5 B1E1", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1E1", MainActivity.version()));
+        assertEquals("9.5 B1E1", MainActivity.version());
+        assertEquals("9.5 B1E2", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E2", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2934,8 +2934,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1D9", MainActivity.version());
-        assertEquals("9.5 B1D9", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1E1", MainActivity.version());
+        assertEquals("9.5 B1E1", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3121,8 +3121,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D9", MainActivity.version());
-        assertEquals("9.5 B1E1", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1E1", MainActivity.version());
+        assertEquals("9.5 B1E2", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4104,7 +4104,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D9", MainActivity.version());
+        assertEquals("9.5 B1E1", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4179,7 +4179,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1E1", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E2", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -8076,5 +8076,101 @@ public class PrismUiTest {
             assertEquals(3, UnifiedPlaylist.list(m).get(at).tracks.size());
             assertFalse("never twice", UnifiedPlaylist.putBack(m, a, at));
         } finally { b1c7Stop(); wipe(m.getFilesDir()); forgetStores(); }
+    }
+
+    @Test public void b1e1_continueListening() throws Exception {
+        MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().putString("source", "local").commit();
+        org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(LocalMusic.permission());
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        LocalMusic.app = m.getApplicationContext();
+        List<Player.Track> before = new java.util.ArrayList<>(LocalMusic.songs);
+        boolean loaded = LocalMusic.loaded;
+        Player.Track mix = b1c4Song(81), book = b1c4Song(82), song = b1c4Song(83);
+        mix.name = "Night mix"; mix.duration = 90 * 60_000L;
+        book.name = "Audio book"; book.duration = 30 * 60_000L;
+        for (int i = 0; i < 6; i++) { Thread.sleep(100); idle(200); }   // the library of the device is read first, on another thread
+        try {
+            LocalMusic.songs.clear(); LocalMusic.songs.addAll(java.util.Arrays.asList(song, book, mix));
+            LocalMusic.songsStamp++;
+            LocalMusic.loaded = true;
+            assertTrue(LongSongs.unfinished().isEmpty());
+            LongSongs.opened(book); LongSongs.at(600_000);
+            Thread.sleep(5);
+            LongSongs.opened(mix); LongSongs.at(900_000);
+            List<Widgets.Item> l = LongSongs.cards(m);
+            assertEquals(2, l.size());
+            assertEquals("last heard first", "Night mix", l.get(0).title);
+            assertEquals(m.getString(R.string.time_left, "1:15:00"), l.get(0).subtitle);
+            assertEquals("3:00", Ui.time(180_000));
+            m.reloadAll(); idle(300);
+            m.currentPage().scroll.scrollTo(0, Ui.dp(430)); idle(300);
+            View head = findText(m.currentPage(), m.getString(R.string.home_continue));
+            assertNotNull(head);
+            assertNotNull(findText(m.currentPage(), m.getString(R.string.time_left, "1:15:00")));
+            shot(m, "b1e1_home");
+            LongSongs.forget(mix); LongSongs.forget(book);
+            assertTrue(LongSongs.unfinished().isEmpty());
+        } finally {
+            LongSongs.forget(mix); LongSongs.forget(book); LongSongs.opened(null);
+            LocalMusic.songs.clear(); LocalMusic.songs.addAll(before); LocalMusic.songsStamp++; LocalMusic.loaded = loaded;
+            MainActivity.prefs(m).edit().remove("source").commit();
+            wipe(m.getFilesDir()); forgetStores();
+        }
+    }
+
+    @Test public void b1e1_tvFindsOwnPlaylists() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        RuntimeEnvironment.setQualifiers("w960dp-h540dp-land-television-xhdpi");
+        MainActivity.prefs(app).edit().putString("source", "local").putBoolean("tv_welcomed", true).commit();
+        ActivityController<TvActivity> c = Robolectric.buildActivity(TvActivity.class).setup();
+        List<Player.Track> before = new java.util.ArrayList<>(LocalMusic.songs);
+        boolean loaded = LocalMusic.loaded;
+        try {
+            LocalMusic.songs.clear(); LocalMusic.songs.addAll(java.util.Arrays.asList(b1c4Song(1), b1c4Song(2)));
+            LocalMusic.songsStamp++;
+            LocalMusic.loaded = true;
+            UnifiedPlaylist.create(c.get(), "Evening", "");
+            List<TvCatalog.Section> got = new java.util.ArrayList<>();
+            TvCatalog.search(c.get(), "even", l -> { if (l != null) got.addAll(l); });
+            idle(800);
+            assertEquals(app.getString(R.string.search_my_playlists), got.get(0).title);
+            assertEquals("Evening", got.get(0).items.get(0).title);
+            SmartPlaylist any = null;
+            for (SmartPlaylist p : SmartPlaylist.all(app)) if (p.evaluate(app).size() == 2) any = p;
+            assertNotNull(any);
+            TvCatalog.Detail[] d = new TvCatalog.Detail[1];
+            TvCatalog.detail(app, SmartPlaylist.item(app, any, any.evaluate(app)), x -> d[0] = x);
+            idle(400);
+            assertEquals(2, d[0].songs.size());
+            assertEquals(any.title(app), d[0].title);
+        } finally {
+            LocalMusic.songs.clear(); LocalMusic.songs.addAll(before); LocalMusic.songsStamp++; LocalMusic.loaded = loaded;
+            MainActivity.prefs(app).edit().remove("source").remove("tv_welcomed").commit();
+            c.pause().stop().destroy();
+            wipe(app.getFilesDir()); forgetStores();
+        }
+    }
+
+    @Test public void b1e1_oldKoreanTags() throws Exception {
+        java.nio.charset.Charset ks = java.nio.charset.Charset.forName("MS949");
+        assertEquals("아이유", EmbeddedLyrics.legacy("아이유".getBytes(ks)));
+        assertEquals("아이유", EmbeddedLyrics.legacy("아이유".getBytes("UTF-8")));
+        assertEquals("아이", EmbeddedLyrics.legacy(java.util.Arrays.copyOf("아이유".getBytes(ks), 5)));
+        for (String s : new String[]{"Beyoncé", "ÇÖZ", "Sigur Rós Ágætis", "Plain"}) assertEquals(s, EmbeddedLyrics.legacy(s.getBytes("ISO-8859-1")));
+    }
+
+    @Test public void b1e1_sameNamedAlbums() throws Exception {
+        java.lang.reflect.Method count = Recap.class.getDeclaredMethod("countAlbum", Recap.Entry.class, java.util.Map.class);
+        count.setAccessible(true);
+        java.util.Map<String, Recap.Entry> albums = new java.util.LinkedHashMap<>();
+        String[][] plays = {{"Greatest Hits", "Queen", "q"}, {"Greatest Hits", "ABBA", "a"}, {"Greatest hits", "Queen, Bowie", "q2"}, {"Drama OST", "IU", "o"}, {"Drama OST", "Paul Kim", "o"}};
+        for (String[] p : plays) {
+            Recap.Entry e = new Recap.Entry();
+            e.album = p[0]; e.artist = p[1]; e.art = p[2]; e.plays = 1;
+            count.invoke(null, e, albums);
+        }
+        java.util.List<Integer> n = new java.util.ArrayList<>();
+        for (Recap.Entry e : new java.util.LinkedHashSet<>(albums.values())) n.add(e.plays);
+        assertEquals(java.util.Arrays.asList(2, 1, 2), n);
     }
 }

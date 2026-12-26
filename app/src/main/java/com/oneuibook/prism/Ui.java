@@ -403,7 +403,8 @@ final class Ui {
 
     static String time(long ms) {
         long s = Math.max(0, ms / 1000);
-        return (s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60);
+        long h = s / 3600, min = s / 60 % 60;
+        return (h > 0 ? h + (min < 10 ? ":0" : ":") : "") + min + ":" + (s % 60 < 10 ? "0" : "") + (s % 60);
     }
 
     /** Critically-damped-ish spring driven by Choreographer (framework has no SpringAnimation without AndroidX). */

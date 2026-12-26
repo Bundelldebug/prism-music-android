@@ -80,11 +80,6 @@ final class CardMenu {
             else if (d.songs.isEmpty()) Player.toast(R.string.empty);
             else then.accept(d);
         };
-        SmartPlaylist smart = "smart".equals(item.type) ? SmartPlaylist.get(m, item.id) : null;
-        if (smart == null) { TvCatalog.detail(m, item, whole, got); return; }
-        TvCatalog.Detail d = new TvCatalog.Detail();
-        d.title = smart.title(m);
-        for (Player.Track t : smart.evaluate(LocalMusic.songs, Recap.statsById(m), System.currentTimeMillis())) d.songs.add(LocalMusic.item(t));
-        got.accept(d);
+        TvCatalog.detail(m, item, whole, got);
     }
 }

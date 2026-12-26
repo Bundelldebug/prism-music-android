@@ -109,6 +109,7 @@ final class Pages {
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         c.addView(greetingHeader(m, m.getString(h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening))));
         if (Settings.pref(m, "home_recap", true)) c.addView(recapBanner(m, 2), Widgets.MW);
+        LocalHome.addUnfinishedRow(m, c);
         List<Widgets.Item> albums = localGroups(true);
         LinearLayout row = Widgets.rail(c, 8);
         for (int i = 0; i < Math.min(10, albums.size()); i++) {
@@ -395,7 +396,7 @@ final class Pages {
     }
 
     /** Shared and smart playlists by name. */
-    static List<Widgets.Item> playlistSearch(MainActivity m, String q) {
+    static List<Widgets.Item> playlistSearch(android.content.Context m, String q) {
         SearchText want = new SearchText(q);
         List<Widgets.Item> l = new ArrayList<>();
         for (UnifiedPlaylist.Playlist p : UnifiedPlaylist.list(m)) if (want.matches(p.name, p.desc)) l.add(sharedItem(p));

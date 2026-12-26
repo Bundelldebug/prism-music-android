@@ -7,16 +7,18 @@
   'use strict';
 
   var MAX_EVENTS = 10000;
-  var events = [];
+  var events = [], loaded = null;
 
   function load() {
-    return window.Bridge.invoke('store.read', { name: 'recap_history', fallback: '[]' }).then(function (raw) {
+    var early = loaded ? [] : events;   // plays from before the history was here
+    loaded = window.Bridge.invoke('store.read', { name: 'recap_history', fallback: '[]' }).then(function (raw) {
       try {
         var list = JSON.parse(raw || '[]');
-        if (Array.isArray(list)) events = list;
-      } catch (_) { events = []; }
+        if (Array.isArray(list)) events = list.concat(early);
+      } catch (_) {}
       return events;
     }).catch(function () { return events; });
+    return loaded;
   }
 
   function recordPlay(track) {
@@ -32,7 +34,8 @@
       duration: Number(track.duration || 180000)
     });
     if (events.length > MAX_EVENTS) events = events.slice(events.length - MAX_EVENTS);
-    window.Bridge.invoke('store.write', { name: 'recap_history', data: JSON.stringify(events) }).catch(function () {});
+    // B1E1: written before the kept plays are read, this one would replace them all
+    (loaded || load()).then(function () { return window.Bridge.invoke('store.write', { name: 'recap_history', data: JSON.stringify(events) }); }).catch(function () {});
   }
 
   /**
@@ -126,7 +129,7 @@
   }
 
   function mostPlayed(map, limit) {
-    return Array.from(map.values()).sort(function (a, b) { return b.count - a.count; }).slice(0, limit);
+    return Array.from(new Set(map.values())).sort(function (a, b) { return b.count - a.count; }).slice(0, limit);
   }
 
   /** 1–12, or 0 when nothing was played. */
@@ -195,7 +198,7 @@
   }
 
   function countPlay(trackMap, artistMap, albumMap, play) {
-    var tk = (play.title + '|' + play.artist).toLowerCase();
+    var tk = (play.title + '|' + window.LocalMusic.knownArtist(play.artist)).toLowerCase();
     if (!trackMap.has(tk)) {
       trackMap.set(tk, { count: 0, track: play });
     }
@@ -208,11 +211,14 @@
     }
 
     if (play.album) {
-      var alk = play.album.toLowerCase();
-      if (!albumMap.has(alk)) {
-        albumMap.set(alk, { title: play.album, name: play.album, artist: play.artist || '', art: play.art || '', count: 0 });
-      }
-      albumMap.get(alk).count++;
+      // B1E1: "Greatest Hits" of two artists are two albums; one with many artists is known by its cover
+      var name = play.album.toLowerCase(), byArtist = name + '|a:' + ak.split(/[,&]/)[0].trim();
+      var byCover = play.art ? name + '|c:' + play.art : byArtist;
+      var album = albumMap.get(byArtist) || albumMap.get(byCover)
+        || { title: play.album, name: play.album, artist: play.artist || '', art: play.art || '', count: 0 };
+      if (!albumMap.has(byArtist)) albumMap.set(byArtist, album);
+      if (!albumMap.has(byCover)) albumMap.set(byCover, album);
+      album.count++;
     }
   }
 

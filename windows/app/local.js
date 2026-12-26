@@ -325,7 +325,7 @@
 
     // Instant cached load (< 5ms), then deferred background incremental scan after first paint
     loadMeasured();
-    return window.Bridge.invoke('lib.cached').then(function (result) {
+    return placesReady.then(function () { return window.Bridge.invoke('lib.cached'); }).then(function (result) {
       if (result && Array.isArray(result.tracks) && result.tracks.length) {
         rawTracks = result.tracks.map(normalizeTrack);
         lastTracksSig = tracksSignature(rawTracks);
@@ -333,7 +333,7 @@
         window.Bridge.emit('local.updated');
       }
       if (readyResolve) { readyResolve(tracks); readyResolve = null; }
-      setTimeout(function () { scan(false); }, 1500);
+      setTimeout(function () { scan(false).then(mendOldTags); }, 1500);
       return tracks;
     }).catch(function () {
       if (readyResolve) { readyResolve(tracks); readyResolve = null; }
@@ -363,6 +363,15 @@
       return scanPromise;
     }
     return p;
+  }
+
+  /** B1E1: old Korean tags were read as Latin letters ("¾ÆÀÌÀ¯") and kept that way; such a library is read once more. */
+  function mendOldTags() {
+    if (window.Bridge.prefs.oldTagsRead) return;
+    window.Bridge.prefs.oldTagsRead = true;
+    window.Bridge.savePrefs();
+    var odd = /[\u00b0-\u00c8][\u00a1-\u00fe]/;
+    if (rawTracks.some(function (t) { return odd.test(t.title) || odd.test(t.artist) || odd.test(t.album); })) scan(true);
   }
 
   function addDroppedTracks(rawList) {
@@ -439,11 +448,11 @@
   }
 
   // B1D9: long files (mixes, radio shows, audio books) go on where they were left. Same rules as LongSongs on Android.
-  var LONG_MS = 15 * 60000, EDGE_MS = 30000, places = {}, placesTimer = 0;
+  var LONG_MS = 15 * 60000, EDGE_MS = 30000, places = {}, placesTimer = 0, placesReady = null;
   function isLong(t) { return !!t && t.source === 'local' && !t.shareUrl && Number(t.duration || 0) >= LONG_MS; }
 
   function loadPlaces() {
-    window.Bridge.invoke('store.read', { name: 'long_songs', fallback: '{}' }).then(function (raw) {
+    placesReady = window.Bridge.invoke('store.read', { name: 'long_songs', fallback: '{}' }).then(function (raw) {
       var kept = JSON.parse(raw || '{}');
       if (kept && typeof kept === 'object' && !Array.isArray(kept)) places = Object.assign(kept, places);
     }).catch(function () {});
@@ -464,6 +473,14 @@
     var p = isLong(track) && window.Bridge.prefs.resumeLong !== false ? places[track.id] : null;
     return p && Math.abs(p.d - track.duration) <= 2000 && p.p < track.duration - EDGE_MS ? p.p : 0;
   }
+
+  /** B1E1: long files left in the middle, last heard first: [{track, left}]. */
+  function unfinished() {
+    return tracks.filter(placeOf).sort(function (a, b) { return places[b.id].at - places[a.id].at; }).slice(0, 12)
+      .map(function (t) { return { track: t, left: t.duration - placeOf(t), share: placeOf(t) / t.duration }; });
+  }
+
+  function forgetPlace(track) { if (places[track.id]) { delete places[track.id]; savePlaces(); } }
 
   /** The first seconds say nothing: a file that is still opening reports 0. */
   function notePlace(track, ms, always) {
@@ -644,7 +661,8 @@
   }
 
   function measureTrack(track) {
-    if (!track || track.shareUrl) return Promise.resolve(null);
+    // B1E1: the whole song is unpacked in memory, over a gigabyte for an hour; long ones get the average level
+    if (!track || track.shareUrl || isLong(track)) return Promise.resolve(null);
     var key = track.rawId || track.id.replace(/^local:/, '');
     var url = urlFor(track);
     var ctx = getDecodeContext();
@@ -989,6 +1007,8 @@
     get duplicates() { return duplicates; },
     find: find,
     placeOf: placeOf,
+    unfinished: unfinished,
+    forgetPlace: forgetPlace,
     similar: similar,
     songsAfter: songsAfter,
     knownArtist: knownArtist,

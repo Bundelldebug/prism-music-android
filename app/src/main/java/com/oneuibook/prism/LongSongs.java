@@ -3,6 +3,8 @@ package com.oneuibook.prism;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -42,6 +44,32 @@ final class LongSongs {
         } catch (RuntimeException none) { return 0; }
     }
 
+    /** B1E1: songs left in the middle, last heard first. */
+    static List<Player.Track> unfinished() {
+        List<Player.Track> out = new ArrayList<>();
+        if (!on() || store() == null) return out;
+        Map<String, ?> all = store().getAll();
+        if (all.isEmpty()) return out;
+        for (Player.Track t : LocalMusic.songs) if (all.containsKey(t.id) && placeOf(t) > 0) out.add(t);
+        out.sort((a, b) -> Long.compare(heardAt(all.get(b.id)), heardAt(all.get(a.id))));
+        return out.size() > 12 ? new ArrayList<>(out.subList(0, 12)) : out;
+    }
+
+    private static long heardAt(Object kept) {
+        try { return Long.parseLong(String.valueOf(kept).split("\\|")[2]); } catch (RuntimeException e) { return 0; }
+    }
+
+    /** As cards: the time left stands where the artist would. */
+    static List<Widgets.Item> cards(Context c) {
+        List<Widgets.Item> out = new ArrayList<>();
+        for (Player.Track t : unfinished()) {
+            Widgets.Item i = LocalMusic.item(t);
+            i.subtitle = c.getString(R.string.time_left, Ui.time(t.duration - placeOf(t)));
+            out.add(i);
+        }
+        return out;
+    }
+
     /** The player opened this song. */
     static void opened(Player.Track t) {
         open = isLong(t) ? t : null;
@@ -77,9 +105,7 @@ final class LongSongs {
         String oldest = null;
         long when = Long.MAX_VALUE;
         for (Map.Entry<String, ?> x : all.entrySet()) {
-            String[] p = String.valueOf(x.getValue()).split("\\|");
-            long at = 0;
-            try { at = Long.parseLong(p[2]); } catch (RuntimeException ignored) {}
+            long at = heardAt(x.getValue());
             if (at < when) { when = at; oldest = x.getKey(); }
         }
         if (oldest != null) e.remove(oldest);

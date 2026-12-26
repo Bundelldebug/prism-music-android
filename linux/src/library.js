@@ -222,7 +222,7 @@ class Library {
       const { parseFile } = await import('music-metadata');
       const { common, native } = await parseFile(file, { duration: false });
       const text = extractEmbeddedLyrics(common, native);
-      if (text && text.trim()) return { ok: true, text: text.trim(), kind: 'embedded' };
+      if (text && text.trim()) return { ok: true, text: legacyText(text).trim(), kind: 'embedded' };
     } catch {}
     return { ok: false };
   }
@@ -236,7 +236,27 @@ function decodeLyricsBuffer(buf) {
     swapped.swap16();
     return swapped.toString('utf16le');
   }
-  const text = buf.toString('utf8').replace(/^\uFEFF/, '');
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch {}
+  try { return new TextDecoder('euc-kr', { fatal: true }).decode(buf); } catch {}
+  return buf.toString('latin1');
+}
+
+/** B1E1: a tag that called itself Latin-1; the same rules as decode_legacy in the Windows scanner. */
+function legacyText(value) {
+  const text = String(value || '');
+  if (!/[\u0080-\u00ff]/.test(text) || /[^\u0000-\u00ff]/.test(text)) return text;
+  const b = Buffer.from(text, 'latin1');
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch {}
+  let pairs = 0, hangul = 0, i = 0;
+  while (i < b.length) {
+    if (b[i] < 0x80) { i++; continue; }
+    pairs++;
+    if (b[i] >= 0xb0 && b[i] <= 0xc8 && b[i + 1] >= 0xa1) hangul++;
+    i += 2;
+  }
+  if (hangul * 2 >= pairs && (hangul >= 2 || (hangul === 1 && !/[a-z]/i.test(text)))) {
+    try { return new TextDecoder('euc-kr', { fatal: true }).decode(i > b.length ? b.subarray(0, -1) : b); } catch {}
+  }
   return text;
 }
 
@@ -316,7 +336,7 @@ async function readTags(file) {
     const { parseFile } = await import('music-metadata');
     let { common, format, native } = await parseFile(file, { duration: false });
     if (!format.duration) ({ common, format, native } = await parseFile(file, { duration: true }));
-    const text = (value) => (value || '').trim();
+    const text = (value) => legacyText(value).trim();
     const picture = (common.picture || []).find((item) => /front/i.test(item.type || '')) || (common.picture || [])[0];
     Object.assign(tags, {
       title: text(common.title), artist: text(common.artist), album: text(common.album), albumArtist: text(common.albumartist),

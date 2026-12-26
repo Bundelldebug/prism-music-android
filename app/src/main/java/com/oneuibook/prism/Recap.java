@@ -316,7 +316,7 @@ final class Recap {
         summary.uniqueArtists = artists.size();
         summary.topTracks.addAll(tracks.values());
         summary.topArtists.addAll(artists.values());
-        summary.topAlbums.addAll(albums.values());
+        summary.topAlbums.addAll(new java.util.LinkedHashSet<>(albums.values()));
         Collections.sort(summary.topTracks, (a, b) -> Integer.compare(b.plays, a.plays));
         Collections.sort(summary.topArtists, (a, b) -> Integer.compare(b.plays, a.plays));
         Collections.sort(summary.topAlbums, (a, b) -> Integer.compare(b.plays, a.plays));
@@ -369,15 +369,21 @@ final class Recap {
 
     private static void countAlbum(Recap.Entry entry, Map<String, Recap.Entry> albums) {
         if (entry.album != null && !entry.album.isEmpty()) {
-            Entry al = albums.get(entry.album);
+            // B1E1: "Greatest Hits" of two artists are two albums; one with many artists is known by its cover
+            String title = entry.album.toLowerCase(java.util.Locale.ROOT);
+            String byArtist = title + "|a:" + LocalMusic.knownArtist(entry.artist).split("[,&]")[0].trim().toLowerCase(java.util.Locale.ROOT);
+            String byCover = entry.art == null || entry.art.isEmpty() ? byArtist : title + "|c:" + entry.art;
+            Entry al = albums.get(byArtist);
+            if (al == null) al = albums.get(byCover);
             if (al == null) {
                 al = copy(entry);
                 al.name = entry.album;
-                albums.put(entry.album, al);
             } else {
                 al.plays += entry.plays;
                 al.listenedMs += entry.listenedMs;
             }
+            albums.putIfAbsent(byArtist, al);
+            albums.putIfAbsent(byCover, al);
         }
     }
 

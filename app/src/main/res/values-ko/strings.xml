@@ -1107,4 +1107,8 @@
     <string name="resume_long">긴 곡은 들은 곳부터 이어 듣기</string>
     <string name="resume_long_from">%1$s부터 이어서 재생해요. 처음부터 들으려면 이전 버튼을 누르세요.</string>
     <string name="more_albums_of">%1$s의 다른 앨범</string>
+    <string name="home_continue">이어 듣기</string>
+    <string name="time_left">%1$s 남음</string>
+    <string name="play_from_start">처음부터 재생</string>
+    <string name="long_forget">이어 듣기에서 지우기</string>
 </resources>

@@ -41,7 +41,7 @@
     var ms = Number(m) * 60000 + Number(s) * 1000;
     if (frac) {
       var f = String(frac);
-      ms += f.length === 2 ? Number(f) * 10 : Number(f.slice(0, 3));
+      ms += f.length === 1 ? Number(f) * 100 : f.length === 2 ? Number(f) * 10 : Number(f.slice(0, 3));
     }
     return ms;
   }
@@ -50,15 +50,17 @@
   function parseLrc(text) {
     var lines = [];
     var rows = String(text || '').split(/\r?\n/);
-    var tagRe = /\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]/g;
-    var wordRe = /<(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?>([^<]*)/g;
+    var tagRe = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+    var wordRe = /<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>([^<]*)/g;
+    var early = /\[offset:\s*([+-]?\d+)\s*\]/i.exec(String(text || ''));   // B1E1: ms the whole text is shown earlier
+    var time = function (m) { return Math.max(0, parseTimeTag(m[1], m[2], m[3]) - (early ? Number(early[1]) : 0)); };
 
     rows.forEach(function (row) {
       var times = [];
       tagRe.lastIndex = 0;
       var match;
       while ((match = tagRe.exec(row)) !== null) {
-        times.push(parseTimeTag(match[1], match[2], match[3]));
+        times.push(time(match));
       }
       if (!times.length) return;
       var body = row.replace(tagRe, '').trim();
@@ -66,7 +68,7 @@
       wordRe.lastIndex = 0;
       var wm;
       while ((wm = wordRe.exec(body)) !== null) {
-        words.push({ t: parseTimeTag(wm[1], wm[2], wm[3]), text: wm[4] });
+        words.push({ t: time(wm), text: wm[4] });
       }
       var clean = words.length ? words.map(function (w) { return w.text; }).join('').trim() : body;
       if (!clean) return;
@@ -468,7 +470,7 @@
     if (!norm) return null;
     var lines = [];
     var rows = norm.split('\n');
-    var hasTags = rows.some(function (r) { return /\[\d{1,3}:\d{2}(?:\.\d{1,3})?\]/.test(r); });
+    var hasTags = rows.some(function (r) { return /\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/.test(r); });
     if (hasTags) {
       var parsed = parseLrc(norm);
       var merged = mergeSyncedPairs(lines, parsed);

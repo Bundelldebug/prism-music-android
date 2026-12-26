@@ -1107,4 +1107,8 @@
     <string name="resume_long">長い曲は続きから再生</string>
     <string name="resume_long_from">%1$sから再生します。最初から聴くには前へボタンを押してください。</string>
     <string name="more_albums_of">%1$sの他のアルバム</string>
+    <string name="home_continue">続きを聴く</string>
+    <string name="time_left">残り %1$s</string>
+    <string name="play_from_start">最初から再生</string>
+    <string name="long_forget">「続きを聴く」から削除</string>
 </resources>

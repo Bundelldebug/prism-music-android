@@ -196,9 +196,24 @@ namespace PrismPC
                 string safe = SanitizeName(name);
                 string path = Path.Combine(Program.DataDir, safe + ".json");
                 if (!File.Exists(path)) return fallback;
-                return File.ReadAllText(path, Encoding.UTF8);
+                string text = null;
+                for (int tries = 0; text == null; tries++)
+                {
+                    // B1E1: a virus scanner or backup program may hold the file for a moment; "nothing here" would be saved over it
+                    try { text = File.ReadAllText(path, Encoding.UTF8); }
+                    catch (IOException) { if (tries >= 20) throw; System.Threading.Thread.Sleep(50); }
+                }
+                if (Unreadable(text)) File.Copy(path, path + ".damaged-" + DateTime.Now.ToString("yyyyMMddHHmmss"), true);
+                return text;
             }
             catch { return fallback; }
+        }
+
+        /// <summary>The app starts such a store empty and saves over it, so what is left of it is kept beside it.</summary>
+        static bool Unreadable(string text)
+        {
+            string t = text.Trim('\uFEFF', '\0', ' ', '\r', '\n', '\t');
+            return text.Length > 0 && !(t.StartsWith("{") && t.EndsWith("}") || t.StartsWith("[") && t.EndsWith("]"));
         }
 
         public static bool WriteStoreFile(string name, string content)

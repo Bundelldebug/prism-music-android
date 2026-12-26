@@ -179,6 +179,46 @@ fn decode_latin1(b: &[u8]) -> String {
     b.iter().map(|&c| c as char).collect()
 }
 
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn MultiByteToWideChar(page: u32, flags: u32, src: *const u8, len: i32, dst: *mut u16, cap: i32) -> i32;
+}
+
+/// Bytes of the Korean code page 949, or None when they are no valid text there.
+#[cfg(windows)]
+pub(crate) fn decode_cp949(b: &[u8]) -> Option<String> {
+    if b.is_empty() || b.len() > i32::MAX as usize { return None; }
+    let mut wide = vec![0u16; b.len()];
+    // 8 = MB_ERR_INVALID_CHARS
+    let n = unsafe { MultiByteToWideChar(949, 8, b.as_ptr(), b.len() as i32, wide.as_mut_ptr(), wide.len() as i32) };
+    if n <= 0 { None } else { Some(String::from_utf16_lossy(&wide[..n as usize])) }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn decode_cp949(_: &[u8]) -> Option<String> { None }
+
+/// B1E1: text that calls itself Latin-1. Old Korean programs wrote code page 949 there, others UTF-8.
+/// The same rules are in LegacyText (C#, Java) and legacyText (Linux library.js).
+pub(crate) fn decode_legacy(b: &[u8]) -> String {
+    let b = match b.iter().rposition(|&c| c != 0) { Some(last) => &b[..=last], None => return String::new() };
+    if b.is_ascii() { return decode_latin1(b); }
+    if let Ok(s) = std::str::from_utf8(b) { return s.to_string(); }
+    let (mut pairs, mut hangul, mut letters, mut i) = (0, 0, false, 0);
+    while i < b.len() {
+        if b[i] < 0x80 { letters |= b[i].is_ascii_alphabetic(); i += 1; continue; }
+        pairs += 1;
+        if (0xB0..=0xC8).contains(&b[i]) && b.get(i + 1).map_or(false, |&t| t >= 0xA1) { hangul += 1; }
+        i += 2;
+    }
+    // an ID3v1 field ends after 30 bytes, sometimes in the middle of a letter
+    let whole = if i > b.len() { &b[..b.len() - 1] } else { b };
+    if hangul * 2 >= pairs && (hangul >= 2 || hangul == 1 && !letters) {
+        if let Some(s) = decode_cp949(whole) { return s; }
+    }
+    decode_latin1(b)
+}
+
 fn decode_utf16_le(b: &[u8]) -> String {
     let mut u16s = Vec::with_capacity(b.len() / 2);
     for c in b.chunks_exact(2) {
@@ -211,7 +251,7 @@ fn decode_id3_text(b: &[u8]) -> String {
         }
         2 => decode_utf16_be(raw),
         3 => String::from_utf8_lossy(raw).into_owned(),
-        _ => decode_latin1(raw),
+        _ => decode_legacy(raw),
     };
     s.trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_string()
 }
@@ -442,9 +482,9 @@ fn parse_id3v1(f: &mut File, file_len: u64, m: &mut Meta) {
     if file_len < 128 { return; }
     let b = read_at(f, file_len - 128, 128);
     if b.len() < 128 || &b[0..3] != b"TAG" { return; }
-    if m.title.is_empty() { m.title = decode_latin1(&b[3..33]).trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_string(); }
-    if m.artist.is_empty() { m.artist = decode_latin1(&b[33..63]).trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_string(); }
-    if m.album.is_empty() { m.album = decode_latin1(&b[63..93]).trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_string(); }
+    if m.title.is_empty() { m.title = decode_legacy(&b[3..33]).trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_string(); }
+    if m.artist.is_empty() { m.artist = decode_legacy(&b[33..63]).trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_string(); }
+    if m.album.is_empty() { m.album = decode_legacy(&b[63..93]).trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_string(); }
     if m.year == 0 { m.year = parse_year(&decode_latin1(&b[93..97])); }
     if m.track_no == 0 && b[125] == 0 && b[126] > 0 { m.track_no = b[126] as i32; }
 }

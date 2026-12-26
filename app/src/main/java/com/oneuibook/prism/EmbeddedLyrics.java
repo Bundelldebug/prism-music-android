@@ -176,7 +176,7 @@ final class EmbeddedLyrics {
         while (z + wide <= b.length && !isZero(b, z, wide)) z += wide;
         int start = z + wide;
         if (start >= b.length) return null;
-        String text = new String(b, start, b.length - start, cs).trim();
+        String text = (enc == 0 ? legacy(Arrays.copyOfRange(b, start, b.length)) : new String(b, start, b.length - start, cs)).trim();
         return text.isEmpty() ? null : text;
     }
 
@@ -212,7 +212,7 @@ final class EmbeddedLyrics {
             Charset tokCs = enc == 1
                     ? (utf16Endian == 2 ? StandardCharsets.UTF_16BE : StandardCharsets.UTF_16LE)
                     : cs;
-            String tok = new String(b, tokStart, tokLen, tokCs);
+            String tok = enc == 0 ? legacy(Arrays.copyOfRange(b, tokStart, tokStart + tokLen)) : new String(b, tokStart, tokLen, tokCs);
             p += wide;
             long ms = be32(b, p) & 0xFFFFFFFFL;
             p += 4;
@@ -233,6 +233,28 @@ final class EmbeddedLyrics {
         if (line.length() > 0) sb.append(line);
         String out = sb.toString().trim();
         return out.isEmpty() ? null : out;
+    }
+
+    /** B1E1: text that calls itself Latin-1; the same rules as decode_legacy in the PC scanner. */
+    static String legacy(byte[] b) {
+        int end = b.length, pairs = 0, hangul = 0, i = 0;
+        while (end > 0 && b[end - 1] == 0) end--;
+        boolean letters = false;
+        while (i < end) {
+            int c = b[i] & 255;
+            if (c < 0x80) { letters |= Character.isLetter(c); i++; continue; }
+            pairs++;
+            if (c >= 0xB0 && c <= 0xC8 && i + 1 < end && (b[i + 1] & 255) >= 0xA1) hangul++;
+            i += 2;
+        }
+        if (pairs > 0) {
+            try { return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(b, 0, end)).toString(); } catch (java.nio.charset.CharacterCodingException ignored) {}
+            if (hangul * 2 >= pairs && (hangul >= 2 || hangul == 1 && !letters)) {
+                try { return Charset.forName("MS949").newDecoder().decode(ByteBuffer.wrap(b, 0, i > end ? end - 1 : end)).toString(); }
+                catch (java.nio.charset.CharacterCodingException | IllegalArgumentException ignored) {}
+            }
+        }
+        return new String(b, 0, end, StandardCharsets.ISO_8859_1);
     }
 
     private static Charset charsetOf(int enc) {

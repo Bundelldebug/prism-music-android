@@ -343,8 +343,34 @@ namespace PrismPC
         {
             if (enc == 1 && size >= 2 && b[at] == 0xFE && b[at + 1] == 0xFF) return Encoding.BigEndianUnicode.GetString(b, at + 2, size - 2);
             if (enc == 1 && size >= 2 && b[at] == 0xFF && b[at + 1] == 0xFE) return Encoding.Unicode.GetString(b, at + 2, size - 2);
-            Encoding e = enc == 1 ? Encoding.Unicode : enc == 2 ? Encoding.BigEndianUnicode : (enc == 3 ? Encoding.UTF8 : Encoding.GetEncoding("ISO-8859-1"));
+            if (enc != 1 && enc != 2 && enc != 3) return Legacy(b, at, size);
+            Encoding e = enc == 1 ? Encoding.Unicode : enc == 2 ? Encoding.BigEndianUnicode : Encoding.UTF8;
             return e.GetString(b, at, size);
+        }
+
+        /// <summary>B1E1: text that calls itself Latin-1; the same rules as decode_legacy in the Rust scanner.</summary>
+        static string Legacy(byte[] b, int at, int size)
+        {
+            int end = at + size;
+            while (end > at && b[end - 1] == 0) end--;
+            int pairs = 0, hangul = 0, i = at;
+            bool letters = false;
+            while (i < end)
+            {
+                byte c = b[i];
+                if (c < 0x80) { letters |= c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'; i++; continue; }
+                pairs++;
+                if (c >= 0xB0 && c <= 0xC8 && i + 1 < end && b[i + 1] >= 0xA1) hangul++;
+                i += 2;
+            }
+            if (pairs > 0)
+            {
+                try { return new UTF8Encoding(false, true).GetString(b, at, end - at); } catch (ArgumentException) { }
+                if (hangul * 2 >= pairs && (hangul >= 2 || hangul == 1 && !letters))
+                    try { return Encoding.GetEncoding(949, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback).GetString(b, at, end - at - (i > end ? 1 : 0)); }
+                    catch (ArgumentException) { }
+            }
+            return Encoding.GetEncoding("ISO-8859-1").GetString(b, at, end - at);
         }
 
         static byte[] UnsyncBytes(byte[] b, int at, int size)

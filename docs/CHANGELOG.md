@@ -2,6 +2,21 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1E1
+
+- **Continue listening on Home** (music on the device): long tracks you left unfinished are collected on Home, most recent first, with the time left and a progress bar. Select one to go on where you stopped. Press and hold, or right-click on PC, to play it from the start or remove it from the list (Android, Android TV, Windows, Linux). On TV you can only view and play them.
+- **Find your own playlists on TV**: shared and smart playlists come first in search results, whichever service is selected. Smart playlists also appear in the TV library (Android TV).
+- **Fixed**:
+  - Old Korean tags showed up garbled, like "¾ÆÀÌÀ¯". A library already saved that way is read once more after the update (Windows, Linux). Old Korean lyrics inside files are also read correctly (Android, Windows, Linux).
+  - Playing a song right after starting the app could erase your listening history (Windows, Linux).
+  - When a playlist or history file could not be read, it was overwritten with an empty one. Damaged files are now kept next to the new one, and on Windows the app waits if another program is briefly using the file (Windows, Linux).
+  - The recap merged albums by different artists when they had the same title (Android, Windows, Linux).
+  - LRC lyrics you add yourself can use times such as `[00:05:50]` and `[00:05.5]`, and `[offset]` now shifts them (Windows, Linux). Lyrics with a malformed time could also close the app (Windows).
+  - Volume leveling used a great deal of memory while analyzing long files. Files of 15 minutes or more now use the average level (Windows, Linux).
+  - Tracks over an hour show "1:02:05" instead of "62:05" (Android, Windows, Linux).
+
+**Not yet tried:** real phones and TVs, genuinely old files with Korean tags (checked only with a file made for testing), and running the Linux build.
+
 ## 9.5 B1D9
 
 - **Long tracks resume where you left off** (music on the device): mixes, radio shows and audiobooks of 15 minutes or more remember where you stopped and start there next time. To start over, choose "Start over" in the message on PC, or press Previous on Android. The position is cleared once you reach the end. You can turn this off in the settings for song transitions (Android, Windows, Linux).

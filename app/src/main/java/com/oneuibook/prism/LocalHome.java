@@ -92,6 +92,7 @@ final class LocalHome {
         Map<String, long[]> stats = Recap.statsById(m);
         List<Widgets.Item> albums = showcaseAlbums(stats);
         if (!albums.isEmpty()) c.addView(new Showcase(page, albums, null), Widgets.MW);
+        addUnfinishedRow(m, c);
         addSmartRow(m, c, stats);
         if (Settings.pref(m, "home_recap", true)) c.addView(Pages.recapBanner(m, 2), Widgets.MW);
         addSongRow(m, c, R.string.home_recent, recentlyPlayed(stats));
@@ -162,6 +163,41 @@ final class LocalHome {
     }
 
     // ------------------------------------------------------------------ rows
+    /** B1E1: mixes and audio books left in the middle; a tap goes on there, holding offers the beginning. */
+    static void addUnfinishedRow(MainActivity m, LinearLayout c) {
+        List<Widgets.Item> left = LongSongs.cards(m);
+        if (left.isEmpty()) return;
+        View head = Widgets.section(m, m.getString(R.string.home_continue));
+        c.addView(head);
+        LinearLayout rail = Widgets.rail(c, 8);
+        int size = Ui.dp(Widgets.squareDp());
+        for (Widgets.Item it : left) {
+            Runnable play = () -> m.playList(new ArrayList<>(Collections.singletonList(it)), 0, null);
+            LinearLayout card = (LinearLayout) Widgets.squareCard(m, it, Widgets.squareDp(), v -> play.run());
+            android.widget.ProgressBar bar = new android.widget.ProgressBar(m, null, android.R.attr.progressBarStyleHorizontal);
+            bar.setMax(1000);
+            bar.setProgress((int) (1000 * LongSongs.placeOf(it.track) / it.track.duration));
+            android.graphics.drawable.ClipDrawable done = new android.graphics.drawable.ClipDrawable(Ui.round(0xFFFFFFFF, 4), Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+            android.graphics.drawable.LayerDrawable look = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{Ui.round(0x80000000, 4), done});
+            look.setId(0, android.R.id.background);
+            look.setId(1, android.R.id.progress);
+            bar.setProgressDrawable(look);
+            android.widget.FrameLayout.LayoutParams bl = new android.widget.FrameLayout.LayoutParams(size - Ui.dp(20), Ui.dp(4), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            bl.bottomMargin = Ui.dp(10);
+            ((ViewGroup) card.getChildAt(0)).addView(bar, bl);
+            card.setOnLongClickListener(v -> {
+                List<GlassMenu.Entry> e = new ArrayList<>();
+                e.add(new GlassMenu.Entry(m.getString(R.string.play_from_start), Icons.PLAY_SMALL, false, () -> { LongSongs.forget(it.track); play.run(); }));
+                e.add(new GlassMenu.Entry(m.getString(R.string.long_forget), Icons.CLOSE, false, () -> { LongSongs.forget(it.track); rail.removeView(card); if (rail.getChildCount() == 0) head.setVisibility(View.GONE); }));
+                float[] o = Glass.abs(v);
+                float half = Ui.dpf(24), x = o[0] + v.getWidth() / 2f, y = o[1] + size / 2f;
+                GlassMenu.show(m, new android.graphics.RectF(x - half, y - half, x + half, y + half), e);
+                return true;
+            });
+            Widgets.addToRail(rail, card, size);
+        }
+    }
+
     private static void addSmartRow(MainActivity m, LinearLayout c, Map<String, long[]> stats) {
         c.addView(sectionWithMore(m, m.getString(R.string.smart_title), v -> m.push(new SmartPlaylist.ListPage(m))));
         LinearLayout rail = Widgets.rail(c, 8);

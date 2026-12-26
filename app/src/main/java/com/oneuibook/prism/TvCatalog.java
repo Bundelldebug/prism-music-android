@@ -134,7 +134,18 @@ final class TvCatalog {
         });
     }
 
+    /** B1E1: the listener's own playlists come first, whatever service is chosen, like on the phone. */
     static void search(Context c, String query, Consumer<List<Section>> cb) {
+        List<Section> own = new ArrayList<>();
+        add(own::add, c, R.string.search_my_playlists, Pages.playlistSearch(c, query));
+        searchSource(c, query, l -> {
+            if (l == null && own.isEmpty()) { cb.accept(null); return; }
+            if (l != null) own.addAll(l);
+            cb.accept(own);
+        });
+    }
+
+    private static void searchSource(Context c, String query, Consumer<List<Section>> cb) {
         String source = MainActivity.source(c);
         List<Section> out = new ArrayList<>();
         Consumer<Section> add = out::add;
@@ -195,7 +206,13 @@ final class TvCatalog {
         d.title = Widgets.nonEmpty(item.title, "");
         d.subtitle = Widgets.nonEmpty(item.subtitle, "");
         d.image = Widgets.nonEmpty(item.image, "");
-        if (type.startsWith("lalbum")) {
+        if ("smart".equals(type)) {
+            SmartPlaylist p = SmartPlaylist.get(c, item.id);
+            if (p == null) { cb.accept(null); return; }
+            d.title = p.title(c);
+            for (Player.Track t : p.evaluate(c)) d.songs.add(LocalMusic.item(t));
+            cb.accept(d);
+        } else if (type.startsWith("lalbum")) {
             d.songs.addAll(LocalHome.albumSongs(uri));
             cb.accept(d);
         } else if (type.startsWith("lartist")) {
@@ -298,8 +315,20 @@ final class TvCatalog {
         return i;
     }
 
+    private static List<Widgets.Item> smartLists(Context c) {
+        List<Widgets.Item> l = new ArrayList<>();
+        Map<String, long[]> stats = Recap.statsById(c);
+        for (SmartPlaylist p : SmartPlaylist.all(c)) {
+            Widgets.Item i = SmartPlaylist.item(c, p, p.evaluate(LocalMusic.songs, stats, System.currentTimeMillis()));
+            if (i.count > 0) l.add(i);
+        }
+        return l;
+    }
+
     private static void localSections(Context c, boolean home, Consumer<Section> add) {
         if (!LocalMusic.loaded) return;
+        if (home) add(add, c, R.string.home_continue, LongSongs.cards(c));
+        else if (!LocalMusic.songs.isEmpty()) add(add, c, R.string.smart_title, smartLists(c));
         add(add, c, home ? R.string.recently_added : R.string.lib_albums, Pages.localGroups(true));
         add(add, c, R.string.lib_artists, Pages.localGroups(false));
         add(add, c, R.string.all_songs, Pages.localSongs());
