@@ -773,6 +773,28 @@ final class OverrideService {
         return keys;
     }
 
+    /**
+     * B1E8: the same without making the main thread wait. Working out the keys from the passkey is slow on purpose
+     * (about half a second), which every start of the app used to pay before its first frame.
+     */
+    static void syncConfigSoon(Context c) {
+        final Context app = c.getApplicationContext();
+        OVERRIDE_IO.execute(() -> {
+            synchronized (WARM_LOCK) {
+                String pk = enabled(app) ? passkey(app) : "";
+                if (pk.length() >= MIN_PASSKEY_LEN) {
+                    for (String k : collectAccountKeys(app)) {
+                        deriveKey(k, pk);
+                        deriveKeyIter(k, pk, PBKDF2_LEGACY_ITERATIONS);
+                    }
+                }
+            }
+            Spotify.MAIN.post(() -> syncConfig(app));
+        });
+    }
+
+    private static final Object WARM_LOCK = new Object();
+
     static void syncConfig(Context c) {
         if (c == null) return;
         final Context app = c.getApplicationContext();

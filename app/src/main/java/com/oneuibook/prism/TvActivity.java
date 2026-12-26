@@ -150,7 +150,7 @@ public final class TvActivity extends Activity implements PlayerHost, TvUi.TabHo
             @Override public void onRemoteControl(JSONObject msg) { Player.handleRemoteControlBackground(TvActivity.this, msg); }
             @Override public void onPullRequest(JSONObject msg) { Player.handlePullRequest(TvActivity.this, msg); }
         });
-        OverrideService.syncConfig(this);
+        OverrideService.syncConfigSoon(this);
     }
 
     private void receive(JSONObject msg) {

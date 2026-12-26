@@ -106,7 +106,7 @@
   var waveK = 0;
   var waveLastTs = 0;
   var t0 = performance.now();
-  var rafId = 0;
+  var rafId = 0, npTimer = 0;
   var miniTimerId = 0;
   var lastBgFrameTs = 0;
   var pausedSettled = false;
@@ -2825,17 +2825,18 @@
     return Ln(left.length, L('곡')) + time + L(' 남음');
   }
 
+  var queueRows = null; // B1E8: only the rows around the visible part exist
   var queueShownFor = null; // the playing song the queue was last scrolled to
 
   // Opening the queue or a new song brings the playing row into view, with the song before it above.
   function showPlayingRow(opened) {
     var panel = $('np-queue-panel'), song = queue[queueIdx];
     if (!panel || !song || !panel.clientHeight || (!opened && queueShownFor === song.id)) return;
-    var row = panel.querySelector('.q-item.is-current');
-    if (!row) return;
+    if (!queueRows) return;
     queueShownFor = song.id;
-    var top = row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
-    if (top < 0 || top + row.offsetHeight > panel.clientHeight) panel.scrollTop += top - row.offsetHeight;
+    queueRows.update();
+    var top = queueRows.topOf(queueIdx), high = queueRows.height;
+    if (top < 0 || top + high > panel.clientHeight) { panel.scrollTop += top - high; queueRows.update(); }
   }
 
   // ---------------------------------------------------------------- B1E4: several songs of the queue at once
@@ -2941,130 +2942,139 @@
     if ($('np-queue-left')) $('np-queue-left').textContent = queueLeftText();
     if ($('np-q-save')) $('np-q-save').classList.toggle('is-hidden', !queue.length);
     if ($('np-q-clear')) $('np-q-clear').classList.toggle('is-hidden', !queue.length);
+    var scrolled = panel.scrollTop;
+    if (queueRows) { queueRows.stop(); queueRows = null; }
     if (!queue.length) {
       syncQueuePick();
       panel.innerHTML = L('<div style="padding:36px 4px;color:var(--np-dim,rgba(255,255,255,0.52));font-size:16px;font-weight:700">대기 목록에 항목이 없습니다.</div>');
       return;
     }
     var keys = buildQueueItemKeys(queue);
-    var frag = document.createDocumentFragment();
-    queue.forEach(function (track, i) {
-      var isCur = i === queueIdx;
-      var row = document.createElement('div');
-      row.className = 'q-item' + (isCur ? ' is-current' : '');
-      row.draggable = !queuePicked;
-      row.dataset.qIdx = String(i);
-      row.dataset.qKey = keys[i];
-      row.innerHTML = L('<span class="q-drag-handle" title="드래그하여 순서 변경" aria-hidden="true">⋮⋮</span>')
-        + '<div class="q-art' + window.Motion.wideCls(track.art) + '">' + (track.art ? '<img src="' + window.Bridge.escapeHtml(track.art) + '">' : '<div class="m-art-ph" style="background:rgba(255,255,255,0.12);color:var(--np-dim,rgba(255,255,255,0.55))">' + window.Icons.svg('music') + '</div>') + '</div>'
-        + '<div class="q-meta"><div class="q-title">' + window.Bridge.escapeHtml(track.title) + '</div>'
-        + '<div class="q-sub">' + window.Bridge.escapeHtml(track.artist) + '</div></div>'
-        + window.Unified.badgeHtml(track.source)
-        + (isCur ? '<div class="eq-bars' + (playing ? ' is-anim' : '') + '"><i></i><i></i><i></i><i></i></div>'
-          : '<span class="q-time" style="font-size:12px;color:var(--np-dim,rgba(255,255,255,0.52));min-width:34px;text-align:right">' + lengthOf(track) + '</span>');
-      // Item 2: inline add-to-playlist button on every queue row
-      var addPlBtn = document.createElement('button');
-      addPlBtn.className = 'q-add-pl';
-      addPlBtn.title = L('플레이리스트에 추가');
-      addPlBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
-      addPlBtn.onclick = function (event) {
-        event.stopPropagation();
-        if (window.Unified && window.Unified.openAddSheet) window.Unified.openAddSheet(track);
-      };
-      row.appendChild(addPlBtn);
-      if (!isCur) {
-        var rm = document.createElement('button'); rm.className = 'q-rm'; rm.title = L('대기열에서 제거');
-        rm.innerHTML = window.Icons.svg('close');
-        var removeThis = function () {
-          if (row.classList.contains('is-removing')) return;
-          rm.disabled = true;
-          var doRemove = function () {
-            var beforeMap = snapshotQueueRects(panel), before = queue.slice(), at = queueIdx;
-            queue.splice(i, 1);
-            if (i < queueIdx) queueIdx--;
-            renderQueuePanel();
-            animateQueueFlip(panel, beforeMap, '');
-            saveSessionSoon();
-            pushOverrideSnapshot();
-            offerQueueUndo(L('대기열에서 뺐어요'), before, at);
-          };
-          if (prefersReducedMotion()) { doRemove(); return; }
-          row.classList.add('is-removing');
-          setTimeout(doRemove, 170);
-        };
-        rm.onclick = function (event) { event.stopPropagation(); removeThis(); };
-        row.appendChild(rm);
-        // Item 2: horizontal pointer swipe-to-remove matching mobile
-        var swStartX = 0, swStartY = 0, swActive = false, swId = -1;
-        row.addEventListener('pointerdown', function (ev) {
-          if (queuePicked || ev.target && ev.target.closest && ev.target.closest('.q-drag-handle, .q-rm, .q-add-pl')) return;
-          swStartX = ev.clientX; swStartY = ev.clientY; swActive = false; swId = ev.pointerId;
-        });
-        row.addEventListener('pointermove', function (ev) {
-          if (swId !== ev.pointerId || ev.buttons === 0 || qDragIdx >= 0) return;
-          var dx = ev.clientX - swStartX, dy = ev.clientY - swStartY;
-          if (!swActive && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.5) swActive = true;
-          if (!swActive) return;
-          row.style.transform = 'translateX(' + dx + 'px)';
-          row.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 180));
-        });
-        var endSwipe = function (ev) {
-          if (swId !== ev.pointerId) return;
-          swId = -1;
-          if (!swActive) return;
-          swActive = false;
-          var dx = ev.clientX - swStartX;
-          if (Math.abs(dx) > 96) {
-            row.style.transform = 'translateX(' + (dx > 0 ? 220 : -220) + 'px)';
-            row.style.opacity = '0';
-            removeThis();
-          } else {
-            row.style.transform = '';
-            row.style.opacity = '';
-          }
-        };
-        row.addEventListener('pointerup', endSwipe);
-        row.addEventListener('pointercancel', endSwipe);
-      }
-      row.addEventListener('dragstart', function (ev) {
-        qDragIdx = i;
-        row.classList.add('is-dragging');
-        if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', String(i)); }
-      });
-      row.addEventListener('dragover', function (ev) {
-        if (qDragIdx < 0 || qDragIdx === i) return;
-        ev.preventDefault();
-        var rect = row.getBoundingClientRect();
-        var below = ev.clientY > rect.top + rect.height * 0.5;
-        row.classList.toggle('is-drop-above', !below);
-        row.classList.toggle('is-drop-below', below);
-      });
-      row.addEventListener('dragleave', function () {
-        row.classList.remove('is-drop-above', 'is-drop-below');
-      });
-      row.addEventListener('drop', function (ev) {
-        ev.preventDefault();
-        var from = qDragIdx;
-        var rect = row.getBoundingClientRect();
-        var below = ev.clientY > rect.top + rect.height * 0.5;
-        row.classList.remove('is-drop-above', 'is-drop-below');
-        qDragIdx = -1;
-        if (from < 0 || from === i) return;
-        var to = below ? (from < i ? i : i + 1) : (from < i ? i - 1 : i);
-        moveQueueItem(from, Math.max(0, Math.min(queue.length - 1, to)));
-      });
-      row.addEventListener('dragend', function () {
-        qDragIdx = -1;
-        row.classList.remove('is-dragging', 'is-drop-above', 'is-drop-below');
-      });
-      if (queuePicked && !isCur) { var mark = document.createElement('i'); mark.className = 'q-mark'; row.appendChild(mark); }
-      row.addEventListener('click', function (ev) { if (queuePicked) clickQueuePick(i, ev.shiftKey); else playAt(i); });
-      row.addEventListener('contextmenu', function (event) { event.preventDefault(); openTrackMenu({ x: event.clientX, y: event.clientY }, track); });
-      frag.appendChild(row);
-    });
     panel.innerHTML = '';
-    panel.appendChild(frag);
+    queueRows = new window.RowWindow({
+      scroller: panel, box: panel, count: queue.length, height: 69, scrollTo: scrolled,
+      make: function (i) { return queueRow(panel, queue[i], i, keys[i]); }
+    });
     syncQueuePick();
+  }
+
+  /** One row; it is made again whenever the queue changes, so its place never goes stale. */
+  function queueRow(panel, track, i, key) {
+    var isCur = i === queueIdx;
+    var row = document.createElement('div');
+    row.className = 'q-item' + (isCur ? ' is-current' : '');
+    row.draggable = !queuePicked;
+    row.dataset.qIdx = String(i);
+    row.dataset.qKey = key;
+    row.innerHTML = L('<span class="q-drag-handle" title="드래그하여 순서 변경" aria-hidden="true">⋮⋮</span>')
+      + '<div class="q-art' + window.Motion.wideCls(track.art) + '">' + (track.art ? '<img src="' + window.Bridge.escapeHtml(track.art) + '">' : '<div class="m-art-ph" style="background:rgba(255,255,255,0.12);color:var(--np-dim,rgba(255,255,255,0.55))">' + window.Icons.svg('music') + '</div>') + '</div>'
+      + '<div class="q-meta"><div class="q-title">' + window.Bridge.escapeHtml(track.title) + '</div>'
+      + '<div class="q-sub">' + window.Bridge.escapeHtml(track.artist) + '</div></div>'
+      + window.Unified.badgeHtml(track.source)
+      + (isCur ? '<div class="eq-bars' + (playing ? ' is-anim' : '') + '"><i></i><i></i><i></i><i></i></div>'
+        : '<span class="q-time" style="font-size:12px;color:var(--np-dim,rgba(255,255,255,0.52));min-width:34px;text-align:right">' + lengthOf(track) + '</span>');
+    // Item 2: inline add-to-playlist button on every queue row
+    var addPlBtn = document.createElement('button');
+    addPlBtn.className = 'q-add-pl';
+    addPlBtn.title = L('플레이리스트에 추가');
+    addPlBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+    addPlBtn.onclick = function (event) {
+      event.stopPropagation();
+      if (window.Unified && window.Unified.openAddSheet) window.Unified.openAddSheet(track);
+    };
+    row.appendChild(addPlBtn);
+    if (!isCur) {
+      var rm = document.createElement('button'); rm.className = 'q-rm'; rm.title = L('대기열에서 제거');
+      rm.innerHTML = window.Icons.svg('close');
+      var removeThis = function () {
+        if (row.classList.contains('is-removing')) return;
+        rm.disabled = true;
+        var doRemove = function () {
+          var beforeMap = snapshotQueueRects(panel), before = queue.slice(), at = queueIdx;
+          queue.splice(i, 1);
+          if (i < queueIdx) queueIdx--;
+          renderQueuePanel();
+          animateQueueFlip(panel, beforeMap, '');
+          saveSessionSoon();
+          pushOverrideSnapshot();
+          offerQueueUndo(L('대기열에서 뺐어요'), before, at);
+        };
+        if (prefersReducedMotion()) { doRemove(); return; }
+        row.classList.add('is-removing');
+        setTimeout(doRemove, 170);
+      };
+      rm.onclick = function (event) { event.stopPropagation(); removeThis(); };
+      row.appendChild(rm);
+      // Item 2: horizontal pointer swipe-to-remove matching mobile
+      var swStartX = 0, swStartY = 0, swActive = false, swId = -1;
+      row.addEventListener('pointerdown', function (ev) {
+        if (queuePicked || ev.target && ev.target.closest && ev.target.closest('.q-drag-handle, .q-rm, .q-add-pl')) return;
+        swStartX = ev.clientX; swStartY = ev.clientY; swActive = false; swId = ev.pointerId;
+      });
+      row.addEventListener('pointermove', function (ev) {
+        if (swId !== ev.pointerId || ev.buttons === 0 || qDragIdx >= 0) return;
+        var dx = ev.clientX - swStartX, dy = ev.clientY - swStartY;
+        if (!swActive && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.5) swActive = true;
+        if (!swActive) return;
+        row.style.transform = 'translateX(' + dx + 'px)';
+        row.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 180));
+      });
+      var endSwipe = function (ev) {
+        if (swId !== ev.pointerId) return;
+        swId = -1;
+        if (!swActive) return;
+        swActive = false;
+        var dx = ev.clientX - swStartX;
+        if (Math.abs(dx) > 96) {
+          row.style.transform = 'translateX(' + (dx > 0 ? 220 : -220) + 'px)';
+          row.style.opacity = '0';
+          removeThis();
+        } else {
+          row.style.transform = '';
+          row.style.opacity = '';
+        }
+      };
+      row.addEventListener('pointerup', endSwipe);
+      row.addEventListener('pointercancel', endSwipe);
+    }
+    row.addEventListener('dragstart', function (ev) {
+      qDragIdx = i;
+      if (queueRows) queueRows.keepAll = true; // taking the dragged row away would end the drag
+      row.classList.add('is-dragging');
+      if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', String(i)); }
+    });
+    row.addEventListener('dragover', function (ev) {
+      if (qDragIdx < 0 || qDragIdx === i) return;
+      ev.preventDefault();
+      var rect = row.getBoundingClientRect();
+      var below = ev.clientY > rect.top + rect.height * 0.5;
+      row.classList.toggle('is-drop-above', !below);
+      row.classList.toggle('is-drop-below', below);
+    });
+    row.addEventListener('dragleave', function () {
+      row.classList.remove('is-drop-above', 'is-drop-below');
+    });
+    row.addEventListener('drop', function (ev) {
+      ev.preventDefault();
+      var from = qDragIdx;
+      var rect = row.getBoundingClientRect();
+      var below = ev.clientY > rect.top + rect.height * 0.5;
+      row.classList.remove('is-drop-above', 'is-drop-below');
+      qDragIdx = -1;
+      if (from < 0 || from === i) return;
+      var to = below ? (from < i ? i : i + 1) : (from < i ? i - 1 : i);
+      moveQueueItem(from, Math.max(0, Math.min(queue.length - 1, to)));
+    });
+    row.addEventListener('dragend', function () {
+      qDragIdx = -1;
+      if (queueRows) queueRows.keepAll = false;
+      row.classList.remove('is-dragging', 'is-drop-above', 'is-drop-below');
+    });
+    if (queuePicked && !isCur) { var mark = document.createElement('i'); mark.className = 'q-mark'; row.appendChild(mark); }
+    row.addEventListener('click', function (ev) { if (queuePicked) clickQueuePick(i, ev.shiftKey); else playAt(i); });
+    row.addEventListener('contextmenu', function (event) { event.preventDefault(); openTrackMenu({ x: event.clientX, y: event.clientY }, track); });
+    if (queuePicked) row.classList.toggle('is-picked', queuePicked.has(track));
+    return row;
   }
 
   function loadLyrics(force) {
@@ -3207,6 +3217,21 @@
     }
   }
 
+  /**
+   * How long the next frame of the full player may wait. A fast screen (165 Hz) would redraw far more often than
+   * the music needs: 60 a second for the waves and a gliding line, 30 for a plain bar, all of them under a hand.
+   */
+  function npFrameGap(fading) {
+    var root = document.documentElement, wavy = root.getAttribute('data-e') === '1' || root.getAttribute('data-style') === 'g';
+    if (waveDragging || seekHover || fading || window.Motion.sheet.moving || (!wavy && seekThick > 0)) return 0;
+    return wavy || stripOver > 1 ? 15 : 31;
+  }
+
+  function nextNpFrame(gap) {
+    if (gap < 10) { rafId = requestAnimationFrame(tickNp); return; }
+    npTimer = setTimeout(function () { npTimer = 0; rafId = requestAnimationFrame(tickNp); }, gap - 6);
+  }
+
   function tickNp(now) {
     rafId = 0;
     if (!npOpen || document.hidden || window.__prismWinHidden) return;
@@ -3228,12 +3253,13 @@
       pausedSettled = !activeCanvas && (!prevBlurredCoverCanvas || !coverFadeStart);
     }
     if (npOpen && !document.hidden && !window.__prismWinHidden && (playing || waveDragging || seekHover || fading || !pausedSettled)) {
-      rafId = requestAnimationFrame(tickNp);
+      nextNpFrame(pausedSettled || playing ? npFrameGap(fading) : 0);
     }
   }
 
   function syncLoops() {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    if (npTimer) { clearTimeout(npTimer); npTimer = 0; }
     if (miniTimerId) { clearInterval(miniTimerId); miniTimerId = 0; }
     if (document.hidden || window.__prismWinHidden) return;
     if (npOpen) {

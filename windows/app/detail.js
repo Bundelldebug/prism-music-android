@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var FIRST_ROWS = 40, STEP_ROWS = 80;
+  var FIRST_ROWS = 40, STEP_ROWS = 80, LONG_LIST = 200;
   var SORTS = [['none', L('기본 순서')], ['title', L('제목')], ['artist', L('아티스트')], ['album', L('앨범')], ['duration', L('길이')], ['added', L('추가한 날')]];
   var SORTS_KEPT = 'prism_list_sort_v1', MAX_KEPT = 200;
   var openPage = null;
@@ -225,6 +225,7 @@
     if (!this.tracks.length) return;
     this.shown = this.natural() ? this.tracks : this.arranged(this.filter);
     this.lastPick = -1;
+    this.dropWindow();
     this.list.innerHTML = '';
     this.built = 0;
     if (!this.shown.length) { this.run++; this.list.innerHTML = L('<div class="dt-empty">일치하는 곡이 없어요.</div>'); return; }
@@ -244,6 +245,7 @@
   /** Adds the missing rows: a screenful now, the rest while the app is idle. */
   Page.prototype.fill = function (run) {
     if (run !== this.run || !this.alive()) return;
+    if (this.windowed()) { this.fillWindow(); return; }
     if (!this.built) this.list.innerHTML = '';
     var end = Math.min(this.shown.length, this.built + (this.built ? STEP_ROWS : FIRST_ROWS));
     var frag = document.createDocumentFragment();
@@ -263,9 +265,35 @@
     window.requestIdleCallback(function () { page.fill(run); }, { timeout: 400 });
   };
 
+  /** B1E8: a long list only has the rows around the visible part; disc headings would break its even heights. */
+  Page.prototype.windowed = function () {
+    if (this.shown.length <= LONG_LIST) return false;
+    var spec = this.spec, shown = this.shown;
+    return !(spec.headingOf && this.natural() && shown.some(function (t, i) { return spec.headingOf(shown, i); }));
+  };
+
+  Page.prototype.fillWindow = function () {
+    this.built = this.shown.length;
+    if (this.rows) { this.rows.grow(this.shown.length); return; }
+    var stage = document.getElementById('stage'), top = stage.scrollTop, page = this;
+    this.list.innerHTML = '';
+    this.list.classList.add('is-windowed');
+    this.rows = new window.RowWindow({
+      scroller: stage, box: this.list, count: this.shown.length, height: 64, scrollTo: top,
+      make: function (i) { return page.row(i); }
+    });
+  };
+
+  Page.prototype.dropWindow = function () {
+    if (!this.rows) return;
+    this.rows.stop();
+    this.rows = null;
+    this.list.classList.remove('is-windowed');
+  };
+
   Page.prototype.row = function (position) {
     var page = this, spec = this.spec, track = this.shown[position];
-    var row = window.Pages.makeTrackRow(track, position, this.shown, spec.ctxLabel || spec.title, {
+    var row = window.Pages.makeTrackRow(track, position, function () { return page.shown; }, spec.ctxLabel || spec.title, {
       numbered: spec.numbered, number: track.trackNo || this.places.get(track), noArt: spec.numbered, showSource: spec.showSource, ctxNav: spec.ctxNav,
       onMore: spec.onMore ? function (anchor, t) { spec.onMore(anchor, t, page.tracks.indexOf(track)); } : null
     });

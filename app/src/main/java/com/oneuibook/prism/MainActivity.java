@@ -702,7 +702,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 Player.handlePullRequest(MainActivity.this, msg);
             }
         });
-        OverrideService.syncConfig(this);
+        OverrideService.syncConfigSoon(this);
         if (dock != null) dock.onOverridePeersChanged();
     }
 

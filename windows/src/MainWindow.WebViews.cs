@@ -66,6 +66,8 @@ namespace PrismPC
             // HardwareMediaKeyHandling disabled so WebView2 never leaks prism.local/__spotify_sdk.html;
             // IntensiveWakeUpThrottling/CalculateNativeWinOcclusion disabled so background/minimized playback never freezes.
             string browserArgs = "--use-angle=d3d11 --ignore-gpu-blocklist --enable-zero-copy --enable-native-gpu-memory-buffers --autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling,MediaSessionService,IntensiveWakeUpThrottling,CalculateNativeWinOcclusion,OptGuideOnDeviceModel --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+            // Windows asks the network for a .local name and waits two seconds for an answer: these names only exist inside the app.
+            browserArgs += " --host-resolver-rules=\"MAP prism.local 127.0.0.1, MAP *.prism.local 127.0.0.1\"";
             devTools = false;
 #if PRISM_DEV_TOOLS
             string dbgPort = Environment.GetEnvironmentVariable("PRISM_DEBUG_PORT");

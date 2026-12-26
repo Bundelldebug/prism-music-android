@@ -407,6 +407,7 @@
     profile = null;
     connected = false;
     sdkReady = false;
+    forgetHome();
     prefs().tidalWebSignedIn = false;
     prefs().tidalWebQuality = '';
     savePrefs();
@@ -1144,6 +1145,19 @@
     });
   }
 
+  // B1E8: the last home screen, there at once while the new one is read (as for Spotify and YouTube Music)
+  var HOME_KEPT = 'prism_tidal_home', HOME_KEPT_ITEMS = 60;
+  function getCachedHome() {
+    try { return JSON.parse(localStorage.getItem(HOME_KEPT) || 'null'); } catch (_) { return null; }
+  }
+  function keepHome(home) {
+    var kept = {};
+    Object.keys(home).forEach(function (k) { kept[k] = (home[k] || []).slice(0, HOME_KEPT_ITEMS); });
+    try { localStorage.setItem(HOME_KEPT, JSON.stringify(kept)); } catch (_) {}
+    return home;
+  }
+  function forgetHome() { try { localStorage.removeItem(HOME_KEPT); } catch (_) {} }
+
   function getHome() {
     return getLibrary().then(function (library) {
       if (!library.tracks.length && !library.albums.length && !library.playlists.length && !library.artists.length) {
@@ -1155,7 +1169,7 @@
           fetchAlbumsYoullLove(library.albums, seedTracks),
           fetchPlaylistsYoullLove(library.playlists, library.artists)
         ]).then(function (extra) {
-          return {
+          return keepHome({
             recommendedTracks: recTracks.length ? recTracks : library.tracks,
             recommendedAlbums: extra[0] || [],
             recommendedPlaylists: extra[1] || [],
@@ -1163,14 +1177,21 @@
             albums: library.albums,
             artists: library.artists,
             playlists: library.playlists
-          };
+          });
         });
       });
     });
   }
 
   // ---- Detail & Mutations ----
-  function getAlbum(id) {
+  /** B1E8: the first songs are shown while the other pages are read; onPage may be missing. */
+  function readWholeList(data, songs, owner, onPage) {
+    if (!nextPage(data && data.relationships && data.relationships.items)) onPage = null;
+    var first = onPage && songs.length ? hydrateTracks(songs).then(function (list) { owner.tracks = list.slice(); onPage(owner); }) : Promise.resolve();
+    return first.then(function () { return readMoreSongs(data, songs); });
+  }
+
+  function getAlbum(id, onPage) {
     var raw = String(id || '').replace(/^tidal:(?:album:)?/, '');
     return api('GET', '/albums/' + encodeURIComponent(raw) + '?countryCode=' + encodeURIComponent(country)
       + '&include=artists,coverArt,items').then(function (doc) {
@@ -1181,7 +1202,7 @@
         if (t && !t.art) t.art = album.art;
         return t;
       }).filter(Boolean);
-      return readMoreSongs(doc.data, tracks).then(function () {
+      return readWholeList(doc.data, tracks, album, onPage).then(function () {
         tracks.forEach(function (t) { if (!t.art) t.art = album.art; });
         return hydrateTracks(tracks);
       }).then(function (ht) {
@@ -1225,14 +1246,14 @@
     });
   }
 
-  function getPlaylist(id) {
+  function getPlaylist(id, onPage) {
     var raw = String(id || '').replace(/^tidal:(?:playlist:)?/, '');
     return api('GET', '/playlists/' + encodeURIComponent(raw) + '?countryCode=' + encodeURIComponent(country)
       + '&include=coverArt,items').then(function (doc) {
       var included = indexIncluded(doc);
       var playlist = parsePlaylist(doc.data, included) || { id: 'tidal:' + raw, rawId: raw, source: 'tidal', name: 'Playlist', art: '' };
       var tracks = related(doc.data, 'items', included).map(function (x) { return parseTrack(x, included); }).filter(Boolean);
-      return readMoreSongs(doc.data, tracks).then(hydrateTracks).then(function (ht) {
+      return readWholeList(doc.data, tracks, playlist, onPage).then(hydrateTracks).then(function (ht) {
         playlist.tracks = ht;
         return playlist;
       });
@@ -1292,7 +1313,7 @@
     redirectUri: redirectUri,
     get profile() { return profile; },
     get country() { return country; },
-    getHome: getHome,
+    getHome: getHome, getCachedHome: getCachedHome,
     getLibrary: getLibrary,
     fetchCollection: fetchCollection,
     search: search,

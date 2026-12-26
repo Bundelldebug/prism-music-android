@@ -757,7 +757,7 @@ body.np-is-open .win-controls .win-btn.win-close:hover {
   grid-template-columns: repeat(auto-fill, minmax(clamp(168px, 13.5vw, 228px), 1fr));
   gap: clamp(16px, 1.5vw, 26px);
 }
-.st-row { content-visibility: auto; contain-intrinsic-size: auto 48px; }
+.row-space { padding: 0; margin: 0; border: 0; pointer-events: none; overflow-anchor: none; } /* B1E8: rows.js */
 .m-card {
   content-visibility: auto;
   contain-intrinsic-size: auto 220px;
@@ -799,7 +799,7 @@ body.np-is-open .win-controls .win-btn.win-close:hover {
 /* Standard Track Row + Circular Platform Icon Badge (Exact 98_unified_playlist_detail.png!) */
 .t-row {
   content-visibility: auto;
-  contain-intrinsic-size: auto 60px;
+  contain-intrinsic-size: auto 46px;
   display: flex; align-items: center; gap: 12px;
   padding: 9px 10px; border-radius: 14px;
   cursor: pointer; transition: background 0.14s ease;
@@ -922,7 +922,8 @@ html[data-theme="dark"] .dt-search { background: rgba(255, 255, 255, 0.12); box-
 /* the entrance animation must not hold on to opacity and transform */
 .dt-page.page-enter > .dt-find { animation: none; }
 .dt-page.page-enter > .dt-fold { animation-fill-mode: backwards; }
-.dt-list .t-row { position: relative; min-height: 60px; content-visibility: auto; contain-intrinsic-size: auto 60px; }
+.dt-list .t-row { position: relative; min-height: 60px; }
+.dt-list.is-windowed .t-row { content-visibility: visible; }
 .dt-list .t-row::after { content: ""; position: absolute; left: 68px; right: 0; bottom: 0; height: 1px; background: color-mix(in srgb, var(--tone, var(--fg-2)) 16%, transparent); }
 .dt-list .t-row.is-numbered::after { left: 44px; }
 .dt-list .t-row:has(.is-wide)::after { left: 104px; }
@@ -1736,12 +1737,14 @@ html[data-style="g"] .np-ctl-play svg { width: 30px; height: 30px; }
 .q-sub { font-size: 12.5px; color: rgba(255, 255, 255, 0.65); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .eq-bars { display: inline-flex; align-items: flex-end; gap: 2.5px; height: 16px; width: 18px; justify-content: center; }
-.eq-bars i { display: block; width: 2.6px; height: 4px; border-radius: 99px; background: #ffffff; }
+.eq-bars i { display: block; width: 2.6px; height: 15px; border-radius: 99px; background: #ffffff; transform: scaleY(0.27); transform-origin: bottom; }
 .eq-bars.is-anim i:nth-child(1) { animation: eqBounce 0.72s ease-in-out infinite 0s; }
 .eq-bars.is-anim i:nth-child(2) { animation: eqBounce 0.62s ease-in-out infinite 0.16s; }
 .eq-bars.is-anim i:nth-child(3) { animation: eqBounce 0.82s ease-in-out infinite 0.08s; }
 .eq-bars.is-anim i:nth-child(4) { animation: eqBounce 0.68s ease-in-out infinite 0.24s; }
-@keyframes eqBounce { 0%, 100% { height: 4px; } 50% { height: 15px; } }
+@keyframes eqBounce { 0%, 100% { transform: scaleY(0.27); } 50% { transform: none; } }
+/* B1E8: nothing keeps moving behind the full player or in a window nobody can see */
+body.np-is-open #stage *, body.win-hidden *::before, body.win-hidden *::after { animation-play-state: paused !important; }
 
 /* Bottom-Right Liquid Glass Sliding Pill [Lyrics | Queue] */
 .np-bottom-pill {
@@ -2284,7 +2287,7 @@ html[data-style="g"] .recap-card { transition: transform 0.35s cubic-bezier(0.22
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .songs-table tr.st-row { cursor: pointer; }
-.songs-table tr.st-row:nth-child(even) { background: rgba(128, 128, 138, 0.045); }
+.songs-table tr.st-row.is-odd { background: rgba(128, 128, 138, 0.045); }
 .songs-table tr.st-row:hover { background: var(--hover); }
 .songs-table tr.st-row.is-playing td:first-child { color: var(--accent); font-weight: 700; }
 .st-title-cell { display: flex; align-items: center; gap: 9px; min-width: 0; }

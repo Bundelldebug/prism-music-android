@@ -35,8 +35,17 @@
   try {
     if (window.Tidal.isConnected() || window.Spotify.isConnected()) return { bad: ['signed in, not checked'] };
     await window.Tidal.init();
-    const list = await window.Tidal.getPlaylist('p1');
+    const early = [];
+    const list = await window.Tidal.getPlaylist('p1', (p) => early.push(p.tracks.length));
+    check(early.join() === '20', 'first songs shown early ' + early);
     check(list.tracks.length === 43 && list.tracks[42].title === 'T43', 'tidal pages ' + list.tracks.length);
+    // the last TIDAL home is there at once and goes away with the account
+    const album = (n) => ({ kind: 'album', id: 'tidal:a' + n, rawId: 'a' + n, source: 'tidal', title: 'Kept ' + n, artist: 'K', art: '' });
+    localStorage.setItem('prism_tidal_home', JSON.stringify({ albums: [album(1), album(2)], playlists: [], tracks: [], artists: [], recommendedAlbums: [album(3)], recommendedPlaylists: [], recommendedTracks: [] }));
+    const source = window.Bridge.prefs.source, box = document.createElement('div'); document.getElementById('stage').prepend(box);
+    window.Bridge.prefs.source = 'tidal'; window.Pages.renderHome(box);
+    check(/Kept 3/.test(box.textContent), 'kept home not shown at once');
+    await wait(400); window.Bridge.prefs.source = source; box.remove();
     // sign in with made-up answers
     await window.Spotify.startLogin('test');
     window.Bridge.emit('auth.callback', { code: 'c', state: new URL(calls.find((c) => c.includes('authorize'))).searchParams.get('state') });
@@ -60,7 +69,9 @@
     localStorage.setItem('prism_sp_home', '{"v":1}');
     await window.Spotify.logout();
     check(!localStorage.getItem('prism_sp_home') && localStorage.getItem('prism_sp_loc_ver'), 'kept after signing out');
+    localStorage.setItem('prism_tidal_home', '{}');
     await window.Tidal.logout();
+    check(!localStorage.getItem('prism_tidal_home'), 'TIDAL home kept after signing out');
   } finally { window.Bridge.invoke = real; window.Bridge.prefs.spotifyClientId = clientId; window.Bridge.savePrefs(); }
   return { bad };
 })();

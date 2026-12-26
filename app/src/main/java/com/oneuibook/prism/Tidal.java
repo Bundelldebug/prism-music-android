@@ -594,6 +594,7 @@ final class Tidal {
         }
         userId = "";
         userName = "";
+        DETAIL_CACHE.clear();
         stopForOther();
         TidalWeb.stop();
     }
@@ -1807,7 +1808,10 @@ final class Tidal {
             });
     private static final long DETAIL_CACHE_MS = 10 * 60_000L;
 
-    static void fetchDetail(String type, String id, Consumer<DetailData> cb) {
+    static void fetchDetail(String type, String id, Consumer<DetailData> cb) { fetchDetail(type, id, null, cb); }
+
+    /** B1E8: {@code first} (may be null) gets a long list's first songs while the other pages are still read. */
+    static void fetchDetail(String type, String id, Consumer<DetailData> first, Consumer<DetailData> cb) {
         if (!loggedIn() || id == null || id.isEmpty()) {
             Spotify.MAIN.post(() -> cb.accept(new DetailData()));
             return;
@@ -1825,17 +1829,28 @@ final class Tidal {
             return;
         }
         IO.execute(() -> {
-            loadDetail(rawId, type, cb);
+            loadDetail(rawId, type, first, cb);
         });
     }
 
-    private static void loadDetail(String rawId, String type, Consumer<Tidal.DetailData> cb) {
+    /** Off the main thread: hands over a copy of what is there, if more pages follow. */
+    private static void showFirst(DetailData d, JSONObject data, Consumer<DetailData> first) {
+        JSONObject rels = data == null ? null : data.optJSONObject("relationships");
+        if (first == null || d.tracks.isEmpty() || nextPage(rels == null ? null : rels.optJSONObject("items")) == null) return;
+        try { hydrateTrackArtworkSync(d.tracks); } catch (Throwable ignored) {}
+        DetailData copy = new DetailData();
+        copy.id = d.id; copy.type = d.type; copy.title = d.title; copy.subtitle = d.subtitle; copy.meta = d.meta; copy.image = d.image;
+        copy.tracks.addAll(d.tracks);
+        Spotify.MAIN.post(() -> first.accept(copy));
+    }
+
+    private static void loadDetail(String rawId, String type, Consumer<DetailData> first, Consumer<DetailData> cb) {
         DetailData detail = new DetailData();
         detail.id = rawId;
         detail.type = type;
         try {
             if ("tidal_album".equals(type)) {
-                loadAlbumDetail(rawId, detail);
+                loadAlbumDetail(rawId, detail, first);
             } else if ("tidal_playlist".equals(type)) {
                 JSONObject response = apiSync("GET", "/playlists/" + encPath(rawId) + "?countryCode=" + enc(country)
                         + "&include=coverArt,items", null);
@@ -1852,6 +1867,7 @@ final class Tidal {
                         Widgets.Item ti = parseTrackItem(tr, included);
                         if (ti != null) detail.tracks.add(ti);
                     }
+                    showFirst(detail, data, first);
                     readMoreSongs(data, detail.tracks);
                 }
                 hydrateTrackArtworkSync(detail.tracks);
@@ -1881,13 +1897,14 @@ final class Tidal {
         Spotify.MAIN.post(() -> cb.accept(detail));
     }
 
-    private static void loadAlbumDetail(String rawId, Tidal.DetailData d) throws Exception {
+    private static void loadAlbumDetail(String rawId, DetailData d, Consumer<DetailData> first) throws Exception {
         JSONObject res = apiSync("GET", "/albums/" + encPath(rawId) + "?countryCode=" + enc(country)
                 + "&include=artists,coverArt,items", null);
         Map<String, JSONObject> inc = indexIncluded(res);
         JSONObject data = res.optJSONObject("data");
         readAlbumData(data, inc, d);
         readAlbumItems(d, rawId);
+        showFirst(d, data, first);
         readMoreSongs(data, d.tracks);
         for (Widgets.Item it : d.tracks) {
             if (it.image != null && !it.image.isEmpty()) continue;

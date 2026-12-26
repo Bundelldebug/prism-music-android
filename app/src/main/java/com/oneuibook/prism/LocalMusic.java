@@ -221,8 +221,10 @@ final class LocalMusic {
 
     /** By file type; Apple Lossless shares its type with AAC and counts as compressed. */
     static boolean isLossless(String mime) {
-        return mime != null && mime.toLowerCase(java.util.Locale.ROOT).matches("audio/(x-)?(flac|wav|wave|vnd\\.wave|aiff|aif|ape|wavpack|dsf|dsd|dff|alac)");
+        return mime != null && LOSSLESS.matcher(mime).matches();
     }
+    private static final java.util.regex.Pattern LOSSLESS = java.util.regex.Pattern.compile(
+            "audio/(x-)?(flac|wav|wave|vnd\\.wave|aiff|aif|ape|wavpack|dsf|dsd|dff|alac)", java.util.regex.Pattern.CASE_INSENSITIVE);
 
     /** Reads the library again (e.g. after the disc-merge setting changed). */
     static void reload(Context c, Runnable done) {
@@ -244,6 +246,8 @@ final class LocalMusic {
     /** {base name, disc number} if the album name ends in a disc marker, else null. */
     static Object[] splitDisc(String album) {
         if (album == null) return null;
+        String low = album.toLowerCase(java.util.Locale.ROOT);   // most names have no such word: skip the slow pattern
+        if (!low.contains("dis") && !low.contains("cd") && !low.contains("디스크")) return null;
         java.util.regex.Matcher m = DISC.matcher(album.trim());
         if (!m.matches()) return null;
         String base = m.group(1).trim();

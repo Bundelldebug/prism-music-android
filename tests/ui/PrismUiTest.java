@@ -2187,9 +2187,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E7", MainActivity.version());
-        assertEquals("9.5 B1E8", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1E8", MainActivity.version()));
+        assertEquals("9.5 B1E8", MainActivity.version());
+        assertEquals("9.5 B1E9", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E9", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2941,8 +2941,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1E7", MainActivity.version());
-        assertEquals("9.5 B1E7", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1E8", MainActivity.version());
+        assertEquals("9.5 B1E8", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3128,8 +3128,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E7", MainActivity.version());
-        assertEquals("9.5 B1E8", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1E8", MainActivity.version());
+        assertEquals("9.5 B1E9", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4111,7 +4111,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E7", MainActivity.version());
+        assertEquals("9.5 B1E8", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4186,7 +4186,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1E8", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E9", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -8776,4 +8776,24 @@ public class PrismUiTest {
         assertEquals("Lyrics in the file", Lyrics.shownSource(m, "파일 내장 가사"));
         assertTrue(Pages.ExplorePage.GENRE_QUERY[0].endsWith("-" + java.time.Year.now().getValue()));
     }
+    /** B1E8: starting the app does not wait for the Override keys, and Override still comes up on its own. */
+    @Test public void b1e8OverrideKeysDoNotHoldUpTheStart() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        String pass = "start-" + System.nanoTime();   // not in the key cache yet
+        MainActivity.prefs(app).edit().putBoolean(OverrideService.PREF_ENABLED, true).commit();
+        OverrideService.setPasskey(app, pass);
+        try {
+            long t = System.nanoTime();
+            OverrideService.syncConfigSoon(app);
+            long ms = (System.nanoTime() - t) / 1_000_000L;
+            assertTrue("waited " + ms + " ms", ms < 60);
+            for (int w = 0; w < 200 && !OverrideService.isRunning(); w++) { Thread.sleep(25); idle(16); }
+            assertTrue("Override runs once the keys are there", OverrideService.isRunning());
+        } finally {
+            MainActivity.prefs(app).edit().putBoolean(OverrideService.PREF_ENABLED, false).commit();
+            OverrideService.syncConfig(app);
+            idle(50);
+        }
+    }
+
 }

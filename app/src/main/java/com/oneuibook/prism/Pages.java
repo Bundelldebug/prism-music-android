@@ -5383,14 +5383,24 @@ final class Pages {
             detail.build(title, item == null ? "" : item.subtitle, art, art);
             detail.loading();
             LinearLayout shelvesSlot = slot();
+            int[] early = {0};
             Tidal.fetchDetail(type(), item != null && item.id != null ? item.id : "", d -> {
-                detail.setTitle(d.title);
-                detail.setSubtitle(Widgets.nonEmpty(d.subtitle, d.meta));
-                detail.setArt(art, d.image);
-                if (d.tracks.isEmpty() && !d.shelves.isEmpty()) detail.clearList();
+                early[0] = d.tracks.size();
+                describe(d, art);
+                detail.setTracks(d.tracks);
+            }, d -> {
+                describe(d, art);
+                if (early[0] > 0 && early[0] <= d.tracks.size()) detail.append(new ArrayList<>(d.tracks.subList(early[0], d.tracks.size())));
+                else if (d.tracks.isEmpty() && !d.shelves.isEmpty()) detail.clearList();
                 else detail.setTracks(d.tracks);
                 showShelves(shelvesSlot, d.shelves);
             });
+        }
+
+        private void describe(Tidal.DetailData d, String art) {
+            detail.setTitle(d.title);
+            detail.setSubtitle(Widgets.nonEmpty(d.subtitle, d.meta));
+            detail.setArt(art, d.image);
         }
 
         private void showShelves(LinearLayout slot, Map<String, List<Widgets.Item>> shelves) {

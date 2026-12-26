@@ -2,6 +2,25 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1E8
+
+Three rounds of debugging and performance work, and nothing else. The figures were measured with 3,960 test songs.
+
+- **Starts faster** (Windows): a needless name lookup held up every start for about two seconds (home on screen after 2.8 s → 0.8 s).
+- **Long lists are smooth** (Windows, Linux): the song list, the queue and playlists only build the rows you can see.
+  - Longest pause while scrolling the song list: 160 ms → 17 ms
+  - Pause when jumping to the end of a playlist: over 5 s → 0.03 s
+  - Pause after playing all songs: 719 ms → 74 ms; next song: 388 ms → 15 ms
+- **A lighter player screen** (Windows, Linux): it redraws only as often as needed, also on fast displays (less than half the CPU time with the queue open).
+- **TIDAL shows up sooner**: long albums and playlists show their first songs at once and load the rest after that (Android, Windows, Linux). On a PC the TIDAL home starts with what it showed last time.
+- **The recap story** uses less battery: it stops when it is covered and redraws less often once everything has appeared (Android).
+- **Fixed**:
+  - Working out the Override security keys could hold up the app at the start and when coming back to it (Android).
+  - Choosing an early song while a playlist was still loading played only the songs loaded so far (Windows, Linux).
+  - Lists opened from TIDAL stayed in memory after signing out (Android).
+
+**Not yet tried:** speed and battery on a real phone or tablet, running the Linux build, and a signed-in TIDAL account.
+
 ## 9.5 B1E7
 
 - **Remove from play history**: the menu of a song in the play history can remove that one play, or every play of the song. It leaves the recap as well, and can be undone right away (Android, Windows, Linux).

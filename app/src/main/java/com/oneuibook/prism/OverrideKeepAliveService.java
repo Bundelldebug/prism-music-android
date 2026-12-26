@@ -87,7 +87,7 @@ public final class OverrideKeepAliveService extends Service {
             stopSelf();
             return;
         }
-        try { OverrideService.syncConfig(getApplicationContext()); } catch (Throwable ignored) {}
+        try { OverrideService.syncConfigSoon(getApplicationContext()); } catch (Throwable ignored) {}
         try { RemoteNowBar.sync(getApplicationContext()); } catch (Throwable ignored) {}
     }
 

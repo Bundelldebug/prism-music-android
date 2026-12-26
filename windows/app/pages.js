@@ -287,7 +287,7 @@
           else window.Player.openTrackMenu(e.target.closest('.t-more-btn'), track);
           return;
         }
-        window.Player.playQueue(list, index, ctxLabel, opts.ctxNav);
+        window.Player.playQueue(typeof list === 'function' ? list() : list, index, ctxLabel, opts.ctxNav); // a list may still grow
       });
     row.addEventListener('contextmenu', function (e) {
       e.preventDefault();
@@ -903,6 +903,7 @@
   }
 
   function paintTidalHome(body, data) {
+    if (samePainting(body, data)) return;
     body.innerHTML = '';
     if (!data) return;
     var descs = [];
@@ -1012,12 +1013,14 @@
       body.querySelector('#go-td-cfg').onclick = function () { window.App.pushView('settings_sub', { key: 'tidal' }); };
       return;
     }
-    body.innerHTML = L('<div style="padding:20px;color:var(--fg-2)">불러오는 중…</div>');
+    var cached = window.Tidal.getCachedHome();
+    if (cached) paintTidalHome(body, cached);
+    else body.innerHTML = L('<div style="padding:20px;color:var(--fg-2)">불러오는 중…</div>');
     window.Tidal.getHome().then(function (data) {
       if (!document.body.contains(body)) return;
       paintTidalHome(body, data);
     }).catch(function (e) {
-      if (document.body.contains(body)) {
+      if (!cached && document.body.contains(body)) {
         body.innerHTML = L('<div class="empty-card"><div class="empty-title">불러오지 못했어요</div><div class="empty-sub">') + esc(e && e.message) + '</div></div>';
       }
     });
@@ -1551,11 +1554,10 @@
       table.appendChild(tbody);
       wrap.appendChild(table);
       container.appendChild(wrap);
-      appendChunked(tbody, list, function (t, i) {
-        var holder = document.createDocumentFragment();
-        addSongRow(list, holder, curId, t, i);
-        return holder;
-      }, 80, 120);
+      new window.RowWindow({
+        scroller: container.closest('.stage') || container, box: tbody, tag: 'tr', count: list.length, height: 41,
+        make: function (i) { return songRow(list, curId, list[i], i); }
+      });
     });
   }
 
@@ -1587,10 +1589,10 @@
     return table;
   }
 
-  function addSongRow(list, frag, curId, track, i) {
+  function songRow(list, curId, track, i) {
     var tr = document.createElement('tr');
     var isCur = window.Player.isCurrentTrack ? window.Player.isCurrentTrack(track) : (track.id === curId);
-    tr.className = 'st-row' + (isCur ? (' is-playing' + (window.Player.isPlaying ? '' : ' is-paused')) : '');
+    tr.className = 'st-row' + (i % 2 ? ' is-odd' : '') + (isCur ? (' is-playing' + (window.Player.isPlaying ? '' : ' is-paused')) : '');
     tr.dataset.trackId = track.id || '';
     tr.dataset.trackUri = track.uri || '';
     tr.dataset.rawId = track.rawId || '';
@@ -1606,7 +1608,7 @@
       + '<td class="st-col-src">' + window.Unified.badgeHtml(track.source) + ' <span style="font-size:11.5px;color:var(--fg-2)">' + srcName + '</span></td>';
     tr.addEventListener('click', function () { window.Player.playQueue(list, i, L('노래')); });
     tr.addEventListener('contextmenu', function (e) { e.preventDefault(); window.Player.openTrackMenu({ x: e.clientX, y: e.clientY }, track); });
-    frag.appendChild(tr);
+    return tr;
   }
 
   function renderLikedView(container, query) {
@@ -2120,7 +2122,7 @@
       load: function (onPage) {
         if (params.source === 'local') return Promise.resolve(localAlbum(params));
         if (params.source === 'spotify') return window.Spotify.getAlbum(rawId, onPage);
-        if (params.source === 'tidal') return window.Tidal.getAlbum(rawId);
+        if (params.source === 'tidal') return window.Tidal.getAlbum(rawId, onPage);
         return window.YouTubeMusic.getAlbumOrPlaylist(rawId, null, onPage);
       },
       subOf: function (album) { return (album.artist || '') + (album.year ? ', ' + album.year : ''); }
@@ -2151,7 +2153,7 @@
       view: 'playlist', kind: L('플레이리스트'), phIcon: 'music', numbered: false, retry: retry,
       load: function (onPage) {
         if (params.source === 'spotify') return window.Spotify.getPlaylist(rawId, onPage);
-        if (params.source === 'tidal') return window.Tidal.getPlaylist(rawId);
+        if (params.source === 'tidal') return window.Tidal.getPlaylist(rawId, onPage);
         return window.YouTubeMusic.getAlbumOrPlaylist(rawId, fallbackMeta, onPage);
       },
       subOf: function (playlist) { return playlist.desc || playlist.owner || ''; }

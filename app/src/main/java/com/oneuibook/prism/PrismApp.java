@@ -17,7 +17,7 @@ public final class PrismApp extends Application {
         OverrideKeepAliveService.clearLegacyNotifications(this);
         if (FormFactor.isWatch(this)) return;   // the watch connects while Prism is open on it, to spare its battery
         OverrideService.attachBackgroundListener(this);
-        OverrideService.syncConfig(this);
+        OverrideService.syncConfigSoon(this);
         BleOverride.registerPassiveWake(this);
     }
 
