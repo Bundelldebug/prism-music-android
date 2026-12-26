@@ -8659,6 +8659,77 @@ public class PrismUiTest {
         }
     }
 
+    /** Every release of an artist, not only Spotify's first ten; a shelf only makes the cards near the screen. */
+    @Test public void b1f1_allReleasesOfAnArtist() throws Exception {
+        java.util.function.Function<String, org.json.JSONObject> before = Spotify.fixtures;
+        java.util.Set<String> asked = java.util.Collections.synchronizedSet(new java.util.TreeSet<>());
+        boolean[] cut = {true};
+        try {
+            MainActivity a = launch("w412dp-h915dp-xxhdpi").get();
+            Spotify.fixtures = req -> {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("GET /artists/many/albums\\?include_groups=(\\w+)&limit=10&offset=(\\d+).*").matcher(req);
+                if (!m.matches()) return req.contains("/search") ? new org.json.JSONObject() : before == null ? null : before.apply(req);
+                String group = m.group(1);
+                int off = Integer.parseInt(m.group(2)), total = group.equals("album") ? 23 : group.equals("single") ? 47 : group.equals("compilation") ? 3 : 120;
+                asked.add(group + off);
+                if (cut[0] && group.equals("single") && off == 30) return null;   // Spotify refuses once, halfway
+                try {
+                    org.json.JSONArray l = new org.json.JSONArray();
+                    for (int i = off; i < Math.min(total, off + 10); i++) {
+                        // the third album comes a second time for another region, and the first single is called like the first album
+                        int n = group.equals("album") && i == 3 ? 2 : i;
+                        String name = i == 0 && group.equals("single") ? "album 0" : group + " " + n;
+                        l.put(new org.json.JSONObject().put("type", "album").put("id", group + i).put("uri", "spotify:album:" + group + i).put("name", name)
+                                .put("release_date", String.format("20%02d-01-01", 99 - n)).put("total_tracks", group.equals("single") ? 1 : 9)
+                                .put("images", new org.json.JSONArray()).put("artists", new org.json.JSONArray().put(new org.json.JSONObject().put("id", "many").put("name", "Many"))));
+                    }
+                    return new org.json.JSONObject().put("items", l).put("total", total);
+                } catch (org.json.JSONException e) { throw new RuntimeException(e); }
+            };
+            Pages.DetailPage page = new Pages.DetailPage(a, Widgets.Item.of(new org.json.JSONObject().put("type", "artist").put("id", "many")
+                    .put("uri", "spotify:artist:many").put("name", "Many").put("images", new org.json.JSONArray())));
+            a.push(page);
+            for (int i = 0; i < 40 && !asked.contains("single30"); i++) { Thread.sleep(50); idle(60); }
+            Thread.sleep(200); idle(600);
+            assertEquals("[22, 30, 10, 3]", releaseCounts(page));
+            android.widget.LinearLayout status = (android.widget.LinearLayout) pageField(page, "discogStatusSlot");
+            assertEquals("offers to go on", 1, status.getChildCount());
+            cut[0] = false;
+            status.getChildAt(0).performClick();
+            for (int i = 0; i < 60 && !asked.contains("appears_on40"); i++) { Thread.sleep(50); idle(60); }
+            Thread.sleep(200); idle(600);
+            assertEquals("[22, 47, 50, 3]", releaseCounts(page));
+            assertEquals("nothing left to say", 0, status.getChildCount());
+            assertFalse(asked.contains("appears_on50"));
+
+            android.widget.LinearLayout singles = ((android.widget.LinearLayout[]) pageField(page, "discogSlots"))[1];
+            android.widget.HorizontalScrollView scroller = (android.widget.HorizontalScrollView) singles.getChildAt(1);
+            android.widget.LinearLayout row = (android.widget.LinearLayout) scroller.getChildAt(0);
+            int early = row.getChildCount(), width = row.getWidth();
+            assertTrue("not all cards at once: " + early, early < 25);
+            page.scroll.scrollTo(0, singles.getTop() - Ui.dp(120)); idle(200);
+            shot(a, "b1f1_artist_releases");
+            scroller.scrollTo(width, 0); idle(300);
+            assertEquals("all cards at the end", 47, row.getChildCount());
+            assertEquals("the shelf keeps its length", width, row.getWidth());
+            assertEquals(row.getWidth() - row.getPaddingRight(), row.getChildAt(46).getRight() + ((android.widget.LinearLayout.LayoutParams) row.getChildAt(46).getLayoutParams()).rightMargin);
+            shot(a, "b1f1_artist_releases_end");
+            a.finish(); idle(200);
+        } finally { Spotify.fixtures = before; }
+    }
+
+    private static Object pageField(Pages.DetailPage page, String name) throws Exception {
+        java.lang.reflect.Field f = Pages.DetailPage.class.getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(page);
+    }
+
+    private static String releaseCounts(Pages.DetailPage page) throws Exception {
+        List<Integer> n = new java.util.ArrayList<>();
+        for (Object b : (List<?>) pageField(page, "discogBuckets")) n.add(((java.util.Map<?, ?>) b).size());
+        return n.toString();
+    }
+
     @Test public void b1e9_songFormat() {
         assertEquals("FLAC · 24bit / 96kHz", SongFormat.describe("audio/flac", 24, 96000, 0));
         assertEquals("MP3 · 320kbps · 44.1kHz", SongFormat.describe("audio/mpeg", 0, 44100, 320000));

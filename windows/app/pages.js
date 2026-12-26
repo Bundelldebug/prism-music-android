@@ -73,6 +73,7 @@
     if (!rail || !tools) return;
     var update = function () {
       if (!rail.isConnected) return;
+      rail.fitArrows = update;   // for cards that are added later
       var hasOverflow = (rail.scrollWidth - rail.clientWidth) > 6;
       tools.classList.toggle('is-hidden', !hasOverflow);
     };
@@ -2296,6 +2297,30 @@
     return p;
   }
 
+  function makeReleaseCard(artist, album, group) {
+    var single = group === 'single';
+    return makeMediaCard(album, {
+      kind: 'album',
+      sub: single ? (album.year ? (L('싱글 · ') + album.year) : L('싱글'))
+        : (album.year ? (String(album.year) + (String(album.year).indexOf('년') < 0 ? L('년') : '')) : album.artist),
+      onOpen: function () { window.App.pushView('album', { source: artist.source, rawId: album.rawId, item: album }); }
+    });
+  }
+
+  /** Spotify gives 10 releases at a time: the rest join their shelves while the page is open. */
+  function loadOtherReleases(artist, wrap, addReleases, end) {
+    var shown = false;
+    function alive() { shown = shown || wrap.isConnected; return !shown || wrap.isConnected; }
+    window.Spotify.loadAllReleases(artist, addReleases, alive).then(function (complete) {
+      if (complete || !alive()) return;
+      var retry = document.createElement('button');
+      retry.type = 'button'; retry.className = 'btn btn-soft';
+      retry.textContent = L('일부 발매만 표시됨 · 눌러서 이어서 불러오기');
+      retry.onclick = function () { retry.remove(); loadOtherReleases(artist, wrap, addReleases, end); };
+      wrap.insertBefore(retry, end);
+    });
+  }
+
   function addArtistShelves(artist, wrap) {
     // 1. 인기 음악: 4-row multi-column horizontal grid (Photos 2)
     if (artist.topTracks && artist.topTracks.length) {
@@ -2317,18 +2342,25 @@
       });
       wrap.appendChild(s);
     }
-    // 2. 앨범
-    if (artist.albums && artist.albums.length) {
-      wrap.appendChild(makeRailSection(L('앨범'), artist.albums.map(function (album) {
-        return makeMediaCard(album, { kind: 'album', sub: album.year ? (String(album.year) + (String(album.year).indexOf('년') < 0 ? L('년') : '')) : album.artist, onOpen: function () { window.App.pushView('album', { source: artist.source, rawId: album.rawId, item: album }); } });
-      })));
+    // 2. 앨범 / 3. 싱글 및 EP
+    var shelves = {};
+    function addReleases(group, releases) {
+      var shelf = shelves[group], cards = releases.map(function (album) { return makeReleaseCard(artist, album, group); });
+      if (shelf.rail) {
+        cards.forEach(function (card) { shelf.rail.appendChild(card); });
+        if (shelf.rail.fitArrows) shelf.rail.fitArrows();
+        return;
+      }
+      var section = makeRailSection(shelf.title, cards);
+      shelf.rail = section.querySelector('.card-rail');
+      wrap.insertBefore(section, shelf.end);
     }
-    // 3. 싱글 및 EP
-    if (artist.singles && artist.singles.length) {
-      wrap.appendChild(makeRailSection(L('싱글 및 EP'), artist.singles.map(function (album) {
-        return makeMediaCard(album, { kind: 'album', sub: album.year ? (L('싱글 · ') + album.year) : L('싱글'), onOpen: function () { window.App.pushView('album', { source: artist.source, rawId: album.rawId, item: album }); } });
-      })));
-    }
+    [['album', L('앨범')], ['single', L('싱글 및 EP')], ['compilation', L('컴필레이션')], ['appears_on', L('참여 앨범')]].forEach(function (s) {
+      shelves[s[0]] = { title: s[1], end: wrap.appendChild(document.createComment(s[0])) };
+    });
+    if (artist.albums && artist.albums.length) addReleases('album', artist.albums);
+    if (artist.singles && artist.singles.length) addReleases('single', artist.singles);
+    if (artist.releases) loadOtherReleases(artist, wrap, addReleases, shelves.appears_on.end);
     // 4. 동영상 (16:9 wide cards — Photo 4)
     if (artist.videos && artist.videos.length) {
       var vs = document.createElement('section'); vs.className = 'sec-block';

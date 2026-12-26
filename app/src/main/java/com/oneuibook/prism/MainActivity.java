@@ -273,6 +273,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             @Override public boolean onPreDraw() {
                 boolean npCovering = np.getVisibility() == View.VISIBLE && playerP >= 0.999f;
                 backdrop.setPaused(npCovering);
+                backdrop.setCovered(npCovering && np.coversAll());
                 boolean playerChanged = np.drawSeq != lastPlayerSeq;
                 lastPlayerSeq = np.drawSeq;
                 if (npCovering) {
@@ -905,6 +906,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     // ------------------------------------------------------------------ navigation
+    /** Is this page still open in one of the tabs? */
+    boolean holds(Page page) {
+        for (NavStack s : tabs) if (s != null && s.stack.contains(page)) return true;
+        return false;
+    }
+
     /** Per-tab stack of pages with slide-in push/pop and an edge swipe-back gesture. */
     final class NavStack extends FrameLayout {
         final List<Page> stack = new ArrayList<>();

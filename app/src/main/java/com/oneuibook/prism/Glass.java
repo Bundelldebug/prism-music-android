@@ -162,6 +162,15 @@ final class Glass {
             if (!p) invalidate();
         }
 
+        private boolean covered;
+
+        /** B1F1: while the open player hides every pixel of the page, the page is not drawn under it in each frame. */
+        void setCovered(boolean on) {
+            if (covered == on) return;
+            covered = on;
+            super.invalidate();
+        }
+
         @Override protected void onDetachedFromWindow() {
             removeCallbacks(flushDirty);
             dirtyQueued = false;
@@ -186,6 +195,8 @@ final class Glass {
 
         @Override public void draw(Canvas canvas) {
             if (dirtyQueued) { removeCallbacks(flushDirty); dirtyQueued = false; }
+            // the last picture of the page stays in the node, for glass that still asks for it
+            if (covered && recorded && canvas.isHardwareAccelerated()) { refreshing = false; return; }
             lastInvalidMs = android.os.SystemClock.uptimeMillis();
             // recorded without notice (a layout pass): the glass was not told in time, so it follows in the next frame
             if (!refreshing && !paused) { dirtyQueued = true; postOnAnimation(flushDirty); }

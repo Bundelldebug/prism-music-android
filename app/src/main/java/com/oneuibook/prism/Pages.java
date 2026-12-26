@@ -3370,6 +3370,13 @@ final class Pages {
         private Widgets.Item spLatestShown;
         private LinearLayout[] discogSlots;
         private LinearLayout discogStatusSlot;
+        private ReleaseRail[] discogRails = new ReleaseRail[4];
+        /** name|day|songs → id of the release that is shown for it */
+        private final java.util.HashMap<String, String> discogLooks = new java.util.HashMap<>();
+        private final String[] RELEASE_GROUPS = {"album", "single", "compilation", "appears_on"};
+        private final int[] RELEASE_BUCKETS = {0, 1, 3, 2};
+        /** Other people's albums a busy artist sings on can run into the hundreds. */
+        private static final int APPEARS_MAX = 50;
         private int discogGen;
         private final Object discogLock = new Object();
         private final List<LinkedHashMap<String, JSONObject>> discogBuckets = new ArrayList<>(4);
@@ -3649,8 +3656,10 @@ final class Pages {
             synchronized (discogLock) {
                 discogBuckets.clear();
                 for (int i = 0; i < 4; i++) discogBuckets.add(new LinkedHashMap<>());
+                discogLooks.clear();
             }
             discogSlots = new LinearLayout[]{slot(), slot(), slot(), slot()};
+            discogRails = new ReleaseRail[4];
             discogStatusSlot = slot();
             discogStatusSlot.addView(Widgets.spinner(main, 64));
             loadAllArtistGroups(gen);
@@ -3727,21 +3736,19 @@ final class Pages {
         /**
          * 9.5.7 horizontal rail UI with clean per-group paced loading (now that SpotifyWeb SDK eliminates /me/player polling!):
          *   0) Instant 0-call seed from loadArtistTracks()
-         *   1) Per-group GET /artists/{id}/albums?include_groups=<g>&limit=10 (album: up to 20, single: up to 30,
-         *      appears_on: 10, compilation: 10), paced by Spotify.paceRequest(), aborting immediately on 403/404/429
+         *   1) Every release from GET /artists/{id}/albums, group by group and page by page (Spotify hands out 10 at a time):
+         *      the first page of each group first, so all shelves fill early. "Appears on" stops at {@link #APPEARS_MAX}.
          *   2) Free-text album search (/search?type=album&q=<name>) fallback when direct endpoint is blocked
          *   3) Second page of track search (offset=10) if still sparse
          */
         private void loadAllArtistGroups(int gen) {
-            Spotify.IO.execute(() -> {
-                findReleases(gen);
-            });
+            // a thread of its own: a long list may have to sit out a pause, and the shared ones load everything else
+            new Thread(() -> findReleases(gen), "prism-releases").start();
         }
 
         private void findReleases(int gen) {
             ReleaseSearch direct = new ReleaseSearch(gen);
-            // Step 1: Compact per-group /artists/{id}/albums (album up to 10, single up to 10, appears_on+compilation combined into 1 call;
-            // stops immediately on 403/404/429 and serves instant 0-call hits from 30-min disk cache on revisits!)
+            // Step 1: the artist's own list, to its end (revisits are served from the 30-minute cache without a request)
             if (!direct.wantId.isEmpty() && !Spotify.isRateLimited()) direct.run();
 
             // Step 2: Free-text album search (only when direct endpoint failed/blocked and not rate-limited)
@@ -3750,7 +3757,7 @@ final class Pages {
             // Step 3: Second page of track search to catch more releases when direct album endpoint is blocked
             readMoreTracks(rateLimited, direct.worked, gen);
 
-            final boolean partialFail = rateLimited || (!direct.worked && direct.errLog.length() > 0);
+            final boolean partialFail = rateLimited || direct.errLog.length() > 0;
             final String errSummary = direct.errLog.length() > 0 ? direct.errLog.toString() : "empty";
             Spotify.MAIN.post(() -> finishDiscog(gen, partialFail, errSummary));
         }
@@ -3765,56 +3772,64 @@ final class Pages {
             boolean rateLimited, worked;
             private String workingMkt = "";
             private boolean stop;
+            private int waits;
 
             ReleaseSearch(int gen) { this.gen = gen; }
 
             void run() {
-                // Item 6 (429 protection): ONE consolidated call instead of 3 parallel group calls, partitioned locally
-                if (Spotify.isRateLimited()) { rateLimited = true; return; }
-                JSONObject page = fetchPage("album,single", 0);
-                if (stop) return;
-                if (isEmpty(page) && workingMkt.isEmpty() && !mkt.isEmpty()) {
-                    JSONObject withMarket = fetchWithMarket();
-                    if (stop) return;
-                    if (withMarket != null) page = withMarket;
+                int[] next = new int[RELEASE_GROUPS.length];
+                next[0] = readPage(0, 0);
+                next[1] = readPage(1, 0);
+                if (!worked && !stop && !mkt.isEmpty()) {   // some accounts only get releases with an explicit market
+                    workingMkt = mkt;
+                    next[0] = readPage(0, 0);
+                    next[1] = readPage(1, 0);
                 }
-                if (isEmpty(page)) return;
-                worked = true;
-                if (mergeAlbumsIntoDiscog(gen, page.optJSONArray("items"), -1, wantId, wantName)) {
-                    Spotify.MAIN.post(() -> renderDiscogBuckets(gen));
+                next[2] = readPage(2, 0);
+                next[3] = readPage(3, 0);
+                for (int g = 0; g < next.length; g++) {
+                    while (next[g] > 0 && !(g == 3 && next[g] >= APPEARS_MAX)) next[g] = readPage(g, next[g]);
                 }
             }
 
-            private boolean isEmpty(JSONObject page) {
+            /** Shows one page of a group. Returns where the next page starts, 0 when there is none. */
+            private int readPage(int group, int off) {
+                if (stop || gen != discogGen || !main.holds(DetailPage.this)) return 0;
+                JSONObject page = fetchPage(RELEASE_GROUPS[group], off);
                 JSONArray items = page == null ? null : page.optJSONArray("items");
-                return items == null || items.length() == 0;
+                if (items == null || items.length() == 0) return 0;
+                worked = true;
+                boolean changed = mergeAlbumsIntoDiscog(gen, items, RELEASE_BUCKETS[group], wantId, wantName);
+                if (changed) Spotify.MAIN.post(() -> renderDiscogBuckets(gen));
+                int next = off + items.length();
+                boolean more = page.has("total") ? next < page.optInt("total") : !page.isNull("next") && !page.optString("next").isEmpty();
+                return more ? next : 0;
             }
 
             private JSONObject fetchPage(String group, int off) {
-                try {
-                    return Spotify.callCached("/artists/" + wantId + "/albums?include_groups=" + group + "&limit=10&offset=" + off + workingMkt);
-                } catch (Spotify.ApiError ae) {
-                    if (ae.code == 429) rateLimited = true;
-                    if (errLog.length() == 0) {
-                        errLog.append(ae.code == 429 && !Spotify.lastRateReason.isEmpty() ? Spotify.lastRateReason : ("albums " + ae.code));
+                while (true) {
+                    try {
+                        return Spotify.callCached("/artists/" + wantId + "/albums?include_groups=" + group + "&limit=10&offset=" + off + workingMkt);
+                    } catch (Spotify.ApiError ae) {
+                        if (ae.code == 429 && worked && waitForQuota()) continue;
+                        if (ae.code == 429) rateLimited = true;
+                        if (errLog.length() == 0) {
+                            errLog.append(ae.code == 429 && !Spotify.lastRateReason.isEmpty() ? Spotify.lastRateReason : ("albums " + ae.code));
+                        }
+                    } catch (Exception ignored) {
+                        if (errLog.length() == 0) errLog.append("albums net");
                     }
-                } catch (Exception ignored) {
-                    if (errLog.length() == 0) errLog.append("albums net");
+                    stop = true;
+                    return null;
                 }
-                stop = true;
-                return null;
             }
 
-            /** Some accounts only get albums with an explicit market: the page when that worked, null when not. */
-            private JSONObject fetchWithMarket() {
-                try {
-                    JSONObject page = Spotify.callCached("/artists/" + wantId + "/albums?include_groups=album&limit=10&offset=0" + mkt);
-                    if (!isEmpty(page)) { workingMkt = mkt; return page; }
-                } catch (Spotify.ApiError ae2) {
-                    if (ae2.code == 429) rateLimited = true;
-                    stop = true;
-                } catch (Exception ignored) {}
-                return null;
+            /** Halfway through a long list Spotify may ask for a pause: sit out a short one, then go on where it stopped. */
+            private boolean waitForQuota() {
+                long left = Spotify.cooldownUntil - System.currentTimeMillis();
+                if (left > 35_000L || ++waits > 3) return false;
+                android.os.SystemClock.sleep(Math.max(1000L, left + 300L));
+                return true;
             }
         }
 
@@ -3877,20 +3892,20 @@ final class Pages {
             if (id.isEmpty() && uri.startsWith("spotify:album:")) id = uri.substring("spotify:album:".length());
             String name = al.optString("name", "").trim();
             if (id.isEmpty() || name.isEmpty()) return false;
-            String key = name.toLowerCase(java.util.Locale.ROOT);
+            // Spotify lists one release several times (one per region): same name, day and number of songs. A single and
+            // an album that only share their name are two releases and both stay.
+            String look = name.toLowerCase(java.util.Locale.ROOT) + "|" + al.optString("release_date", "") + "|" + al.optInt("total_tracks", 0);
             synchronized (discogLock) {
                 if (gen != discogGen || discogBuckets.size() < 4) return false;
+                String known = discogLooks.containsKey(look) ? discogLooks.get(look) : id;
                 // Avoid placing the exact same release in two different rails (prefer album/single over appears_on)
                 for (int bi = 0; bi < 4; bi++) {
-                    if (bi == bucket) continue;
-                    if (discogBuckets.get(bi).containsKey(key)) {
-                        if (bi < bucket) return false;
-                        discogBuckets.get(bi).remove(key);
-                    }
+                    if (!discogBuckets.get(bi).containsKey(known)) continue;
+                    if (bi <= bucket) return false;
+                    discogBuckets.get(bi).remove(known);
                 }
-                LinkedHashMap<String, JSONObject> map = discogBuckets.get(bucket);
-                if (map.containsKey(key)) return false;
-                map.put(key, al);
+                discogLooks.put(look, id);
+                discogBuckets.get(bucket).put(id, al);
                 return true;
             }
         }
@@ -3955,14 +3970,15 @@ final class Pages {
             if (total > 0 && discogStatusSlot != null) discogStatusSlot.removeAllViews();
             for (int bi = 0; bi < 4; bi++) {
                 List<Widgets.Item> l = items(snaps[bi]);
-                if (l.isEmpty()) continue;
+                if (l.isEmpty()) { if (discogRails[bi] != null) discogRails[bi].clear(); continue; }
                 // Newest releases first (YYYY-MM-DD lexicographical descending)
                 java.util.Collections.sort(l, (a, b) -> {
                     String da = a.raw == null ? "" : a.raw.optString("release_date", "");
                     String db = b.raw == null ? "" : b.raw.optString("release_date", "");
                     return db.compareTo(da);
                 });
-                render957Rail(discogSlots[bi], titles[bi], l);
+                if (discogRails[bi] == null) discogRails[bi] = new ReleaseRail(discogSlots[bi], titles[bi]);
+                discogRails[bi].show(l);
                 if (bi == 0 && spLatestShown == null && !l.isEmpty()) {
                     spLatestShown = l.get(0);
                     renderSpotifyHero(spLatestShown, false);
@@ -4031,27 +4047,67 @@ final class Pages {
             return 0;
         }
 
-        private void render957Rail(LinearLayout slot, String title, List<Widgets.Item> items) {
-            if (items.isEmpty()) return;
-            StringBuilder sig = new StringBuilder();
-            for (Widgets.Item x : items) sig.append(x.id).append('|');
-            String s = sig.toString();
-            if (s.equals(slot.getTag())) return;
-            boolean animate = slot.getChildCount() == 0;
-            slot.setTag(s);
-            slot.removeAllViews();
-            slot.addView(Widgets.section(main, title + "  " + items.size()));
-            LinearLayout row = Widgets.rail(slot, 10);
-            int size = Widgets.squareDp();
-            for (Widgets.Item x : items) {
-                if (x.type == null || x.type.isEmpty()) x.type = "album";
-                if ((x.uri == null || x.uri.isEmpty()) && x.id != null && !x.id.isEmpty()) x.uri = "spotify:album:" + x.id;
-                String date = x.raw == null ? "" : x.raw.optString("release_date", "");
-                x.subtitle = date.length() >= 4 ? date.substring(0, 4) : "";
-                x.count = -1;
-                Widgets.addToRail(row, Widgets.squareCard(main, x, size, v -> main.openItem(x)), Ui.dp(size), animate);
+        /** A shelf of releases. Cards are only made for the part that is near the screen: some artists have hundreds. */
+        private final class ReleaseRail {
+            private final LinearLayout slot;
+            private final String title;
+            private final int size = Widgets.squareDp();
+            private List<Widgets.Item> items = new ArrayList<>();
+            private LinearLayout row;
+            private android.widget.HorizontalScrollView scroller;
+            private int shown;
+
+            ReleaseRail(LinearLayout slot, String title) { this.slot = slot; this.title = title; }
+
+            void clear() {
+                slot.removeAllViews();
+                row = null;
+                items = new ArrayList<>();
+                shown = 0;
+            }
+
+            void show(List<Widgets.Item> now) {
+                boolean first = row == null, sameStart = !first && now.size() >= shown;
+                for (int i = 0; sameStart && i < shown; i++) sameStart = now.get(i).id.equals(items.get(i).id);
+                boolean sameCount = now.size() == items.size();
+                items = now;
+                if (sameStart) {   // later pages only add older releases at the end: what is on show stays
+                    if (!sameCount) {
+                        slot.removeViewAt(0);
+                        slot.addView(Widgets.section(main, title + "  " + now.size()), 0);
+                    }
+                } else {
+                    int x = first ? 0 : scroller.getScrollX();
+                    slot.removeAllViews();
+                    slot.addView(Widgets.section(main, title + "  " + now.size()));
+                    row = Widgets.rail(slot, 10);
+                    scroller = (android.widget.HorizontalScrollView) row.getParent();
+                    scroller.setOnScrollChangeListener((v, l, t, ol, ot) -> fill(l, false));
+                    shown = 0;
+                    if (x > 0) scroller.post(() -> scroller.scrollTo(x, 0));
+                    fill(x, first);
+                }
+                int step = Ui.dp(size) + Ui.dp((Integer) row.getTag());
+                row.setMinimumWidth(row.getPaddingLeft() + step * now.size() + row.getPaddingRight());
+                fill(scroller.getScrollX(), first);
+            }
+
+            /** Makes the cards up to two screens past {@code x}. */
+            private void fill(int x, boolean animate) {
+                int step = Ui.dp(size) + Ui.dp((Integer) row.getTag());
+                int want = Math.min(items.size(), (x + 3 * Math.max(Ui.dp(320), Ui.screenW)) / Math.max(1, step) + 1);
+                while (shown < want) {
+                    Widgets.Item x1 = items.get(shown++);
+                    if (x1.type == null || x1.type.isEmpty()) x1.type = "album";
+                    if ((x1.uri == null || x1.uri.isEmpty()) && x1.id != null && !x1.id.isEmpty()) x1.uri = "spotify:album:" + x1.id;
+                    String date = x1.raw == null ? "" : x1.raw.optString("release_date", "");
+                    x1.subtitle = date.length() >= 4 ? date.substring(0, 4) : "";
+                    x1.count = -1;
+                    Widgets.addToRail(row, Widgets.squareCard(main, x1, size, v -> main.openItem(x1)), Ui.dp(size), animate);
+                }
             }
         }
+
         private void playAt(int idx, boolean shuffle) {
             if (shuffle && !tracks.isEmpty()) {
                 main.shuffleList(tracks);

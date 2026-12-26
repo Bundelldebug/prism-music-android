@@ -264,6 +264,7 @@ html[data-e="1"] .np-ctl-play::before {
   transition: border-radius 0.5s var(--spatial);
 }
 html[data-e="1"][data-playing="1"] .np-ctl-play::before { animation: eBlob 7s ease-in-out infinite; }
+html[data-e="1"] .np-ctl-play[data-calm]::before { animation: none; transition: none; border-radius: var(--blob); transform: rotate(var(--blob-turn)); }   /* calm.js */
 @keyframes eBlob {
   0%, 100% { border-radius: 50%; transform: rotate(0deg); }
   25% { border-radius: 34% 34% 34% 34%; transform: rotate(45deg); }

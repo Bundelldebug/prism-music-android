@@ -1555,14 +1555,17 @@ final class NowPlaying extends FrameLayout {
         float artRadius = layoutArt(W, p, fl);
 
         if (fl && p < 0.999f) c.drawColor(Ui.alpha(0xFF000000, 0.32f * p));
-        clip.reset();
-        clip.addRoundRect(rect, radius, radius, Path.Direction.CW);
+        boolean whole = coversAll() && radius <= 0f;   // B1F1: nothing to cut off
+        if (!whole) {
+            clip.reset();
+            clip.addRoundRect(rect, radius, radius, Path.Direction.CW);
+        }
         float bgMix = fl ? Ui.clamp((p - 0.06f) / 0.42f, 0f, 1f) : Ui.clamp((p - 0.12f) / 0.5f, 0f, 1f);
         // not clipped: the glass has the card's shape itself, and its edge must look like the music bar's
         drawBarSurface(bgMix, radius, fl, c);
         int save = c.save();
-        c.clipPath(clip);
-        drawStageSurface(bgMix, fl, c, W, H, artRadius);
+        if (!whole) c.clipPath(clip);
+        drawStageSurface(bgMix, fl, c, W, H, artRadius, whole);
         if (fl && barCarried) dock.drawCarriedRow(c, rect.top - miniR.top, 1f - Ui.clamp(p / 0.1f, 0f, 1f));
         c.restoreToCount(save);
         super.dispatchDraw(c);
@@ -1570,6 +1573,9 @@ final class NowPlaying extends FrameLayout {
         if (ovRecvBadgeP > 0.01f) drawOverrideReceiveBadge(c);
         keepDrawing(p, bgMix);
     }
+
+    /** B1F1: fully open and not being dragged: no pixel of the page behind can be seen. */
+    boolean coversAll() { return getVisibility() == VISIBLE && openP >= 0.999f && dragY <= 0f && getAlpha() >= 1f; }
 
     /** Places the card between the bar and the (possibly dragged) full screen; returns its corner radius. */
     private float layoutCard(int W, int H, float p) {
@@ -1586,6 +1592,8 @@ final class NowPlaying extends FrameLayout {
     }
 
     /** Places the cover: its target in full-screen coordinates, mapped into the card; returns its corner radius. */
+    private final RectF mapped = new RectF();
+
     private float layoutArt(int W, float p, boolean fl) {
         // artwork target in full-screen coordinates, then mapped into the (possibly dragged) container
         float sc = W > 0 ? rect.width() / W : 1f;
@@ -1595,7 +1603,7 @@ final class NowPlaying extends FrameLayout {
         float cx = tmp.centerX(), cy = tmp.centerY(), hw = tmp.width() / 2f * ps, hh = tmp.height() / 2f * ps;
         tmp.set(cx - hw, cy - hh, cx + hw, cy + hh);
         tmp.offset(nudge.value, 0f);
-        RectF mapped = new RectF(rect.left + tmp.left * sc, rect.top + tmp.top * sc, rect.left + tmp.right * sc, rect.top + tmp.bottom * sc);
+        mapped.set(rect.left + tmp.left * sc, rect.top + tmp.top * sc, rect.left + tmp.right * sc, rect.top + tmp.bottom * sc);
         float ap = Ui.clamp(p * 1.08f, 0f, 1f);
         if (fl) {
             // one straight line from the bar to its place, always inside the card that grows around it
@@ -1657,13 +1665,13 @@ final class NowPlaying extends FrameLayout {
         glass.draw(c, this, main.backdrop);
     }
 
-    private void drawStageSurface(float bgMix, boolean fl, Canvas c, int W, int H, float artRadius) {
+    private void drawStageSurface(float bgMix, boolean fl, Canvas c, int W, int H, float artRadius, boolean whole) {
         if ((bgMix > 0f || fl) && c.isHardwareAccelerated()) {
             bgNode.setPosition(0, 0, W, H);
             android.graphics.RecordingCanvas brc = bgNode.beginRecording(W, H);
             try {
                 int bsave = brc.save();
-                brc.clipPath(clip);
+                if (!whole) brc.clipPath(clip);
                 if (bgMix > 0f) drawBackground(brc, bgMix);
                 if (aodHideControls < 0.99f && !ovDragActive) drawArt(brc, artRadius);
                 if (ovWaveP > 0.01f && ovWaveP < 0.99f) drawOverrideBorderWave(brc, artRadius);
@@ -1689,6 +1697,7 @@ final class NowPlaying extends FrameLayout {
     private Bitmap softFor;
     private RadialGradient vignette;
     private float vignetteW, vignetteH;
+    private int vignetteDim;
 
     /** Pre-blurred cover, built once per song: shrink hard, grow back with filtering (cheap, smooth). */
     private Bitmap soft() {
@@ -1697,16 +1706,22 @@ final class NowPlaying extends FrameLayout {
         Bitmap tiny = Bitmap.createScaledBitmap(artBmp, 24, 24, true);
         Bitmap mid = Bitmap.createScaledBitmap(tiny, 96, 96, true);
         Bitmap tiny2 = Bitmap.createScaledBitmap(mid, 32, 32, true);
-        softArt = Bitmap.createScaledBitmap(tiny2, 160, 160, true);
-        if (tiny != artBmp && tiny != softArt) tiny.recycle();
-        if (mid != artBmp && mid != softArt) mid.recycle();
-        if (tiny2 != artBmp && tiny2 != softArt) tiny2.recycle();
+        Bitmap plain = Bitmap.createScaledBitmap(tiny2, 160, 160, true);
+        if (tiny != artBmp && tiny != plain) tiny.recycle();
+        if (mid != artBmp && mid != plain) mid.recycle();
+        if (tiny2 != artBmp && tiny2 != plain) tiny2.recycle();
         softFor = artBmp;
         android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
         cm.setSaturation(1.45f);
         float k = 1.12f, b = -0.06f * 255f;
         cm.postConcat(new android.graphics.ColorMatrix(new float[]{k, 0, 0, 0, b, 0, k, 0, 0, b, 0, 0, k, 0, b, 0, 0, 0, 1, 0}));
-        artBgPaint.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
+        // B1F1: made vivid once here, not for every pixel of the screen in every frame
+        softArt = Bitmap.createBitmap(plain.getWidth(), plain.getHeight(), Bitmap.Config.ARGB_8888);
+        softArt.setHasAlpha(plain.hasAlpha());
+        Paint vivid = new Paint();
+        vivid.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
+        new Canvas(softArt).drawBitmap(plain, 0f, 0f, vivid);
+        if (plain != artBmp) plain.recycle();
         return softArt;
     }
 
@@ -1730,7 +1745,8 @@ final class NowPlaying extends FrameLayout {
         // off-centre pivot so the colours sweep across the screen rather than spin in place
         artBgM.postTranslate(rect.left + w * 0.42f + (float) Math.cos(time * 0.07) * w * 0.08f,
                 rect.top + h * 0.4f + (float) Math.sin(time * 0.05) * h * 0.06f);
-        c.drawColor(pal[0]);
+        // the turned picture reaches past every corner, so a colour under it would only be painted over
+        if (src.hasAlpha() || Math.max(w, h) * 0.95f < Math.hypot(w * 0.66f, h * 0.66f)) c.drawColor(pal[0]);
         if (bgSwap < 1f && prevSoft != null) {
             // A style: one song's colours melt into the next one's
             c.drawBitmap(prevSoft, artBgM, artBgPaint);
@@ -1744,10 +1760,13 @@ final class NowPlaying extends FrameLayout {
         return true;
     }
 
+    /** Darker towards the corners, with an even dim over everything: both in one pass over the screen. */
     private void drawVignette(float w, float h, Canvas c) {
-        if (vignette == null || vignetteW != w || vignetteH != h) {
-            vignetteW = w; vignetteH = h;
-            vignette = new RadialGradient(w / 2f, h / 2f, (float) Math.hypot(w, h) * 0.55f, new int[]{0x00000000, 0x00000000, 0x66000000},
+        int dim = Ui.mix(0x1F000000, 0x40000000, lightK) >>> 24;
+        if (vignette == null || vignetteW != w || vignetteH != h || vignetteDim != dim) {
+            vignetteW = w; vignetteH = h; vignetteDim = dim;
+            int edge = Math.round(255f - (255f - 0x66) * (255f - dim) / 255f);
+            vignette = new RadialGradient(w / 2f, h / 2f, (float) Math.hypot(w, h) * 0.55f, new int[]{dim << 24, dim << 24, edge << 24},
                     new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
         }
         c.save();
@@ -1757,8 +1776,6 @@ final class NowPlaying extends FrameLayout {
         c.drawRect(0, 0, w, h, bgPaint);
         c.restore();
         bgPaint.setShader(null);
-        bgPaint.setColor(Ui.mix(0x1F000000, 0x40000000, lightK));
-        c.drawRect(rect, bgPaint);
     }
     private final int[] bgMixPal = new int[4];
     private static final float[][] BG_BLOBS = {{0.15f, 0.12f, 0.31f, 0f}, {0.85f, 0.3f, 0.23f, 1.7f}, {0.2f, 0.75f, 0.19f, 3.1f}, {0.8f, 0.88f, 0.27f, 4.4f}};

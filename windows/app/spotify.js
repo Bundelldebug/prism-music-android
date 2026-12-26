@@ -900,13 +900,14 @@
     if (!raw) return Promise.resolve(null);
     return Promise.all([
       api('GET', '/artists/' + encodeURIComponent(raw)).catch(function () { return null; }),
-      api('GET', '/artists/' + encodeURIComponent(raw) + '/albums?include_groups=album&limit=10').catch(function () { return null; }),
-      api('GET', '/artists/' + encodeURIComponent(raw) + '/albums?include_groups=single&limit=10').catch(function () { return null; }),
+      releasePage(raw, 'album', 0).catch(function () { return null; }),
+      releasePage(raw, 'single', 0).catch(function () { return null; }),
       isFollowingArtist(raw).catch(function () { return false; })
     ]).then(function (r) {
       var artist = r[0] ? normArtist(r[0]) : { id: 'sp_artist:' + raw, rawId: raw, source: 'spotify', name: nameHint || L('아티스트'), followers: 0, genres: [], art: '' };
-      var albums = ((r[1] && r[1].items) || []).map(normAlbum).filter(Boolean);
-      var singles = ((r[2] && r[2].items) || []).map(normAlbum).filter(Boolean);
+      artist.releases = { seen: {}, next: { album: nextRelease(r[1], 0), single: nextRelease(r[2], 0), compilation: 0, appears_on: 0 } };
+      var albums = newReleases(artist, r[1]);
+      var singles = newReleases(artist, r[2]);
       artist.following = !!r[3];
       artist.albums = albums;
       artist.singles = singles;
@@ -934,6 +935,57 @@
           return artist;
         });
     });
+  }
+
+  function releasePage(raw, group, offset) {
+    return api('GET', '/artists/' + encodeURIComponent(raw) + '/albums?include_groups=' + group + '&limit=10' + (offset ? '&offset=' + offset : ''));
+  }
+
+  /** Where the page after this one starts; -1 = that was all, or there was no answer to go on from. */
+  function nextRelease(page, offset) {
+    if (!page) return offset;   // failed: this page is still to be read
+    var next = offset + ((page.items && page.items.length) || 0);
+    return next > offset && next < Number(page.total || 0) ? next : -1;
+  }
+
+  /** The releases of a page that are not on show yet (Spotify lists one release several times, once per region). */
+  function newReleases(artist, page) {
+    var seen = artist.releases.seen;
+    return ((page && page.items) || []).filter(function (a) {
+      if (!a || !a.id) return false;
+      var look = String(a.name || '').toLowerCase() + '|' + (a.release_date || '') + '|' + (a.total_tracks || 0);
+      if (seen[a.id] || seen[look]) return false;
+      seen[a.id] = seen[look] = true;
+      return true;
+    }).map(normAlbum).filter(Boolean);
+  }
+
+  /** Other people's albums a busy artist sings on can run into the hundreds. */
+  var APPEARS_MAX = 50;
+
+  /**
+   * Reads the rest of an artist's releases, 10 at a time (Spotify gives no more at once), and hands each part to
+   * onPart(group, releases). Stops when alive() says the page is gone. Resolves to false when Spotify cut it short.
+   */
+  function loadAllReleases(artist, onPart, alive) {
+    var order = ['album', 'single', 'compilation', 'appears_on'], next = artist.releases.next, waits = 0;
+    function step() {
+      if (!alive()) return true;
+      var group = order.find(function (g) { return next[g] >= 0 && !(g === 'appears_on' && next[g] >= APPEARS_MAX); });
+      if (!group) return true;
+      return releasePage(artist.rawId, group, next[group]).then(function (page) {
+        next[group] = nextRelease(page || {}, next[group]);
+        var part = newReleases(artist, page);
+        if (part.length && alive()) onPart(group, part);
+        return step();
+      }, function (err) {
+        var pause = browseCooldownUntil - Date.now();   // asked to slow down: go on after the break
+        if (pause <= 0 || ++waits > 3) return false;
+        pause += 300;
+        return new Promise(function (r) { setTimeout(r, pause); }).then(step);
+      });
+    }
+    return Promise.resolve(step());
   }
 
   function toggleFollowArtist(artistId, follow) {
@@ -1307,6 +1359,7 @@
     getAlbum: getAlbum,
     getPlaylist: getPlaylist,
     getArtist: getArtist,
+    loadAllReleases: loadAllReleases,
     toggleFollowArtist: toggleFollowArtist,
     createPlaylist: createPlaylist,
     addTracksToPlaylist: addTracksToPlaylist,

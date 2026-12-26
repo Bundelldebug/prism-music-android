@@ -124,6 +124,7 @@
     bindControls();
     loadLikedTracks();
     syncLoops();
+    measureScreen();
 
     if (window.Bridge.info && window.Bridge.info.outputDevice) {
       applySystemOutputDevice(window.Bridge.info.outputDevice);
@@ -2328,7 +2329,7 @@
 
   var cachedAccent = '';
   var cachedEbRgb = '';
-  var auraCleared = false;
+  var auraCleared = false, auraStill = true, calmMoves = 0;
   var paletteAt = 0;
   var lastPlainSeekPx = -1;
   var stripOver = -1;
@@ -2351,6 +2352,7 @@
   function drawPrismBg(now) {
     var canvas = $('np-bg-canvas');
     if (!canvas) return;
+    if (!canvas.oncontextrestored) canvas.oncontextrestored = function () { lightStageKey = stageKey = ''; pausedSettled = false; };
     var w = canvas.clientWidth || window.innerWidth;
     var h = canvas.clientHeight || window.innerHeight;
     // Render at 0.35x res for ultra-light GPU scaling on soft blurred lights
@@ -2360,8 +2362,6 @@
 
     var g = canvas.getContext('2d');
     var time = (now - t0) / 1000;
-    g.save();
-    g.globalCompositeOperation = 'source-over';
 
     // Smoothly interpolate background palette across track switches, equally fast at any frame rate
     var blend = 1 - Math.pow(0.915, Math.min(200, now - paletteAt) / 50);
@@ -2374,9 +2374,16 @@
     var isELight = document.documentElement.getAttribute('data-e') === '1'
       && document.documentElement.getAttribute('data-theme') !== 'dark';
     if (isELight) {
-      return drawLightStage(rw, rh, g);
+      // B1F1: this stage stands still once its colours have arrived, so nothing is drawn or put on the screen again
+      var lightKey = [rw, rh, cachedEbRgb].concat(curPaletteRgb[1].map(Math.round)).join();
+      if (lightKey === lightStageKey) return;
+      drawLightStage(rw, rh, g);
+      lightStageKey = lightKey;
+      return;
     }
-
+    lightStageKey = '';
+    g.save();
+    g.globalCompositeOperation = 'source-over';
     drawCoverStage(now, rw, rh, g);
 
     // Master Hi-Res exclusive velvet + champagne-gold & sapphire aurora wash
@@ -2389,6 +2396,7 @@
     g.restore();
   }
 
+  var lightStageKey = '';
   function drawLightStage(rw, rh, g) {
     g.fillStyle = '#fdfdfe';
     g.fillRect(0, 0, rw, rh);
@@ -2403,11 +2411,25 @@
     aur.addColorStop(1, 'rgba(' + eb + ', 0)');
     g.fillStyle = aur;
     g.fillRect(0, 0, rw, rh);
-    g.restore();
-    return;
   }
 
+  /** B1F1: the part under the moving light (colours, cover, scrim) only changes with the song: painted once, then copied. */
+  var stageCopy = null, stageKey = '', stageCover = null;
   function drawCoverStage(now, rw, rh, g) {
+    var settled = !(prevBlurredCoverCanvas || coverFadeStart && now - coverFadeStart < bgFadeMs());
+    var cover = coverLoaded ? blurredCoverCanvas : null;
+    var key = settled ? [rw, rh].concat(curPaletteRgb[0].map(Math.round), curPaletteRgb[1].map(Math.round), curPaletteRgb[2].map(Math.round)).join() : '';
+    if (!settled) { stageKey = ''; stageCover = null; paintCoverStage(now, rw, rh, g); return; }
+    if (key !== stageKey || cover !== stageCover) {
+      stageCopy = stageCopy || document.createElement('canvas');
+      if (stageCopy.width !== rw || stageCopy.height !== rh) { stageCopy.width = rw; stageCopy.height = rh; }
+      paintCoverStage(now, rw, rh, stageCopy.getContext('2d'));
+      stageKey = key; stageCover = cover;
+    }
+    g.drawImage(stageCopy, 0, 0);
+  }
+
+  function paintCoverStage(now, rw, rh, g) {
     var rgbCss = function (list) {
       return 'rgb(' + Math.round(list[0]) + ',' + Math.round(list[1]) + ',' + Math.round(list[2]) + ')';
     };
@@ -2459,33 +2481,24 @@
     g.fillRect(0, 0, rw, rh);
   }
 
+  // B1F1: one gradient for all three shafts, in the shaft's own coordinates (1 long, 1 to each side)
+  var beamGrad = null, beamShape = null;
   function drawSpectrumBeams(rw, rh, g, time) {
     g.globalCompositeOperation = 'screen';
-    var ox = -rw * 0.10;
-    var oy = rh * 0.22;
+    if (!beamGrad) {
+      beamGrad = g.createLinearGradient(0, -1, 0, 1);
+      for (var s = 0; s < SPECTRUM.length; s++) beamGrad.addColorStop(s / (SPECTRUM.length - 1), SPECTRUM[s]);
+      beamShape = new Path2D('M0 0L1 -1L1 1Z');
+    }
     var len = Math.hypot(rw, rh) * 1.35;
+    g.fillStyle = beamGrad;
     for (var i = 0; i < 3; i++) {
       var ang = (14 + i * 13 + 6 * Math.sin(time * 0.21 + i * 1.7)) * Math.PI / 180;
       var spread = (5.5 + 1.5 * Math.sin(time * 0.33 + i)) * Math.PI / 180;
-      var ex1 = ox + Math.cos(ang - spread) * len;
-      var ey1 = oy + Math.sin(ang - spread) * len;
-      var ex2 = ox + Math.cos(ang + spread) * len;
-      var ey2 = oy + Math.sin(ang + spread) * len;
-
-      g.save();
-      g.beginPath();
-      g.moveTo(ox, oy);
-      g.lineTo(ex1, ey1);
-      g.lineTo(ex2, ey2);
-      g.closePath();
-      g.clip();
-
-      var bg = g.createLinearGradient(ex1, ey1, ex2, ey2);
-      for (var s = 0; s < SPECTRUM.length; s++) bg.addColorStop(s / (SPECTRUM.length - 1), SPECTRUM[s]);
+      var along = Math.cos(spread) * len, across = Math.sin(spread) * len, c = Math.cos(ang), n = Math.sin(ang);
+      g.setTransform(c * along, n * along, -n * across, c * across, -rw * 0.10, rh * 0.22);
       g.globalAlpha = (0.14 + 0.05 * Math.sin(time * 0.5 + i * 2.1));
-      g.fillStyle = bg;
-      g.fillRect(0, 0, rw, rh);
-      g.restore();
+      g.fill(beamShape);
     }
   }
 
@@ -2499,11 +2512,20 @@
     return false;
   }
 
+  /** Whether the ring around the cover is on the screen (asked four times a second). */
+  var auraSeen = false, auraAskedAt = 0;
+  function auraShown() {
+    var now = performance.now();
+    if (now - auraAskedAt >= 250 || !auraSeen) { auraAskedAt = now; auraSeen = $('np-aura-canvas').clientWidth > 0; }
+    return auraSeen;
+  }
+
   function drawHiResAura(now) {
     var canvas = $('np-aura-canvas');
     var wrap = $('np-art-wrap');
     if (!canvas || !wrap) return;
     if (hiResTier === 'none' || hiResTier === 'cd' || window.Bridge.prefs.dsp.hiResGlow === false) {
+      auraStill = true;
       if (!auraCleared && canvas.width > 0 && canvas.height > 0) {
         var cg = canvas.getContext('2d');
         cg.clearRect(0, 0, canvas.width, canvas.height);
@@ -2511,6 +2533,8 @@
       }
       return;
     }
+    auraStill = !auraShown();
+    if (auraStill) return;   // the full-screen cover has no ring: nothing is painted for nobody
     auraCleared = false;
     var dpr = window.devicePixelRatio || 1;
     var w = canvas.clientWidth || 360;
@@ -3256,13 +3280,19 @@
       last = now;
       if (gaps.length < 12) { requestAnimationFrame(step); return; }
       gaps.sort(function (a, b) { return a - b; });
-      if (gaps[5] > 2 && gaps[5] < 40) screenFrame = gaps[5];
+      if (gaps[5] > 2 && gaps[5] < 40) { screenFrame = gaps[5]; window.Calm.screen(screenFrame); }
     });
   }
 
   /** A hand on the bar, a fading cover and the moving sheet get every frame, everything else 60 a second. */
   function npFrameGap(fading) {
-    return waveDragging || seekHover || fading || window.Motion.sheet.moving || seekThick > 0 && !wavySeek() ? 0 : 1000 / 60;
+    if (waveDragging || seekHover || fading || window.Motion.sheet.moving || seekThick > 0 && !wavySeek()) return 0;
+    return onlyLightMoves() ? 1000 / 30 : 1000 / 60;
+  }
+
+  /** B1F1: no wave, no ring, no bars and no timed lyrics: just the background, which is drawn 30 times a second anyway. */
+  function onlyLightMoves() {
+    return !wavySeek() && auraStill && !calmMoves && !(lyricsData && lyricsData.synced);
   }
 
   function wavySeek() {
@@ -3291,6 +3321,7 @@
         drawPrismBg(now);
       }
       if (!window.Motion.sheet.moving) drawHiResAura(now);
+      calmMoves = window.Calm.step(now);
       drawSeekbar(now, durMs > 0 ? posMs / durMs : 0);
       syncTimeDisplays(false);
       updateLyricsHighlight(posMs);
@@ -3306,6 +3337,7 @@
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     if (npTimer) { clearTimeout(npTimer); npTimer = 0; }
     if (miniTimerId) { clearInterval(miniTimerId); miniTimerId = 0; }
+    window.Calm.kick();
     if (document.hidden || window.__prismWinHidden) return;
     if (npOpen) {
       pausedSettled = false;
@@ -3858,9 +3890,9 @@
       text = L('가사 접기 ⌃') + (lyricsData && lyricsData.provider ? (' · ' + lyricsData.provider) : '');
     } else text = lyricLineAt(posMs);
     var mode = srcMode ? 'src' : 'line';
+    if (!force && text === stripText && mode === stripMode) { if (!srcMode) scrollLyricStrip(lineEl); return; }
     el.classList.toggle('is-empty', !text);
     el.classList.toggle('is-src', srcMode);
-    if (!force && text === stripText && mode === stripMode) { if (!srcMode) scrollLyricStrip(lineEl); return; }
     var changed = text !== stripText;
     stripText = text; stripMode = mode;
     stripOver = -1;

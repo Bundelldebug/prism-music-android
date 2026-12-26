@@ -2,6 +2,17 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1F1
+
+- **All albums, singles and EPs of a Spotify artist are shown**: Spotify sends 10 at a time, and the app stopped after the first 10. It now reads the list to the end (Android, Windows, Linux).
+  - A single with the same name as an album is no longer left out.
+  - Windows and Linux now also show compilations and albums the artist appears on.
+  - "Appears On" stops at 50. On Android TV, albums and singles stop at 50 each.
+  - When Spotify limits requests, the app waits briefly and goes on. If that is not enough, a button lets you try again.
+- **Less load on the player screen**: it looks and moves the same as in 9.5 B1E9.
+  - PC (180 Hz display): 39–57% less processor use with the player open and a song playing, depending on the style.
+  - Android: about 35% less on average on the player without lyrics (measured on an emulator; phones may differ).
+
 ## 9.5 B1E9
 
 - **Larger cover on a wide foldable's outer screen**: with the buttons in the right-hand column, the album cover now uses the space they left free. It has the same gap on both sides, and the seek bar, playback buttons and volume are centred under it (Android).

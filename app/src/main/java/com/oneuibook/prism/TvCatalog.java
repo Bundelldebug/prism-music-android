@@ -285,10 +285,21 @@ final class TvCatalog {
         JSONObject t = Spotify.callCached("/search?type=track&limit=10&q=" + Spotify.enc("artist:\"" + item.title + "\"")).optJSONObject("tracks");
         d.songs.addAll(Pages.items(t == null ? null : t.optJSONArray("items")));
         try {
-            JSONObject albums = Spotify.callCached("/artists/" + item.id + "/albums?limit=10");
-            List<Widgets.Item> l = Pages.items(albums.optJSONArray("items"));
-            if (!l.isEmpty()) d.shelves.add(new Section(c.getString(R.string.albums), l));
+            addReleases(d, c.getString(R.string.albums), item.id, "album");
+            addReleases(d, c.getString(R.string.singles_eps), item.id, "single");
         } catch (Exception ignored) {} // the songs are still worth showing
+    }
+
+    /** Spotify hands out 10 releases at a time; the page waits for its shelves, so this stops at 50 each. */
+    private static void addReleases(Detail d, String title, String artistId, String group) throws Exception {
+        List<Widgets.Item> all = new ArrayList<>();
+        Section shelf = new Section(title, all);
+        for (int off = 0; off < 50; off += 10) {
+            JSONObject page = Spotify.callCached("/artists/" + artistId + "/albums?include_groups=" + group + "&limit=10&offset=" + off);
+            all.addAll(Pages.items(page.optJSONArray("items")));
+            if (!all.isEmpty() && !d.shelves.contains(shelf)) d.shelves.add(shelf);
+            if (off + 10 >= page.optInt("total")) break;
+        }
     }
 
     private static void describe(Detail d, String title, String subtitle, String meta, String image) {
