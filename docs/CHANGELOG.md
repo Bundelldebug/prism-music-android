@@ -7,6 +7,7 @@
 - **Search, sort and switch views for albums and artists**: find on-device albums and artists by name, sort them by title, artist, recently added or most songs, and show them as a list or as covers. Your choice is remembered, and only the rows on screen are built, so large libraries open right away (Android). The library on PC gained "Most songs" and "Show as list", and remembers its order (Windows, Linux).
 - **Quick Settings tile**: play and pause from Quick Settings. Add it in Settings, Playback (on Android 12 and earlier, in the Quick Settings editor). Even when Prism is not running, it resumes the last queue without opening the app, and so do the widget and the play button on earphones. On-device music only (Android).
 - **Fixes**:
+  - Opening an album or playlist from Spotify, YouTube Music or TIDAL showed a loading error even though the songs had arrived. Present since 9.5 B1D9 (Windows, Linux).
   - Moving a playlist to another service could pick a remix, live or instrumental version instead of the original. Songs whose whole title is in brackets were never found (Android, Windows, Linux).
   - Closing the window while a playlist was being moved hid the result, and TIDAL connection errors were shown as missing songs (Windows, Linux).
   - When a TIDAL sign-in expired, several requests tried to renew it at once (Windows, Linux).

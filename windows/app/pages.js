@@ -2139,9 +2139,9 @@
     var failed = how.kind + (how.view === 'album' ? L('을') : L('를')) + L(' 불러오지 못했어요');
     how.load(function (partial) { show(partial, false); }).then(function (data) {
       if (!page.alive()) return;
-      if (data) show(data, true);
-      if (data && how.view === 'album' && params.source === 'local') addOtherAlbums(container, data);
-      else paintLoadError(container, failed, '', how.retry);
+      if (!data) { paintLoadError(container, failed, '', how.retry); return; }
+      show(data, true);
+      if (how.view === 'album' && params.source === 'local') addOtherAlbums(container, data);
     }).catch(function (err) {
       if (page.alive()) paintLoadError(container, failed, (err && err.message) || '', how.retry);
     });
