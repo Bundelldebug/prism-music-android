@@ -73,7 +73,8 @@ final class BitPerfect {
         float bal = balance(c) / 100f;
         float l = bal > 0f ? (1f - bal) : 1f;
         float r = bal < 0f ? (1f + bal) : 1f;
-        return new float[]{l, r};
+        float g = TrackActions.sleepGain();
+        return new float[]{l * g, r * g};
     }
 
     /** Human-readable hardware capability summary of the connected USB DAC (for Bit-Perfect Assist diagnostics). */

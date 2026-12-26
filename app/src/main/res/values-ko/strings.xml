@@ -683,6 +683,7 @@
     <string name="sleep_minutes">%1$d분</string>
     <string name="sleep_end_of_song">이 곡이 끝나면</string>
     <string name="sleep_off">타이머 끄기</string>
+    <string name="sleep_extend">%1$d분 더</string>
     <string name="sleep_left">%1$d분 남음</string>
     <string name="sleep_set">수면 타이머를 맞췄어요</string>
     <string name="sleep_cancelled">수면 타이머를 껐어요</string>

@@ -145,6 +145,12 @@ class Override {
     };
   }
 
+  /** The library id of the song playing now, if it is a file on this computer and the one announced as `announcedId`. */
+  playingFileId(announcedId) {
+    const track = object(this.snapshot, 'track'), id = str(track, 'id') || str(track, 'uri');
+    return this.source === 'local' && id && id.slice(0, 64) === announcedId ? str(track, 'rawId') || id : '';
+  }
+
   /** The song playing now with its position moved up to this moment, or null. */
   liveSnapshot() {
     if (!object(this.snapshot, 'track')) return null;
@@ -489,6 +495,9 @@ class Override {
         return true;
       case 'local_open': case 'local_chunk': case 'local_art':
         Object.assign(reply, await this.localShare.answer(message));
+        return true;
+      case 'now_art':
+        Object.assign(reply, await this.localShare.nowArt(this.playingFileId(str(message, 'trackId'))));
         return true;
       case 'pull_override':
         this.heardSender(message, senderHost, tag, false);

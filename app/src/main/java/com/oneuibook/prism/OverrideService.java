@@ -2007,7 +2007,7 @@ final class OverrideService {
         String tid = meta == null ? "" : meta.optString("tid", "");
         String tTitle = meta == null ? "" : meta.optString("title", "");
         String tArtist = meta == null ? "" : meta.optString("artist", "");
-        String tArt = OverrideService.sanitizeRemoteArtUrl(meta == null ? "" : meta.optString("art", ""));
+        String reportedArt = OverrideService.sanitizeRemoteArtUrl(meta == null ? "" : meta.optString("art", ""));
         long posMs = meta == null ? 0L : Math.max(0L, meta.optLong("posMs", 0L));
         long durMs = meta == null ? 0L : Math.max(0L, meta.optLong("durMs", 0L));
         boolean streamable = meta != null && meta.optBoolean("st",
@@ -2028,6 +2028,9 @@ final class OverrideService {
                 persist = true;
             }
             String effectiveTag = accountTagLocked(existing, matchTag);
+            // B1C3: a cover fetched from the device itself (PeerCover) stays for as long as that song does
+            String tArt = reportedArt.isEmpty() && !tid.isEmpty() && tid.equals(existing.trackId) && existing.trackArt != null
+                    ? existing.trackArt : reportedArt;
             if (!existing.online || !resolvedName.equals(existing.name) || !primaryHost.equals(existing.host) || pPort != existing.port
                     || !effectiveTag.equals(existing.acctTag)
                     || !src.equals(existing.source) || isPlaying != existing.playing
@@ -2039,6 +2042,21 @@ final class OverrideService {
         rememberHost(primaryHost);
         if (persist) saveKnownPeersAsync();
         if (changed) notifyPeers();
+        if (isPlaying && reportedArt.isEmpty()) fetchPeerCover(peerId);
+    }
+
+    private static void fetchPeerCover(String peerId) {
+        Peer p;
+        synchronized (LOCK) { p = PEERS.get(peerId); }
+        if (p == null) return;
+        final String tid = p.trackId;
+        PeerCover.want(appCtx, p, art -> {
+            synchronized (LOCK) {
+                if (!tid.equals(p.trackId) || art.equals(p.trackArt)) return;
+                p.trackArt = art;
+            }
+            notifyPeers();
+        });
     }
 
     private static String peerName(String reported) {
@@ -2289,6 +2307,8 @@ final class OverrideService {
             copyInto(resp, LocalShare.handleLocalChunk(appCtx, msg));
         } else if ("local_art".equals(cmd)) {
             copyInto(resp, LocalShare.handleLocalArt(appCtx, msg));
+        } else if (PeerCover.CMD.equals(cmd)) {
+            copyInto(resp, LocalShare.handleNowArt(appCtx, msg));
         } else if ("pull_override".equals(cmd)) {
             handleOverrideCommand(msg, safeHost, used, resp, l);
         } else if ("hello".equals(cmd)) {

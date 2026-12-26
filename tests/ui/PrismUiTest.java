@@ -2168,9 +2168,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C2", MainActivity.version());
-        assertEquals("9.5 B1C3", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1C3", MainActivity.version()));
+        assertEquals("9.5 B1C3", MainActivity.version());
+        assertEquals("9.5 B1C4", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1C4", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2922,8 +2922,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1C2", MainActivity.version());
-        assertEquals("9.5 B1C2", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1C3", MainActivity.version());
+        assertEquals("9.5 B1C3", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3109,8 +3109,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C2", MainActivity.version());
-        assertEquals("9.5 B1C3", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1C3", MainActivity.version());
+        assertEquals("9.5 B1C4", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4092,7 +4092,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C2", MainActivity.version());
+        assertEquals("9.5 B1C3", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4167,7 +4167,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1C3", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1C4", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -6541,5 +6541,65 @@ public class PrismUiTest {
             for (int i = 0; i < g.getChildCount(); i++) { View f = findText(g.getChildAt(i), text); if (f != null) return f; }
         }
         return null;
+    }
+
+    // ------------------------------------------------------------------ B1C3 tests
+
+    /** The cover of a song on another device is kept while that song plays, and the Now Bar icon is a rounded square of it. */
+    @Test public void b1c3_peerCoverAndNowBarIcon() throws Exception {
+        ActivityController<MainActivity> c = launch("w412dp-h915dp-xxhdpi");
+        MainActivity a = c.get();
+        java.lang.reflect.Method up = null;
+        for (java.lang.reflect.Method m : OverrideService.class.getDeclaredMethods()) if (m.getName().equals("upsertPeer")) up = m;
+        up.setAccessible(true);
+        org.json.JSONObject meta = new org.json.JSONObject().put("st", true).put("tid", "local:7").put("title", "Song").put("art", "");
+        up.invoke(null, "peerB1C3", "Other", "android", "phone", "192.168.0.9", 48393, "prism:shared", "local", true, "9.5 B1C3", null, meta);
+        OverrideService.Peer p = null;
+        for (OverrideService.Peer x : OverrideService.getPeers()) if ("peerB1C3".equals(x.id)) p = x;
+        assertNotNull(p);
+        p.trackArt = "file:///cover.jpg";
+        up.invoke(null, "peerB1C3", "Other", "android", "phone", "192.168.0.9", 48393, "prism:shared", "local", true, "9.5 B1C3", null, meta);
+        assertEquals("file:///cover.jpg", p.trackArt);
+        meta.put("tid", "local:8");
+        up.invoke(null, "peerB1C3", "Other", "android", "phone", "192.168.0.9", 48393, "prism:shared", "local", true, "9.5 B1C3", null, meta);
+        assertEquals("the next song must not keep the old cover", "", p.trackArt);
+
+        android.graphics.Bitmap wide = android.graphics.Bitmap.createBitmap(320, 180, android.graphics.Bitmap.Config.ARGB_8888);
+        wide.eraseColor(0xFF336699);
+        android.graphics.Bitmap sq = RemoteNowBar.square(wide, 256);
+        assertEquals(sq.getWidth(), sq.getHeight());
+        android.graphics.Bitmap icon = RemoteNowBar.rounded(sq, 96);
+        assertEquals(96, icon.getWidth());
+        assertEquals(0xFF336699, icon.getPixel(48, 48));
+        assertEquals("rounded corner", 0, icon.getPixel(0, 0) >>> 24);
+        // painted in one colour, a cover with light and dark parts must not become a plain square
+        assertEquals("one-colour cover stays solid", 255, RemoteNowBar.tintable(icon).getPixel(48, 48) >>> 24);
+        new android.graphics.Canvas(sq).drawRect(0, 0, 128, 256, new android.graphics.Paint());
+        android.graphics.Bitmap two = RemoteNowBar.tintable(RemoteNowBar.rounded(sq, 96));
+        assertTrue("dark half see-through", two.getPixel(20, 48) >>> 24 < 120);
+        assertEquals("light half solid", 255, two.getPixel(76, 48) >>> 24);
+        c.pause().stop().destroy();
+    }
+
+    /** The sleep timer lowers the volume over its last seconds, and gives it back when it is extended or switched off. */
+    @Test public void b1c3_sleepTimerFades() throws Exception {
+        ActivityController<MainActivity> c = launch("w412dp-h915dp-xxhdpi");
+        TrackActions.sleepAfter(22_000);
+        assertTrue(TrackActions.sleepTimed());
+        idle(1000);
+        assertEquals(1f, TrackActions.sleepGain(), 0.001f);
+        idle(11_000);
+        float half = TrackActions.sleepGain();
+        assertTrue("quieter: " + half, half > 0.1f && half < 0.5f);
+        assertEquals(half, BitPerfect.channelGains(c.get())[0], 0.001f);
+        TrackActions.extendSleep(10);
+        assertEquals(1f, TrackActions.sleepGain(), 0.001f);
+        assertTrue(TrackActions.sleepTimed());
+        TrackActions.cancelSleep();
+        TrackActions.sleepAfter(3000);
+        idle(5500);
+        assertFalse(TrackActions.sleepOn());
+        assertEquals("full volume for the next song", 1f, TrackActions.sleepGain(), 0.001f);
+        c.pause().stop().destroy();
     }
 }

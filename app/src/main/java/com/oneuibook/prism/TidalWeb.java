@@ -285,6 +285,8 @@ final class TidalWeb {
             + "    const me = getActivePlayer(); if (me) me.currentTime = sec;\n"
             + "  }\n"
             + "};\n"
+            + "let prismGain = 1;\n"
+            + "window.__prismGain = function(g){ prismGain = Math.max(0, Math.min(1, g)); const me = getActivePlayer(); if (me) me.volume = prismGain; };\n"
             + "window.__tidalVol = function(v){\n"
             + "  const pct = Math.round(Math.max(0, Math.min(1, v)) * 100);\n"
             + "  dispatchRedux('playbackControls/SET_VOLUME', { volume: pct });\n"
@@ -303,7 +305,7 @@ final class TidalWeb {
             + "    const pbState = pb ? String(pb.playbackState || '') : '';\n"
             + "    const ctx = pb && pb.playbackContext;\n"
             + "    const me = getActivePlayer();\n"
-            + "    if (me) { if (me.muted) me.muted = false; if (me.volume < 0.99) me.volume = 1.0; }\n"
+            + "    if (me) { if (me.muted) me.muted = false; if (me.volume !== prismGain) me.volume = prismGain; }\n"
             + "    if (pb && typeof pb.volume === 'number' && pb.volume < 95) dispatchRedux('playbackControls/SET_VOLUME', { volume: 100 });\n"
             + "    if (!sawTarget) {\n"
             + "      if (prodId && prodId === targetId) sawTarget = true;\n"
@@ -639,6 +641,11 @@ final class TidalWeb {
     static void play() {
         wakeForBackground();
         if (web != null) web.evaluateJavascript("window.__tidalPlay && window.__tidalPlay()", null);
+    }
+
+    /** The sleep timer's fade. */
+    static void setGain(float g) {
+        if (web != null) web.evaluateJavascript("window.__prismGain && window.__prismGain(" + g + ")", null);
     }
 
     static void pause() {

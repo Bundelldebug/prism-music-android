@@ -248,6 +248,21 @@ namespace PrismPC
             string file, raw;
             if (!TryResolveAllowed(token, trackId, out file, out raw))
                 return new Dictionary<string, object> { { "ok", false }, { "error", "Not authorized" } };
+            return ArtReply(raw, file);
+        }
+
+        /// <summary>B1C3: the cover of the song playing on this PC right now, for a device that shows what this one plays.</summary>
+        public static Dictionary<string, object> HandleNowArt(string trackId)
+        {
+            string raw = StripLocalPrefix(trackId ?? "");
+            string file = raw.Length == 0 ? null : Library.GetPathById(raw);
+            if (string.IsNullOrEmpty(file) || !File.Exists(file))
+                return new Dictionary<string, object> { { "ok", false }, { "error", "Not playing" } };
+            return ArtReply(raw, file);
+        }
+
+        static Dictionary<string, object> ArtReply(string raw, string file)
+        {
             try
             {
                 string artPath = Library.ResolveArtPathForShare(raw, file);

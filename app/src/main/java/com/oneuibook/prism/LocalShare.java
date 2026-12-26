@@ -343,6 +343,23 @@ final class LocalShare {
         return out;
     }
 
+    /** B1C3: the cover of the song playing here right now, for a device that shows what this one plays. */
+    static JSONObject handleNowArt(Context ctx, JSONObject msg) {
+        JSONObject out = new JSONObject();
+        try {
+            Player.Track t = Player.track;
+            String tid = t == null ? "" : t.id != null && !t.id.isEmpty() ? t.id : t.uri == null ? "" : t.uri;
+            if (tid.length() > 64) tid = tid.substring(0, 64);
+            if (tid.isEmpty() || !tid.equals(msg.optString("trackId", ""))) return out.put("ok", false).put("error", "Not playing");
+            byte[] jpeg = loadTrackArtJpeg(ctx, t);
+            if (jpeg == null || jpeg.length == 0) return out.put("ok", false).put("error", "No artwork");
+            out.put("ok", true).put("mime", "image/jpeg").put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP));
+        } catch (Throwable e) {
+            try { out.put("ok", false).put("error", "Art failed"); } catch (Throwable ignored) {}
+        }
+        return out;
+    }
+
     private static byte[] loadTrackArtJpeg(Context ctx, Player.Track track) {
         if (ctx == null || track == null) return null;
         Bitmap bmp = null;

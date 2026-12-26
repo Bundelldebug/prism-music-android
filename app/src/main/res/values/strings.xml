@@ -683,6 +683,7 @@
     <string name="sleep_minutes">%1$d min</string>
     <string name="sleep_end_of_song">End of this song</string>
     <string name="sleep_off">Turn off timer</string>
+    <string name="sleep_extend">%1$d more min</string>
     <string name="sleep_left">%1$d min left</string>
     <string name="sleep_set">Sleep timer set</string>
     <string name="sleep_cancelled">Sleep timer off</string>

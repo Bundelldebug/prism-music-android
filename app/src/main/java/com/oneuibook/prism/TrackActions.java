@@ -119,11 +119,52 @@ final class TrackActions {
         return c.getString(R.string.sleep_left, m);
     }
 
+    /** Counting down minutes (not waiting for the end of the song). */
+    static boolean sleepTimed() { return sleepAt > 0; }
+
     static void setSleep(int minutes) {
         cancelSleep();
-        sleepAt = SystemClock.elapsedRealtime() + minutes * 60_000L;
-        H.postDelayed(FIRE, minutes * 60_000L);
+        sleepAfter(minutes * 60_000L);
         Player.toast(R.string.sleep_set);
+    }
+
+    static void extendSleep(int minutes) {
+        long left = Math.max(0, sleepAt - SystemClock.elapsedRealtime());
+        cancelSleep();
+        sleepAfter(left + minutes * 60_000L);
+        Player.toast(R.string.sleep_set);
+    }
+
+    static void sleepAfter(long ms) {
+        sleepAt = SystemClock.elapsedRealtime() + ms;
+        H.postDelayed(FIRE, ms);
+        H.postDelayed(FADE, Math.max(0, ms - SLEEP_FADE_MS));
+    }
+
+    /** B1C3: the music gets quieter over the last seconds instead of stopping at full volume. */
+    static final long SLEEP_FADE_MS = 20_000L;
+    private static final long FADE_STEP_MS = 250L;
+    private static float sleepGain = 1f;
+    private static final Runnable UNFADE = () -> setSleepGain(1f);
+    private static final Runnable FADE = new Runnable() {
+        @Override public void run() {
+            if (sleepAt <= 0) return;
+            float left = Math.max(0, sleepAt - SystemClock.elapsedRealtime()) / (float) SLEEP_FADE_MS;
+            setSleepGain(Math.min(1f, left * left));
+            H.postDelayed(this, FADE_STEP_MS);
+        }
+    };
+
+    /** Part of every engine's volume: 1 except while the sleep timer runs out. */
+    static float sleepGain() { return sleepGain; }
+
+    private static void setSleepGain(float g) {
+        if (g == sleepGain) return;
+        sleepGain = g;
+        LocalMusic.applyChannelBalance();
+        if (Player.ytm()) YouTubeMusic.applyChannelBalance();
+        else if (Player.tidal()) TidalWeb.setGain(g);
+        else if (!Player.local()) SpotifyWeb.setGain(g);
     }
 
     static void setSleepEndOfSong() {
@@ -164,6 +205,9 @@ final class TrackActions {
 
     static void cancelSleep() {
         H.removeCallbacks(FIRE);
+        H.removeCallbacks(FADE);
+        H.removeCallbacks(UNFADE);
+        UNFADE.run();
         sleepAt = 0;
         sleepEndOfSong = false;
         if (sleepTrackListener != null) Player.trackListeners.remove(sleepTrackListener);
@@ -171,8 +215,14 @@ final class TrackActions {
     }
 
     private static void fireSleep() {
-        cancelSleep();
+        H.removeCallbacks(FADE);
         if (Player.playing) Player.toggle();
+        float quiet = sleepGain;
+        if (quiet < 1f) {
+            // full volume again only once the player has really stopped
+            sleepAt = 0;
+            H.postDelayed(UNFADE, 1500);
+        } else cancelSleep();
     }
 
     // ---------------------------------------------------------------- song info

@@ -653,6 +653,7 @@
     <string name="sleep_minutes">%1$d分</string>
     <string name="sleep_end_of_song">この曲の終わり</string>
     <string name="sleep_off">タイマーをオフ</string>
+    <string name="sleep_extend">あと%1$d分延長</string>
     <string name="sleep_left">残り%1$d分</string>
     <string name="sleep_set">スリープタイマーを設定しました</string>
     <string name="sleep_cancelled">スリープタイマーをオフにしました</string>

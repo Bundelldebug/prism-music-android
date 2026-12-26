@@ -853,7 +853,7 @@
     if ($('btn-hdr-account')) $('btn-hdr-account').onclick = function (e) {
       var current = window.Bridge.prefs.style || 'a';
       var nextStyle = current === 'a' ? 'g' : (current === 'g' ? 'e' : 'a');
-      var nextName = nextStyle === 'a' ? 'A 스타일 (리퀴드 글래스)' : (nextStyle === 'g' ? 'G 스타일 (One UI 9.5)' : '안드로이드 스타일');
+      var nextName = nextStyle === 'a' ? 'A 스타일 (리퀴드 글래스)' : (nextStyle === 'g' ? 'G 스타일' : '안드로이드 스타일');
       var isDark = window.Bridge.prefs.theme === 'dark';
       window.Glass.menu(e.currentTarget, [
         { icon: 'appearance', label: nextName, onClick: function () {

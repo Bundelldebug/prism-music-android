@@ -75,6 +75,13 @@ class LocalShare {
     return size > 0 ? { ok: true, size, mime: audioMime(file), hasArt: fileExists(this.library.artPath(id)) } : refuse('Unavailable');
   }
 
+  /** The cover of the song playing here right now, for a device that shows what this one plays. */
+  async nowArt(trackId) {
+    const id = plainId(trackId), file = id && this.library.pathOf(id);
+    if (!fileExists(file)) return refuse('Not playing');
+    try { return await this.sharedArt({ id, file }); } catch (error) { return refuse(error.message); }
+  }
+
   async sharedArt({ id, file }) {
     const art = await this.library.artForShare(id, file);
     if (!art) return refuse('No artwork');

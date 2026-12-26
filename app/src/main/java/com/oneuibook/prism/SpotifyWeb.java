@@ -497,6 +497,13 @@ final class SpotifyWeb {
         } catch (Exception ignored) {}
     }
 
+    /** The sleep timer's fade; a song starting meanwhile goes back to full volume by itself. */
+    static void setGain(float g) {
+        if (web == null) return;
+        web.evaluateJavascript(g >= 1f ? "window.prismRestoreVol && window.prismRestoreVol()"
+                : "window.prismFade && window.prismFade(" + g + ", 240, 'sleep')", null);
+    }
+
     static void restoreVolume() {
         fadeInPending = false;
         if (web != null) web.evaluateJavascript("window.prismRestoreVol && window.prismRestoreVol()", null);

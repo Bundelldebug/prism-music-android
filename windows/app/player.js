@@ -429,7 +429,7 @@
   function pullFromPeer(peer) {
     if (!peer || pullingOverride) return;
     pullingOverride = true;
-    triggerOverrideAnim('pull', peer.name, peer.trackArt);
+    triggerOverrideAnim('pull', peer.name, peerCover(peer));
     window.Bridge.toast((peer.name || '다른 기기') + '에서 재생을 가져오는 중…');
     window.Bridge.invoke('override.pull', {
       peerId: peer.id,
@@ -837,6 +837,25 @@
     return null;
   }
 
+  // B1C3: a song stored on the other device has no web address for its cover, so the picture is asked for once
+  var peerCoverKey = '', peerCoverUrl = '';
+  function peerCover(peer) {
+    if (peer.trackArt) return peer.trackArt;
+    if (peer.source !== 'local' || !peer.trackId || !peer.host) return '';
+    var key = peer.id + '|' + peer.trackId;
+    if (key === peerCoverKey) return peerCoverUrl;
+    peerCoverKey = key;
+    peerCoverUrl = '';
+    window.Bridge.invoke('override.send', {
+      peerId: peer.id, host: peer.host, port: peer.port, acctTag: peer.acctTag, payload: { cmd: 'now_art', trackId: peer.trackId }
+    }).then(function (resp) {
+      if (key !== peerCoverKey || !resp || !resp.ok || !/^[A-Za-z0-9+/=]+$/.test(resp.data || '')) return;
+      peerCoverUrl = 'data:image/jpeg;base64,' + resp.data;
+      updateRemoteCdPill();
+    }).catch(function () {});
+    return '';
+  }
+
   function updateRemoteCdPill() {
     var peer = (!isPlayingLocally()) ? getActiveRemotePeer() : null;
     activeRemoteCdPeer = peer;
@@ -846,7 +865,7 @@
     var mini = $('mini-player');
     if (pill) {
       if (peer) {
-        var art = peer.trackArt || '';
+        var art = peerCover(peer);
         if (img) {
           img.onerror = function () {
             img.classList.remove('has-img');
@@ -3296,6 +3315,44 @@
   var sleepTimerId = 0;
   var sleepEndMs = 0;
   var sleepEndOfSong = false;
+  var sleepFadeId = 0;
+  var SLEEP_FADE_MS = 20000;
+
+  /** The volume of whatever is playing, without touching the user's own setting. */
+  function setEngineVolume(v) {
+    var src = currentTrack && currentTrack.source;
+    if (src === 'local') window.LocalMusic.setVolume(v);
+    else if (src === 'ytm') window.YouTubeMusic.setVolume(v);
+    else if (src === 'tidal' && window.Tidal) window.Tidal.setVolume(v);
+    else if (src === 'spotify' && window.Spotify.isPlayingHere()) window.Spotify.setVolume(v);
+  }
+  function userVolume() { var v = Number(window.Bridge.prefs.volume); return isFinite(v) ? v : 1; }
+
+  function clearSleepTimer() {
+    clearTimeout(sleepTimerId);
+    clearInterval(sleepFadeId);
+    if (sleepFadeId) setEngineVolume(userVolume());
+    sleepTimerId = 0; sleepFadeId = 0; sleepEndMs = 0; sleepEndOfSong = false;
+  }
+
+  function sleepAfter(ms) {
+    clearSleepTimer();
+    sleepEndMs = Date.now() + ms;
+    sleepTimerId = setTimeout(fadeToSleep, Math.max(0, ms - SLEEP_FADE_MS));
+  }
+
+  /** B1C3: the last seconds get quieter instead of stopping at full volume. */
+  function fadeToSleep() {
+    sleepFadeId = setInterval(function () {
+      var left = Math.max(0, sleepEndMs - Date.now()) / SLEEP_FADE_MS;
+      if (left > 0) { if (playing) setEngineVolume(userVolume() * Math.min(1, left * left)); return; }
+      clearInterval(sleepFadeId);
+      sleepFadeId = 0; sleepTimerId = 0; sleepEndMs = 0;
+      if (playing) pause();
+      setTimeout(function () { setEngineVolume(userVolume()); }, 1500);
+      window.Bridge.toast('취침 타이머가 종료되어 재생을 멈췄어요');
+    }, 500);
+  }
 
   function openAudioInfoSheet() {
     var t = currentTrack;
@@ -3328,20 +3385,27 @@
   function openSleepTimerSheet() {
     window.Glass.sheet('취침 타이머', function (body, close) {
       var opts = [
-        [0, '타이머 끄기'], ['end', '현재 곡이 끝나면 정지'], [15, '15분 후 정지'], [30, '30분 후 정지'], [45, '45분 후 정지'], [60, '60분 후 정지']
+        [0, '타이머 끄기'], ['end', '현재 곡이 끝나면 정지'], [15, '15분 후 정지'], [30, '30분 후 정지'], [45, '45분 후 정지'], [60, '60분 후 정지'], [90, '90분 후 정지']
       ];
+      var leftMs = sleepEndMs - Date.now();
+      if (leftMs > 0) opts.unshift(['more', '10분 더 (' + Math.ceil(leftMs / 60000) + '분 남음)']);
       opts.forEach(function (o) {
         var r = document.createElement('div');
         r.className = 'oneui-row no-icon is-clickable';
         r.innerHTML = '<div class="oneui-row-left"><div class="oneui-row-title">' + o[1] + '</div></div>';
         r.onclick = function () {
-          clearTimeout(sleepTimerId); sleepTimerId = 0; sleepEndMs = 0; sleepEndOfSong = false;
+          if (o[0] === 'more') {
+            sleepAfter(Math.max(0, sleepEndMs - Date.now()) + 600000);
+            window.Bridge.toast(Math.ceil((sleepEndMs - Date.now()) / 60000) + '분 후 재생이 멈춰요');
+            close();
+            return;
+          }
+          clearSleepTimer();
           if (o[0] === 'end') {
             sleepEndOfSong = true;
             window.Bridge.toast('현재 곡이 끝나면 재생이 멈춰요');
           } else if (o[0] > 0) {
-            sleepEndMs = Date.now() + o[0] * 60000;
-            sleepTimerId = setTimeout(function () { pause(); sleepEndMs = 0; window.Bridge.toast('취침 타이머가 종료되어 재생을 멈췄어요'); }, o[0] * 60000);
+            sleepAfter(o[0] * 60000);
             window.Bridge.toast(o[0] + '분 후 재생이 멈춰요');
           } else {
             window.Bridge.toast('취침 타이머를 껐어요');
@@ -4072,7 +4136,7 @@
       lyricsTrackId = track.id; lyricsData = lyr; activeLyricIdx = -1;
       updateTrackVisuals(); renderLyricsPanel(); updateLyricsHighlight(posMs); syncLyricStrip(true);
     },
-    setTrackLoadingForTest: setTrackLoading,
+    setTrackLoadingForTest: setTrackLoading, sleepAfterForTest: sleepAfter,
     setOverridePeersForTest: function (peers) { overridePeers = Array.isArray(peers) ? peers : []; updateRemoteCdPill(); },
     get overrideRemote() { return overrideRemote; },
     get activeRemoteCdPeer() { return activeRemoteCdPeer; },

@@ -689,6 +689,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             @Override public void onPeersChanged(List<OverrideService.Peer> peers) {
                 Player.onOverridePeersUpdated(MainActivity.this, peers);
                 if (dock != null) dock.onOverridePeersChanged();
+                if (np != null) np.onOverridePeersChanged(peers);
                 RemoteNowBar.sync(MainActivity.this);
             }
             @Override public void onIncomingOverride(JSONObject msg) {

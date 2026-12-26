@@ -1265,6 +1265,7 @@
     startLogin: startLogin,
     logout: logout,
     isConnected: isConnected,
+    isPlayingHere: function () { return sdkReady && (!activeDeviceId || activeDeviceId === sdkDeviceId); },
     get profile() { return profile; },
     get sdkReady() { return sdkReady; },
     get sdkDeviceId() { return sdkDeviceId; },

@@ -4154,7 +4154,8 @@ final class NowPlaying extends FrameLayout {
     private void sleepMenu(View v) {
         Context c = getContext();
         List<GlassMenu.Entry> entries = new ArrayList<>();
-        for (int m : new int[]{5, 10, 15, 30, 45, 60}) {
+        if (TrackActions.sleepTimed()) entries.add(new GlassMenu.Entry(c.getString(R.string.sleep_extend, 10), Icons.PLUS, false, () -> TrackActions.extendSleep(10)));
+        for (int m : new int[]{5, 10, 15, 30, 45, 60, 90}) {
             entries.add(new GlassMenu.Entry(c.getString(R.string.sleep_minutes, m), Icons.SLEEP, false, () -> TrackActions.setSleep(m)));
         }
         entries.add(new GlassMenu.Entry(c.getString(R.string.sleep_end_of_song), Icons.NOTE, false, TrackActions::setSleepEndOfSong));
@@ -4869,6 +4870,8 @@ final class NowPlaying extends FrameLayout {
     private float twoStartY;
     private long twoStartMs;
     private FrameLayout radialOv;
+    /** The device menu is open and still says it is searching. */
+    private boolean radialSearching;
 
     void openRadialOverride() {
         if (radialOv != null && radialOv.getVisibility() == VISIBLE) return;
@@ -4930,7 +4933,9 @@ final class NowPlaying extends FrameLayout {
             if (p != null && p.online) peers.add(p);
         }
 
+        radialSearching = peers.isEmpty();
         if (peers.isEmpty()) {
+            OverrideService.probe();
             LinearLayout empty = new LinearLayout(c);
             empty.setGravity(Gravity.CENTER_VERTICAL);
             empty.setPadding(Ui.dp(16), Ui.dp(10), Ui.dp(12), Ui.dp(10));
@@ -5024,7 +5029,8 @@ final class NowPlaying extends FrameLayout {
                             .setInterpolator(new android.view.animation.AccelerateInterpolator(1.6f))
                             .withEndAction(() -> {
                                 closeRadialOverride();
-                                Player.sendOverride(pr, main, () -> {});
+                                // B1C3: the song has left this device, so the player folds away as after the other ways to send
+                                Player.sendOverride(pr, main, () -> Player.finishOverrideSenderIdle(main));
                             }).start();
                 });
             }
@@ -5032,7 +5038,20 @@ final class NowPlaying extends FrameLayout {
         radialOv.animate().alpha(1f).setDuration(220).start();
     }
 
+    /** B1C3: a device that turns up while the menu is searching appears in it by itself. */
+    void onOverridePeersChanged(List<OverrideService.Peer> peers) {
+        if (!radialSearching || !isRadialOverrideOpen()) return;
+        boolean any = false;
+        for (OverrideService.Peer p : peers) any |= p != null && p.online;
+        if (!any) return;
+        radialOv.setVisibility(GONE);
+        openRadialOverride();
+        radialOv.animate().cancel();
+        radialOv.setAlpha(1f);
+    }
+
     void closeRadialOverride() {
+        radialSearching = false;
         if (radialOv == null || radialOv.getVisibility() != VISIBLE) return;
         content.animate().alpha(1f).setDuration(220).start();
         radialOv.animate().alpha(0f).setDuration(200).withEndAction(() -> {

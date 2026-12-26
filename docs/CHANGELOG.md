@@ -2,6 +2,15 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1C3
+
+- **The player folds away after an Override is sent** (Android), also from the two-finger device menu. A device found while that menu is searching now appears in it by itself.
+- **Live activity shows the album cover instead of the app icon** (experimental, Android): in the notification, on the progress bar and in the status bar chip. Phones that paint status bar icons in one colour show it in shades of that colour.
+- **Covers of files playing on another device** (Android, Windows, Linux). Before, only streamed songs had one. Both devices need this version.
+- **Sleep timer**: the sound fades over the last 20 seconds before it stops. A running timer can be extended by 10 minutes, and there is a 90-minute option (Android, Windows, Linux).
+
+**Not yet tried:** real phones, the look in the Samsung Now Bar, the fade with signed-in services, and running the Linux build.
+
 ## 9.5 B1C2
 
 - **Player**: volume bar on bar-type phones, full-screen cover mode, and the queue can be reordered, swiped away and added to a playlist on Android and PC.

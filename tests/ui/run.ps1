@@ -29,11 +29,28 @@ if (-not (Test-Path $ResApk)) { throw 'Run build.ps1 first' }
 $props = "android_merged_manifest=$($Manifest.Replace('\','/'))`nandroid_resource_apk=$($ResApk.Replace('\','/'))`nandroid_custom_package=com.oneuibook.prism`n"
 [IO.File]::WriteAllText("$Work\cfg\com\android\tools\test_config.properties", $props)
 
-& (Join-Path $JavaHome 'bin/javac.exe') --release 11 -encoding UTF-8 -cp ((@($AppClasses, $AndroidJar) + $Deps) -join ';') -d "$Work\test-classes" (Join-Path $UiRoot 'PrismUiTest.java')
+& (Join-Path $JavaHome 'bin/javac.exe') --release 11 -encoding UTF-8 -cp ((@($AppClasses, $AndroidJar) + $Deps) -join ';') -d "$Work\test-classes" (Join-Path $UiRoot 'PrismUiTest.java') (Join-Path $UiRoot 'ShardRunner.java')
 if ($LASTEXITCODE -ne 0) { throw 'test compile failed' }
 $Cp = (@($AppClasses, "$Work\test-classes", "$Work\cfg") + $Deps) -join ';'
-& (Join-Path $JavaHome 'bin/java.exe') '--add-opens=java.base/java.io=ALL-UNNAMED' "-Duser.home=$ViewerCache/home" "-Dmaven.repo.local=$ViewerCache/m2" "-Djava.io.tmpdir=$Work" '-Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2' "-Dprism.output=$Work\out" -cp $Cp org.junit.runner.JUnitCore com.oneuibook.prism.PrismUiTest
-$code = $LASTEXITCODE
+# B1C3: the tests share nothing on disk but the read-only Robolectric cache, so they run in several JVMs at once
+$Shards = if ($env:PRISM_TEST_SHARDS) { [int]$env:PRISM_TEST_SHARDS } else { [Math]::Max(1, [Math]::Min(5, [int]([Environment]::ProcessorCount / 3))) }
+$runs = @()
+$env:CLASSPATH = $Cp   # too long for the command line
+for ($i = 0; $i -lt $Shards; $i++) {
+    New-Item -ItemType Directory -Force -Path "$Work\tmp$i" | Out-Null
+    $list = @('--add-opens=java.base/java.io=ALL-UNNAMED', "-Duser.home=$ViewerCache/home", "-Dmaven.repo.local=$ViewerCache/m2", "-Djava.io.tmpdir=$Work\tmp$i",
+        '-Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2', "-Dprism.output=$Work\out", 'com.oneuibook.prism.ShardRunner', "$i", "$Shards")
+    if ($env:PRISM_TEST_ONLY) { $list += $env:PRISM_TEST_ONLY }
+    $quoted = ($list | ForEach-Object { '"' + $_.Replace('\', '/') + '"' }) -join ' '
+    $runs += Start-Process (Join-Path $JavaHome 'bin/java.exe') -ArgumentList $quoted -PassThru -NoNewWindow -RedirectStandardOutput "$Work\log$i.txt" -RedirectStandardError "$Work\err$i.txt"
+}
+$runs | ForEach-Object { $null = $_.Handle }
+$runs | Wait-Process
+$code = 0
+for ($i = 0; $i -lt $Shards; $i++) {
+    Get-Content -LiteralPath "$Work\log$i.txt" | Select-String -Pattern '^(OK|FAIL|RUN|  )' | ForEach-Object Line
+    if ($runs[$i].ExitCode -ne 0) { $code = 1; Get-Content -LiteralPath "$Work\err$i.txt" -Tail 20 }
+}
 New-Item -ItemType Directory -Force -Path (Join-Path $UiRoot 'output') | Out-Null
 Copy-Item "$Work\out\*" (Join-Path $UiRoot 'output') -Force
 if ($code -ne 0) { throw 'UI checks failed' }

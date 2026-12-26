@@ -1992,6 +1992,7 @@ namespace PrismPC
                 case "local_open": CopyInto(resp, LocalShare.HandleLocalOpen(msg)); break;
                 case "local_chunk": CopyInto(resp, LocalShare.HandleLocalChunk(msg)); break;
                 case "local_art": CopyInto(resp, LocalShare.HandleLocalArt(msg)); break;
+                case "now_art": CopyInto(resp, LocalShare.HandleNowArt(PlayingFileId(Json.Str(msg, "trackId")))); break;
                 case "pull_override": OnPullCommand(msg, resp, keyTag, senderAddress); break;
                 case "hello": OnHelloCommand(msg, resp, keyTag, senderAddress); break;
                 case "control": OnControlCommand(msg, resp, keyTag); break;
@@ -2067,6 +2068,18 @@ namespace PrismPC
             forwarded["acctTag"] = keyTag;
             Action<Dictionary<string, object>> callback = OnRemoteControl;
             if (callback != null) callback(forwarded);
+        }
+
+        /// <summary>The library id of the song playing now, if it is a file on this PC and the one announced as <paramref name="announcedId"/>.</summary>
+        static string PlayingFileId(string announcedId)
+        {
+            lock (Sync)
+            {
+                Dictionary<string, object> track = Json.Obj(lastSnapshot, "track");
+                if (track == null || Json.Str(lastSnapshot, "source") != "local") return "";
+                string id = Json.Str(track, "id", Json.Str(track, "uri"));
+                return Trunc(id, 64) == announcedId ? Json.Str(track, "rawId", id) : "";
+            }
         }
 
         /// <summary>Puts the current song into a reply, with the position moved up to this moment.</summary>
