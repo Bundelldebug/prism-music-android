@@ -2177,9 +2177,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C6", MainActivity.version());
-        assertEquals("9.5 B1C7", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1C7", MainActivity.version()));
+        assertEquals("9.5 B1C7", MainActivity.version());
+        assertEquals("9.5 B1C8", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1C8", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2931,8 +2931,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1C6", MainActivity.version());
-        assertEquals("9.5 B1C6", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1C7", MainActivity.version());
+        assertEquals("9.5 B1C7", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3118,8 +3118,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C6", MainActivity.version());
-        assertEquals("9.5 B1C7", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1C7", MainActivity.version());
+        assertEquals("9.5 B1C8", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4101,7 +4101,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C6", MainActivity.version());
+        assertEquals("9.5 B1C7", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4176,7 +4176,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1C7", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1C8", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -6739,7 +6739,7 @@ public class PrismUiTest {
             LocalMusic.setShuffle(false);
             assertEquals(java.util.Arrays.asList(t[0], t[3], t[2]), new java.util.ArrayList<>(LocalMusic.queue));
             assertEquals(0, LocalMusic.index);
-            LocalMusic.enqueue(t[1], true);
+            LocalMusic.enqueue(java.util.Collections.singletonList(t[1]), true);
             assertEquals(java.util.Arrays.asList(t[0], t[1], t[3], t[2]), new java.util.ArrayList<>(LocalMusic.queue));
             assertEquals(LocalMusic.queue, LocalMusic.original);
         } finally {
@@ -6771,6 +6771,159 @@ public class PrismUiTest {
             UnifiedPlaylist.clearActive();
             b1c1Cleanup(c);
         }
+    }
+
+    // ------------------------------------------------------------------ B1C7 tests
+
+    private static void b1c7Play(int songs, int at) {
+        LocalMusic.queue.clear(); LocalMusic.original.clear();
+        for (int i = 0; i < songs; i++) LocalMusic.queue.add(b1c4Song(i));
+        LocalMusic.original.addAll(LocalMusic.queue);
+        LocalMusic.index = at;
+        Player.track = LocalMusic.queue.get(at);
+        Player.playing = true;
+        Player.stamp = android.os.SystemClock.elapsedRealtime();
+    }
+
+    private static void b1c7Stop() {
+        UnifiedPlaylist.clearActive();
+        LocalMusic.queue.clear(); LocalMusic.original.clear();
+        Player.playing = false;
+        Player.shuffle = false;
+        Player.track = null;
+    }
+
+    @Test public void b1c7_wholeAlbumJoinsTheQueue() throws Exception {
+        launch("w412dp-h915dp-xxhdpi");
+        try {
+            b1c7Play(3, 1);
+            java.util.List<Player.Track> album = java.util.Arrays.asList(b1c4Song(10), b1c4Song(11), b1c4Song(12));
+            TrackActions.enqueue(album, "Album", true);
+            assertEquals("in album order, right after the playing song", album, LocalMusic.queue.subList(2, 5));
+            assertEquals(LocalMusic.queue, LocalMusic.original);
+            TrackActions.enqueue(album, "Album", false);
+            assertEquals(9, LocalMusic.queue.size());
+            assertEquals(album, LocalMusic.queue.subList(6, 9));
+            Player.Track y = new Player.Track();
+            y.id = "abcdefghijk"; y.uri = "ytm:track:abcdefghijk"; y.name = "Tube"; y.artist = "X"; y.album = ""; y.duration = 60000L;
+            TrackActions.enqueue(java.util.Arrays.asList(b1c4Song(20), y), "Mix", false);
+            assertTrue("one song of another service is enough for a mixed list", UnifiedPlaylist.isActive());
+            assertEquals(11, UnifiedPlaylist.fullQueue().size());
+            assertEquals(1, UnifiedPlaylist.currentIndex());
+        } finally { b1c7Stop(); }
+    }
+
+    @Test public void b1c7_undoPutsRemovedSongsBack() throws Exception {
+        ActivityController<MainActivity> c = launch("w412dp-h915dp-xxhdpi");
+        try {
+            b1c7Play(6, 2);
+            java.util.List<Player.Track> before = new java.util.ArrayList<>(LocalMusic.queue);
+            TrackActions.clearUpcoming();
+            assertEquals(3, LocalMusic.queue.size());
+            assertTrue(QueueUndo.undo());
+            assertEquals(before, LocalMusic.queue);
+            assertEquals(before, LocalMusic.original);
+            assertEquals(2, LocalMusic.index);
+            assertFalse("only once", QueueUndo.undo());
+
+            QueueUndo.remember();
+            LocalMusic.removeFromQueue(0);
+            assertEquals(1, LocalMusic.index);
+            assertTrue(QueueUndo.undo());
+            assertEquals("the playing song kept its place", 2, LocalMusic.index);
+
+            QueueUndo.remember();
+            LocalMusic.removeFromQueue(5);
+            TrackActions.enqueue(b1c4Song(9), false);
+            assertFalse("the queue changed since", QueueUndo.available());
+
+            b1c7Play(4, 1);
+            LocalMusic.queue.add(LocalMusic.queue.get(0)); LocalMusic.original.add(LocalMusic.queue.get(0));
+            java.util.List<Player.Track> twice = new java.util.ArrayList<>(LocalMusic.queue.subList(0, 4));
+            LocalMusic.removeFromQueue(4);
+            assertEquals("of a song that is there twice, the right one goes", twice, LocalMusic.original);
+
+            b1c7Play(6, 1);
+            c.get().np.open(); idle(900);
+            c.get().np.setPanel(2); idle(900);
+            View trash = findDescribed(c.get().np, c.get().getString(R.string.queue_clear));
+            assertNotNull(trash);
+            trash.performClick(); idle(500);
+            shot(c.get(), "b1c7_undo");
+            View undo = findText(c.get().np, c.get().getString(R.string.undo));
+            assertNotNull(undo);
+            undo.performClick(); idle(400);
+            assertEquals(6, LocalMusic.queue.size());
+            assertNull(findText(c.get().np, c.get().getString(R.string.undo)));
+        } finally { b1c7Stop(); }
+    }
+
+    /** A backup made on a computer: its plays, shared playlists and on-device songs arrive on the phone. */
+    @Test public void b1c7_computerBackupArrives() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        LocalMusic.app = c;
+        wipe(c.getFilesDir());
+        forgetStores();
+        try {
+            Player.Track here = qaSong(1);
+            here.name = "Starlight"; here.artist = "Muse"; here.duration = 240000L;
+            LocalMusic.songs.clear();
+            LocalMusic.songs.add(here);
+            long now = System.currentTimeMillis();
+            String recap = "{\"songs\":[],\"plays\":[],\"pcEvents\":["
+                    + "{\"ts\":" + (now - 5000) + ",\"id\":\"local:aa11\",\"source\":\"local\",\"title\":\"Starlight\",\"artist\":\"Muse\",\"duration\":240000},"
+                    + "{\"ts\":" + (now - 4000) + ",\"id\":\"local:aa11\",\"source\":\"local\",\"title\":\"Starlight\",\"artist\":\"Muse\",\"duration\":240000},"
+                    + "{\"ts\":" + (now - 3000) + ",\"id\":\"ytm:abcdefghijk\",\"source\":\"ytm\",\"title\":\"Tube\",\"artist\":\"X\",\"duration\":60000}, [1,2]]}";
+            String shared = "[{\"id\":\"unified_1\",\"name\":\"Mix\",\"tracks\":["
+                    + "{\"id\":\"local:aa11\",\"uri\":\"\",\"source\":\"local\",\"title\":\"Starlight\",\"artist\":\"Muse\",\"duration\":240000},"
+                    + "{\"id\":\"ytm:abcdefghijk\",\"uri\":\"\",\"source\":\"ytm\",\"title\":\"Tube\",\"artist\":\"X\",\"duration\":60000},"
+                    + "{\"id\":\"tidal:77\",\"uri\":\"\",\"source\":\"tidal\",\"title\":\"Wave\",\"artist\":\"Y\",\"duration\":61000},"
+                    + "{\"id\":\"sp:4uLU6\",\"uri\":\"spotify:track:4uLU6\",\"source\":\"spotify\",\"title\":\"Spot\",\"artist\":\"Z\",\"duration\":62000}]}]";
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(bos)) {
+                String[][] parts = {{"prism-backup.json", "{\"format\":1,\"platform\":\"windows\",\"prefs\":{},\"songs\":[{\"id\":\"local:aa11\",\"uri\":\"C:/a.flac\",\"title\":\"Starlight\",\"artist\":\"Muse\",\"dur\":240000}]}"},
+                        {"recap.json", recap}, {"shared.json", shared}};
+                for (String[] part : parts) {
+                    zos.putNextEntry(new java.util.zip.ZipEntry(part[0]));
+                    zos.write(part[1].getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    zos.closeEntry();
+                }
+            }
+            for (int twice = 0; twice < 2; twice++) {
+                assertEquals(0, Backup.restore(c, LocalMusic.songs, new java.io.ByteArrayInputStream(bos.toByteArray())));
+                assertEquals(2, Recap.statsById(c).get(here.id)[0]);
+                assertEquals(1, Recap.statsById(c).get("ytm:abcdefghijk")[0]);
+            }
+            java.util.List<UnifiedPlaylist.Entry> got = UnifiedPlaylist.get(c, "unified_1").tracks;
+            assertEquals(4, got.size());
+            assertEquals("the song of this phone", here.id, got.get(0).toTrack().id);
+            assertEquals("ytm:track:abcdefghijk", got.get(1).toTrack().uri);
+            assertEquals("tidal:track:77", got.get(2).uri);
+            assertEquals("4uLU6", got.get(3).id);
+            assertEquals(62000L, got.get(3).durationMs);
+
+            M3uPlaylist.ImportResult m3u = M3uPlaylist.importToUnified(c, "PC.m3u8", new java.io.ByteArrayInputStream(
+                    "#EXTM3U\n#EXTINF:10,A - B\nytm:abcdefghijk\n#EXTINF:10,A - C\ntidal:77\n#EXTINF:10,A - D\nspotify:track:4uLU6\n".getBytes("UTF-8")));
+            assertEquals(3, m3u.matched);
+            java.util.List<UnifiedPlaylist.Entry> l = UnifiedPlaylist.get(c, m3u.playlist.id).tracks;
+            assertEquals("ytm:track:abcdefghijk", l.get(0).uri);
+            assertEquals("tidal:track:77", l.get(1).uri);
+            assertEquals("4uLU6", l.get(2).id);
+            assertEquals("spotify:episode:9", UnifiedPlaylist.idAndUri("spotify:episode:9")[1]);
+        } finally {
+            LocalMusic.songs.clear();
+            wipe(c.getFilesDir());
+            forgetStores();
+        }
+    }
+
+    private static View findDescribed(View v, String what) {
+        if (what.contentEquals(v.getContentDescription() == null ? "" : v.getContentDescription())) return v;
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) {
+            View f = findDescribed(((android.view.ViewGroup) v).getChildAt(i), what);
+            if (f != null) return f;
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------ B1C6 tests

@@ -148,11 +148,28 @@ final class UnifiedPlaylist {
             e.art = json.optString("art", "");
             e.artistUri = json.optString("artistUri", "");
             e.albumUri = json.optString("albumUri", "");
-            e.durationMs = json.optLong("durationMs", 0L);
+            e.durationMs = json.optLong("durationMs", json.optLong("duration", 0L));
             e.imported = json.optBoolean("imported", false);
+            // Prism on a computer has no address for most songs, only an id
+            if (SRC_LOCAL.equals(e.source)) {
+                if (e.uri.isEmpty() && e.id.startsWith("local:")) e.uri = "content://prism/" + e.id.substring(6);
+            } else if (!e.id.isEmpty() || !e.uri.isEmpty()) {
+                String[] known = idAndUri(e.uri.isEmpty() ? e.id : e.uri);
+                if (e.id.isEmpty() || e.id.startsWith("sp:") || e.id.contains(":track:")) e.id = known[0];
+                e.uri = known[1];
+            }
             if (e.uri.isEmpty()) return null;
             return e;
         }
+    }
+
+    /** Id and address of a streaming song as the players know them, from either; a computer writes sp:ID, ytm:ID and tidal:ID. */
+    static String[] idAndUri(String any) {
+        if (any.startsWith("ytm:")) return new String[]{"ytm:" + YouTubeMusic.videoIdOf(any), "ytm:track:" + YouTubeMusic.videoIdOf(any)};
+        if (any.startsWith("tidal:")) return new String[]{"tidal:" + Tidal.trackIdOf(any), "tidal:track:" + Tidal.trackIdOf(any)};
+        if (any.startsWith("spotify:") && !any.startsWith("spotify:track:")) return new String[]{any, any};   // episodes, local files
+        String id = any.substring(any.lastIndexOf(':') + 1);
+        return new String[]{id, "spotify:track:" + id};
     }
 
     static final class Playlist {
@@ -440,11 +457,11 @@ final class UnifiedPlaylist {
     private static boolean dispatching;
     private static String activePlaylistId = "";
     private static String activePlaylistName = "";
-    private static final List<Player.Track> queue = new ArrayList<>();
-    private static final List<Player.Track> original = new ArrayList<>();
+    static final List<Player.Track> queue = new ArrayList<>();
+    static final List<Player.Track> original = new ArrayList<>();
     /** Songs of {@link #queue} this phone does not have (they came with an imported playlist). */
     private static final java.util.Set<Player.Track> missing = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-    private static int index;
+    static int index;
     private static int playGen;
     private static long spotifyStartStampMs;
     private static String spotifyExpectedId = "";
@@ -532,8 +549,8 @@ final class UnifiedPlaylist {
         if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
     }
 
-    static void enqueue(Player.Track track, boolean next) {
-        QueueOrder.insert(original, queue, index, track, next);
+    static void enqueue(List<Player.Track> songs, boolean next) {
+        QueueOrder.insert(original, queue, index, songs, next);
         if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
     }
 
@@ -546,7 +563,7 @@ final class UnifiedPlaylist {
         if (!isActive()) return;
         int n = queue.size();
         if (at < 0 || at >= n || at == index) return;
-        QueueOrder.removed(original, queue.remove(at));
+        QueueOrder.removed(original, queue, queue.remove(at));
         if (at < index) index--;
         if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
     }

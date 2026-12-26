@@ -155,6 +155,15 @@
     artists = Array.from(artistMap.values()).sort(function (a, b) { return a.name.localeCompare(b.name); });
   }
 
+  /** The song of this PC with this title, artist and (if known) length, or null. */
+  function find(title, artist, ms) {
+    var t = String(title || '').trim().toLowerCase(), a = String(artist || '').trim().toLowerCase();
+    return rawTracks.find(function (x) {
+      return x.title.trim().toLowerCase() === t && x.artist.trim().toLowerCase() === a
+        && (!(ms > 0) || !(x.duration > 0) || Math.abs(x.duration - ms) <= 3000);
+    }) || null;
+  }
+
   function indexAlbum(merge, albumMap, track) {
     var albumTitle = merge ? stripDiscSuffix(track.album) : track.album;
     var aKey = (albumTitle + '||' + track.albumArtist).toLowerCase();
@@ -307,7 +316,7 @@
     var token = (window.Bridge.info && window.Bridge.info.token) ? ('?t=' + encodeURIComponent(window.Bridge.info.token)) : '';
     var url = track.shareUrl || (window.Bridge.mediaBase() + '/audio/' + encodeURIComponent(track.rawId || track.id.replace(/^local:/, '')) + token);
     audioEl.src = url;
-    audioEl.volume = Math.max(0, Math.min(1, Number(window.Bridge.prefs.volume || 0.85)));
+    audioEl.volume = Math.max(0, Math.min(1, volumePref()));
     audioEl.play().catch(function (e) {
       window.Bridge.toast('재생 실패: ' + (e.message || '오디오 오류'));
     });
@@ -381,6 +390,8 @@
     el.addEventListener('error', function () { if (prepared && el === prepared.el) dropPrepared(); });
   }
 
+  /** The volume set in Prism; 0 is a choice, not a missing value. */
+  function volumePref() { var v = window.Bridge.prefs.volume; return typeof v === 'number' && isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.85; }
   function gaplessOn() { return window.Bridge.prefs.gapless !== false; }
   function fadeSeconds() { return Math.max(0, Math.min(12, Number(window.Bridge.prefs.crossfade || 0))); }
   function sameAlbum(a, b) { return !!a && !!b && a.album === b.album && a.albumArtist === b.albumArtist; }
@@ -598,7 +609,7 @@
     var node = window.DSP.elementGain ? window.DSP.elementGain(el) : null;
     if (el && el._level) g *= el._level;
     if (node) { node.gain.cancelScheduledValues(0); node.gain.value = g; }
-    else if (el) el.volume = Math.max(0, Math.min(1, g * Number(window.Bridge.prefs.volume || 0.85)));
+    else if (el) el.volume = Math.max(0, Math.min(1, g * volumePref()));
   }
 
   /** Equal-power ramp of one element's gain over {@code secs} (Web Audio), or its volume when there is none. */
@@ -614,7 +625,7 @@
       try { node.gain.setValueCurveAtTime(curve, window.DSP.context.currentTime, Math.max(0.05, secs)); } catch (_) { node.gain.value = to * level; }
       return;
     }
-    var t0 = performance.now(), base = Number(window.Bridge.prefs.volume || 0.85);
+    var t0 = performance.now(), base = volumePref();
     (function step() {
       var x = Math.min(1, (performance.now() - t0) / (secs * 1000));
       var g = to > from ? Math.sin(x * Math.PI / 2) : Math.cos(x * Math.PI / 2);
@@ -671,7 +682,7 @@
     setLevel(el, track, currentOf());
     setGain(el, 0);
     el.src = urlFor(track);
-    el.volume = Math.max(0, Math.min(1, Number(window.Bridge.prefs.volume || 0.85)));
+    el.volume = Math.max(0, Math.min(1, volumePref()));
     el.preload = 'auto';
     var mine = prepared;
     el.addEventListener('canplaythrough', function ok() {
@@ -780,6 +791,7 @@
     isAnalyzingLoudness: isAnalyzingLoudness,
     get ready() { return readyPromise; },
     get tracks() { return tracks; },
+    find: find,
     get rawTracks() { return rawTracks; },
     get albums() { return albums; },
     get artists() { return artists; },

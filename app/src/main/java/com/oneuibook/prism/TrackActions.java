@@ -18,25 +18,38 @@ final class TrackActions {
     // ---------------------------------------------------------------- queue
     /** Puts {@code t} right after the playing song (next) or at the end of the queue, on whichever service plays. */
     static void enqueue(Player.Track track, boolean next) {
-        if (track == null) return;
+        if (track != null) enqueue(java.util.Collections.singletonList(track), track.album, next);
+    }
+
+    /** Whether several songs at once can join the queue: Spotify's own queue takes one song per request. */
+    static boolean canEnqueueAll() { return Player.overrideRemote == null && (Player.track == null || ownQueue()); }
+
+    /** Songs in their order, all after the playing one or all at the end; {@code title} names the list if nothing plays yet. */
+    static void enqueue(java.util.List<Player.Track> songs, String title, boolean next) {
+        if (songs.isEmpty()) return;
+        Player.Track track = songs.get(0);
         if (Player.overrideRemote != null) { Player.toast(R.string.action_failed); return; }
         if (Player.track == null) {
-            UnifiedPlaylist.restore(java.util.Collections.singletonList(track), 0, "", track.album == null ? "" : track.album);
+            UnifiedPlaylist.restore(songs, 0, "", title == null ? "" : title);
             UnifiedPlaylist.playRestored(0L);
             return;
         }
         boolean spotifyPlays = !UnifiedPlaylist.isActive() && !Player.local() && !Player.ytm() && !Player.tidal();
         if (spotifyPlays) { enqueueOnSpotify(track); return; }
-        if (!UnifiedPlaylist.isActive() && !SessionState.sourceOf(track).equals(SessionState.sourceOf(Player.track))) {
+        boolean foreign = false;
+        for (Player.Track t : songs) foreign |= !SessionState.sourceOf(t).equals(SessionState.sourceOf(Player.track));
+        if (!UnifiedPlaylist.isActive() && foreign) {
             if (Player.local()) UnifiedPlaylist.takeOver(LocalMusic.fullQueue(), LocalMusic.original, LocalMusic.index);
             else if (Player.ytm()) UnifiedPlaylist.takeOver(YouTubeMusic.fullQueue(), YouTubeMusic.original, YouTubeMusic.index);
             else UnifiedPlaylist.takeOver(Tidal.fullQueue(), Tidal.unshuffled, Tidal.index);
         }
-        if (UnifiedPlaylist.isActive()) UnifiedPlaylist.enqueue(track, next);
-        else if (Player.local()) LocalMusic.enqueue(track, next);
-        else if (Player.ytm()) YouTubeMusic.enqueue(track, next);
-        else Tidal.enqueue(track, next);
-        Player.toast(next ? R.string.queued_next : R.string.added_to_queue);
+        if (UnifiedPlaylist.isActive()) UnifiedPlaylist.enqueue(songs, next);
+        else if (Player.local()) LocalMusic.enqueue(songs, next);
+        else if (Player.ytm()) YouTubeMusic.enqueue(songs, next);
+        else Tidal.enqueue(songs, next);
+        if (songs.size() == 1) Player.toast(next ? R.string.queued_next : R.string.added_to_queue);
+        else if (Player.activity != null)
+            Player.toast(Player.activity.getString(next ? R.string.queued_next_n : R.string.queued_last_n, songs.size()));
         Player.notifyAll0();
     }
 
@@ -56,6 +69,7 @@ final class TrackActions {
 
     static void clearUpcoming() {
         if (!ownQueue()) return;
+        QueueUndo.remember();
         if (UnifiedPlaylist.isActive()) UnifiedPlaylist.clearUpcoming();
         else if (Player.local()) LocalMusic.clearUpcoming();
         else if (Player.ytm()) YouTubeMusic.clearUpcoming();

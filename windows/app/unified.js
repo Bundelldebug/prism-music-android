@@ -12,6 +12,7 @@
       try {
         var list = JSON.parse(raw || '[]');
         if (Array.isArray(list)) playlists = list;
+        playlists.forEach(function (p) { if (p && Array.isArray(p.tracks)) p.tracks.forEach(identify); });
       } catch (_) { playlists = []; }
       window.Bridge.emit('unified.updated');
       return playlists;
@@ -72,7 +73,7 @@
   }
 
   /** Adds several songs with one write; songs already in the list are skipped. Returns how many were added. */
-  function addTracks(id, tracks) {
+  function addTracks(id, tracks, quiet) {
     var playlist = get(id);
     if (!playlist) return 0;
     var have = new Set(playlist.tracks.map(function (t) { return t.id; }));
@@ -81,8 +82,19 @@
       playlist.tracks.push.apply(playlist.tracks, fresh.map(toEntry));
       save();
     }
-    window.Bridge.toast(fresh.length ? '"' + playlist.name + '"에 ' + fresh.length + '곡을 추가했어요' : '이미 플레이리스트에 있는 곡이에요');
+    if (!quiet) window.Bridge.toast(fresh.length ? '"' + playlist.name + '"에 ' + fresh.length + '곡을 추가했어요' : '이미 플레이리스트에 있는 곡이에요');
     return fresh.length;
+  }
+
+  /** Songs of a playlist file are known by address only: gives them the ids the players look for. */
+  function identify(track) {
+    if (!track || track.rawId || !/^(spotify|ytm|tidal)$/.test(track.source)) return track;
+    var raw = String(track.uri || track.id || '').replace(/^(spotify|sp|ytm|tidal):((track|video):)?/, '');
+    if (!raw || raw.indexOf(':') >= 0) return track;   // episodes and Spotify's own local files
+    track.rawId = raw;
+    track.id = (track.source === 'spotify' ? 'sp:' : track.source + ':') + raw;
+    if (track.source === 'spotify') track.uri = 'spotify:track:' + raw;
+    return track;
   }
 
   function toEntry(track) {
@@ -121,6 +133,30 @@
     playlist.tracks.splice(toIdx, 0, item);
     save();
     return true;
+  }
+
+  /** B1C7: adds the shared playlists of a backup made here or on a phone; ones that are here already stay as they are. */
+  function mergeBackup(data) {
+    var list = Array.isArray(data) ? data : (data && data.playlists) || [];
+    list.forEach(function (p) {
+      if (!p || !p.id || get(p.id)) return;
+      playlists.push({
+        id: p.id, name: p.name || '공용 플레이리스트', desc: p.desc || '', createdAt: p.createdAt || Date.now(),
+        tracks: (Array.isArray(p.tracks) ? p.tracks : []).map(fromBackup).filter(Boolean)
+      });
+    });
+    return save();
+  }
+
+  function fromBackup(t) {
+    if (!t || !(t.id || t.uri)) return null;
+    var song = Object.assign({}, t, { title: t.title || t.name || '', duration: Number(t.duration || t.durationMs || 0) });
+    if (/^(spotify|ytm|tidal)$/.test(song.source)) return toEntry(identify(song));
+    song.source = 'local';
+    if (window.LocalMusic.tracks.some(function (x) { return x.id === song.id; })) return toEntry(song);
+    var own = window.LocalMusic.find(song.title, song.artist, song.duration);
+    // a phone's address means nothing here
+    return own ? toEntry(own) : /^content:/.test(song.uri || '') ? null : toEntry(song);
   }
 
   /** track: one song or a list of songs. */
@@ -267,11 +303,11 @@
         }
         if (hit) matched.push(hit);
         else if (/^(spotify:|ytm:|tidal:)/.test(it.path)) {
-          matched.push({ id: it.path, uri: it.path, source: it.path.split(':')[0], title: it.title, artist: it.artist, duration: it.duration });
+          matched.push(identify({ id: it.path, uri: it.path, source: it.path.split(':')[0], title: it.title, artist: it.artist, duration: it.duration }));
         } else missing++;
       });
       var pl = create(picked.name || 'M3U', '');
-      if (matched.length) addTracks(pl.id, matched);
+      if (matched.length) addTracks(pl.id, matched, true);
       window.Bridge.toast(missing > 0
         ? (matched.length + '곡을 가져왔어요 (' + missing + '곡 못 찾음)')
         : (matched.length + '곡을 가져왔어요'));
@@ -310,6 +346,7 @@
     remove: remove,
     addTrack: addTrack,
     addTracks: addTracks,
+    mergeBackup: mergeBackup,
     removeTrack: removeTrack,
     moveTrack: moveTrack,
     openAddSheet: openAddSheet,

@@ -116,8 +116,9 @@ final class M3uPlaylist {
             if (hit != null) matched.add(hit);
             else if (it.path.startsWith("spotify:") || it.path.startsWith("ytm:") || it.path.startsWith("tidal:")) {
                 Player.Track st = new Player.Track();
-                st.id = it.path.startsWith("spotify:track:") ? it.path.substring("spotify:track:".length()) : it.path;
-                st.uri = it.path;
+                String[] known = UnifiedPlaylist.idAndUri(it.path);
+                st.id = known[0];
+                st.uri = known[1];
                 st.name = it.title;
                 st.artist = it.artist;
                 st.duration = it.durationMs;
@@ -129,10 +130,9 @@ final class M3uPlaylist {
         String cleanName = playlistName == null ? "M3U" : playlistName.replaceAll("\\.(?i)m3u8?$", "").trim();
         if (cleanName.isEmpty()) cleanName = "M3U";
         UnifiedPlaylist.Playlist pl = UnifiedPlaylist.create(c, cleanName, "");
-        for (Player.Track t : matched) {
-            UnifiedPlaylist.Entry e = UnifiedPlaylist.Entry.fromTrack(t);
-            if (e != null) UnifiedPlaylist.addEntry(c, pl.id, e);
-        }
+        List<UnifiedPlaylist.Entry> entries = new ArrayList<>();
+        for (Player.Track t : matched) entries.add(UnifiedPlaylist.Entry.fromTrack(t));
+        UnifiedPlaylist.addEntries(c, pl.id, entries);
         ImportResult res = new ImportResult();
         res.playlist = pl;
         res.matched = matched.size();

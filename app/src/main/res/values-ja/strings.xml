@@ -1015,4 +1015,8 @@
     <string name="queue_clear">次の曲をすべて削除</string>
     <string name="queue_cleared">次の曲をすべて削除しました</string>
     <string name="queue_spotify_only">Spotifyの再生中はSpotifyの曲だけ追加できます</string>
+    <string name="queued_last_n">%1$d曲をキューに追加しました</string>
+    <string name="queued_next_n">次に%1$d曲を再生します</string>
+    <string name="queue_removed">曲を削除しました</string>
+    <string name="undo">元に戻す</string>
 </resources>

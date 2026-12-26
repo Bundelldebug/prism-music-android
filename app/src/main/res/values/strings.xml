@@ -1045,4 +1045,8 @@
     <string name="queue_clear">Clear upcoming songs</string>
     <string name="queue_cleared">Upcoming songs cleared</string>
     <string name="queue_spotify_only">While Spotify plays, only Spotify songs can be added</string>
+    <string name="queued_last_n">Added %1$d songs to the queue</string>
+    <string name="queued_next_n">%1$d songs play next</string>
+    <string name="queue_removed">Song removed</string>
+    <string name="undo">Undo</string>
 </resources>

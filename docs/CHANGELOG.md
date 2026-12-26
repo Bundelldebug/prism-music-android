@@ -2,6 +2,20 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1C7
+
+- **Whole albums and playlists in the queue**: "Play next" and "Add to queue" in the More menu add every song in order (Android, Windows, Linux).
+- **Undo in the queue**: after you clear the queue or remove a song, "Undo" stays for 6 seconds (Android, Windows, Linux).
+- **Backups now move between phone and PC.** Until now only the settings did; listening history and most songs of shared playlists were left out. Songs on the device are matched by title and artist.
+- **Fixed** (PC):
+  - With the volume at 0, the next song played at 85%.
+  - "Play next" and "Add to queue" started nothing when nothing was playing.
+  - If Prism was closed at the moment it saved, playlists, listening history or sign-ins could be lost.
+- **Fixed** (Android, PC): YouTube Music and TIDAL songs imported from an M3U file had the wrong address. On PC the YouTube Music ones did not play.
+- **Fixed** (Android): with the same song in the queue twice, removing one and switching shuffle off made the other one disappear.
+
+**Not yet tried:** real phones, playing songs of signed-in services, moving a real backup file between a phone and a PC (only checked with data in the same format), and running the Linux build.
+
 ## 9.5 B1C6
 
 - **"Play next" and "Add to queue" in every song menu** (Android). Songs from a service other than the one playing now join the queue too. While Spotify is playing, only Spotify songs can be added.

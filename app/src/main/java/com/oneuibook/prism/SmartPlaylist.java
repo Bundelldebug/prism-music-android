@@ -456,6 +456,7 @@ final class SmartPlaylist {
             SmartPlaylist p = get(m, id);
             if (p == null) return;
             List<GlassMenu.Entry> e = new ArrayList<>();
+            m.addQueueAllEntries(items, p.title(m), e);
             if (p.builtin) e.add(new GlassMenu.Entry(m.getString(R.string.smart_duplicate), Icons.QUEUE, false, () -> {
                 SmartPlaylist c = p.copy();
                 c.builtin = false;

@@ -142,6 +142,7 @@ final class NowPlaying extends FrameLayout {
     private String odKey;
     private ScrollView queueScroll;
     private View queuePlayingRow;
+    private View undoPill;
     private boolean showPlayingRow;   // the next layout of the queue brings the playing song into view
     private LinearLayout queueList;
 
@@ -2846,6 +2847,7 @@ final class NowPlaying extends FrameLayout {
         panelHost.setVisibility(panel == 0 ? INVISIBLE : VISIBLE);
         lyricsPage.setVisibility(panel == 1 ? VISIBLE : GONE);
         queueScroll.setVisibility(panel == 2 ? VISIBLE : GONE);
+        if (panel != 2) dropUndo();
         if (panel == 1) syncLyricsToolbar();
     }
 
@@ -3581,7 +3583,7 @@ final class NowPlaying extends FrameLayout {
                         rmBtn.setEnabled(false);
                         float outX = dx > 0 ? row.getWidth() : -row.getWidth();
                         row.animate().translationX(outX).alpha(0f).setDuration(170).setInterpolator(Ui.FLUID_OUT)
-                                .withEndAction(() -> { onRemove.accept(absIdx); loadQueue(); }).start();
+                                .withEndAction(() -> removeFromQueue(absIdx, onRemove)).start();
                     } else {
                         row.setBackgroundColor(0);
                         row.animate().translationX(0f).alpha(1f).setDuration(200).setInterpolator(Ui.FLUID_OUT).start();
@@ -3594,20 +3596,61 @@ final class NowPlaying extends FrameLayout {
         });
     }
 
+    private void removeFromQueue(int absIdx, java.util.function.IntConsumer onRemove) {
+        QueueUndo.remember();
+        onRemove.accept(absIdx);
+        loadQueue();
+        offerUndo(R.string.queue_removed);
+    }
+
+    /** B1C7: a pill over the end of the queue that takes the last removal back; it leaves by itself. */
+    private void offerUndo(int what) {
+        dropUndo();
+        if (!QueueUndo.available()) return;
+        Context c = getContext();
+        LinearLayout pill = new LinearLayout(c);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(Ui.dp(18), 0, Ui.dp(6), 0);
+        pill.setBackground(Ui.round(0xF02A2A30, 100));
+        pill.setElevation(Ui.dpf(6));
+        pill.addView(Ui.text(c, c.getString(what), 13.5f, Ui.medium, 0xFFFFFFFF));
+        TextView undo = Ui.text(c, c.getString(R.string.undo), 13.5f, Ui.bold, 0xFFFFFFFF);
+        undo.setGravity(Gravity.CENTER);
+        undo.setPadding(Ui.dp(14), 0, Ui.dp(14), 0);
+        undo.setBackground(Ui.round(0x33FFFFFF, 100));
+        undo.setOnClickListener(v -> {
+            dropUndo();
+            if (QueueUndo.undo()) loadQueue();
+        });
+        Ui.press(undo, 0.94f);
+        LinearLayout.LayoutParams ul = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(34));
+        ul.leftMargin = Ui.dp(14);
+        pill.addView(undo, ul);
+        LayoutParams lp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(46), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = Ui.dp(10);
+        panelHost.addView(pill, lp);
+        undoPill = pill;
+        pill.setAlpha(0f);
+        pill.setTranslationY(Ui.dpf(16));
+        pill.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(Ui.FLUID_OUT).start();
+        pill.postDelayed(() -> { if (undoPill == pill) dropUndo(); }, 6000);
+    }
+
+    private void dropUndo() {
+        if (undoPill != null) panelHost.removeView(undoPill);
+        undoPill = null;
+    }
+
     private void animateQueueRemove(View row, int absIdx, View btn, java.util.function.IntConsumer onRemove) {
         btn.setEnabled(false);
         if (Power.saving() || queueList == null) {
-            onRemove.accept(absIdx);
-            loadQueue();
+            removeFromQueue(absIdx, onRemove);
             return;
         }
         int myIdx = queueList.indexOfChild(row);
         int step = row.getHeight() + Ui.dp(4);
         row.animate().translationX(Ui.dpf(48)).alpha(0f).setDuration(170).setInterpolator(Ui.FLUID_OUT)
-                .withEndAction(() -> {
-                    onRemove.accept(absIdx);
-                    loadQueue();
-                }).start();
+                .withEndAction(() -> removeFromQueue(absIdx, onRemove)).start();
         if (myIdx >= 0 && step > 0) {
             for (int i = myIdx + 1; i < queueList.getChildCount(); i++) {
                 View below = queueList.getChildAt(i);
@@ -3893,8 +3936,8 @@ final class NowPlaying extends FrameLayout {
         if (!TrackActions.ownQueue() || TrackActions.upcoming().isEmpty()) return;
         addQueueHeadButton(c, headRow, Icons.TRASH, R.string.queue_clear, () -> {
             TrackActions.clearUpcoming();
-            Player.toast(R.string.queue_cleared);
             loadQueue();
+            offerUndo(R.string.queue_cleared);
         });
     }
 

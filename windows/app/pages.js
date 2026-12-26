@@ -3709,29 +3709,8 @@
       if (!res.ok) { window.Bridge.toast('이 파일은 복원하지 못했어요'); return; }
       applyBackupPrefsToPc(res.prefs, prefs);
       var jobs = [];
-      if (res.recap) {
-        jobs.push(window.Bridge.invoke('store.read', { name: 'recap_history', fallback: '[]' }).then(function (curRaw) {
-          var cur = [], inObj = null;
-          try { cur = JSON.parse(curRaw || '[]'); } catch (_) {}
-          try { inObj = JSON.parse(res.recap || '{}'); } catch (_) {}
-          if (!Array.isArray(cur)) cur = [];
-          var incoming = [];
-          if (Array.isArray(inObj)) incoming = inObj;
-          else if (inObj && Array.isArray(inObj.pcEvents)) incoming = inObj.pcEvents;
-          else if (inObj && Array.isArray(inObj.plays)) incoming = inObj.plays;
-          if (incoming.length) {
-            var seen = new Set(cur.map(function (e) { return (e && e.ts || '') + '|' + (e && e.id || e && e.name || ''); }));
-            incoming.forEach(function (e) {
-              if (!e) return;
-              var k = (e.ts || '') + '|' + (e.id || e.name || '');
-              if (!seen.has(k)) { cur.push(e); seen.add(k); }
-            });
-            return window.Bridge.invoke('store.write', { name: 'recap_history', data: JSON.stringify(cur) }).then(function () {
-              if (window.Recap && window.Recap.load) window.Recap.load();
-            });
-          }
-        }).catch(function () {}));
-      }
+      var parsed = function (text) { try { return JSON.parse(text); } catch (_) { return null; } };
+      if (res.recap) jobs.push(window.Recap.mergeBackup(parsed(res.recap)).catch(function () {}));
       if (res.smart) {
         jobs.push(window.Bridge.invoke('store.read', { name: 'smart_playlists', fallback: '[]' }).then(function (curRaw) {
           var cur = [], add = [];
@@ -3747,30 +3726,7 @@
           }
         }).catch(function () {}));
       }
-      if (res.shared) {
-        jobs.push(window.Bridge.invoke('store.read', { name: 'unified_playlists', fallback: '[]' }).then(function (curRaw) {
-          var cur = [], add = [];
-          try { cur = JSON.parse(curRaw || '[]'); } catch (_) {}
-          try { add = JSON.parse(res.shared || '[]'); } catch (_) {}
-          if (!Array.isArray(cur)) cur = [];
-          if (Array.isArray(add)) {
-            var seen = new Set(cur.map(function (x) { return x && x.id; }));
-            add.forEach(function (p) {
-              if (!p || !p.id || seen.has(p.id)) return;
-              cur.push({
-                id: p.id, name: p.name || '공용 플레이리스트', desc: p.desc || '', createdAt: p.createdAt || Date.now(),
-                tracks: Array.isArray(p.tracks) ? p.tracks.map(function (t) {
-                  return Object.assign({}, t, { title: t.title || t.name || '' });
-                }) : []
-              });
-              seen.add(p.id);
-            });
-            return window.Bridge.invoke('store.write', { name: 'unified_playlists', data: JSON.stringify(cur) }).then(function () {
-              if (window.Unified && window.Unified.load) window.Unified.load();
-            });
-          }
-        }).catch(function () {}));
-      }
+      if (res.shared) jobs.push(window.Unified.mergeBackup(parsed(res.shared)));
       Promise.all(jobs).then(function () {
         if (window.LocalMusic && window.LocalMusic.rebuildIndexes) window.LocalMusic.rebuildIndexes();
         var missing = 0;

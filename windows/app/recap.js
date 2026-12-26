@@ -6,6 +6,7 @@
 (function () {
   'use strict';
 
+  var MAX_EVENTS = 10000;
   var events = [];
 
   function load() {
@@ -30,8 +31,44 @@
       art: track.art || '',
       duration: Number(track.duration || 180000)
     });
-    if (events.length > 4000) events = events.slice(events.length - 4000);
+    if (events.length > MAX_EVENTS) events = events.slice(events.length - MAX_EVENTS);
     window.Bridge.invoke('store.write', { name: 'recap_history', data: JSON.stringify(events) }).catch(function () {});
+  }
+
+  /**
+   * B1C7: the plays of a backup as this app keeps them. The phone writes [time, id, artist, album, service, length]
+   * and the names in a separate list; its on-device songs are looked up here by title and artist.
+   */
+  function fromBackup(data) {
+    if (Array.isArray(data)) return data.filter(isPlay);
+    var out = ((data && data.pcEvents) || []).filter(isPlay);
+    var byId = {};
+    ((data && data.songs) || []).forEach(function (s) { if (s && s.id && s.name) byId[s.id] = s; });
+    ((data && data.plays) || []).forEach(function (p) {
+      if (isPlay(p)) { out.push(p); return; }
+      var s = Array.isArray(p) && byId[p[1]];
+      if (!s || !(Number(p[0]) > 0)) return;
+      var source = /^(ytm|tidal|spotify)$/.test(p[4]) ? p[4] : 'local';
+      var own = source === 'local' && window.LocalMusic.find(s.name, s.artist, s.dur);
+      var art = own ? own.art : String(s.art || '');
+      out.push({
+        ts: Number(p[0]),
+        id: own ? own.id : source === 'spotify' ? 'sp:' + String(p[1]).replace(/^(sp:|spotify:track:)/, '') : String(p[1]),
+        source: source, title: s.name, artist: s.artist || '', album: s.album || '',
+        art: /^https:/.test(art) ? art : '', duration: Number(s.dur || 180000)
+      });
+    });
+    return out;
+  }
+
+  function isPlay(p) { return !!p && !Array.isArray(p) && Number(p.ts) > 0 && !!p.title; }
+
+  /** Adds a backup's plays; one that is here already counts once. */
+  function mergeBackup(data) {
+    var seen = {}, key = function (e) { return e.ts + '|' + e.title; };
+    events = events.filter(isPlay).concat(fromBackup(data)).filter(function (e) { return !seen[key(e)] && (seen[key(e)] = true); })
+      .sort(function (a, b) { return a.ts - b.ts; }).slice(-MAX_EVENTS);
+    return window.Bridge.invoke('store.write', { name: 'recap_history', data: JSON.stringify(events) });
   }
 
   function quarterKeyOfTs(time) {
@@ -250,6 +287,7 @@
   window.Recap = {
     load: load,
     recordPlay: recordPlay,
+    mergeBackup: mergeBackup,
     aggregate: aggregate,
     listQuarters: listQuarters,
     listYears: listYears,

@@ -2160,6 +2160,10 @@ html[data-style="g"] .recap-card { transition: transform 0.35s cubic-bezier(0.22
   border: 1px solid var(--sep-strong); box-shadow: var(--glass-shadow);
   font-size: 13px; font-weight: 600; color: var(--fg);
 }
+.toast-action {
+  pointer-events: auto; margin: -5px -10px -5px 14px; padding: 5px 13px; border: 0; border-radius: 999px;
+  background: var(--accent, #e92d44); color: #fff; font: inherit; cursor: pointer;
+}
 
 /* ==========================================================================
    macOS 26 Tahoe Library Views: 2-Pane Artists, Sortable Songs Table, 2x2 Mosaic

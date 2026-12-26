@@ -146,8 +146,7 @@ namespace PrismPC
                 byte[] encrypted = ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);
                 string tempFile = VaultFile + ".tmp";
                 File.WriteAllBytes(tempFile, encrypted);
-                if (File.Exists(VaultFile)) File.Delete(VaultFile);
-                File.Move(tempFile, VaultFile);
+                ReplaceFile(tempFile, VaultFile);
             }
             catch { }
         }
@@ -180,6 +179,16 @@ namespace PrismPC
             return !string.IsNullOrEmpty(GetSecret(key));
         }
 
+        static readonly object StoreSync = new object();
+
+        /// <summary>Puts the finished file in place in one step: there is no moment without the old or the new one.</summary>
+        static void ReplaceFile(string finished, string path)
+        {
+            if (!File.Exists(path)) { File.Move(finished, path); return; }
+            try { File.Replace(finished, path, null); }
+            catch (IOException) { File.Copy(finished, path, true); File.Delete(finished); }
+        }
+
         public static string ReadStoreFile(string name, string fallback)
         {
             try
@@ -200,9 +209,11 @@ namespace PrismPC
                 string safe = SanitizeName(name);
                 string path = Path.Combine(Program.DataDir, safe + ".json");
                 string tempFile = path + ".tmp";
-                File.WriteAllText(tempFile, content ?? "{}", new UTF8Encoding(false));
-                if (File.Exists(path)) File.Delete(path);
-                File.Move(tempFile, path);
+                lock (StoreSync)
+                {
+                    File.WriteAllText(tempFile, content ?? "{}", new UTF8Encoding(false));
+                    ReplaceFile(tempFile, path);
+                }
                 return true;
             }
             catch { return false; }

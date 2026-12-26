@@ -406,6 +406,8 @@ final class DetailPanel {
     }
 
     /** Offers the app's shared playlists for every song of this album / playlist. */
+    List<Widgets.Item> songs() { return new ArrayList<>(tracks); }
+
     void addAllToShared() {
         List<UnifiedPlaylist.Entry> entries = new ArrayList<>();
         for (Widgets.Item it : tracks) {

@@ -2391,6 +2391,24 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             entries.add(new GlassMenu.Entry(getString(R.string.add_to_queue), Icons.ADD_QUEUE, false, () -> TrackActions.enqueue(track, false)));
     }
 
+    /** B1C7: a whole album or playlist joins the queue. */
+    void addQueueAllEntries(List<Widgets.Item> items, String title, List<GlassMenu.Entry> entries) {
+        if (items.isEmpty() || !TrackActions.canEnqueueAll()) return;
+        entries.add(new GlassMenu.Entry(getString(R.string.menu_play_next), Icons.PLAY_NEXT, false, () -> TrackActions.enqueue(songsOf(items), title, true)));
+        if (Player.track != null)
+            entries.add(new GlassMenu.Entry(getString(R.string.add_to_queue), Icons.ADD_QUEUE, false, () -> TrackActions.enqueue(songsOf(items), title, false)));
+    }
+
+    private static List<Player.Track> songsOf(List<Widgets.Item> items) {
+        List<Player.Track> songs = new ArrayList<>();
+        for (Widgets.Item it : items) {
+            UnifiedPlaylist.Entry e = it.track != null ? null : UnifiedPlaylist.Entry.fromItem(it);
+            if (it.track != null) songs.add(it.track);
+            else if (e != null) songs.add(e.toTrack());
+        }
+        return songs;
+    }
+
     private boolean addYtmTrackEntries(boolean isYtm, Widgets.Item item, List<GlassMenu.Entry> entries, RectF a) {
         if (isYtm) {
             Player.Track tr = item.track;

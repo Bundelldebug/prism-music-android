@@ -201,19 +201,27 @@
     }, 160);
   }
 
-  function toast(message, ms) {
+  // action: { label, onClick } puts a button in the toast, which then stays a little longer
+  function toast(message, ms, action) {
     var host = document.getElementById('toast-host');
     if (!host || !message) return;
     var el = document.createElement('div');
     el.className = 'toast-item';
     el.textContent = message;
+    if (action) {
+      var button = document.createElement('button');
+      button.className = 'toast-action';
+      button.textContent = action.label;
+      button.onclick = function () { el.remove(); action.onClick(); };
+      el.appendChild(button);
+    }
     host.appendChild(el);
     setTimeout(function () {
       el.style.opacity = '0';
       el.style.transform = 'translateY(-8px)';
       el.style.transition = 'opacity 0.22s ease, transform 0.22s ease';
       setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 240);
-    }, ms || 2400);
+    }, ms || (action ? 6000 : 2400));
   }
 
   function fmtTime(ms) {

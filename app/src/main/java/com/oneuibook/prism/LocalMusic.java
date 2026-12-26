@@ -951,8 +951,8 @@ final class LocalMusic {
         if (app != null) SessionState.saveSoon(app);
     }
 
-    static void enqueue(Player.Track track, boolean next) {
-        QueueOrder.insert(original, queue, index, track, next);
+    static void enqueue(List<Player.Track> songs, boolean next) {
+        QueueOrder.insert(original, queue, index, songs, next);
         Transitions.dropNext();   // the song prepared for a gapless change may no longer be the next one
         if (app != null) SessionState.saveSoon(app);
     }
@@ -966,7 +966,7 @@ final class LocalMusic {
     static void removeFromQueue(int at) {
         int n = queue.size();
         if (at < 0 || at >= n || at == index) return;
-        QueueOrder.removed(original, queue.remove(at));
+        QueueOrder.removed(original, queue, queue.remove(at));
         if (at < index) index--;
         Transitions.dropNext();
         if (app != null) SessionState.saveSoon(app);

@@ -3054,21 +3054,6 @@ final class YouTubeMusic {
         return null;
     }
 
-    /** Appends a track right after the currently playing track in the YTM queue (or starts it if queue is empty). */
-    static void enqueueNext(Player.Track track) {
-        if (track == null) return;
-        if (queue.isEmpty()) {
-            List<Player.Track> one = new ArrayList<>();
-            one.add(track);
-            play(one, 0, null, track.name);
-            return;
-        }
-        int ins = Math.min(queue.size(), index + 1);
-        queue.add(ins, track);
-        original.add(track);
-        QueueOrder.arranged(original, queue);
-    }
-
     private static void shuffleRest() {
         if (queue.isEmpty()) return;
         Player.Track cur = queue.get(index);
@@ -3422,7 +3407,7 @@ final class YouTubeMusic {
     static void removeFromQueue(int at) {
         int n = queue.size();
         if (at < 0 || at >= n || at == index) return;
-        QueueOrder.removed(original, queue.remove(at));
+        QueueOrder.removed(original, queue, queue.remove(at));
         if (at < index) index--;
         if (app != null) SessionState.saveSoon(app);
     }
@@ -3511,13 +3496,9 @@ final class YouTubeMusic {
         return out;
     }
 
-    /** Adds a song right after the playing one (next = true) or at the end of the queue. */
-    static void enqueue(Player.Track t, boolean next) {
-        if (t == null) return;
-        if (next) { enqueueNext(t); return; }
-        if (queue.isEmpty()) { enqueueNext(t); return; }
-        queue.add(t);
-        original.add(t);
+    static void enqueue(List<Player.Track> songs, boolean next) {
+        QueueOrder.insert(original, queue, index, songs, next);
+        if (app != null) SessionState.saveSoon(app);
     }
 
     /** The playing song's radio replaces what comes after it (the song keeps playing). */

@@ -270,6 +270,7 @@ final class Pages {
             e.add(new GlassMenu.Entry(main.getString(R.string.cover_set), Icons.APPEARANCE, false, () -> main.pickCover(group.uri)));
             List<Widgets.Item> groupSongs = new ArrayList<>();
             for (Player.Track t : LocalMusic.tracksFor(group.uri)) groupSongs.add(LocalMusic.item(t));
+            main.addQueueAllEntries(groupSongs, group.title, e);
             if (!groupSongs.isEmpty()) e.add(new GlassMenu.Entry(main.getString(R.string.xfer_action), Icons.SHARE, false,
                     () -> PlaylistTransfer.start(main, group.title, groupSongs)));
             if (LocalMusic.hasCover(group.uri))
@@ -2310,6 +2311,7 @@ final class Pages {
                 entries.add(new GlassMenu.Entry(main.getString(R.string.play), Icons.PLAY_SMALL, false, () -> UnifiedPlaylist.play(playlist, 0, false)));
                 entries.add(new GlassMenu.Entry(main.getString(R.string.shuffle), Icons.SHUFFLE, false, () -> UnifiedPlaylist.play(playlist, (int) (Math.random() * playlist.tracks.size()), true)));
             }
+            main.addQueueAllEntries(songs, playlist.name, entries);
             entries.add(new GlassMenu.Entry(main.getString(R.string.pl_edit), Icons.APPEARANCE, false, () -> main.editUnifiedPlaylistDialog(playlist, this::rebuild)));
             if (!songs.isEmpty()) entries.add(new GlassMenu.Entry(main.getString(R.string.xfer_action), Icons.SHARE, false,
                     () -> PlaylistTransfer.start(main, playlist.name, new ArrayList<>(songs))));
@@ -2689,6 +2691,7 @@ final class Pages {
             if (!tracks.isEmpty()) {
                 entries.add(new GlassMenu.Entry(main.getString(R.string.play), Icons.PLAY_SMALL, false, () -> playAll(0, false)));
                 entries.add(new GlassMenu.Entry(main.getString(R.string.shuffle), Icons.SHUFFLE, false, () -> playAll(0, true)));
+                main.addQueueAllEntries(tracks, title, entries);
             }
             String bid = item.id;
             if (bid != null && !bid.isEmpty()) {
@@ -3948,6 +3951,7 @@ final class Pages {
             }
             entries.add(new GlassMenu.Entry(main.getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(item.uri)));
             entries.add(new GlassMenu.Entry(main.getString(R.string.shuffle), Icons.SHUFFLE, false, () -> playAt(0, true)));
+            if (!"artist".equals(item.type)) main.addQueueAllEntries(tracks, title, entries);
             if (!"artist".equals(item.type) && !tracks.isEmpty()) entries.add(new GlassMenu.Entry(main.getString(R.string.xfer_action), Icons.SHARE, false,
                     () -> PlaylistTransfer.start(main, title, new ArrayList<>(tracks))));
             GlassMenu.show(main, anchor, entries);
@@ -5073,14 +5077,23 @@ final class Pages {
         }
     }
 
-    static final class TidalDetailPage extends Page {
+    static final class TidalDetailPage extends Page implements MenuPage {
         final Widgets.Item item;
 
         TidalDetailPage(MainActivity m, Widgets.Item item) {
             super(m, item == null ? "TIDAL" : Widgets.nonEmpty(item.title, "TIDAL"), false);
             this.item = item;
             back = true;
-            headerIcons = (item != null && "tidal_artist".equals(item.type)) ? new int[0] : new int[]{Icons.SEARCH, Icons.SORT};
+            headerIcons = (item != null && "tidal_artist".equals(item.type)) ? new int[0] : DetailPanel.HEADER_ICONS;
+        }
+
+        @Override public void openMenu(RectF anchor) {
+            if (detail == null || detail.songs().isEmpty()) return;
+            List<GlassMenu.Entry> entries = new ArrayList<>();
+            main.addQueueAllEntries(detail.songs(), title, entries);
+            entries.add(new GlassMenu.Entry(main.getString(R.string.xfer_action), Icons.SHARE, false,
+                    () -> PlaylistTransfer.start(main, title, detail.songs())));
+            GlassMenu.show(main, anchor, entries);
         }
 
         @Override boolean heroTop() { return "tidal_artist".equals(type()) && ArtistView.fullBleed(main); }

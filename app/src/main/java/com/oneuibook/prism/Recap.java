@@ -543,6 +543,7 @@ final class Recap {
 
     /** Adds a backup's history. A song and month in both keeps the higher count, a play in both counts once. */
     static void merge(Context c, JSONObject backup, Backup.Songs songs) {
+        addComputerPlays(backup);
         synchronized (LOCK) {
             Map<String, Entry> all = new LinkedHashMap<>();
             for (Entry e : loadLocked(c)) all.put(e.ym + "|" + e.id, e);
@@ -561,6 +562,46 @@ final class Recap {
             saveLocked(c);
             mergePlays(c, backup.optJSONArray("plays"), songs, gone);
         }
+    }
+
+    /** B1C7: Prism on a computer keeps one list of plays; adds them as the songs per month and the plays used here. */
+    private static void addComputerPlays(JSONObject backup) {
+        JSONArray in = backup.optJSONArray("pcEvents");
+        if (in == null || in.length() == 0) return;
+        java.text.SimpleDateFormat month = new java.text.SimpleDateFormat("yyyy-MM", Locale.US);
+        Map<String, Entry> songs = new LinkedHashMap<>();
+        JSONArray outSongs = new JSONArray(), plays = new JSONArray();
+        try {
+            for (int i = 0; i < in.length(); i++) {
+                JSONObject o = in.optJSONObject(i);
+                long ts = o == null ? 0L : o.optLong("ts");
+                if (ts <= 0 || o.optString("title").isEmpty() || o.optString("id").isEmpty()) continue;
+                boolean local = "local".equals(o.optString("source", "local"));
+                String[] known = local ? new String[]{o.optString("id"), ""} : UnifiedPlaylist.idAndUri(o.optString("id"));
+                if (local && !Backup.isLocalId(known[0])) known[0] = "local:" + known[0];
+                String ym = month.format(new java.util.Date(ts));
+                Entry e = songs.computeIfAbsent(ym + "|" + known[0], k -> new Entry());
+                if (e.id == null) {
+                    e.id = known[0];
+                    e.uri = known[1];
+                    e.name = o.optString("title");
+                    e.artist = o.optString("artist");
+                    e.album = o.optString("album");
+                    e.art = local ? "" : o.optString("art");
+                    e.durationMs = o.optLong("duration", 180_000L);
+                    e.ym = ym;
+                }
+                e.plays++;
+                e.listenedMs += e.durationMs;
+                e.lastPlayedAt = Math.max(e.lastPlayedAt, ts);
+                plays.put(new JSONArray().put(ts).put(e.id).put(e.artist).put(e.album).put(o.optString("source", "local")).put(e.durationMs));
+            }
+            for (Entry e : songs.values()) outSongs.put(json(e));
+            JSONArray hadSongs = backup.optJSONArray("songs"), hadPlays = backup.optJSONArray("plays");
+            for (int i = 0; hadSongs != null && i < hadSongs.length(); i++) outSongs.put(hadSongs.opt(i));
+            for (int i = 0; hadPlays != null && i < hadPlays.length(); i++) plays.put(hadPlays.opt(i));
+            backup.put("songs", outSongs).put("plays", plays);
+        } catch (org.json.JSONException ignored) {}
     }
 
     private static void toThisPhone(Entry e, Backup.Songs songs, Map<String, String> gone, Map<String, Entry> all) {

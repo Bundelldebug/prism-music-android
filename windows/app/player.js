@@ -627,10 +627,13 @@
       window.Bridge.toast('공용 플레이리스트로 저장했어요 (' + queue.length + '곡)');
     });
     if ($('np-q-clear')) $('np-q-clear').addEventListener('click', function () {
-      if (currentTrack) { queue = [currentTrack]; queueIdx = 0; } else { queue = []; queueIdx = -1; }
+      if (currentTrack && queue.length < 2) return;
+      var before = queue.slice(), at = queueIdx;
+      if (currentTrack) { queue = [queue[queueIdx] || currentTrack]; queueIdx = 0; } else { queue = []; queueIdx = -1; }
       renderQueuePanel();
       saveSessionSoon();
-      window.Bridge.toast('대기열을 비웠어요');
+      pushOverrideSnapshot();
+      offerQueueUndo('대기열을 비웠어요', before, at);
     });
 
     $('np-artist').addEventListener('click', function () {
@@ -2840,13 +2843,14 @@
           if (row.classList.contains('is-removing')) return;
           rm.disabled = true;
           var doRemove = function () {
-            var beforeMap = snapshotQueueRects(panel);
+            var beforeMap = snapshotQueueRects(panel), before = queue.slice(), at = queueIdx;
             queue.splice(i, 1);
             if (i < queueIdx) queueIdx--;
             renderQueuePanel();
             animateQueueFlip(panel, beforeMap, '');
             saveSessionSoon();
             pushOverrideSnapshot();
+            offerQueueUndo('대기열에서 뺐어요', before, at);
           };
           if (prefersReducedMotion()) { doRemove(); return; }
           row.classList.add('is-removing');
@@ -3523,22 +3527,43 @@
     });
   }
 
-  function addToQueue(t) {
-    if (!t) return;
-    queue.push(Object.assign({}, t));   // the same song may be in the queue twice
+  /** One song or a whole list, in its order; with nothing playing it simply starts. */
+  function enqueue(songs, afterCurrent, ctxLabel) {
+    // copies: the same song may be in the queue twice
+    var copies = [].concat(songs || []).map(function (t) { return Object.assign({}, t); });
+    if (!copies.length) return;
+    if (!currentTrack) { playQueue(copies, 0, ctxLabel || copies[0].album || ''); return; }
+    if (afterCurrent) {
+      queue.splice.apply(queue, [queueIdx + 1, 0].concat(copies));
+      asked = copies.concat(asked);
+    } else queue = queue.concat(copies);
     renderQueuePanel();
     saveSessionSoon();
-    window.Bridge.toast('대기열 끝에 추가했어요');
+    pushOverrideSnapshot();
+    var many = copies.length > 1 ? copies.length + '곡을 ' : '';
+    window.Bridge.toast(afterCurrent ? many + '다음에 재생해요' : many + '대기열 끝에 추가했어요');
   }
+  function addToQueue(songs, ctxLabel) { enqueue(songs, false, ctxLabel); }
+  function playNext(songs, ctxLabel) { enqueue(songs, true, ctxLabel); }
 
-  function playNext(t) {
-    if (!t) return;
-    var copy = Object.assign({}, t);
-    queue.splice(queueIdx + 1, 0, copy);
-    asked.unshift(copy);
-    renderQueuePanel();
-    saveSessionSoon();
-    window.Bridge.toast('다음에 재생 목록에 추가했어요');
+  /** Songs were just taken out: the toast can put them back while the queue is still that list with songs missing. */
+  function offerQueueUndo(message, before, playedAt) {
+    window.Bridge.toast(message, 0, { label: '되돌리기', onClick: function () {
+      var at = 0, playingAt = -1;
+      for (var i = 0; i < queue.length; i++) {
+        if (i === queueIdx && before[playedAt] === queue[i] && playedAt >= at) at = playedAt;
+        while (at < before.length && before[at] !== queue[i]) at++;
+        if (at === before.length) { window.Bridge.toast('그 사이 대기열이 바뀌어 되돌릴 수 없어요'); return; }
+        if (i === queueIdx) playingAt = at;
+        at++;
+      }
+      if (queue.length >= before.length) return;
+      queue = before.slice();
+      queueIdx = playingAt;
+      renderQueuePanel();
+      saveSessionSoon();
+      pushOverrideSnapshot();
+    } });
   }
 
   // ---------------------------------------------------------------- B1A1/B1A2 lyrics extras

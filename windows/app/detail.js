@@ -86,7 +86,7 @@
       + '<div class="dt-tools pg-surface">'
       + '<button data-act="search" title="이 목록에서 찾기">' + icon('search') + '</button>'
       + '<button data-act="sort" title="정렬">' + icon('sortLines') + '</button>'
-      + (spec.moreMenu ? '<button data-act="more" title="더 보기">' + icon('more') + '</button>' : '') + '</div>'
+      + '<button data-act="more" title="더 보기">' + icon('more') + '</button></div>'
       + '<div class="dt-fold"><div class="dt-hero"><div class="dt-art"></div><h1 class="dt-title"></h1>'
       + '<button class="dt-sub"></button><div class="dt-meta"></div>'
       + '<div class="dt-buttons"><button class="dt-round" data-act="shuffle" title="셔플">' + icon('shuffle') + '</button>'
@@ -113,7 +113,11 @@
     else if (name === 'shuffle') this.play(-1, true);
     else if (name === 'sort') this.openSort(button);
     else if (name === 'search') this.toggleSearch();
-    else if (name === 'more') window.Glass.menu(button, this.spec.moreMenu());
+    else if (name === 'more') {
+      var entries = this.queueEntries().concat(this.spec.moreMenu ? this.spec.moreMenu() : []);
+      if (entries.length) window.Glass.menu(button, entries);
+      else window.Bridge.toast('아직 곡이 없어요');
+    }
     else if (this.spec.onAdd) this.spec.onAdd(button);
     else if (this.tracks.length) window.Unified.openAddSheet(this.tracks);
   };
@@ -207,6 +211,16 @@
       numbered: spec.numbered, noArt: spec.numbered, showSource: spec.showSource, ctxNav: spec.ctxNav,
       onMore: spec.onMore ? function (anchor, t) { spec.onMore(anchor, t, page.tracks.indexOf(track)); } : null
     });
+  };
+
+  // B1C7: the whole list joins the queue, in the order on screen
+  Page.prototype.queueEntries = function () {
+    var list = this.shown.length ? this.shown : this.tracks, label = this.spec.ctxLabel || this.spec.title;
+    if (!list.length) return [];
+    return [
+      { icon: 'queue', label: '다음에 재생', onClick: function () { window.Player.playNext(list, label); } },
+      { icon: 'list', label: '대기열 끝에 추가', onClick: function () { window.Player.addToQueue(list, label); } }
+    ];
   };
 
   Page.prototype.play = function (index, shuffle) {

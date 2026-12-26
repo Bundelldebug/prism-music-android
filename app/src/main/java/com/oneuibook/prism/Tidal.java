@@ -2203,8 +2203,8 @@ final class Tidal {
         if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
     }
 
-    static void enqueue(Player.Track track, boolean next) {
-        QueueOrder.insert(unshuffled, queue, index, track, next);
+    static void enqueue(List<Player.Track> songs, boolean next) {
+        QueueOrder.insert(unshuffled, queue, index, songs, next);
         if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
     }
 
@@ -2216,7 +2216,7 @@ final class Tidal {
     static void removeFromQueue(int at) {
         int n = queue.size();
         if (at < 0 || at >= n || at == index) return;
-        QueueOrder.removed(unshuffled, queue.remove(at));
+        QueueOrder.removed(unshuffled, queue, queue.remove(at));
         if (at < index) index--;
         if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
     }
