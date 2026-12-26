@@ -1052,4 +1052,8 @@
     <string name="upl_dup_title">2回入っている曲 %1$d</string>
     <string name="upl_dup_remove">削除</string>
     <string name="upl_dup_removed">重複曲を削除しました</string>
+    <string name="pick_songs">曲を選択</string>
+    <string name="pick_all">すべて</string>
+    <string name="pick_none">先に曲を選んでください</string>
+    <string name="smart_to_shared">共有プレイリストとして保存</string>
 </resources>

@@ -2235,6 +2235,7 @@ final class Pages {
                     UnifiedPlaylist.play(list, shuffle ? (int) (Math.random() * list.tracks.size()) : index, shuffle);
                 }
                 @Override public String sortKey() { return "unified:" + playlistId; }
+                @Override public java.util.function.Consumer<List<Integer>> remover() { return places -> removePlaces(playlist, places, R.string.pl_removed); }
                 @Override public void menu(Widgets.Item it, int index, View anchor) { trackRowMenu(playlist, playlist.tracks.get(index), index, anchor); }
                 @Override public boolean numbered() { return false; }
                 @Override public int addIcon() { return Icons.APPEARANCE; }
@@ -2275,14 +2276,24 @@ final class Pages {
                     .setTitle(main.getString(R.string.upl_dup_title, twice.size()))
                     .setMessage(names.toString().trim())
                     .setNegativeButton(R.string.cancel, null)
-                    .setPositiveButton(R.string.upl_dup_remove, (d, w) -> {
-                        List<UnifiedPlaylist.Entry> before = UnifiedPlaylist.removeTracks(main, playlist.id, twice);
-                        if (before == null) return;
-                        rebuild();
-                        int left = before.size() - twice.size();
-                        UndoPill.offer(main, R.string.upl_dup_removed, () -> UnifiedPlaylist.putTracksBack(main, playlist.id, before, left));
-                    })
+                    .setPositiveButton(R.string.upl_dup_remove, (d, w) -> removePlaces(playlist, twice, R.string.upl_dup_removed))
                     .show();
+        }
+
+        private void removePlaces(UnifiedPlaylist.Playlist playlist, List<Integer> places, int said) {
+            List<UnifiedPlaylist.Entry> before = UnifiedPlaylist.removeTracks(main, playlist.id, places);
+            if (before == null) return;
+            rebuild();
+            int left = before.size() - places.size();
+            UndoPill.offer(main, said, () -> UnifiedPlaylist.putTracksBack(main, playlist.id, before, left));
+        }
+
+        /** B1D3: a picture of your own as the cover; it is saved off the main thread. */
+        private void pickCover(UnifiedPlaylist.Playlist playlist) {
+            main.pickPlaylistCover(image -> Spotify.IO.execute(() -> {
+                boolean ok = LocalMusic.saveSquare(playlist.coverFile(), image);
+                Spotify.MAIN.post(() -> { if (ok) rebuild(); else Player.toast(R.string.action_failed); });
+            }));
         }
 
         /** How many songs come from each service, e.g. "Spotify 3 · YouTube Music 4". */
@@ -2345,6 +2356,11 @@ final class Pages {
             entries.add(new GlassMenu.Entry(main.getString(R.string.pl_edit), Icons.APPEARANCE, false, () -> main.editUnifiedPlaylistDialog(playlist, this::rebuild)));
             if (!songs.isEmpty()) entries.add(new GlassMenu.Entry(main.getString(R.string.xfer_action), Icons.SHARE, false,
                     () -> PlaylistTransfer.start(main, playlist.name, new ArrayList<>(songs))));
+            entries.add(new GlassMenu.Entry(main.getString(R.string.cover_set), Icons.APPEARANCE, false, () -> pickCover(playlist)));
+            if (playlist.coverFile().exists()) entries.add(new GlassMenu.Entry(main.getString(R.string.cover_reset), Icons.CLOSE, false, () -> {
+                playlist.coverFile().delete();
+                rebuild();
+            }));
             if (songs.size() > 1) entries.add(new GlassMenu.Entry(main.getString(R.string.upl_dup_action), Icons.CHECK, false, () -> askDuplicates(playlist)));
             entries.add(new GlassMenu.Entry(main.getString(R.string.upl_delete), Icons.CLOSE, false, () -> {
                 int at = UnifiedPlaylist.list(main).indexOf(playlist);

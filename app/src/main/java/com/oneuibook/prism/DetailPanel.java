@@ -53,6 +53,8 @@ final class DetailPanel {
         default boolean showSort(RectF anchor) { return false; }
         /** What names this list between visits, so that its order is remembered; null = not remembered. */
         default String sortKey() { return null; }
+        /** Takes the songs at these places (the service's own order) out of the list; null = this list cannot be changed. */
+        default java.util.function.Consumer<List<Integer>> remover() { return null; }
     }
 
     static final int[] HEADER_ICONS = {Icons.SEARCH, Icons.SORT, Icons.MORE};
@@ -112,6 +114,7 @@ final class DetailPanel {
         head.addView(metaView, textParams(6));
         head.addView(buildButtons(), buttonsParams());
         page.content.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        listGone(head);
         page.content.addView(buildSearch(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));   // own params: its height animates
         listSlot = page.slot();
         if (!Ui.eStyle && !Ui.dark) page.setStage(NEUTRAL_WASH);   // the white play button must stand out before the cover's colour is known
@@ -292,6 +295,8 @@ final class DetailPanel {
     void setTracks(List<Widgets.Item> list) {
         tracks.clear();
         tracks.addAll(list);
+        picked.retainAll(tracks);
+        syncPickBar();
         syncMeta();
         if (tracks.isEmpty()) { clearList().addView(Widgets.caption(main, main.getString(R.string.empty))); return; }
         arrange();
@@ -336,12 +341,12 @@ final class DetailPanel {
 
     /** Works out the list in the chosen order with only the songs that match the search, then shows it. */
     private void arrange() {
-        shown = natural() ? tracks : arranged();
+        shown = natural() ? tracks : arranged(filter);
         if (shown.isEmpty()) clearList().addView(Widgets.caption(main, main.getString(R.string.detail_no_match)));
         else showRows();
     }
 
-    private List<Widgets.Item> arranged() {
+    private List<Widgets.Item> arranged(String filter) {
         List<Widgets.Item> out = new ArrayList<>();
         String want = filter.toLowerCase(Locale.getDefault());
         for (Widgets.Item it : tracks) {
@@ -441,6 +446,7 @@ final class DetailPanel {
         Widgets.Item it = shown.get(position);
         int found = natural() ? position : tracks.indexOf(it);
         int index = found < 0 ? position : found;
+        if (picking) return pickRow(it, index);
         View.OnClickListener more = v -> host.menu(it, index, v);
         return new SongRow(main, it, host.numbered() ? host.number(it, index) : 0, accent, host.badge(it), durationOf(it),
                 v -> host.play(shown, position, false, natural()), more);
@@ -454,15 +460,158 @@ final class DetailPanel {
     /** Offers the app's shared playlists for every song of this album / playlist. */
     List<Widgets.Item> songs() { return new ArrayList<>(tracks); }
 
-    void addAllToShared() {
+    void addAllToShared() { addToShared(tracks); }
+
+    private void addToShared(List<Widgets.Item> songs) {
         List<UnifiedPlaylist.Entry> entries = new ArrayList<>();
-        for (Widgets.Item it : tracks) {
+        for (Widgets.Item it : songs) {
             Player.Track t = it.track != null ? it.track : (it.raw == null ? null : Player.Track.from(it.raw));
             UnifiedPlaylist.Entry e = UnifiedPlaylist.Entry.fromTrack(t);
             if (e != null && !e.uri.isEmpty()) entries.add(e);
         }
         if (entries.isEmpty()) { Player.toast(R.string.empty); return; }
         main.addToUnifiedPlaylistDialog(entries);
+    }
+
+    // ---------------------------------------------------------------- B1D3: several songs at once
+    private boolean picking;
+    private final java.util.Set<Widgets.Item> picked = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private LinearLayout pickBar;
+    private TextView pickCount;
+
+    void addPickEntry(List<GlassMenu.Entry> menu) {
+        if (!tracks.isEmpty() && !picking) menu.add(new GlassMenu.Entry(main.getString(R.string.pick_songs), Icons.CHECK, false, this::startPicking));
+    }
+
+    boolean isPicking() { return picking; }
+
+    void startPicking() {
+        if (picking || rows == null) return;
+        picking = true;
+        UndoPill.drop();
+        pickBar = buildPickBar();
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(52), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = main.bottomPadding();
+        page.addView(pickBar, lp);
+        pickBar.setAlpha(0f);
+        pickBar.setTranslationY(Ui.dpf(16));
+        pickBar.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(Ui.FLUID_OUT).start();
+        syncPickBar();
+        showRows();
+    }
+
+    void endPicking() {
+        if (!picking) return;
+        picking = false;
+        picked.clear();
+        page.removeView(pickBar);
+        pickBar = null;
+        if (rows != null) showRows();
+    }
+
+    /** The page was built anew or closed: the bar lies over the page and would stay behind. */
+    private void listGone(View part) {
+        part.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) { if (picking) Spotify.MAIN.post(DetailPanel.this::endPicking); }
+        });
+    }
+
+    private LinearLayout buildPickBar() {
+        LinearLayout bar = new LinearLayout(main);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(Ui.dp(6), 0, Ui.dp(6), 0);
+        bar.setBackground(Ui.round(0xF02A2A30, 100));
+        bar.setElevation(Ui.dpf(6));
+        bar.setClickable(true);   // a tap beside a button must not reach the song below
+        bar.addView(pickButton(Icons.CLOSE, R.string.cancel, v -> endPicking()), new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
+        pickCount = Ui.text(main, "", 14, Ui.semibold, 0xFFFFFFFF);
+        pickCount.setPadding(Ui.dp(4), 0, Ui.dp(14), 0);
+        bar.addView(pickCount);
+        TextView all = Ui.text(main, main.getString(R.string.pick_all), 13.5f, Ui.bold, 0xFFFFFFFF);
+        all.setGravity(Gravity.CENTER);
+        all.setPadding(Ui.dp(14), 0, Ui.dp(14), 0);
+        all.setBackground(Ui.round(0x33FFFFFF, 100));
+        all.setOnClickListener(v -> pickAll());
+        Ui.press(all, 0.94f);
+        bar.addView(all, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(36)));
+        bar.addView(pickButton(Icons.MORE, R.string.more, this::pickMenu), new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
+        return bar;
+    }
+
+    private View pickButton(int icon, int description, View.OnClickListener click) {
+        FrameLayout b = new FrameLayout(main);
+        b.addView(new Icons.IconView(main, icon, 19, 0xFFFFFFFF), new FrameLayout.LayoutParams(Ui.dp(24), Ui.dp(24), Gravity.CENTER));
+        b.setContentDescription(main.getString(description));
+        b.setOnClickListener(click);
+        Ui.press(b, 0.9f);
+        return b;
+    }
+
+    private void syncPickBar() { if (pickBar != null) pickCount.setText(main.getString(R.string.n_tracks, picked.size())); }
+
+    /** Every song on screen (what a search found); once more lets go of them. */
+    void pickAll() {
+        if (picked.containsAll(shown)) picked.removeAll(new ArrayList<>(shown));
+        else picked.addAll(shown);
+        syncPickBar();
+        if (!shown.isEmpty()) showRows();
+    }
+
+    private View pickRow(Widgets.Item it, int index) {
+        FrameLayout mark = new FrameLayout(main);
+        Icons.IconView check = new Icons.IconView(main, Icons.CHECK, 14, 0xFFFFFFFF);
+        mark.addView(check, new FrameLayout.LayoutParams(Ui.dp(16), Ui.dp(16), Gravity.CENTER));
+        SongRow row = new SongRow(main, it, host.numbered() ? host.number(it, index) : 0, accent, host.badge(it), durationOf(it), null, null);
+        Runnable sync = () -> {
+            boolean on = picked.contains(it);
+            android.graphics.drawable.GradientDrawable disc = Ui.round(on ? Ui.ACCENT : 0, 100);
+            if (!on) disc.setStroke(Ui.dp(1.6f), Ui.alpha(accent, 0.6f));
+            mark.setBackground(disc);
+            check.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+            row.setSelected(on);
+        };
+        sync.run();
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24));
+        lp.leftMargin = Ui.dp(10);
+        row.addView(mark, lp);
+        row.setOnClickListener(v -> {
+            if (!picked.remove(it)) picked.add(it);
+            sync.run();
+            syncPickBar();
+        });
+        return row;
+    }
+
+    /** The chosen songs in the order of the list, also the ones a search hides right now. */
+    List<Widgets.Item> pickedSongs() {
+        List<Widgets.Item> out = new ArrayList<>(arranged(""));
+        out.removeIf(it -> !picked.contains(it));
+        return out;
+    }
+
+    private void pickMenu(View anchor) {
+        List<Widgets.Item> songs = pickedSongs();
+        if (songs.isEmpty()) { Player.toast(R.string.pick_none); return; }
+        List<GlassMenu.Entry> e = new ArrayList<>();
+        if (TrackActions.canEnqueueAll()) {
+            e.add(new GlassMenu.Entry(main.getString(R.string.menu_play_next), Icons.PLAY_NEXT, false, () -> enqueuePicked(songs, true)));
+            if (Player.track != null) e.add(new GlassMenu.Entry(main.getString(R.string.add_to_queue), Icons.ADD_QUEUE, false, () -> enqueuePicked(songs, false)));
+        }
+        e.add(new GlassMenu.Entry(main.getString(R.string.upl_add_track), Icons.PLUS, false, () -> { endPicking(); addToShared(songs); }));
+        java.util.function.Consumer<List<Integer>> remover = host.remover();
+        if (remover != null) e.add(new GlassMenu.Entry(main.getString(R.string.pl_remove_track), Icons.CLOSE, false, () -> {
+            List<Integer> places = new ArrayList<>();
+            for (int i = 0; i < tracks.size(); i++) if (picked.contains(tracks.get(i))) places.add(i);
+            endPicking();
+            remover.accept(places);
+        }));
+        GlassMenu.show(main, Widgets.rectOf(anchor), e);
+    }
+
+    private void enqueuePicked(List<Widgets.Item> songs, boolean next) {
+        endPicking();
+        TrackActions.enqueue(MainActivity.songsOf(songs), titleView.getText().toString(), next);
     }
 
     // ---------------------------------------------------------------- header buttons: sort and search

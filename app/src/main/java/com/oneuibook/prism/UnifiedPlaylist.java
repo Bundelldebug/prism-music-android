@@ -178,7 +178,18 @@ final class UnifiedPlaylist {
         String desc = "";
         final List<Entry> tracks = new ArrayList<>();
 
+        /** Where a cover the user picked is kept; ids can come from a file, so odd ones do not become a path. */
+        File coverFile() {
+            String name = id.matches("[0-9a-z_]{1,36}") ? id : "upl_x" + Integer.toHexString(id.hashCode());
+            return new File(new File(LocalMusic.app.getFilesDir(), "covers"), name + ".jpg");
+        }
+
+        /** The picked cover, else the first song's. */
         String coverArt() {
+            if (LocalMusic.app != null) {
+                File own = coverFile();
+                if (own.exists()) return "file://" + own.getAbsolutePath() + "?v=" + own.lastModified();
+            }
             for (Entry e : tracks) if (e.art != null && !e.art.isEmpty()) return e.art;
             return "";
         }

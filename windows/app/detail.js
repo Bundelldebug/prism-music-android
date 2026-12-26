@@ -129,6 +129,7 @@
       b.onclick = function () { page.act(b.dataset.act, b); };
     });
     this.root.querySelector('.dt-sub').onclick = function () { if (spec.onSub) spec.onSub(); };
+    this.list.addEventListener('click', function (e) { page.pickClick(e); }, true);
     this.search.oninput = function () { page.filter = page.search.value.trim().toLowerCase(); page.arrange(); };
     this.setHeader(spec);
     this.showSkeleton();
@@ -137,12 +138,14 @@
   Page.prototype.alive = function () { return document.body.contains(this.root); };
 
   Page.prototype.act = function (name, button) {
+    var page = this;
     if (name === 'play') this.play(0, false);
     else if (name === 'shuffle') this.play(-1, true);
     else if (name === 'sort') this.openSort(button);
     else if (name === 'search') this.toggleSearch();
     else if (name === 'more') {
-      var entries = this.queueEntries().concat(this.spec.moreMenu ? this.spec.moreMenu() : []);
+      var entries = this.queueEntries().concat(this.tracks.length && !this.picked ? [{ icon: 'check', label: '곡 선택', onClick: function () { page.startPicking(); } }] : [])
+        .concat(this.spec.moreMenu ? this.spec.moreMenu() : []);
       if (entries.length) window.Glass.menu(button, entries);
       else window.Bridge.toast('아직 곡이 없어요');
     }
@@ -193,6 +196,7 @@
     var longer = this.built > 0 && this.natural() && tracks.length >= this.tracks.length;
     this.tracks = tracks.slice();
     this.places = new Map(tracks.map(function (t, i) { return [t, i + 1]; }));
+    if (this.picked) { this.picked = new Set(tracks.filter(this.picked.has, this.picked)); this.syncPicked(); }
     this.syncMeta();
     if (!tracks.length) {
       if (finished) this.list.innerHTML = '<div class="dt-empty">표시할 곡이 없어요.</div>';
@@ -206,15 +210,16 @@
 
   Page.prototype.arrange = function () {
     if (!this.tracks.length) return;
-    this.shown = this.natural() ? this.tracks : this.arranged();
+    this.shown = this.natural() ? this.tracks : this.arranged(this.filter);
+    this.lastPick = -1;
     this.list.innerHTML = '';
     this.built = 0;
     if (!this.shown.length) { this.run++; this.list.innerHTML = '<div class="dt-empty">일치하는 곡이 없어요.</div>'; return; }
     this.fill(++this.run);
   };
 
-  Page.prototype.arranged = function () {
-    var want = this.filter, key = this.sort;
+  Page.prototype.arranged = function (want) {
+    var key = this.sort;
     var out = this.tracks.filter(function (track) { return !want || (track.title + ' ' + track.artist).toLowerCase().indexOf(want) >= 0; });
     if (key === 'duration') out.sort(function (a, b) { return (a.duration || 0) - (b.duration || 0); });
     else if (key === 'added') out.sort(function (a, b) { return (b.added || 0) - (a.added || 0); });
@@ -246,10 +251,84 @@
 
   Page.prototype.row = function (position) {
     var page = this, spec = this.spec, track = this.shown[position];
-    return window.Pages.makeTrackRow(track, position, this.shown, spec.ctxLabel || spec.title, {
+    var row = window.Pages.makeTrackRow(track, position, this.shown, spec.ctxLabel || spec.title, {
       numbered: spec.numbered, number: track.trackNo || this.places.get(track), noArt: spec.numbered, showSource: spec.showSource, ctxNav: spec.ctxNav,
       onMore: spec.onMore ? function (anchor, t) { spec.onMore(anchor, t, page.tracks.indexOf(track)); } : null
     });
+    row.pickIndex = position;
+    if (this.picked) row.classList.toggle('is-picked', this.picked.has(track));
+    return row;
+  };
+
+  // ---------------------------------------------------------------- B1D3: several songs at once
+  Page.prototype.startPicking = function () {
+    var page = this;
+    this.picked = new Set();
+    this.lastPick = -1;
+    this.root.classList.add('is-picking');
+    var bar = this.pickBar = document.createElement('div');
+    bar.className = 'dt-pick';
+    bar.innerHTML = '<button data-pick="end" title="선택 끝내기">' + icon('close') + '</button><span></span>'
+      + '<button class="dt-pick-all" data-pick="all">전체</button><button data-pick="more" title="고른 곡으로 할 일">' + icon('more') + '</button>';
+    bar.onclick = function (e) {
+      var b = e.target.closest('[data-pick]');
+      if (!b) return;
+      if (b.dataset.pick === 'end') page.endPicking();
+      else if (b.dataset.pick === 'all') page.pickAll();
+      else page.openPicked(b);
+    };
+    this.root.appendChild(bar);
+    this.syncPicked();
+  };
+
+  Page.prototype.endPicking = function () {
+    if (!this.picked) return;
+    this.picked = null;
+    this.pickBar.remove();
+    this.root.classList.remove('is-picking');
+    this.list.querySelectorAll('.is-picked').forEach(function (r) { r.classList.remove('is-picked'); });
+  };
+
+  Page.prototype.syncPicked = function () {
+    var page = this;
+    this.pickBar.querySelector('span').textContent = this.picked.size + '곡';
+    this.list.querySelectorAll('.t-row').forEach(function (r) { r.classList.toggle('is-picked', page.picked.has(page.shown[r.pickIndex])); });
+  };
+
+  /** While choosing, a click on a song marks it instead of playing it; Shift marks everything since the last one. */
+  Page.prototype.pickClick = function (e) {
+    var row = this.picked && e.target.closest('.t-row');
+    if (!row) return;
+    e.stopPropagation();
+    e.preventDefault();
+    var at = row.pickIndex, picked = this.picked, track = this.shown[at];
+    if (e.shiftKey && this.lastPick >= 0) {
+      for (var i = Math.min(at, this.lastPick); i <= Math.max(at, this.lastPick); i++) if (this.shown[i]) picked.add(this.shown[i]);
+    } else if (!picked.delete(track)) picked.add(track);
+    this.lastPick = at;
+    this.syncPicked();
+  };
+
+  /** Every song on screen (what a search found); once more lets go of them. */
+  Page.prototype.pickAll = function () {
+    var picked = this.picked, all = this.shown.every(function (t) { return picked.has(t); });
+    this.shown.forEach(function (t) { if (all) picked.delete(t); else picked.add(t); });
+    this.syncPicked();
+  };
+
+  Page.prototype.openPicked = function (button) {
+    var page = this, picked = this.picked, label = this.spec.ctxLabel || this.spec.title;
+    // in the order of the list, also the songs a search hides right now
+    var songs = this.arranged('').filter(function (t) { return picked.has(t); });
+    if (!songs.length) { window.Bridge.toast('먼저 곡을 골라 주세요'); return; }
+    var then = function (work) { return function () { page.endPicking(); work(); }; };
+    var entries = [
+      { icon: 'queue', label: '다음에 재생', onClick: then(function () { window.Player.playNext(songs, label); }) },
+      { icon: 'list', label: '대기열 끝에 추가', onClick: then(function () { window.Player.addToQueue(songs, label); }) },
+      { icon: 'plus', label: '공용 플레이리스트에 추가', onClick: then(function () { window.Unified.openAddSheet(songs); }) }
+    ];
+    if (this.spec.onRemove) entries.push({ icon: 'trash', label: '플레이리스트에서 삭제', danger: true, onClick: then(function () { page.spec.onRemove(songs); }) });
+    window.Glass.menu(button, entries);
   };
 
   // B1C7: the whole list joins the queue, in the order on screen
@@ -305,8 +384,9 @@
   window.Detail = {
     open: function (container, spec) { return new Page(container, spec); },
     clearWash: clearWash,
-    /** Going back leaves the search inside a list first; false when there is none to leave. */
+    /** Going back leaves the choosing of songs or the search inside a list first; false when there is none to leave. */
     closeSearch: function () {
+      if (openPage && openPage.alive() && openPage.picked) { openPage.endPicking(); return true; }
       if (!openPage || !openPage.alive() || !openPage.root.classList.contains('is-searching')) return false;
       openPage.toggleSearch();
       return true;

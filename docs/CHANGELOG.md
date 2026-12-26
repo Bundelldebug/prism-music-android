@@ -2,6 +2,16 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1D3
+
+- **Choose several songs at once**: "Select songs" in the More menu of an album or playlist lets you mark songs and then play them next, add them to the queue or add them to a shared playlist. In a shared playlist you can also remove them together, and undo it. On the PC, Shift-click marks everything in between (Android, Windows, Linux).
+- **Your own cover for a shared playlist**: "Change cover" in the More menu uses one of your pictures. "Original cover" brings the old one back, and backups include it (Android, Windows, Linux).
+- **Save a smart playlist as a shared playlist**: keeps the songs it holds right now. The saved list no longer changes with the rules, and you can edit it (Android, Windows, Linux).
+
+**Good to know:** covers you picked do not move between phone and PC through a backup. Smart playlists on Android do not have "Select songs".
+
+**Not yet tried:** real phones, choosing songs in lists of signed-in Spotify, YouTube Music or TIDAL accounts, and running the Linux build.
+
 ## 9.5 B1D2
 
 - **More rules for smart playlists**: you can also collect songs by genre, year, folder and quality (lossless or compressed) (Android, Windows, Linux).

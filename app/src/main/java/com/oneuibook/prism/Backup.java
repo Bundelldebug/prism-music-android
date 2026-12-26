@@ -188,6 +188,8 @@ final class Backup {
                 if (name.startsWith("covers/")) {
                     String album = covers.get(own);
                     if (album != null) move(f, LocalMusic.coverFile(album));
+                    else for (UnifiedPlaylist.Playlist p : UnifiedPlaylist.list(c))
+                        if (p.coverFile().getName().equals(own)) { move(f, p.coverFile()); break; }
                 } else if (name.startsWith("lyrics-own/")) Lyrics.restoreOwn(c, own, f, songs);
                 else Lyrics.restoreSaved(c, f, songs);
             }

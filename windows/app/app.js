@@ -200,7 +200,7 @@
       // Unified Cross-Platform Playlists
       var uList = window.Unified ? window.Unified.list : [];
       uList.forEach(function (playlist) {
-        var firstArt = (playlist.tracks && playlist.tracks[0] && playlist.tracks[0].art) || '';
+        var firstArt = playlist.art || '';
         var isAct = current && current.view === 'unified' && current.params && current.params.id === playlist.id;
         plHost.appendChild(makeSidebarRow(firstArt ? '' : 'unified', playlist.name, isAct, function () {
           viewStack = [];

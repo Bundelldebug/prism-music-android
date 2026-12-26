@@ -1082,4 +1082,8 @@
     <string name="upl_dup_title">Songs in the list twice: %1$d</string>
     <string name="upl_dup_remove">Remove</string>
     <string name="upl_dup_removed">Duplicates removed</string>
+    <string name="pick_songs">Select songs</string>
+    <string name="pick_all">All</string>
+    <string name="pick_none">Choose songs first</string>
+    <string name="smart_to_shared">Save as shared playlist</string>
 </resources>

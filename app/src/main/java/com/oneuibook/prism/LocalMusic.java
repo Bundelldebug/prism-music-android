@@ -335,8 +335,17 @@ final class LocalMusic {
 
     /** Uses an image the user picked as the cover of the whole album (every song, the player and the notification). */
     static boolean setCover(String albumKey, Uri image) {
+        File out = coverFile(albumKey);
+        if (!saveSquare(out, image)) return false;
+        // decode the new cover off the main thread too, so the swap on screen is instant
+        Img.prefetch("file://" + out.getAbsolutePath() + "?v=" + out.lastModified());
+        Spotify.MAIN.post(() -> refreshArt(albumKey));
+        return true;
+    }
+
+    /** Background thread: writes the middle of a picture as a square cover. */
+    static boolean saveSquare(File out, Uri image) {
         try {
-            File out = coverFile(albumKey);
             out.getParentFile().mkdirs();
             android.graphics.ImageDecoder.Source src = android.graphics.ImageDecoder.createSource(app.getContentResolver(), image);
             Bitmap b = android.graphics.ImageDecoder.decodeBitmap(src, (dec, info, s) -> {
@@ -348,9 +357,6 @@ final class LocalMusic {
             int s = Math.min(b.getWidth(), b.getHeight());
             Bitmap sq = Bitmap.createBitmap(b, (b.getWidth() - s) / 2, (b.getHeight() - s) / 2, s, s);
             try (java.io.FileOutputStream o = new java.io.FileOutputStream(out)) { sq.compress(Bitmap.CompressFormat.JPEG, 92, o); }
-            // decode the new cover off the main thread too, so the swap on screen is instant
-            Img.prefetch("file://" + out.getAbsolutePath() + "?v=" + out.lastModified());
-            Spotify.MAIN.post(() -> refreshArt(albumKey));
             return true;
         } catch (Exception e) {
             return false;

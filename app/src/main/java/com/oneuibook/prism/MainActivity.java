@@ -2047,6 +2047,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (np.getVisibility() == View.VISIBLE && playerP > 0.5f) { np.close(); return; }
         if (searching) { onExitSearch(); return; }
         DetailPanel openDetail = currentPage().detail;
+        if (openDetail != null && openDetail.isPicking()) { openDetail.endPicking(); return; }
         if (openDetail != null && openDetail.isSearching()) { openDetail.closeSearch(); return; }
         if (tabs[tab].pop()) return;
         if (tab != 0) { dock.select(0, true); switchTab(0); return; }
@@ -2398,6 +2399,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     /** B1C7: a whole album or playlist joins the queue. */
     void addQueueAllEntries(List<Widgets.Item> items, String title, List<GlassMenu.Entry> entries) {
+        if (currentPage().detail != null) currentPage().detail.addPickEntry(entries);
         if (items.isEmpty() || !TrackActions.canEnqueueAll()) return;
         entries.add(new GlassMenu.Entry(getString(R.string.menu_play_next), Icons.PLAY_NEXT, false, () -> TrackActions.enqueue(songsOf(items), title, true)));
         if (Player.track != null)

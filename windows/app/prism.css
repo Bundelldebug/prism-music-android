@@ -913,6 +913,24 @@ html[data-theme="dark"] .dt-search { background: rgba(255, 255, 255, 0.12); box-
 .dt-list .t-row:has(.is-wide)::after { left: 104px; }
 .dt-list .t-sub, .dt-list .t-idx, .dt-list .t-dur, .dt-list .t-more-btn { color: var(--tone, var(--fg-2)); }
 .dt-list .t-more-btn svg { transform: rotate(90deg); }
+/* B1D3: choosing several songs */
+.dt-pick {
+  position: sticky; bottom: 14px; z-index: 5; width: max-content; margin: 12px auto 0; height: 50px; padding: 0 6px; border-radius: 999px;
+  display: flex; align-items: center; gap: 4px; color: #fff; background: rgba(42, 42, 48, 0.94); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  animation: dtPickIn 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+@keyframes dtPickIn { from { opacity: 0; transform: translateY(16px); } }
+.dt-pick span { padding: 0 12px 0 4px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dt-pick button { width: 38px; height: 38px; border-radius: 999px; display: grid; place-items: center; color: inherit; }
+.dt-pick button:hover { background: rgba(255, 255, 255, 0.14); }
+.dt-pick .dt-pick-all { width: auto; height: 34px; padding: 0 14px; font-size: 13px; font-weight: 700; background: rgba(255, 255, 255, 0.2); }
+.dt-pick svg { width: 18px; height: 18px; }
+.dt-page.is-picking .t-row { user-select: none; }
+.dt-page.is-picking .t-more-btn { width: 22px; height: 22px; margin: 4px; box-shadow: inset 0 0 0 1.6px currentColor; opacity: 0.7; }
+.dt-page.is-picking .t-more-btn svg { display: none; }
+.dt-page.is-picking .t-row.is-picked { background: rgba(var(--accent-rgb), 0.12); }
+.dt-page.is-picking .is-picked .t-more-btn { opacity: 1; background: var(--accent); box-shadow: none; }
+.dt-page.is-picking .is-picked .t-more-btn::after { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg); }
 .dt-empty { padding: 28px 12px; text-align: center; color: var(--fg-2); font-size: 13.5px; }
 .dt-skel { display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 10px; }
 .dt-skel i, .dt-skel b { display: block; border-radius: 8px; background: linear-gradient(90deg, rgba(128, 128, 140, 0.16) 30%, rgba(128, 128, 140, 0.07) 50%, rgba(128, 128, 140, 0.16) 70%) 0 0 / 300% 100%; animation: dtSheen 1.5s linear infinite; }

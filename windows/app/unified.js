@@ -7,11 +7,49 @@
 
   var playlists = [];
 
+  /** What stands for the playlist: the picked cover, else the first song's. Worked out when asked and never saved. */
+  function withArt(playlist) {
+    if (!Object.getOwnPropertyDescriptor(playlist, 'art') || playlist.propertyIsEnumerable('art')) {
+      Object.defineProperty(playlist, 'art', { configurable: true, enumerable: false, get: function () { return coverUrl(this) || (this.tracks && this.tracks[0] && this.tracks[0].art) || ''; } });
+    }
+    return playlist;
+  }
+
+  function coverKey(playlist) { return 'unified:' + playlist.id; }
+
+  function coverUrl(playlist) {
+    if (!playlist.coverAt) return '';
+    var token = window.Bridge.info && window.Bridge.info.token;
+    return window.Bridge.mediaBase() + '/cover/' + encodeURIComponent(coverKey(playlist)) + '?v=' + playlist.coverAt + (token ? '&t=' + encodeURIComponent(token) : '');
+  }
+
+  /** B1D3: a picture of your own as the cover. Resolves to whether it changed. */
+  function pickCover(id) {
+    return window.Bridge.invoke('lib.pickImage').then(function (file) {
+      var playlist = get(id);
+      if (!file || !playlist) return false;
+      return window.Bridge.invoke('lib.setCover', { key: coverKey(playlist), path: file }).then(function (ok) {
+        if (!ok) { window.Bridge.toast('이 그림은 쓸 수 없어요'); return false; }
+        playlist.coverAt = Date.now();
+        save();
+        return true;
+      });
+    }).catch(function () { window.Bridge.toast('커버를 바꾸지 못했어요'); return false; });
+  }
+
+  function clearCover(id) {
+    var playlist = get(id);
+    if (!playlist || !playlist.coverAt) return;
+    delete playlist.coverAt;
+    window.Bridge.invoke('lib.clearCover', { key: coverKey(playlist) }).catch(function () {});
+    save();
+  }
+
   function load() {
     return window.Bridge.invoke('store.read', { name: 'unified_playlists', fallback: '[]' }).then(function (raw) {
       try {
         var list = JSON.parse(raw || '[]');
-        if (Array.isArray(list)) playlists = list;
+        if (Array.isArray(list)) playlists = list.filter(Boolean).map(withArt);
         playlists.forEach(function (p) { if (p && Array.isArray(p.tracks)) p.tracks.forEach(identify); });
       } catch (_) { playlists = []; }
       window.Bridge.emit('unified.updated');
@@ -35,7 +73,7 @@
       createdAt: Date.now(),
       tracks: []
     };
-    playlists.unshift(pl);
+    playlists.unshift(withArt(pl));
     save();
     return pl;
   }
@@ -192,10 +230,10 @@
     var list = Array.isArray(data) ? data : (data && data.playlists) || [];
     list.forEach(function (p) {
       if (!p || !p.id || get(p.id)) return;
-      playlists.push({
-        id: p.id, name: p.name || '공용 플레이리스트', desc: p.desc || '', createdAt: p.createdAt || Date.now(),
+      playlists.push(withArt({
+        coverAt: p.coverAt || undefined, id: p.id, name: p.name || '공용 플레이리스트', desc: p.desc || '', createdAt: p.createdAt || Date.now(),
         tracks: (Array.isArray(p.tracks) ? p.tracks : []).map(fromBackup).filter(Boolean)
-      });
+      }));
     });
     return save();
   }
@@ -230,7 +268,7 @@
           row.className = 't-row';
           row.style.width = '100%';
           row.style.textAlign = 'left';
-          row.innerHTML = '<div class="t-art">' + (playlist.tracks[0] && playlist.tracks[0].art ? '<img src="' + window.Bridge.escapeHtml(playlist.tracks[0].art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('unified') + '</div>') + '</div>'
+          row.innerHTML = '<div class="t-art">' + (playlist.art ? '<img src="' + window.Bridge.escapeHtml(playlist.art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('unified') + '</div>') + '</div>'
             + '<div class="t-meta"><div class="t-title">' + window.Bridge.escapeHtml(playlist.name) + '</div>'
             + '<div class="t-sub">' + playlist.tracks.length + '곡</div></div>';
           row.onclick = function () { add(playlist.id); close(); };
@@ -415,6 +453,8 @@
     putBack: putBack,
     duplicates: duplicates,
     removeTracks: removeTracks,
+    pickCover: pickCover,
+    clearCover: clearCover,
     putTrackBack: putTrackBack,
     identify: identify,
     moveTrack: moveTrack,

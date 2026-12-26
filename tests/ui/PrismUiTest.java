@@ -2177,9 +2177,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D2", MainActivity.version());
-        assertEquals("9.5 B1D3", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1D3", MainActivity.version()));
+        assertEquals("9.5 B1D3", MainActivity.version());
+        assertEquals("9.5 B1D4", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1D4", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2931,8 +2931,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1D2", MainActivity.version());
-        assertEquals("9.5 B1D2", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1D3", MainActivity.version());
+        assertEquals("9.5 B1D3", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3118,8 +3118,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D2", MainActivity.version());
-        assertEquals("9.5 B1D3", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1D3", MainActivity.version());
+        assertEquals("9.5 B1D4", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4101,7 +4101,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D2", MainActivity.version());
+        assertEquals("9.5 B1D3", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4176,7 +4176,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1D3", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1D4", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -7231,13 +7231,13 @@ public class PrismUiTest {
             java.lang.reflect.Field sort = DetailPanel.class.getDeclaredField("sort"), rev = DetailPanel.class.getDeclaredField("reversed");
             sort.setAccessible(true); rev.setAccessible(true);
             sort.set(page.detail, "title"); rev.set(page.detail, true);
-            java.lang.reflect.Method keep = DetailPanel.class.getDeclaredMethod("keepSort"), arrange = DetailPanel.class.getDeclaredMethod("arranged");
+            java.lang.reflect.Method keep = DetailPanel.class.getDeclaredMethod("keepSort"), arrange = DetailPanel.class.getDeclaredMethod("arranged", String.class);
             keep.setAccessible(true); arrange.setAccessible(true);
             keep.invoke(page.detail);
             page.rebuild(); idle(300);
             assertEquals("the order comes back with the page", "title", sort.get(page.detail));
             assertEquals(true, rev.get(page.detail));
-            java.util.List<Widgets.Item> shown = (java.util.List<Widgets.Item>) arrange.invoke(page.detail);
+            java.util.List<Widgets.Item> shown = (java.util.List<Widgets.Item>) arrange.invoke(page.detail, "");
             assertEquals("Alpha", shown.get(4).title);
 
             java.util.List<UnifiedPlaylist.Entry> before = UnifiedPlaylist.removeTracks(m, p.id, twice);
@@ -7247,6 +7247,99 @@ public class PrismUiTest {
             UnifiedPlaylist.removeTracks(m, p.id, twice);
             UnifiedPlaylist.removeTrack(m, p.id, 0);
             assertFalse("changed since", UnifiedPlaylist.putTracksBack(m, p.id, before, 3));
+        } finally { wipe(m.getFilesDir()); forgetStores(); }
+    }
+
+    private static void b1d3Tap(MainActivity m, String title) {
+        for (int i = 0; i < 20; i++) idle(16);
+        View row = b1d3Row(m.currentPage().content, title);
+        assertNotNull("row " + title, row);
+        row.performClick();
+    }
+
+    private static View b1d3Row(View v, String title) {
+        if (v instanceof DetailPanel.SongRow && b1d3Has(v, title)) return v;
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) {
+            View f = b1d3Row(((android.view.ViewGroup) v).getChildAt(i), title);
+            if (f != null) return f;
+        }
+        return null;
+    }
+
+    private static boolean b1d3Has(View v, String text) {
+        if (v instanceof android.widget.TextView && text.contentEquals(((android.widget.TextView) v).getText())) return true;
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) if (b1d3Has(((android.view.ViewGroup) v).getChildAt(i), text)) return true;
+        return false;
+    }
+
+    @Test public void b1d3_pickSongs() throws Exception {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        try {
+            UnifiedPlaylist.Playlist p = UnifiedPlaylist.create(m, "Pick", "");
+            UnifiedPlaylist.addEntries(m, p.id, java.util.Arrays.asList(
+                    b1d2Entry("spotify:track:a", "One", "Muse", 200_000), b1d2Entry("ytm:b", "Two", "Muse", 201_000),
+                    b1d2Entry("ytm:c", "Three", "Muse", 202_000), b1d2Entry("ytm:d", "Four", "Muse", 203_000)));
+            Pages.UnifiedPlaylistDetailPage page = new Pages.UnifiedPlaylistDetailPage(m, p.id);
+            m.push(page); idle(600);
+            page.detail.startPicking(); idle(300);
+            b1d3Tap(m, "Four"); b1d3Tap(m, "Two"); b1d3Tap(m, "One"); b1d3Tap(m, "One");
+            assertNull("a tap marks, it does not play", Player.track);
+            java.util.List<Widgets.Item> picked = page.detail.pickedSongs();
+            assertEquals(2, picked.size());
+            assertEquals("in the list's order", "Two", picked.get(0).title);
+            shot(m, "b1d3_pick");
+            java.lang.reflect.Method host = Pages.UnifiedPlaylistDetailPage.class.getDeclaredMethod("removePlaces", UnifiedPlaylist.Playlist.class, java.util.List.class, int.class);
+            host.setAccessible(true);
+            page.detail.endPicking();
+            assertFalse(page.detail.isPicking());
+            host.invoke(page, UnifiedPlaylist.get(m, p.id), java.util.Arrays.asList(1, 3), R.string.pl_removed);
+            idle(300);
+            assertEquals(2, UnifiedPlaylist.get(m, p.id).tracks.size());
+            assertEquals("Three", UnifiedPlaylist.get(m, p.id).tracks.get(1).title);
+
+            page.detail.startPicking(); idle(300);
+            page.detail.pickAll();
+            assertEquals(2, page.detail.pickedSongs().size());
+            page.detail.pickAll();
+            assertEquals(0, page.detail.pickedSongs().size());
+            m.onBackPressed();
+            assertFalse("back leaves the choosing first", page.detail.isPicking());
+            assertSame(page, m.currentPage());
+            DetailPanel old = page.detail;
+            old.startPicking(); idle(100);
+            page.rebuild(); idle(300);
+            assertFalse("a rebuilt page has no bar left over", old.isPicking());
+        } finally { wipe(m.getFilesDir()); forgetStores(); }
+    }
+
+    @Test public void b1d3_ownPlaylistCover() throws Exception {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        try {
+            UnifiedPlaylist.Playlist p = UnifiedPlaylist.create(m, "Cover", "");
+            UnifiedPlaylist.Entry e = b1d2Entry("ytm:b", "Two", "Muse", 201_000);
+            e.art = "https://i.ytimg.com/a.jpg";
+            UnifiedPlaylist.addEntries(m, p.id, java.util.Collections.singletonList(e));
+            p = UnifiedPlaylist.get(m, p.id);
+            assertEquals(e.art, p.coverArt());
+            java.io.File png = new java.io.File(m.getCacheDir(), "pick.png");
+            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(300, 200, android.graphics.Bitmap.Config.ARGB_8888);
+            b.eraseColor(0xFF3366CC);
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(png)) { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o); }
+            assertTrue(LocalMusic.saveSquare(p.coverFile(), android.net.Uri.fromFile(png)));
+            assertTrue(p.coverArt(), p.coverArt().startsWith("file://") && Img.isAllowedLocalArtFile(p.coverArt()));
+            android.graphics.Bitmap made = android.graphics.BitmapFactory.decodeFile(p.coverFile().getPath());
+            assertEquals(made.getWidth(), made.getHeight());
+            assertFalse("not a picture", LocalMusic.saveSquare(new java.io.File(m.getCacheDir(), "x.jpg"), android.net.Uri.fromFile(new java.io.File(m.getCacheDir(), "none.png"))));
+
+            java.io.ByteArrayOutputStream zip = new java.io.ByteArrayOutputStream();
+            Backup.write(m, java.util.Collections.emptyList(), zip);
+            assertTrue(p.coverFile().delete());
+            Backup.restore(m, java.util.Collections.emptyList(), new java.io.ByteArrayInputStream(zip.toByteArray()));
+            assertTrue("comes back with the backup", p.coverFile().exists());
+
+            UnifiedPlaylist.Playlist odd = new UnifiedPlaylist.Playlist();
+            odd.id = "../../shared_prefs/x";
+            assertEquals("covers", odd.coverFile().getCanonicalFile().getParentFile().getName());
         } finally { wipe(m.getFilesDir()); forgetStores(); }
     }
 

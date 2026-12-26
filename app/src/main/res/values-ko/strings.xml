@@ -1082,4 +1082,8 @@
     <string name="upl_dup_title">두 번 들어간 곡 %1$d곡</string>
     <string name="upl_dup_remove">지우기</string>
     <string name="upl_dup_removed">중복 곡을 지웠어요</string>
+    <string name="pick_songs">곡 선택</string>
+    <string name="pick_all">전체</string>
+    <string name="pick_none">먼저 곡을 골라 주세요</string>
+    <string name="smart_to_shared">공용 플레이리스트로 저장</string>
 </resources>

@@ -518,8 +518,19 @@ final class SmartPlaylist {
             else e.add(new GlassMenu.Entry(m.getString(R.string.smart_edit), Icons.APPEARANCE, false, () -> m.push(new EditPage(m, id))));
             if (!items.isEmpty()) e.add(new GlassMenu.Entry(m.getString(R.string.xfer_action), Icons.SHARE, false,
                     () -> PlaylistTransfer.start(m, p.title(m), items)));
+            if (!items.isEmpty()) e.add(new GlassMenu.Entry(m.getString(R.string.smart_to_shared), Icons.PLUS, false, () -> saveAsShared(p.title(m))));
             if (!p.builtin) e.add(new GlassMenu.Entry(m.getString(R.string.smart_delete), Icons.CLOSE, false, () -> deleteWithUndo(p)));
             GlassMenu.show(m, anchor, e);
+        }
+
+        /** B1D3: the songs of right now as a shared playlist, which no longer changes with the rules. */
+        private void saveAsShared(String name) {
+            UnifiedPlaylist.Playlist made = UnifiedPlaylist.create(main, name, "");
+            if (made == null) return;
+            List<UnifiedPlaylist.Entry> entries = new ArrayList<>();
+            for (Widgets.Item it : items) entries.add(UnifiedPlaylist.Entry.fromTrack(it.track));
+            UnifiedPlaylist.addEntries(main, made.id, entries);
+            main.push(new Pages.UnifiedPlaylistDetailPage(main, made.id));
         }
 
         private void deleteWithUndo(SmartPlaylist p) {

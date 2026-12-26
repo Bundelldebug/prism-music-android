@@ -254,6 +254,11 @@
         if (p.builtin) items.push({ icon: 'plus', label: '내 것으로 복사', onClick: function () { openEditor(copyOf(p), container, params); } });
         else items.push({ icon: 'edit', label: '규칙 편집', onClick: function () { openEditor(p, container, params); } });
         if (songs.length && window.Transfer) items.push({ icon: 'share', label: '다른 서비스로 옮기기', onClick: function () { window.Transfer.start(p.name, songs); } });
+        if (songs.length) items.push({ icon: 'unified', label: '공용 플레이리스트로 저장', onClick: function () {
+          var made = window.Unified.create(p.name, '');   // the songs of right now; it no longer changes with the rules
+          window.Unified.addTracks(made.id, songs, true);
+          window.App.pushView('unified', { id: made.id });
+        } });
         if (!p.builtin) items.push({ icon: 'trash', label: '삭제', danger: true, onClick: function () { removeWithUndo(p); } });
         return items;
       }
