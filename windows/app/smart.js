@@ -12,25 +12,25 @@
   var own = [];
 
   var FIELDS = [
-    ['artist', '아티스트'], ['album', '앨범'], ['title', '제목'], ['genre', '장르'], ['year', '연도'], ['added', '추가한 날'],
-    ['plays', '재생 횟수'], ['played', '마지막 재생'], ['length', '길이'], ['quality', '음질'], ['folder', '폴더']
+    ['artist', L('아티스트')], ['album', L('앨범')], ['title', L('제목')], ['genre', L('장르')], ['year', L('연도')], ['added', L('추가한 날')],
+    ['plays', L('재생 횟수')], ['played', L('마지막 재생')], ['length', L('길이')], ['quality', L('음질')], ['folder', L('폴더')]
   ];
   var SORTS = [
-    ['plays', '많이 들은 순'], ['recent', '최근 들은 순'], ['oldest', '오래 안 들은 순'], ['added', '최근 추가 순'],
-    ['title', '제목 순'], ['artist', '아티스트 순'], ['album', '앨범 순'],
-    ['longest', '긴 곡부터'], ['shortest', '짧은 곡부터'], ['random', '무작위 (매일 바뀜)']
+    ['plays', L('많이 들은 순')], ['recent', L('최근 들은 순')], ['oldest', L('오래 안 들은 순')], ['added', L('최근 추가 순')],
+    ['title', L('제목 순')], ['artist', L('아티스트 순')], ['album', L('앨범 순')],
+    ['longest', L('긴 곡부터')], ['shortest', L('짧은 곡부터')], ['random', L('무작위 (매일 바뀜)')]
   ];
   var LIMITS = [0, 25, 50, 100, 250];
 
   function builtins() {
     return [
-      { id: 'top', name: '많이 들은 곡', builtin: true, all: true, sort: 'plays', limit: 50, icon: 'heart',
+      { id: 'top', name: L('많이 들은 곡'), builtin: true, all: true, sort: 'plays', limit: 50, icon: 'heart',
         rules: [{ f: 'plays', o: 'gte', v: '3' }, { f: 'played', o: 'within', v: '60' }] },
-      { id: 'new', name: '최근 추가한 곡', builtin: true, all: true, sort: 'added', limit: 100, icon: 'clock',
+      { id: 'new', name: L('최근 추가한 곡'), builtin: true, all: true, sort: 'added', limit: 100, icon: 'clock',
         rules: [{ f: 'added', o: 'within', v: '30' }] },
-      { id: 'forgotten', name: '한동안 안 들은 곡', builtin: true, all: true, sort: 'plays', limit: 50, icon: 'recap',
+      { id: 'forgotten', name: L('한동안 안 들은 곡'), builtin: true, all: true, sort: 'plays', limit: 50, icon: 'recap',
         rules: [{ f: 'plays', o: 'gte', v: '3' }, { f: 'played', o: 'before', v: '60' }] },
-      { id: 'unplayed', name: '아직 안 들은 곡', builtin: true, all: true, sort: 'random', limit: 100, icon: 'sparkle',
+      { id: 'unplayed', name: L('아직 안 들은 곡'), builtin: true, all: true, sort: 'random', limit: 100, icon: 'sparkle',
         rules: [{ f: 'played', o: 'never', v: '' }] }
     ];
   }
@@ -65,7 +65,7 @@
     var at = own.indexOf(p);
     remove(p.id);
     window.App.popView();
-    window.Bridge.toast('"' + p.name + '" 플레이리스트를 삭제했어요', 0, { label: '되돌리기', onClick: function () {
+    window.Bridge.toast('"' + p.name + L('" 플레이리스트를 삭제했어요'), 0, { label: L('되돌리기'), onClick: function () {
       if (get(p.id)) return;
       own.splice(Math.max(0, at), 0, p);
       save();
@@ -169,7 +169,7 @@
   // ------------------------------------------------------------------ words
   function fieldName(f) { var x = FIELDS.find(function (a) { return a[0] === f; }); return x ? x[1] : f; }
   function sortName(s) { var x = SORTS.find(function (a) { return a[0] === s; }); return x ? x[1] : s; }
-  function limitName(l) { return l > 0 ? l + '곡' : '제한 없음'; }
+  function limitName(l) { return l > 0 ? l + L('곡') : L('제한 없음'); }
 
   function ops(f) {
     if (f === 'added') return ['within', 'before'];
@@ -185,13 +185,13 @@
   function opName(r) {
     var n = num(r.v);
     switch (r.f) {
-      case 'added': return r.o === 'before' ? n + '일보다 전' : '최근 ' + n + '일 안';
-      case 'plays': return r.o === 'lte' ? n + '번 이하' : n + '번 이상';
-      case 'year': return r.o === 'lte' ? n + '년 이전' : n + '년 이후';
-      case 'quality': return r.o === 'lossy' ? '손실 압축' : '무손실';
-      case 'length': return r.o === 'lte' ? n + '분 이하' : n + '분 이상';
-      case 'played': return r.o === 'never' ? '한 번도 안 들음' : r.o === 'before' ? n + '일 넘게 안 들음' : '최근 ' + n + '일 안';
-      default: return r.o === 'not_contains' ? '포함 안 함' : r.o === 'is' ? '일치' : '포함';
+      case 'added': return r.o === 'before' ? n + L('일보다 전') : L('최근 ') + n + L('일 안');
+      case 'plays': return r.o === 'lte' ? n + L('번 이하') : n + L('번 이상');
+      case 'year': return r.o === 'lte' ? n + L('년 이전') : n + L('년 이후');
+      case 'quality': return r.o === 'lossy' ? L('손실 압축') : L('무손실');
+      case 'length': return r.o === 'lte' ? n + L('분 이하') : n + L('분 이상');
+      case 'played': return r.o === 'never' ? L('한 번도 안 들음') : r.o === 'before' ? n + L('일 넘게 안 들음') : L('최근 ') + n + L('일 안');
+      default: return r.o === 'not_contains' ? L('포함 안 함') : r.o === 'is' ? L('일치') : L('포함');
     }
   }
 
@@ -215,10 +215,10 @@
     wrap.className = 'smart-page';
     var head = document.createElement('div');
     head.className = 'smart-head';
-    head.innerHTML = '<div class="smart-h1">스마트 플레이리스트</div>';
+    head.innerHTML = L('<div class="smart-h1">스마트 플레이리스트</div>');
     var add = document.createElement('button');
     add.className = 'btn btn-primary';
-    add.textContent = '새 스마트 플레이리스트';
+    add.textContent = L('새 스마트 플레이리스트');
     add.onclick = function () { openEditor(null); };
     head.appendChild(add);
     wrap.appendChild(head);
@@ -231,7 +231,7 @@
       card.className = 'smart-card';
       card.innerHTML = '<div class="smart-art">' + (songs[0] && songs[0].art ? '<img src="' + esc(songs[0].art) + '" alt="">' : window.Icons.svg(p.icon || 'music')) + '</div>'
         + '<div class="smart-name">' + esc(p.name) + '</div>'
-        + '<div class="smart-sub">' + songs.length + '곡 · ' + (p.builtin ? '기본 제공' : '규칙 ' + (p.rules || []).length + '개') + '</div>';
+        + '<div class="smart-sub">' + songs.length + L('곡 · ') + (p.builtin ? L('기본 제공') : L('규칙 ') + (p.rules || []).length + L('개')) + '</div>';
       window.Pages.attachCardMenu(card, cardItem(p, songs));
       card.onclick = function () { window.App.pushView('smart', { id: p.id, name: p.name }); };
       grid.appendChild(card);
@@ -245,21 +245,21 @@
     if (!p) { window.App.popView(); return; }
     var songs = evaluate(p);
     var page = window.Detail.open(container, {
-      kind: '스마트 플레이리스트', title: p.name, sub: describeAll(p).replace('\n', ' — '), phIcon: p.icon || 'music',
+      kind: L('스마트 플레이리스트'), title: p.name, sub: describeAll(p).replace('\n', ' — '), phIcon: p.icon || 'music',
       art: songs[0] && songs[0].art, ctxLabel: p.name,
-      addIcon: p.builtin ? 'plus' : 'edit', addTitle: p.builtin ? '내 것으로 복사' : '규칙 편집',
+      addIcon: p.builtin ? 'plus' : 'edit', addTitle: p.builtin ? L('내 것으로 복사') : L('규칙 편집'),
       onAdd: function () { openEditor(p.builtin ? copyOf(p) : p, container, params); },
       moreMenu: function () {
         var items = [];
-        if (p.builtin) items.push({ icon: 'plus', label: '내 것으로 복사', onClick: function () { openEditor(copyOf(p), container, params); } });
-        else items.push({ icon: 'edit', label: '규칙 편집', onClick: function () { openEditor(p, container, params); } });
-        if (songs.length && window.Transfer) items.push({ icon: 'share', label: '다른 서비스로 옮기기', onClick: function () { window.Transfer.start(p.name, songs); } });
-        if (songs.length) items.push({ icon: 'unified', label: '공용 플레이리스트로 저장', onClick: function () {
+        if (p.builtin) items.push({ icon: 'plus', label: L('내 것으로 복사'), onClick: function () { openEditor(copyOf(p), container, params); } });
+        else items.push({ icon: 'edit', label: L('규칙 편집'), onClick: function () { openEditor(p, container, params); } });
+        if (songs.length && window.Transfer) items.push({ icon: 'share', label: L('다른 서비스로 옮기기'), onClick: function () { window.Transfer.start(p.name, songs); } });
+        if (songs.length) items.push({ icon: 'unified', label: L('공용 플레이리스트로 저장'), onClick: function () {
           var made = window.Unified.create(p.name, '');   // the songs of right now; it no longer changes with the rules
           window.Unified.addTracks(made.id, songs, true);
           window.App.pushView('unified', { id: made.id });
         } });
-        if (!p.builtin) items.push({ icon: 'trash', label: '삭제', danger: true, onClick: function () { removeWithUndo(p); } });
+        if (!p.builtin) items.push({ icon: 'trash', label: L('삭제'), danger: true, onClick: function () { removeWithUndo(p); } });
         return items;
       }
     });
@@ -275,8 +275,8 @@
 
   /** Editing a smart playlist in a sheet: name, all/any, rules, order and size, with the live count. */
   function openEditor(src, container, params) {
-    var d = src ? JSON.parse(JSON.stringify(src)) : { id: '', name: '내 스마트 플레이리스트', all: true, sort: 'plays', limit: 0, rules: [{ f: 'plays', o: 'gte', v: '3' }] };
-    window.Glass.sheet(d.id ? '규칙 편집' : '새 스마트 플레이리스트', function (body, close) {
+    var d = src ? JSON.parse(JSON.stringify(src)) : { id: '', name: L('내 스마트 플레이리스트'), all: true, sort: 'plays', limit: 0, rules: [{ f: 'plays', o: 'gte', v: '3' }] };
+    window.Glass.sheet(d.id ? L('규칙 편집') : L('새 스마트 플레이리스트'), function (body, close) {
       body.classList.add('smart-editor');
       function paint() {
         body.innerHTML = '';
@@ -285,23 +285,23 @@
         name.value = d.name;
         name.oninput = function () { d.name = name.value; };
         body.appendChild(name);
-        body.appendChild(selectRow('곡이 맞아야 하는 규칙', [['all', '모든 규칙'], ['any', '하나 이상']], d.all === false ? 'any' : 'all', function (v) { d.all = v === 'all'; paint(); }));
+        body.appendChild(selectRow(L('곡이 맞아야 하는 규칙'), [['all', L('모든 규칙')], ['any', L('하나 이상')]], d.all === false ? 'any' : 'all', function (v) { d.all = v === 'all'; paint(); }));
         d.rules.forEach(function (r, i) { body.appendChild(ruleRow(r, i)); });
         var addRule = document.createElement('button');
         addRule.className = 'btn btn-soft smart-add-rule';
-        addRule.textContent = '+ 규칙 추가';
+        addRule.textContent = L('+ 규칙 추가');
         addRule.onclick = function () { d.rules.push({ f: 'artist', o: 'contains', v: '' }); paint(); };
         body.appendChild(addRule);
-        body.appendChild(selectRow('정렬', SORTS, d.sort, function (v) { d.sort = v; paint(); }));
-        body.appendChild(selectRow('곡 수', LIMITS.map(function (l) { return [String(l), limitName(l)]; }), String(d.limit || 0), function (v) { d.limit = Number(v); paint(); }));
+        body.appendChild(selectRow(L('정렬'), SORTS, d.sort, function (v) { d.sort = v; paint(); }));
+        body.appendChild(selectRow(L('곡 수'), LIMITS.map(function (l) { return [String(l), limitName(l)]; }), String(d.limit || 0), function (v) { d.limit = Number(v); paint(); }));
         var count = document.createElement('div');
         count.className = 'smart-count';
-        count.textContent = '지금 ' + evaluate(d).length + '곡이 맞아요';
+        count.textContent = L('지금 ') + evaluate(d).length + L('곡이 맞아요');
         body.appendChild(count);
         var row = document.createElement('div');
         row.className = 'smart-actions';
-        var cancel = document.createElement('button'); cancel.className = 'btn btn-soft'; cancel.textContent = '취소'; cancel.onclick = close;
-        var ok = document.createElement('button'); ok.className = 'btn btn-primary'; ok.textContent = '저장';
+        var cancel = document.createElement('button'); cancel.className = 'btn btn-soft'; cancel.textContent = L('취소'); cancel.onclick = close;
+        var ok = document.createElement('button'); ok.className = 'btn btn-primary'; ok.textContent = L('저장');
         ok.onclick = function () {
           if (!String(d.name || '').trim()) return;
           d.name = d.name.trim();
@@ -329,7 +329,7 @@
         }
         var del = document.createElement('button');
         del.className = 'smart-del';
-        del.title = '이 규칙 삭제';
+        del.title = L('이 규칙 삭제');
         del.innerHTML = window.Icons.svg('close');
         del.onclick = function () { d.rules.splice(i, 1); paint(); };
         line.appendChild(del);

@@ -365,15 +365,15 @@
       try {
         var u = new URL(customUrl);
         if (u.protocol !== 'https:' || !/(\.|^)namu\.wiki$/i.test(u.hostname)) {
-          return Promise.reject(new Error('https://namu.wiki URL만 허용됩니다'));
+          return Promise.reject(new Error(L('https://namu.wiki URL만 허용됩니다')));
         }
       } catch (_) {
-        return Promise.reject(new Error('유효한 나무위키 URL이 아닙니다'));
+        return Promise.reject(new Error(L('유효한 나무위키 URL이 아닙니다')));
       }
       return netGet(customUrl, 'https://namu.wiki/').then(function (response) {
         if (response.status === 200 && response.body) {
           var lines = extractNamuLyrics(response.body);
-          if (lines && lines.length) return { provider: '나무위키', synced: false, lines: lines };
+          if (lines && lines.length) return { provider: L('나무위키'), synced: false, lines: lines };
         }
         return null;
       });
@@ -389,7 +389,7 @@
       return netGet(url, 'https://namu.wiki/').then(function (response) {
         if (response.status === 200 && response.body) {
           var lines = extractNamuLyrics(response.body);
-          if (lines && lines.length) return { provider: '나무위키', synced: false, lines: lines };
+          if (lines && lines.length) return { provider: L('나무위키'), synced: false, lines: lines };
         }
         return tryNext(index + 1);
       }).catch(function () { return tryNext(index + 1); });
@@ -458,7 +458,7 @@
       var parsed = parseLrc(norm);
       var merged = mergeSyncedPairs(lines, parsed);
       if (merged.length) {
-        return { provider: sourceLabel || '로컬 가사', synced: true, lines: addInterludes(merged) };
+        return { provider: sourceLabel || L('로컬 가사'), synced: true, lines: addInterludes(merged) };
       }
     }
     rows.forEach(function (r) {
@@ -472,7 +472,7 @@
         lines.push({ t: -1, text: s, trans: '' });
       }
     });
-    return lines.length ? { provider: sourceLabel || '로컬 가사', synced: false, lines: lines } : null;
+    return lines.length ? { provider: sourceLabel || L('로컬 가사'), synced: false, lines: lines } : null;
   }
 
   function mergeSyncedPairs(lines, parsed) {
@@ -517,14 +517,14 @@
 
   function saveLocal(track, rawText, sourceLabel) {
     if (!track) return Promise.resolve(false);
-    var parsed = parseCustomText(rawText, sourceLabel || '로컬 가사');
+    var parsed = parseCustomText(rawText, sourceLabel || L('로컬 가사'));
     if (!parsed || !parsed.lines.length) return Promise.resolve(false);
     return loadLocalMap().then(function (m) {
       var ks = localKeys(track);
       if (!ks.length) return false;
       m[ks[0]] = {
         raw: String(rawText || '').replace(/\r\n/g, '\n').trim(),
-        src: sourceLabel || '로컬 가사',
+        src: sourceLabel || L('로컬 가사'),
         title: track.title || '', artist: track.artist || '',
         updatedAt: Date.now()
       };
@@ -556,7 +556,7 @@
         var title = (song && song.title) || e.title || '', artist = (song && song.artist) || e.artist || '';
         var key = song ? k : phoneMetaKey(title, artist);
         if (!key) return null;   // saved before B1C9 for a song that is not here: nothing says whose it is
-        var data = { raw: e.raw, src: e.src || '로컬 가사', title: title, artist: artist, updatedAt: e.updatedAt || 0 };
+        var data = { raw: e.raw, src: e.src || L('로컬 가사'), title: title, artist: artist, updatedAt: e.updatedAt || 0 };
         if (e.words) data.words = e.words;
         return { key: key, data: JSON.stringify(data) };
       }).filter(Boolean);
@@ -574,7 +574,7 @@
         var song = window.LocalMusic && window.LocalMusic.find(o.title, o.artist);
         var key = localKeys(song || { title: String(o.title), artist: String(o.artist || '') })[0];
         if (!key || (m[key] && (m[key].updatedAt || 0) >= (Number(o.updatedAt) || 0))) return;
-        m[key] = { raw: o.raw, src: String(o.src || '로컬 가사'), title: String(o.title), artist: String(o.artist || ''), updatedAt: Number(o.updatedAt) || 0 };
+        m[key] = { raw: o.raw, src: String(o.src || L('로컬 가사')), title: String(o.title), artist: String(o.artist || ''), updatedAt: Number(o.updatedAt) || 0 };
         if (Array.isArray(o.words)) m[key].words = o.words;
         added++;
       });
@@ -606,7 +606,7 @@
       return currentTemplate(curResult);
     }
     var p;
-    var labelMap = { namuwiki: '나무위키', lrclib: 'LRCLIB', netease: 'NetEase', qq: 'QQ Music', kugou: 'Kugou', simpmusic: 'SimpMusic' };
+    var labelMap = { namuwiki: L('나무위키'), lrclib: 'LRCLIB', netease: 'NetEase', qq: 'QQ Music', kugou: 'Kugou', simpmusic: 'SimpMusic' };
     if (providerId === 'namuwiki') p = fetchNamuwiki(cleanTitle(tStr), aStr, urlStr);
     else if (providerId === 'lrclib') p = fetchLrclib(cleanTitle(tStr), aStr, '', (trackDurMs || 0) / 1000);
     else if (providerId === 'netease') p = fetchNetease(cleanTitle(tStr), aStr);
@@ -641,7 +641,7 @@
     return Promise.resolve({
       ok: !!text,
       rawText: text,
-      providerLabel: (curResult && curResult.provider) || '현재 가사',
+      providerLabel: (curResult && curResult.provider) || L('현재 가사'),
       lineCount: count,
       synced: !!(curResult && curResult.synced),
       hasTrans: !!(curResult && curResult.lines && curResult.lines.some(function (x) { return !!x.trans; }))
@@ -650,7 +650,7 @@
 
   // ---------------------------------------------------------------- B1A1/B1A2: providers, saved lyrics, source pick
   var PROVIDERS = [
-    { id: 'embedded', name: '파일 내장 가사' },
+    { id: 'embedded', name: L('파일 내장 가사') },
     { id: 'lrcred', name: 'lrc.red', word: true },
     { id: 'bini', name: 'BiniLyrics', word: true },
     { id: 'better', name: 'BetterLyrics', word: true },
@@ -662,7 +662,7 @@
     { id: 'kugou', name: 'Kugou Lyrics' },
     { id: 'simpmusic', name: 'SimpMusic Lyrics' },
     { id: 'unison', name: 'Unison' },
-    { id: 'namuwiki', name: '나무위키', defOff: true },
+    { id: 'namuwiki', name: L('나무위키'), defOff: true },
     { id: 'genius', name: 'Genius' },
     { id: 'lyricsovh', name: 'lyrics.ovh' }
   ];
@@ -758,7 +758,7 @@
     if (!track || track.source !== 'local' || !track.rawId || track.shareUrl) return Promise.resolve(null);
     return window.Bridge.invoke('lyrics.embedded', { id: track.rawId }).then(function (r) {
       if (!r || !r.ok || !r.text) return null;
-      var label = r.kind === 'sidecar' ? 'LRC 파일' : '파일 내장 가사';
+      var label = r.kind === 'sidecar' ? L('LRC 파일') : L('파일 내장 가사');
       var parsed = parseCustomText(r.text, label);
       return (parsed && parsed.lines && parsed.lines.length) ? parsed : null;
     }).catch(function () { return null; });
@@ -771,7 +771,7 @@
       for (var li = 0; li < ks.length; li++) {
         var entry = m[ks[li]];
         if (entry && entry.raw) {
-          var locRes = parseCustomText(entry.raw, entry.src || '로컬 가사');
+          var locRes = parseCustomText(entry.raw, entry.src || L('로컬 가사'));
           if (locRes && locRes.lines && locRes.lines.length) return locRes;
         }
       }

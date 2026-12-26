@@ -27,6 +27,7 @@
       'home.goodMorning': '좋은 아침이에요',
       'home.goodAfternoon': '좋은 오후예요',
       'home.goodEvening': '좋은 저녁이에요',
+      'set.playback': '재생',
       'home.recapTitle': '프리즘 리캡',
       'home.recapSub': '자주 들은 곡과 아티스트 통계',
       'home.unifiedTitle': '공용 플레이리스트',
@@ -47,6 +48,7 @@
       'common.tracks': '곡'
     },
     en: {
+      'set.playback': 'Playback',
       'app.name': 'Prism',
       'tab.home': 'Home',
       'tab.explore': 'Explore',
@@ -88,6 +90,7 @@
       'common.tracks': 'tracks'
     },
     ja: {
+      'set.playback': '再生',
       'app.name': 'プリズム',
       'tab.home': 'ホーム',
       'tab.explore': '探索',
@@ -130,13 +133,57 @@
     }
   };
 
-  var lang = 'ko';
+  /** 'system' follows the language of the computer: Korean and Japanese as such, everything else in English. */
+  function resolve(choice) {
+    if (choice === 'ko' || choice === 'en' || choice === 'ja') return choice;
+    var own = (navigator.language || 'ko').slice(0, 2);
+    return own === 'ko' || own === 'ja' ? own : 'en';
+  }
+
+  // the texts are asked for while the scripts load, before the settings are read: the choice is kept here too
+  var KEPT = 'prism_lang', lang = 'ko';
+  try { lang = resolve(localStorage.getItem(KEPT)); } catch (_) {}
+  document.documentElement.lang = lang;
+
+  var KOREAN = /[^'"<>\n]*[가-힣][^'"<>\n]*/g, known = {};
+
+  function textOf(part) {
+    var text = part.trim(), at = lang === 'en' ? 0 : 1, own = window.PRISM_TEXTS[text];
+    if (own) return part.replace(text, function () { return own[at]; });
+    // a message of the program behind a text that is translated already: "Override failed: 대상 기기의…"
+    var colon = text.lastIndexOf(': ', text.search(/[가-힣]/));
+    own = colon > 0 && window.PRISM_TEXTS[text.slice(colon + 2)];
+    return own ? text.slice(0, colon + 2) + own[at] : part;
+  }
+
+  /** The text (it may hold HTML) in the language of the app. Only for texts of the app: never for titles or names. */
+  window.L = function (text) {
+    if (lang === 'ko') return text;
+    if (!(text in known)) known[text] = text.replace(KOREAN, textOf);
+    return known[text];
+  };
+
+  function translatePage() {
+    if (lang === 'ko') return;
+    document.title = window.L(document.title);
+    document.querySelectorAll('body *').forEach(function (e) {
+      if (e.tagName === 'SCRIPT' || e.tagName === 'STYLE') return;
+      Array.from(e.attributes).forEach(function (a) { if (/[가-힣]/.test(a.value)) a.value = window.L(a.value); });
+      e.childNodes.forEach(function (n) { if (n.nodeType === 3 && /[가-힣]/.test(n.data)) n.data = window.L(n.data); });
+    });
+  }
 
   window.I18n = {
     get lang() { return lang; },
-    setLang: function (l) {
-      lang = DICT[l] ? l : 'ko';
-      document.documentElement.lang = lang;
+    get locale() { return { ko: 'ko-KR', en: 'en-US', ja: 'ja-JP' }[lang]; },
+    /** Keeps the choice; true when the page has to be loaded again to show it. */
+    choose: function (choice) {
+      try { localStorage.setItem(KEPT, choice || 'system'); } catch (_) { return false; }
+      if (resolve(choice) === lang) return false;
+      localStorage.removeItem('prism_ytm_home');   // kept in the old language
+      return true;
+    },
+    apply: function () {
       var nodes = document.querySelectorAll('[data-i18n]');
       for (var i = 0; i < nodes.length; i++) {
         var k = nodes[i].getAttribute('data-i18n');
@@ -149,4 +196,6 @@
       return (DICT[lang] && DICT[lang][key]) || (DICT.ko && DICT.ko[key]) || fallback || key;
     }
   };
+  translatePage();
+  window.I18n.apply();
 })();

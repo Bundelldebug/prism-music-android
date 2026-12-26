@@ -87,7 +87,7 @@ public class PrismUiTest {
         for (long t = 0; t < ms; t += 16) Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16));
     }
 
-    private static void shot(MainActivity a, String name) throws Exception {
+    private static void shot(android.app.Activity a, String name) throws Exception {
         View d = a.getWindow().getDecorView();
         Bitmap b = Bitmap.createBitmap(d.getWidth(), d.getHeight(), Bitmap.Config.ARGB_8888);
         d.draw(new Canvas(b));
@@ -2177,9 +2177,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D4", MainActivity.version());
-        assertEquals("9.5 B1D5", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1D5", MainActivity.version()));
+        assertEquals("9.5 B1D5", MainActivity.version());
+        assertEquals("9.5 B1D6", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1D6", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2931,8 +2931,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1D4", MainActivity.version());
-        assertEquals("9.5 B1D4", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1D5", MainActivity.version());
+        assertEquals("9.5 B1D5", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3118,8 +3118,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D4", MainActivity.version());
-        assertEquals("9.5 B1D5", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1D5", MainActivity.version());
+        assertEquals("9.5 B1D6", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4101,7 +4101,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D4", MainActivity.version());
+        assertEquals("9.5 B1D5", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4176,7 +4176,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1D5", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1D6", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -7326,9 +7326,10 @@ public class PrismUiTest {
             m.push(page); idle(600);
             shot(m, "b1d4_smart");
             page.detail.startPicking(); idle(300);
+            Player.Track playing = Player.track;   // another test may have left one
             b1d3Tap(m, "S1"); b1d3Tap(m, "S3");
             assertEquals(2, page.detail.pickedSongs().size());
-            assertNull(Player.track);
+            assertSame(playing, Player.track);
             shot(m, "b1d4_smart_pick");
             page.detail.endPicking();
             assertEquals(0, page.detail.pickedSongs().size());
@@ -7391,6 +7392,62 @@ public class PrismUiTest {
             MainActivity.prefs(app).edit().remove("tv_searches").remove("source").commit();
             c.pause().stop().destroy();
         }
+    }
+
+    @Test public void b1d5_tvSharedAndSleep() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        RuntimeEnvironment.setQualifiers("w960dp-h540dp-land-television-xhdpi");
+        MainActivity.prefs(app).edit().putString("source", "local").putBoolean("tv_welcomed", true).commit();
+        ActivityController<TvActivity> c = Robolectric.buildActivity(TvActivity.class).setup();
+        TvActivity tv = c.get();
+        try {
+            UnifiedPlaylist.Playlist p = UnifiedPlaylist.create(tv, "Evening", "");
+            Player.Track t = b1c4Song(1);
+            tv.songMenu(LocalMusic.item(t)); idle(400);
+            b1d5Press(tv, R.string.upl_add_track); idle(400);
+            shot(tv, "b1d5_tv_shared");
+            assertNotNull(b1d5Row(tv.playerRoot(), tv.getString(R.string.upl_create)));
+            View row = b1d5Row(tv.playerRoot(), "Evening");
+            assertNotNull(row);
+            row.performClick(); idle(200);
+            assertEquals(1, UnifiedPlaylist.get(tv, p.id).tracks.size());
+            assertEquals(t.uri, UnifiedPlaylist.get(tv, p.id).tracks.get(0).uri);
+
+            tv.sleepMenu(); idle(400);
+            shot(tv, "b1d5_tv_sleep");
+            assertNull("nothing to turn off yet", b1d5Row(tv.playerRoot(), tv.getString(R.string.sleep_off)));
+            b1d5Press(tv, R.string.sleep_end_of_song);
+            assertTrue(TrackActions.sleepOn());
+            tv.sleepMenu(); idle(400);
+            b1d5Press(tv, R.string.sleep_off);
+            assertFalse(TrackActions.sleepOn());
+            Player.track = t;
+            c.pause().resume(); idle(300);
+            tv.started(); for (Runnable r : new java.util.ArrayList<>(Player.listeners)) r.run();
+            idle(800);
+            shot(tv, "b1d5_tv_player");
+        } finally {
+            Player.track = null;
+            TrackActions.cancelSleep();
+            MainActivity.prefs(app).edit().remove("source").remove("tv_welcomed").commit();
+            c.pause().stop().destroy();
+            wipe(app.getFilesDir()); forgetStores();
+        }
+    }
+
+    private static void b1d5Press(TvActivity tv, int text) {
+        View row = b1d5Row(tv.playerRoot(), tv.getString(text));
+        assertNotNull(tv.getString(text), row);
+        row.performClick();
+    }
+
+    private static View b1d5Row(View v, String text) {
+        if (v instanceof TvUi.Row && b1d3Has(v, text)) return v;
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) {
+            View f = b1d5Row(((android.view.ViewGroup) v).getChildAt(i), text);
+            if (f != null) return f;
+        }
+        return null;
     }
 
     @Test public void b1d4_tidalIsNotSpotify() throws Exception {

@@ -25,7 +25,7 @@
     client: {
       clientName: 'WEB_REMIX',
       clientVersion: '1.20260301.01.00',
-      hl: 'ko',
+      hl: window.I18n.lang,   // the words the lists are told apart by are below, in all three languages
       gl: 'KR'
     }
   };
@@ -45,7 +45,7 @@
         signedIn = true;
         cache.clear();
         clearDiskHome();
-        window.Bridge.toast('YouTube Music 연결 완료!');
+        window.Bridge.toast(L('YouTube Music 연결 완료!'));
         window.Bridge.emit('ytm.updated');
       });
 
@@ -110,7 +110,7 @@
       cache.clear();
       clearDiskHome();
       window.Bridge.emit('ytm.updated');
-      window.Bridge.toast('YouTube Music 로그아웃 완료');
+      window.Bridge.toast(L('YouTube Music 로그아웃 완료'));
     });
   }
 
@@ -234,8 +234,8 @@
       var t = parts[i].trim();
       if (!t) continue;
       if (/^\d+:\d{2}(?::\d{2})?$/.test(t)) continue;
-      if (/^(노래|동영상|앨범|싱글|EP|재생목록|아티스트|에피소드|팟캐스트|Song|Video|Album|Single|Playlist|Artist|Episode|Podcast)$/i.test(t)) continue;
-      if (/(조회|재생|시청자|구독자|views|plays|listeners|subscribers)/i.test(t)) continue;
+      if (/^(노래|동영상|앨범|싱글|EP|재생목록|아티스트|에피소드|팟캐스트|Song|Video|Album|Single|Playlist|Artist|Episode|Podcast|曲|動画|アルバム|シングル|プレイリスト|アーティスト|エピソード|ポッドキャスト)$/i.test(t)) continue;
+      if (/(조회|재생|시청자|구독자|views|plays|listeners|subscribers|回視聴|回再生|視聴者|登録者|リスナー)/i.test(t)) continue;
       return t;
     }
     return '';
@@ -466,7 +466,7 @@
         : (c.musicResponsiveListItemRenderer ? parseListItem(c.musicResponsiveListItemRenderer) : null);
       if (item) items.push(item);
     });
-    if (items.length) shelves.push({ title: title || '추천', items: items });
+    if (items.length) shelves.push({ title: title || L('추천'), items: items });
     return;
   }
 
@@ -479,7 +479,7 @@
       var item = c.musicResponsiveListItemRenderer ? parseListItem(c.musicResponsiveListItemRenderer) : null;
       if (item) cItems.push(item);
     });
-    if (cItems.length) shelves.push({ title: '상위 검색 결과', items: cItems });
+    if (cItems.length) shelves.push({ title: L('상위 검색 결과'), items: cItems });
     return;
   }
 
@@ -491,7 +491,7 @@
       var item = c.musicResponsiveListItemRenderer ? parseListItem(c.musicResponsiveListItemRenderer) : null;
       if (item) mItems.push(item);
     });
-    if (mItems.length) shelves.push({ title: mTitle || '목록', items: mItems });
+    if (mItems.length) shelves.push({ title: mTitle || L('목록'), items: mItems });
     return;
   }
 
@@ -503,7 +503,7 @@
       var item = c.musicTwoRowItemRenderer ? parseTwoRow(c.musicTwoRowItemRenderer) : null;
       if (item) gItems.push(item);
     });
-    if (gItems.length) shelves.push({ title: gTitle || '보관함', items: gItems });
+    if (gItems.length) shelves.push({ title: gTitle || L('보관함'), items: gItems });
     return;
   }
 
@@ -623,11 +623,11 @@
   }
 
   function guestHome() {
-    return search('인기 K-Pop 히트').then(function (sr) {
+    return search(L('인기 K-Pop 히트')).then(function (sr) {
       var fb = [];
-      if (sr.tracks && sr.tracks.length) fb.push({ title: '인기 추천 곡', items: sr.tracks.slice(0, 12) });
-      if (sr.albums && sr.albums.length) fb.push({ title: '추천 앨범', items: sr.albums.slice(0, 10) });
-      if (sr.playlists && sr.playlists.length) fb.push({ title: '추천 플레이리스트', items: sr.playlists.slice(0, 10) });
+      if (sr.tracks && sr.tracks.length) fb.push({ title: L('인기 추천 곡'), items: sr.tracks.slice(0, 12) });
+      if (sr.albums && sr.albums.length) fb.push({ title: L('추천 앨범'), items: sr.albums.slice(0, 10) });
+      if (sr.playlists && sr.playlists.length) fb.push({ title: L('추천 플레이리스트'), items: sr.playlists.slice(0, 10) });
       return { shelves: fb };
     });
   }
@@ -637,13 +637,13 @@
       var shelves = extractShelves(j);
       if (shelves.length) return { shelves: shelves };
       return Promise.all([
-        search('최신 인기 차트 Top 100').catch(function () { return null; }),
-        search('인기 신규 앨범').catch(function () { return null; })
+        search(L('최신 인기 차트 Top 100')).catch(function () { return null; }),
+        search(L('인기 신규 앨범')).catch(function () { return null; })
       ]).then(function (result) {
         var fb = [];
-        if (result[0] && result[0].tracks && result[0].tracks.length) fb.push({ title: '인기 차트 & 추천 곡', items: result[0].tracks.slice(0, 12) });
-        if (result[1] && result[1].albums && result[1].albums.length) fb.push({ title: '새 앨범 및 싱글', items: result[1].albums.slice(0, 12) });
-        if (result[0] && result[0].playlists && result[0].playlists.length) fb.push({ title: '인기 플레이리스트', items: result[0].playlists.slice(0, 10) });
+        if (result[0] && result[0].tracks && result[0].tracks.length) fb.push({ title: L('인기 차트 & 추천 곡'), items: result[0].tracks.slice(0, 12) });
+        if (result[1] && result[1].albums && result[1].albums.length) fb.push({ title: L('새 앨범 및 싱글'), items: result[1].albums.slice(0, 12) });
+        if (result[0] && result[0].playlists && result[0].playlists.length) fb.push({ title: L('인기 플레이리스트'), items: result[0].playlists.slice(0, 10) });
         return { shelves: fb };
       });
     });
@@ -669,7 +669,7 @@
         liked.concat(history).forEach(function (track) {
           if (track.artistId && track.artist && !seenAr.has(track.artistId)) {
             seenAr.add(track.artistId);
-            artists.push({ kind: 'artist', id: 'ytm_artist:' + track.artistId, rawId: track.artistId, source: 'ytm', name: track.artist, sub: '아티스트', art: track.art });
+            artists.push({ kind: 'artist', id: 'ytm_artist:' + track.artistId, rawId: track.artistId, source: 'ytm', name: track.artist, sub: L('아티스트'), art: track.art });
           }
         });
       }
@@ -770,7 +770,7 @@
           var p2 = parseDoc(lj);
           if (p2.tracks.length > 0) {
             if (!textOf(p2.hdr && p2.hdr.title)) {
-              p2.title = textOf(parsed.hdr && parsed.hdr.title) || (fallbackMeta && (fallbackMeta.title || fallbackMeta.name)) || '좋아요 표시한 음악';
+              p2.title = textOf(parsed.hdr && parsed.hdr.title) || (fallbackMeta && (fallbackMeta.title || fallbackMeta.name)) || L('좋아요 표시한 음악');
             }
             return followDetailConts(p2, lj, 'lib_liked');
           }
@@ -792,7 +792,7 @@
     var header = extractCollectionHeader(j);
     var fbTitle = (fallbackMeta && (fallbackMeta.title || fallbackMeta.name)) || '';
     var fbArt = (fallbackMeta && fallbackMeta.art) || '';
-    var title = textOf(header && header.title) || fbTitle || '앨범 / 플레이리스트';
+    var title = textOf(header && header.title) || fbTitle || L('앨범 / 플레이리스트');
     var sub = textOf(header && (header.subtitle || header.straplineTextOne));
     var albumArtist = cleanSubtitleArtist(textOf(header && header.straplineTextOne)) || cleanSubtitleArtist(sub);
     var art = bestThumb(header && header.thumbnail) || fbArt;
@@ -844,7 +844,7 @@
     if (!raw) return Promise.resolve(null);
     return post('browse', { browseId: raw }, 'artist_' + raw).then(function (j) {
       var header = j.header && (j.header.musicImmersiveHeaderRenderer || j.header.musicVisualHeaderRenderer);
-      var name = textOf(header && header.title) || '아티스트';
+      var name = textOf(header && header.title) || L('아티스트');
       var art = bestThumb(header && header.thumbnail);
       var desc = textOf(header && header.description);
       var monthlyListeners = textOf(header && header.subtitle);
@@ -897,14 +897,14 @@
       var t = (shelf.title || '').toLowerCase();
       shelf.items.forEach(function (item) {
         if (item.kind === 'track') {
-          if (t.indexOf('동영상') >= 0 || t.indexOf('video') >= 0) videos.push(item);
+          if (t.indexOf('동영상') >= 0 || t.indexOf('video') >= 0 || t.indexOf('動画') >= 0) videos.push(item);
           else topTracks.push(item);
         } else if (item.kind === 'album') {
-          if (t.indexOf('싱글') >= 0 || t.indexOf('single') >= 0 || t.indexOf('ep') >= 0) singles.push(item);
+          if (t.indexOf('싱글') >= 0 || t.indexOf('single') >= 0 || t.indexOf('シングル') >= 0 || t.indexOf('ep') >= 0) singles.push(item);
           else albums.push(item);
         } else if (item.kind === 'playlist') {
           if (lowName && t.indexOf(lowName) >= 0) artistPlaylists.push(item);
-          else if (t.indexOf('아티스트') >= 0 && t.indexOf('재생목록') >= 0) artistPlaylists.push(item);
+          else if ((t.indexOf('아티스트') >= 0 && t.indexOf('재생목록') >= 0 || t.indexOf('playlists by') >= 0 || t.indexOf('プレイリスト') >= 0 && t.indexOf('アーティスト') >= 0)) artistPlaylists.push(item);
           else featuredPlaylists.push(item);
         } else if (item.kind === 'artist') {
           relatedArtists.push(item);
@@ -943,8 +943,8 @@
     var out = {
       fromOfficial: false,
       signedIn: signedIn,
-      headline: 'YouTube Music 공식 리캡',
-      periodLabel: '전체 기간',
+      headline: L('YouTube Music 공식 리캡'),
+      periodLabel: L('전체 기간'),
       statSummary: '',
       playlists: [],
       topArtists: [],
@@ -965,8 +965,8 @@
       var k = String(shelf.title || '').toLowerCase();
       (shelf.items || []).forEach(function (item) {
         if (item.kind === 'playlist') pushUniq(out.playlists, item);
-        else if (item.kind === 'artist' || k.indexOf('artist') >= 0 || k.indexOf('아티스트') >= 0) pushUniq(out.topArtists, item);
-        else if (item.kind === 'album' || k.indexOf('album') >= 0 || k.indexOf('앨범') >= 0) pushUniq(out.topAlbums, item);
+        else if (item.kind === 'artist' || k.indexOf('artist') >= 0 || k.indexOf('아티스트') >= 0 || k.indexOf('アーティスト') >= 0) pushUniq(out.topArtists, item);
+        else if (item.kind === 'album' || k.indexOf('album') >= 0 || k.indexOf('앨범') >= 0 || k.indexOf('アルバム') >= 0) pushUniq(out.topAlbums, item);
         else if (item.kind === 'track') pushUniq(out.topTracks, item);
       });
     });
@@ -986,7 +986,7 @@
     extractShelves(plJ).forEach(function (s) { s.items.forEach(function (item) { if (item.kind === 'playlist') allPls.push(item); }); });
     allPls.forEach(function (playlist) {
       var tl = String(playlist.title || '').toLowerCase();
-      if (tl.indexOf('recap') >= 0 || tl.indexOf('리캡') >= 0) pushUniq(out.playlists, playlist);
+      if (tl.indexOf('recap') >= 0 || tl.indexOf('리캡') >= 0 || tl.indexOf('リキャップ') >= 0) pushUniq(out.playlists, playlist);
     });
     if (!out.topTracks.length && out.playlists.length) {
       var firstPl = out.playlists[0];
@@ -1006,7 +1006,7 @@
       hist.forEach(function (tr) { pushUniq(out.topTracks, tr); });
       if (out.topTracks.length) {
         out.fromOfficial = true;
-        out.headline = 'YouTube Music 공식 감상 기록';
+        out.headline = L('YouTube Music 공식 감상 기록');
       }
     }).catch(function () {});
   }
@@ -1030,7 +1030,7 @@
       });
     }
     if (out.fromOfficial) {
-      out.statSummary = (out.topTracks.length || out.playlists.length) + (out.topTracks.length ? '곡' : '개 플레이리스트') + ' · 공식 YouTube Music';
+      out.statSummary = (out.topTracks.length || out.playlists.length) + (out.topTracks.length ? L('곡') : L('개 플레이리스트')) + L(' · 공식 YouTube Music');
     }
     return out;
   }

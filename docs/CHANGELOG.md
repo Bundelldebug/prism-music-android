@@ -2,6 +2,16 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1D5
+
+- **English and Japanese on the PC**: Settings → General → Language now changes every menu, setting and message. Before, only a few texts changed. "System" follows the language of the computer, and YouTube Music sends its list names in the same language (Windows, Linux).
+- **Add to a shared playlist** (Android TV): the menu you get by holding a song adds it to a shared playlist or makes a new one.
+- **Sleep timer** (Android TV): the moon button on the player stops the music after 15 to 90 minutes, or at the end of the song.
+
+**Good to know:** changing the language reloads the screen and pauses playback. The menu of the notification area icon and the windows for choosing files are still in Korean. Playlists you already made keep their names.
+
+**Not yet tried:** a real TV, English and Japanese lists of a signed-in YouTube Music account, and running the Linux build.
+
 ## 9.5 B1D4
 
 - **Better smart playlist page** (Android): it now has a cover, search within the list, sorting and "Select songs", like other lists.

@@ -10,7 +10,7 @@
   'use strict';
 
   var ACCEPT = 1.2;
-  var NAMES = { spotify: 'Spotify', ytm: 'YouTube Music', tidal: 'TIDAL', local: '기기 음악', shared: '공용 플레이리스트' };
+  var NAMES = { spotify: 'Spotify', ytm: 'YouTube Music', tidal: 'TIDAL', local: L('기기 음악'), shared: L('공용 플레이리스트') };
   var ICONS = { spotify: 'spotify', ytm: 'ytm', tidal: 'tidal', local: 'music', shared: 'unified' };
 
   // ------------------------------------------------------------------ matching (pure)
@@ -131,7 +131,7 @@
   }
 
   function create(name, target, found) {
-    var desc = '프리즘으로 옮김';
+    var desc = L('프리즘으로 옮김');
     var tracks = found.map(function (h) { return h.track; });
     if (target === 'spotify') {
       return window.Spotify.createPlaylist(name, desc).then(function (pl) {
@@ -158,7 +158,7 @@
     window.Glass.menu(anchor, targets(songs).map(function (t) {
       return {
         icon: ICONS[t], label: NAMES[t], onClick: function () {
-          if (!signedIn(t)) { window.Bridge.toast('먼저 ' + NAMES[t] + '에 로그인해 주세요.'); return; }
+          if (!signedIn(t)) { window.Bridge.toast(L('먼저 ') + NAMES[t] + L('에 로그인해 주세요.')); return; }
           run(name, songs, t);
         }
       };
@@ -175,7 +175,7 @@
   function button(cls, text, onClick) { var b = el('button', 'btn ' + cls, text); b.onclick = onClick; return b; }
 
   function run(name, songs, target) {
-    window.Glass.sheet(NAMES[target] + '(으)로 옮기기', function (body, close) {
+    window.Glass.sheet(NAMES[target] + L('(으)로 옮기기'), function (body, close) {
       var job = { name: name, songs: songs, target: target, results: [], body: body, close: close };
       look(job, songs.map(function (_, i) { return i; }));
     });
@@ -189,10 +189,10 @@
     bar.innerHTML = '<i></i>';
     body.appendChild(label);
     body.appendChild(bar);
-    body.appendChild(button('btn-soft', '취소', function () { stop = true; job.close(); window.Bridge.toast('중지했어요.'); }));
+    body.appendChild(button('btn-soft', L('취소'), function () { stop = true; job.close(); window.Bridge.toast(L('중지했어요.')); }));
     (function step(n) {
       if (stop) return;
-      label.textContent = '곡 찾는 중… ' + n + ' / ' + places.length;
+      label.textContent = L('곡 찾는 중… ') + n + ' / ' + places.length;
       bar.firstChild.style.width = (100 * n / places.length).toFixed(1) + '%';
       if (n >= places.length) { if (missingOf(job).length) review(job); else make(job); return; }
       find(job.songs[places[n]], job.target).then(function (r) { job.results[places[n]] = r; step(n + 1); });
@@ -208,23 +208,23 @@
   /** Before anything is made: the songs not found, each of which can be picked by hand. */
   function review(job) {
     if (!job.body.isConnected) {   // the sheet was closed while the songs were looked up
-      window.Glass.sheet(NAMES[job.target] + '(으)로 옮기기', function (body, close) { job.body = body; job.close = close; review(job); });
+      window.Glass.sheet(NAMES[job.target] + L('(으)로 옮기기'), function (body, close) { job.body = body; job.close = close; review(job); });
       return;
     }
     var body = job.body, missing = missingOf(job), found = foundOf(job).length;
     if (!missing.length) { make(job); return; }
     var failed = missing.filter(function (i) { return job.results[i].failed; });
     body.innerHTML = '';
-    body.appendChild(el('div', 'xfer-label', job.songs.length + '곡 중 ' + found + '곡을 찾았어요. 못 찾은 곡은 눌러서 직접 고를 수 있어요.'));
+    body.appendChild(el('div', 'xfer-label', job.songs.length + L('곡 중 ') + found + L('곡을 찾았어요. 못 찾은 곡은 눌러서 직접 고를 수 있어요.')));
     var list = el('div', 'xfer-list');
     missing.forEach(function (i) {
       var s = job.songs[i];
-      list.appendChild(row(s.title, job.results[i].failed ? '연결 오류로 찾지 못했어요' : s.artist, function () { choose(job, i); }));
+      list.appendChild(row(s.title, job.results[i].failed ? L('연결 오류로 찾지 못했어요') : s.artist, function () { choose(job, i); }));
     });
     body.appendChild(list);
     var foot = el('div', 'xfer-foot');
-    if (failed.length) foot.appendChild(button('btn-soft', '다시 찾기 (' + failed.length + ')', function () { look(job, failed); }));
-    var go = button('btn-primary', found ? found + '곡으로 만들기' : '찾은 곡 없음', function () { make(job); });
+    if (failed.length) foot.appendChild(button('btn-soft', L('다시 찾기 (') + failed.length + ')', function () { look(job, failed); }));
+    var go = button('btn-primary', found ? found + L('곡으로 만들기') : L('찾은 곡 없음'), function () { make(job); });
     go.disabled = !found;
     foot.appendChild(go);
     body.appendChild(foot);
@@ -244,7 +244,7 @@
     body.innerHTML = '';
     body.appendChild(el('div', 'xfer-label', song.title + (song.artist ? ' — ' + song.artist : '')));
     var input = el('input', 'field-input');
-    input.placeholder = NAMES[job.target] + '에서 검색';
+    input.placeholder = NAMES[job.target] + L('에서 검색');
     input.value = (song.title + ' ' + firstArtist(song.artist)).trim();
     var list = el('div', 'xfer-list');
     var show = function (hits, none) {
@@ -261,18 +261,18 @@
     var search = function () {
       var mine = ++asked, q = input.value.trim();
       if (!q) return;
-      show([], '검색 중…');
-      searchTarget(q, job.target).then(function (hits) { if (mine === asked) show(hits.slice(0, 20), '검색 결과가 없어요.'); })
-        .catch(function () { if (mine === asked) show([], '연결 오류로 검색하지 못했어요.'); });
+      show([], L('검색 중…'));
+      searchTarget(q, job.target).then(function (hits) { if (mine === asked) show(hits.slice(0, 20), L('검색 결과가 없어요.')); })
+        .catch(function () { if (mine === asked) show([], L('연결 오류로 검색하지 못했어요.')); });
     };
     input.onkeydown = function (e) { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) search(); };
     body.appendChild(input);
     body.appendChild(list);
     var foot = el('div', 'xfer-foot');
-    foot.appendChild(button('btn-soft', '뒤로', function () { review(job); }));
-    foot.appendChild(button('btn-primary', '검색', search));
+    foot.appendChild(button('btn-soft', L('뒤로'), function () { review(job); }));
+    foot.appendChild(button('btn-primary', L('검색'), search));
     body.appendChild(foot);
-    show(job.results[i].near, '비슷한 곡이 없어요. 다른 말로 검색해 보세요.');
+    show(job.results[i].near, L('비슷한 곡이 없어요. 다른 말로 검색해 보세요.'));
     input.focus({ preventScroll: true });
   }
 
@@ -280,11 +280,11 @@
     var body = job.body, found = foundOf(job), where = NAMES[job.target];
     var missing = missingOf(job).map(function (i) { return job.songs[i]; });
     body.innerHTML = '';
-    body.appendChild(el('div', 'xfer-label', '플레이리스트 만드는 중…'));
+    body.appendChild(el('div', 'xfer-label', L('플레이리스트 만드는 중…')));
     create(job.name, job.target, found).then(function () {
-      report(body, job.close, job.songs.length + '곡 중 ' + found.length + '곡을 ' + where + '(으)로 옮겼어요.', missing);
+      report(body, job.close, job.songs.length + L('곡 중 ') + found.length + L('곡을 ') + where + L('(으)로 옮겼어요.'), missing);
     }).catch(function () {
-      report(body, job.close, '곡은 찾았지만 ' + where + '에서 플레이리스트를 만들지 못했어요.', missing);
+      report(body, job.close, L('곡은 찾았지만 ') + where + L('에서 플레이리스트를 만들지 못했어요.'), missing);
     });
   }
 
@@ -297,7 +297,7 @@
     if (missing.length) {
       var t = document.createElement('div');
       t.className = 'xfer-missing-title';
-      t.textContent = '못 찾은 곡 ' + missing.length;
+      t.textContent = L('못 찾은 곡 ') + missing.length;
       var list = document.createElement('div');
       list.className = 'xfer-missing';
       list.textContent = missing.map(function (s) { return s.title + ' — ' + s.artist; }).join('\n');
@@ -305,7 +305,7 @@
     }
     var ok = document.createElement('button');
     ok.className = 'btn btn-primary';
-    ok.textContent = '확인';
+    ok.textContent = L('확인');
     ok.onclick = close;
     body.appendChild(ok);
   }

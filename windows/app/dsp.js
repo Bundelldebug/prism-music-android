@@ -13,24 +13,24 @@
 
   var EQ_FREQS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
   var EQ_PRESETS = [
-    { name: '기본(플랫)',   bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-    { name: '저음 강조',    bands: [6, 5, 4, 2, 0, 0, 0, 0, 0, 0] },
-    { name: '고음 강조',    bands: [0, 0, 0, 0, 0, 1, 2, 4, 5, 6] },
-    { name: '보컬',        bands: [-2, -2, -1, 1, 3, 4, 3, 1, 0, -1] },
-    { name: '록',          bands: [5, 4, 2, 0, -1, -1, 1, 3, 4, 5] },
-    { name: '팝',          bands: [-1, 0, 2, 4, 4, 2, 0, -1, -1, -1] },
-    { name: '재즈',        bands: [3, 2, 1, 2, -1, -1, 0, 1, 2, 3] },
-    { name: '클래식',      bands: [4, 3, 2, 1, -1, -1, 0, 2, 3, 4] },
-    { name: '일렉트로닉',   bands: [5, 4, 1, 0, -2, 1, 0, 2, 4, 5] }
+    { name: L('기본(플랫)'),   bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { name: L('저음 강조'),    bands: [6, 5, 4, 2, 0, 0, 0, 0, 0, 0] },
+    { name: L('고음 강조'),    bands: [0, 0, 0, 0, 0, 1, 2, 4, 5, 6] },
+    { name: L('보컬'),        bands: [-2, -2, -1, 1, 3, 4, 3, 1, 0, -1] },
+    { name: L('록'),          bands: [5, 4, 2, 0, -1, -1, 1, 3, 4, 5] },
+    { name: L('팝'),          bands: [-1, 0, 2, 4, 4, 2, 0, -1, -1, -1] },
+    { name: L('재즈'),        bands: [3, 2, 1, 2, -1, -1, 0, 1, 2, 3] },
+    { name: L('클래식'),      bands: [4, 3, 2, 1, -1, -1, 0, 2, 3, 4] },
+    { name: L('일렉트로닉'),   bands: [5, 4, 1, 0, -2, 1, 0, 2, 4, 5] }
   ];
 
   // Exact Android NpuAudio profiles -> sets the 6 tuning sliders!
   var PROFILES = {
-    natural: { name: '내추럴',         strength: 65, air: 50, dyn: 40, vocal: 45, bass: 45, space: 35 },
-    studio:  { name: '스튜디오 마스터', strength: 80, air: 68, dyn: 60, vocal: 55, bass: 50, space: 48 },
-    vocal:   { name: '보컬 클리어',     strength: 78, air: 52, dyn: 45, vocal: 85, bass: 35, space: 42 },
-    air:     { name: '하이레즈 에어',   strength: 88, air: 92, dyn: 58, vocal: 54, bass: 48, space: 72 },
-    custom:  { name: '사용자 지정',     strength: 75, air: 55, dyn: 45, vocal: 50, bass: 45, space: 40 }
+    natural: { name: L('내추럴'),         strength: 65, air: 50, dyn: 40, vocal: 45, bass: 45, space: 35 },
+    studio:  { name: L('스튜디오 마스터'), strength: 80, air: 68, dyn: 60, vocal: 55, bass: 50, space: 48 },
+    vocal:   { name: L('보컬 클리어'),     strength: 78, air: 52, dyn: 45, vocal: 85, bass: 35, space: 42 },
+    air:     { name: L('하이레즈 에어'),   strength: 88, air: 92, dyn: 58, vocal: 54, bass: 48, space: 72 },
+    custom:  { name: L('사용자 지정'),     strength: 75, air: 55, dyn: 45, vocal: 50, bass: 45, space: 40 }
   };
 
   var VOICE_FREQS = [32, 64, 125, 250, 500, 1000, 2000, 3200, 5000, 8000, 12000, 16000];

@@ -104,10 +104,10 @@
   }
 
   function audioQualityLabel(q) {
-    if (q === 'HI_RES_LOSSLESS' || q === 'HI_RES') return 'Max (Hi-Res FLAC · 최대 24-bit/192 kHz)';
+    if (q === 'HI_RES_LOSSLESS' || q === 'HI_RES') return L('Max (Hi-Res FLAC · 최대 24-bit/192 kHz)');
     if (q === 'HIGH') return 'Normal (AAC 320 kbps)';
-    if (q === 'LOW') return 'Low (AAC 96 kbps · 데이터 절약)';
-    return 'High (FLAC · 16-bit/44.1 kHz 무손실)';
+    if (q === 'LOW') return L('Low (AAC 96 kbps · 데이터 절약)');
+    return L('High (FLAC · 16-bit/44.1 kHz 무손실)');
   }
 
   function audioQualityShortLabel(q) {
@@ -176,7 +176,7 @@
       } else if (msg.type === 'ended') {
         if (msg.gen === playGen && onEndedCb) onEndedCb();
       } else if (msg.type === 'error') {
-        window.Bridge.toast('TIDAL 재생 오류: ' + (msg.message || '권한 또는 구독을 확인해 주세요'));
+        window.Bridge.toast(L('TIDAL 재생 오류: ') + (msg.message || L('권한 또는 구독을 확인해 주세요')));
       }
     });
 
@@ -194,7 +194,7 @@
   function hintPreviewOnly() {
     if (!previewHintShown && !isWebSignedIn()) {
       previewHintShown = true;
-      window.Bridge.toast('Third-party API 키는 30초 미리듣기만 지원됩니다. 설정 → TIDAL 계정에서 웹 플레이어에 로그인해 주세요.');
+      window.Bridge.toast(L('Third-party API 키는 30초 미리듣기만 지원됩니다. 설정 → TIDAL 계정에서 웹 플레이어에 로그인해 주세요.'));
     }
   }
 
@@ -231,7 +231,7 @@
     if (!msg) return;
     if (msg.mode === 'webLogin') {
       setWebSignedIn(true);
-      window.Bridge.toast('TIDAL 웹 플레이어에 연결됐어요');
+      window.Bridge.toast(L('TIDAL 웹 플레이어에 연결됐어요'));
     } else if (msg.mode === 'webSettings') {
       if (msg.quality) setDetectedWebQuality(msg.quality);
       if (isMaxQuality() || msg.quality === 'HI_RES_LOSSLESS' || msg.quality === 'HI_RES') {
@@ -260,7 +260,7 @@
     return window.Bridge.invoke('tidal.openDialog', {
       mode: 'webLogin',
       url: 'https://tidal.com/',
-      title: 'TIDAL 일반 로그인 (웹 플레이어)'
+      title: L('TIDAL 일반 로그인 (웹 플레이어)')
     });
   }
 
@@ -268,7 +268,7 @@
     return window.Bridge.invoke('tidal.openDialog', {
       mode: 'webSettings',
       url: 'https://tidal.com/settings',
-      title: 'TIDAL 스트리밍 음질 설정'
+      title: L('TIDAL 스트리밍 음질 설정')
     });
   }
 
@@ -276,7 +276,7 @@
     return window.Bridge.invoke('tidal.openDialog', {
       mode: 'dashboard',
       url: 'https://developer.tidal.com/dashboard',
-      title: 'TIDAL 개발자 대시보드'
+      title: L('TIDAL 개발자 대시보드')
     });
   }
 
@@ -310,8 +310,8 @@
   function login() {
     var clientIdText = clientId();
     if (!clientIdText) {
-      window.Bridge.toast('설정에서 TIDAL Client ID를 먼저 입력해 주세요');
-      return Promise.reject(new Error('Client ID 없음'));
+      window.Bridge.toast(L('설정에서 TIDAL Client ID를 먼저 입력해 주세요'));
+      return Promise.reject(new Error(L('Client ID 없음')));
     }
     var verifier = randomStr(64);
     var state = randomStr(24);
@@ -330,7 +330,7 @@
       window.Bridge.invoke('tidal.openDialog', {
         mode: 'oauth',
         url: url,
-        title: 'TIDAL API 연결'
+        title: L('TIDAL API 연결')
       }).catch(function () {
         window.Bridge.invoke('sys.openExternal', { url: url }).catch(function () {});
       });
@@ -345,13 +345,13 @@
     clearInterval(authPollTimer);
     if (cb.error) {
       var err = new Error(cb.error);
-      window.Bridge.toast('TIDAL 연결 실패: ' + err.message);
+      window.Bridge.toast(L('TIDAL 연결 실패: ') + err.message);
       pa.reject(err);
       return;
     }
     if (!cb.code || cb.state !== pa.state) {
-      var err2 = new Error('state 불일치');
-      window.Bridge.toast('TIDAL 연결 실패: ' + err2.message);
+      var err2 = new Error(L('state 불일치'));
+      window.Bridge.toast(L('TIDAL 연결 실패: ') + err2.message);
       pa.reject(err2);
       return;
     }
@@ -364,17 +364,17 @@
       if (!response || response.status >= 400) {
         var detail = '';
         try { var json = JSON.parse((response && response.body) || '{}'); detail = json.error_description || json.error || ''; } catch (_) {}
-        throw new Error('토큰 교환 실패 (' + (response && response.status) + (detail ? ': ' + detail : '') + ')');
+        throw new Error(L('토큰 교환 실패 (') + (response && response.status) + (detail ? ': ' + detail : '') + ')');
       }
       var token = JSON.parse(response.body || '{}');
       return saveTokens(token).then(loadProfile).then(function () {
-        window.Bridge.toast('TIDAL에 연결됐어요');
+        window.Bridge.toast(L('TIDAL에 연결됐어요'));
         window.Bridge.emit('tidal.authChanged');
         if (window.Player && window.Player.syncOverrideConfig) window.Player.syncOverrideConfig();
         pa.resolve(true);
       });
     }).catch(function (e) {
-      window.Bridge.toast('TIDAL 연결 실패: ' + ((e && e.message) || '알 수 없는 오류'));
+      window.Bridge.toast(L('TIDAL 연결 실패: ') + ((e && e.message) || L('알 수 없는 오류')));
       pa.reject(e);
     });
   }
@@ -389,7 +389,7 @@
         if (++tries > 180) {
           clearInterval(authPollTimer);
           var pa = pendingAuth; pendingAuth = null;
-          if (pa) pa.reject(new Error('시간 초과'));
+          if (pa) pa.reject(new Error(L('시간 초과')));
           return;
         }
         window.Bridge.invoke('auth.poll').then(function (cb) {
@@ -426,12 +426,12 @@
   function ensureToken() {
     if (accessToken && Date.now() < expiresAt) return Promise.resolve(accessToken);
     if (!refreshToken) {
-      return accessToken ? Promise.resolve(accessToken) : Promise.reject(new Error('TIDAL 로그인 필요'));
+      return accessToken ? Promise.resolve(accessToken) : Promise.reject(new Error(L('TIDAL 로그인 필요')));
     }
     var form = 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(refreshToken)
       + '&client_id=' + encodeURIComponent(clientId());
     return window.Bridge.invoke('tidal.tokenReq', { form: form }).then(function (response) {
-      if (!response || response.status >= 400) throw new Error('TIDAL 토큰 갱신 실패');
+      if (!response || response.status >= 400) throw new Error(L('TIDAL 토큰 갱신 실패'));
       var token = JSON.parse(response.body || '{}');
       return saveTokens(token).then(function () { return accessToken; });
     });

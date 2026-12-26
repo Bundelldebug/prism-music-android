@@ -53,7 +53,7 @@
   function stripDiscSuffix(album) {
     return String(album || '')
       .replace(DISC_SUFFIX, '')
-      .trim() || String(album || '알 수 없는 앨범');
+      .trim() || String(album || L('알 수 없는 앨범'));
   }
 
   function coverUrlFor(track) {
@@ -71,7 +71,7 @@
   function folderOf(filePath) {
     var p = String(filePath || '').replace(/\\/g, '/');
     var idx = p.lastIndexOf('/');
-    return idx > 0 ? p.slice(0, idx) : '내 기기';
+    return idx > 0 ? p.slice(0, idx) : L('내 기기');
   }
 
   function normalizeTrack(raw) {
@@ -81,10 +81,10 @@
       path: raw.path || '',
       folder: folderOf(raw.path),
       source: 'local',
-      title: raw.title || '제목 없음',
-      artist: raw.artist || '알 수 없는 아티스트',
-      album: raw.album || '알 수 없는 앨범',
-      albumArtist: raw.albumArtist || raw.artist || '알 수 없는 아티스트',
+      title: raw.title || L('제목 없음'),
+      artist: raw.artist && raw.artist !== '알 수 없는 아티스트' ? raw.artist : L('알 수 없는 아티스트'),
+      album: raw.album || L('알 수 없는 앨범'),
+      albumArtist: raw.albumArtist || raw.artist || L('알 수 없는 아티스트'),
       trackNo: Number(raw.trackNo || 0),
       disc: discOf(raw),
       year: Number(raw.year || 0),
@@ -113,13 +113,13 @@
     var exclSet = new Set(Array.isArray(window.Bridge.prefs.localExcludedFolders) ? window.Bridge.prefs.localExcludedFolders : []);
     var allFolderMap = new Map();
     rawTracks.forEach(function (t) {
-      var f = t.folder || '내 기기';
+      var f = t.folder || L('내 기기');
       allFolderMap.set(f, (allFolderMap.get(f) || 0) + 1);
     });
     allFolders = Array.from(allFolderMap.entries()).map(function (e) { return { path: e[0], count: e[1] }; })
       .sort(function (a, b) { return a.path.localeCompare(b.path); });
     tracks = rawTracks.filter(function (t) {
-      if (exclSet.has(t.folder || '내 기기')) return false;
+      if (exclSet.has(t.folder || L('내 기기'))) return false;
       if (minMs > 0 && t.duration > 0 && t.duration < minMs) return false;
       return true;
     });
@@ -132,7 +132,7 @@
 
       indexArtist(artistMap, t);
 
-      var fk = t.folder || '내 기기';
+      var fk = t.folder || L('내 기기');
       if (!folderMap.has(fk)) {
         var slash = fk.lastIndexOf('/');
         folderMap.set(fk, {
@@ -354,7 +354,7 @@
     audioEl.src = url;
     audioEl.volume = Math.max(0, Math.min(1, volumePref()));
     audioEl.play().catch(function (e) {
-      window.Bridge.toast('재생 실패: ' + (e.message || '오디오 오류'));
+      window.Bridge.toast(L('재생 실패: ') + (e.message || L('오디오 오류')));
     });
   }
 
@@ -387,7 +387,7 @@
   function stop() { finishFade(); dropPrepared(); handedOver = ''; if (audioEl) { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load(); } if (window.DSP.suspendIdle) window.DSP.suspendIdle(); }
   function seek(ms) {
     finishFade();
-    if (loopActive() && ms / 1000 > loop.b) { clearLoop(); window.Bridge.toast('구간 반복을 껐어요'); }
+    if (loopActive() && ms / 1000 > loop.b) { clearLoop(); window.Bridge.toast(L('구간 반복을 껐어요')); }
     if (audioEl && isFinite(audioEl.duration)) audioEl.currentTime = Math.max(0, Math.min(audioEl.duration, ms / 1000));
     if (prepared && prepared.el) prepared.el.currentTime = 0;
   }
@@ -778,12 +778,12 @@
     return window.Bridge.invoke('lib.pickImage').then(function (path) {
       if (!path) return false;
       return window.Bridge.invoke('lib.setCover', { key: album.coverKey, path: path }).then(function (file) {
-        if (!file) { window.Bridge.toast('이 그림은 쓸 수 없어요'); return false; }
+        if (!file) { window.Bridge.toast(L('이 그림은 쓸 수 없어요')); return false; }
         pickedCovers()[album.coverKey] = { file: file, at: Date.now() };
         coversChanged();
         return true;
       });
-    }).catch(function () { window.Bridge.toast('커버를 바꾸지 못했어요'); return false; });
+    }).catch(function () { window.Bridge.toast(L('커버를 바꾸지 못했어요')); return false; });
   }
 
   function clearAlbumCover(album) {

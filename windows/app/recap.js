@@ -26,7 +26,7 @@
       id: track.id,
       source: track.source || 'local',
       title: track.title,
-      artist: track.artist || '',
+      artist: track.artist === L(NO_ARTIST) ? '' : track.artist || '',
       album: track.album || '',
       art: track.art || '',
       duration: Number(track.duration || 180000)
@@ -194,6 +194,8 @@
     return out;
   }
 
+  var NO_ARTIST = '알 수 없는 아티스트';   // older plays were kept with this name
+
   function countPlay(trackMap, artistMap, albumMap, play) {
     var tk = (play.title + '|' + play.artist).toLowerCase();
     if (!trackMap.has(tk)) {
@@ -201,9 +203,9 @@
     }
     trackMap.get(tk).count++;
 
-    var ak = (play.artist || '알 수 없는 아티스트').toLowerCase();
+    var by = !play.artist || play.artist === NO_ARTIST ? L(NO_ARTIST) : play.artist, ak = by.toLowerCase();
     if (!artistMap.has(ak)) {
-      artistMap.set(ak, { name: play.artist || '알 수 없는 아티스트', art: play.art || '', count: 0 });
+      artistMap.set(ak, { name: by, art: play.art || '', count: 0 });
     }
     artistMap.get(ak).count++;
 
@@ -241,10 +243,10 @@
 
   function openStory(period, src, label) {
     var d = storyStats(period, src);
-    if (!d.playCount) { window.Bridge.toast('아직 리캡을 만들 감상 기록이 없어요'); return; }
+    if (!d.playCount) { window.Bridge.toast(L('아직 리캡을 만들 감상 기록이 없어요')); return; }
     var esc = window.Bridge.escapeHtml;
-    var DAYS = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
-    var hourTxt = function (h) { return h < 6 ? '새벽' : h < 12 ? '아침' : h < 18 ? '오후' : '밤'; };
+    var DAYS = [L('일요일'), L('월요일'), L('화요일'), L('수요일'), L('목요일'), L('금요일'), L('토요일')];
+    var hourTxt = function (h) { return h < 6 ? L('새벽') : h < 12 ? L('아침') : h < 18 ? L('오후') : L('밤'); };
     var topAr = d.topArtists[0], topTr = d.topTracks[0] && d.topTracks[0].track;
     var art = (topTr && topTr.art) || (topAr && topAr.art) || '';
     var slides = storySlides(label, d, esc, DAYS, hourTxt, topAr, topTr);
@@ -252,7 +254,7 @@
     ov.className = 'rcp-story';
     ov.innerHTML = '<div class="rcp-story-bg"' + (art ? ' style="background-image:url(\'' + esc(art) + '\')"' : '') + '></div>'
       + '<div class="rcp-story-bars">' + slides.map(function () { return '<i><b></b></i>'; }).join('') + '</div>'
-      + '<button class="rcp-story-x" title="닫기">✕</button><div class="rcp-story-card"></div>'
+      + L('<button class="rcp-story-x" title="닫기">✕</button><div class="rcp-story-card"></div>')
       + '<button class="rcp-story-nav is-prev"></button><button class="rcp-story-nav is-next"></button>';
     document.body.appendChild(ov);
     var index = -1, timer = 0;
@@ -277,13 +279,13 @@
 
   function storySlides(label, d, esc, DAYS, hourTxt, topAr, topTr) {
     var slides = [
-      { k: '이번 리캡', big: esc(label || '나의 리캡'), sub: '프리즘이 들려 준 당신의 음악 이야기' },
-      { k: '들은 시간', big: (d.totalMinutes || 0).toLocaleString() + '분', sub: '총 ' + d.playCount + '번 재생 · ' + d.uniqueTracks + '곡' },
-      topAr ? { k: '가장 많이 들은 아티스트', big: esc(topAr.name), sub: topAr.count + '번 재생', img: topAr.art, round: true } : null,
-      topTr ? { k: '가장 많이 들은 노래', big: esc(topTr.title), sub: esc(topTr.artist || '') + ' · ' + d.topTracks[0].count + '번', img: topTr.art } : null,
-      { k: '당신의 음악 시간', big: hourTxt(d.peakHour) + ' ' + d.peakHour + '시', sub: DAYS[d.peakDay] + '에 가장 많이 들었어요' },
-      { k: '꾸준함', big: d.bestStreak + '일 연속', sub: d.activeDays + '일 동안 음악을 들었어요' + (d.newArtists ? ' · 새 아티스트 ' + d.newArtists + '명' : '') },
-      { k: '나의 TOP 5', list: d.topTracks.slice(0, 5).map(function (x, i) { return (i + 1) + '. ' + esc(x.track.title) + ' <span>' + esc(x.track.artist || '') + '</span>'; }), poster: true }
+      { k: L('이번 리캡'), big: esc(label || L('나의 리캡')), sub: L('프리즘이 들려 준 당신의 음악 이야기') },
+      { k: L('들은 시간'), big: (d.totalMinutes || 0).toLocaleString() + L('분'), sub: L('총 ') + d.playCount + L('번 재생 · ') + d.uniqueTracks + L('곡') },
+      topAr ? { k: L('가장 많이 들은 아티스트'), big: esc(topAr.name), sub: topAr.count + L('번 재생'), img: topAr.art, round: true } : null,
+      topTr ? { k: L('가장 많이 들은 노래'), big: esc(topTr.title), sub: esc(topTr.artist || '') + ' · ' + d.topTracks[0].count + L('번'), img: topTr.art } : null,
+      { k: L('당신의 음악 시간'), big: hourTxt(d.peakHour) + ' ' + d.peakHour + L('시'), sub: DAYS[d.peakDay] + L('에 가장 많이 들었어요') },
+      { k: L('꾸준함'), big: d.bestStreak + L('일 연속'), sub: d.activeDays + L('일 동안 음악을 들었어요') + (d.newArtists ? L(' · 새 아티스트 ') + d.newArtists + L('명') : '') },
+      { k: L('나의 TOP 5'), list: d.topTracks.slice(0, 5).map(function (x, i) { return (i + 1) + '. ' + esc(x.track.title) + ' <span>' + esc(x.track.artist || '') + '</span>'; }), poster: true }
     ].filter(Boolean);
     return slides;
   }
@@ -294,12 +296,12 @@
       + (slide.big ? '<div class="rcp-st-big">' + slide.big + '</div>' : '')
       + (slide.sub ? '<div class="rcp-st-sub">' + slide.sub + '</div>' : '')
       + (slide.list ? '<ol class="rcp-st-list">' + slide.list.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>' : '')
-      + (slide.poster ? '<button class="rcp-st-copy">결과 복사</button>' : '') + '</div>';
+      + (slide.poster ? L('<button class="rcp-st-copy">결과 복사</button>') : '') + '</div>';
     var cp = card.querySelector('.rcp-st-copy');
     if (cp) cp.onclick = function (e) {
       e.stopPropagation();
-      var text = '프리즘 리캡 · ' + (label || '') + '\n' + d.totalMinutes + '분 · ' + d.playCount + '번 재생\n' + d.topTracks.slice(0, 5).map(function (x, i) { return (i + 1) + '. ' + x.track.title + ' - ' + (x.track.artist || ''); }).join('\n');
-      navigator.clipboard.writeText(text).then(function () { window.Bridge.toast('리캡을 복사했어요'); });
+      var text = L('프리즘 리캡 · ') + (label || '') + '\n' + d.totalMinutes + L('분 · ') + d.playCount + L('번 재생\n') + d.topTracks.slice(0, 5).map(function (x, i) { return (i + 1) + '. ' + x.track.title + ' - ' + (x.track.artist || ''); }).join('\n');
+      navigator.clipboard.writeText(text).then(function () { window.Bridge.toast(L('리캡을 복사했어요')); });
     };
   }
 

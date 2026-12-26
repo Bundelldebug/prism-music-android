@@ -8,7 +8,7 @@
   'use strict';
 
   var FIRST_ROWS = 40, STEP_ROWS = 80;
-  var SORTS = [['none', '기본 순서'], ['title', '제목'], ['artist', '아티스트'], ['album', '앨범'], ['duration', '길이'], ['added', '추가한 날']];
+  var SORTS = [['none', L('기본 순서')], ['title', L('제목')], ['artist', L('아티스트')], ['album', L('앨범')], ['duration', L('길이')], ['added', L('추가한 날')]];
   var SORTS_KEPT = 'prism_list_sort_v1', MAX_KEPT = 200;
   var openPage = null;
 
@@ -18,7 +18,7 @@
   function lengthText(totalMs) {
     var minutes = Math.floor(totalMs / 60000);
     if (minutes < 1) return '';
-    return minutes < 60 ? minutes + '분' : Math.floor(minutes / 60) + '시간 ' + (minutes % 60) + '분';
+    return minutes < 60 ? minutes + L('분') : Math.floor(minutes / 60) + L('시간 ') + (minutes % 60) + L('분');
   }
 
   // ---------------------------------------------------------------- colour of the page
@@ -112,15 +112,15 @@
     var spec = this.spec, page = this;
     this.container.innerHTML = '<div class="dt-page page-enter">'
       + '<div class="dt-tools pg-surface">'
-      + '<button data-act="search" title="이 목록에서 찾기">' + icon('search') + '</button>'
-      + '<button data-act="sort" title="정렬">' + icon('sortLines') + '</button>'
-      + '<button data-act="more" title="더 보기">' + icon('more') + '</button></div>'
+      + L('<button data-act="search" title="이 목록에서 찾기">') + icon('search') + '</button>'
+      + L('<button data-act="sort" title="정렬">') + icon('sortLines') + '</button>'
+      + L('<button data-act="more" title="더 보기">') + icon('more') + '</button></div>'
       + '<div class="dt-fold"><div class="dt-hero"><div class="dt-art"></div><h1 class="dt-title"></h1>'
       + '<button class="dt-sub"></button><div class="dt-meta"></div>'
-      + '<div class="dt-buttons"><button class="dt-round" data-act="shuffle" title="셔플">' + icon('shuffle') + '</button>'
-      + '<button class="dt-play" data-act="play">' + icon('play') + '<span>재생</span></button>'
-      + '<button class="dt-round" data-act="add" title="' + esc(spec.addTitle || '공용 플레이리스트에 추가') + '">' + icon(spec.addIcon || 'plus') + '</button></div></div></div>'
-      + '<div class="dt-find"><input class="dt-search" placeholder="이 목록에서 찾기" spellcheck="false" tabindex="-1"></div>'
+      + L('<div class="dt-buttons"><button class="dt-round" data-act="shuffle" title="셔플">') + icon('shuffle') + '</button>'
+      + '<button class="dt-play" data-act="play">' + icon('play') + L('<span>재생</span></button>')
+      + '<button class="dt-round" data-act="add" title="' + esc(spec.addTitle || L('공용 플레이리스트에 추가')) + '">' + icon(spec.addIcon || 'plus') + '</button></div></div></div>'
+      + L('<div class="dt-find"><input class="dt-search" placeholder="이 목록에서 찾기" spellcheck="false" tabindex="-1"></div>')
       + '<div class="dt-list"></div></div>';
     this.root = this.container.firstChild;
     this.list = this.root.querySelector('.dt-list');
@@ -144,10 +144,10 @@
     else if (name === 'sort') this.openSort(button);
     else if (name === 'search') this.toggleSearch();
     else if (name === 'more') {
-      var entries = this.queueEntries().concat(this.tracks.length && !this.picked ? [{ icon: 'check', label: '곡 선택', onClick: function () { page.startPicking(); } }] : [])
+      var entries = this.queueEntries().concat(this.tracks.length && !this.picked ? [{ icon: 'check', label: L('곡 선택'), onClick: function () { page.startPicking(); } }] : [])
         .concat(this.spec.moreMenu ? this.spec.moreMenu() : []);
       if (entries.length) window.Glass.menu(button, entries);
-      else window.Bridge.toast('아직 곡이 없어요');
+      else window.Bridge.toast(L('아직 곡이 없어요'));
     }
     else if (this.spec.onAdd) this.spec.onAdd(button);
     else if (this.tracks.length) window.Unified.openAddSheet(this.tracks);
@@ -180,7 +180,7 @@
 
   Page.prototype.syncMeta = function () {
     var total = this.tracks.reduce(function (sum, track) { return sum + Number(track.duration || 0); }, 0);
-    var parts = [this.spec.kind, this.tracks.length ? this.tracks.length + '곡' : '', lengthText(total)];
+    var parts = [this.spec.kind, this.tracks.length ? this.tracks.length + L('곡') : '', lengthText(total)];
     this.root.querySelector('.dt-meta').textContent = parts.filter(Boolean).join(' · ');
   };
 
@@ -199,7 +199,7 @@
     if (this.picked) { this.picked = new Set(tracks.filter(this.picked.has, this.picked)); this.syncPicked(); }
     this.syncMeta();
     if (!tracks.length) {
-      if (finished) this.list.innerHTML = '<div class="dt-empty">표시할 곡이 없어요.</div>';
+      if (finished) this.list.innerHTML = L('<div class="dt-empty">표시할 곡이 없어요.</div>');
       return;
     }
     if (longer) { this.shown = this.tracks; this.fill(++this.run); }
@@ -214,7 +214,7 @@
     this.lastPick = -1;
     this.list.innerHTML = '';
     this.built = 0;
-    if (!this.shown.length) { this.run++; this.list.innerHTML = '<div class="dt-empty">일치하는 곡이 없어요.</div>'; return; }
+    if (!this.shown.length) { this.run++; this.list.innerHTML = L('<div class="dt-empty">일치하는 곡이 없어요.</div>'); return; }
     this.fill(++this.run);
   };
 
@@ -268,8 +268,8 @@
     this.root.classList.add('is-picking');
     var bar = this.pickBar = document.createElement('div');
     bar.className = 'dt-pick';
-    bar.innerHTML = '<button data-pick="end" title="선택 끝내기">' + icon('close') + '</button><span></span>'
-      + '<button class="dt-pick-all" data-pick="all">전체</button><button data-pick="more" title="고른 곡으로 할 일">' + icon('more') + '</button>';
+    bar.innerHTML = L('<button data-pick="end" title="선택 끝내기">') + icon('close') + '</button><span></span>'
+      + L('<button class="dt-pick-all" data-pick="all">전체</button><button data-pick="more" title="고른 곡으로 할 일">') + icon('more') + '</button>';
     bar.onclick = function (e) {
       var b = e.target.closest('[data-pick]');
       if (!b) return;
@@ -291,7 +291,7 @@
 
   Page.prototype.syncPicked = function () {
     var page = this;
-    this.pickBar.querySelector('span').textContent = this.picked.size + '곡';
+    this.pickBar.querySelector('span').textContent = this.picked.size + L('곡');
     this.list.querySelectorAll('.t-row').forEach(function (r) { r.classList.toggle('is-picked', page.picked.has(page.shown[r.pickIndex])); });
   };
 
@@ -320,14 +320,14 @@
     var page = this, picked = this.picked, label = this.spec.ctxLabel || this.spec.title;
     // in the order of the list, also the songs a search hides right now
     var songs = this.arranged('').filter(function (t) { return picked.has(t); });
-    if (!songs.length) { window.Bridge.toast('먼저 곡을 골라 주세요'); return; }
+    if (!songs.length) { window.Bridge.toast(L('먼저 곡을 골라 주세요')); return; }
     var then = function (work) { return function () { page.endPicking(); work(); }; };
     var entries = [
-      { icon: 'queue', label: '다음에 재생', onClick: then(function () { window.Player.playNext(songs, label); }) },
-      { icon: 'list', label: '대기열 끝에 추가', onClick: then(function () { window.Player.addToQueue(songs, label); }) },
-      { icon: 'plus', label: '공용 플레이리스트에 추가', onClick: then(function () { window.Unified.openAddSheet(songs); }) }
+      { icon: 'queue', label: L('다음에 재생'), onClick: then(function () { window.Player.playNext(songs, label); }) },
+      { icon: 'list', label: L('대기열 끝에 추가'), onClick: then(function () { window.Player.addToQueue(songs, label); }) },
+      { icon: 'plus', label: L('공용 플레이리스트에 추가'), onClick: then(function () { window.Unified.openAddSheet(songs); }) }
     ];
-    if (this.spec.onRemove) entries.push({ icon: 'trash', label: '플레이리스트에서 삭제', danger: true, onClick: then(function () { page.spec.onRemove(songs); }) });
+    if (this.spec.onRemove) entries.push({ icon: 'trash', label: L('플레이리스트에서 삭제'), danger: true, onClick: then(function () { page.spec.onRemove(songs); }) });
     window.Glass.menu(button, entries);
   };
 
@@ -336,8 +336,8 @@
     var list = this.shown.length ? this.shown : this.tracks, label = this.spec.ctxLabel || this.spec.title;
     if (!list.length) return [];
     return [
-      { icon: 'queue', label: '다음에 재생', onClick: function () { window.Player.playNext(list, label); } },
-      { icon: 'list', label: '대기열 끝에 추가', onClick: function () { window.Player.addToQueue(list, label); } }
+      { icon: 'queue', label: L('다음에 재생'), onClick: function () { window.Player.playNext(list, label); } },
+      { icon: 'list', label: L('대기열 끝에 추가'), onClick: function () { window.Player.addToQueue(list, label); } }
     ];
   };
 
@@ -358,7 +358,7 @@
     }).map(function (s) {
       var on = page.sort === s[0];
       return {
-        icon: on ? 'check' : '', label: s[1] + (on ? (page.reversed ? ' · 거꾸로' : ' · 한 번 더 누르면 거꾸로') : ''),
+        icon: on ? 'check' : '', label: s[1] + (on ? (page.reversed ? L(' · 거꾸로') : L(' · 한 번 더 누르면 거꾸로')) : ''),
         onClick: function () {
           page.reversed = on && !page.reversed;
           page.sort = s[0];

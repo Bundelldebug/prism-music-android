@@ -26,7 +26,7 @@ import java.util.function.Consumer;
 
 /** Prism on Android TV and Google TV: everything is reached with the remote's arrows, OK and Back. */
 public final class TvActivity extends Activity implements PlayerHost, TvUi.TabHost {
-    private static final int SEARCH = 3, SETTINGS = 4, NOW = 5;
+    private static final int LIBRARY = 2, SEARCH = 3, SETTINGS = 4, NOW = 5;
     private static boolean serviceHooked;
 
     private FrameLayout root, host, overlay;
@@ -579,7 +579,43 @@ public final class TvActivity extends Activity implements PlayerHost, TvUi.TabHo
             l.add(new Choice(Icons.ALBUM, getString(R.string.go_album), t.album, "", () -> openUri(t.albumUri, t.album, "album")));
         if (t != null && t.artistUri != null && !t.artistUri.isEmpty())
             l.add(new Choice(Icons.ARTIST, getString(R.string.go_artist), t.artist, "", () -> openUri(t.artistUri, t.artist, "artist")));
+        UnifiedPlaylist.Entry entry = UnifiedPlaylist.Entry.fromItem(i);
+        if (entry != null && !entry.uri.isEmpty()) l.add(new Choice(Icons.PLUS, getString(R.string.upl_add_track), null, "", () -> addToShared(i.title, entry)));
         menu(i.title, i.subtitle, l);
+    }
+
+    private void addToShared(String song, UnifiedPlaylist.Entry entry) {
+        List<Choice> l = new ArrayList<>();
+        l.add(new Choice(Icons.PLUS, getString(R.string.upl_create), null, "", () -> ask(R.string.upl_create, "", R.string.pl_name_hint, name -> {
+            UnifiedPlaylist.Playlist made = UnifiedPlaylist.create(this, name, "");
+            if (made != null) putInShared(made, entry);
+        })));
+        for (UnifiedPlaylist.Playlist p : UnifiedPlaylist.list(this))
+            l.add(new Choice(Icons.QUEUE, p.name, null, String.valueOf(p.tracks.size()), () -> putInShared(p, entry)));
+        menu(getString(R.string.upl_add_track), song, l);
+    }
+
+    private void putInShared(UnifiedPlaylist.Playlist p, UnifiedPlaylist.Entry entry) {
+        if (!UnifiedPlaylist.addEntry(this, p.id, entry)) { Player.toast(R.string.action_failed); return; }
+        Player.toast(R.string.upl_added);
+        // the library shows the shared playlists: it is made again the next time it is opened
+        if (tab != LIBRARY && pages[LIBRARY] != null) { host.removeView(pages[LIBRARY]); pages[LIBRARY] = null; }
+    }
+
+    void sleepMenu() {
+        List<Choice> l = new ArrayList<>();
+        if (TrackActions.sleepTimed()) l.add(sleepChoice(Icons.PLUS, getString(R.string.sleep_extend, 10), () -> TrackActions.extendSleep(10)));
+        for (int m : new int[]{15, 30, 45, 60, 90}) l.add(sleepChoice(Icons.SLEEP, getString(R.string.sleep_minutes, m), () -> TrackActions.setSleep(m)));
+        l.add(sleepChoice(Icons.NOTE, getString(R.string.sleep_end_of_song), TrackActions::setSleepEndOfSong));
+        if (TrackActions.sleepOn()) l.add(sleepChoice(Icons.CLOSE, getString(R.string.sleep_off), () -> {
+            TrackActions.cancelSleep();
+            Player.toast(R.string.sleep_cancelled);
+        }));
+        menu(getString(R.string.menu_sleep), TrackActions.sleepLabel(this), l);
+    }
+
+    private Choice sleepChoice(int icon, String title, Runnable run) {
+        return new Choice(icon, title, null, "", () -> { run.run(); player.sync(); });
     }
 
     private void openUri(String uri, String name, String kind) {

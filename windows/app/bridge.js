@@ -190,6 +190,7 @@
           prefs.eColorBySource = { local: parsed.eColor, spotify: parsed.eColor, ytm: parsed.eColor, tidal: parsed.eColor };
         }
       } catch (_) {}
+      if (window.I18n.choose(prefs.lang)) { location.reload(); return new Promise(function () {}); }
       return prefs;
     }).catch(function () { return prefs; });
   }
@@ -207,7 +208,7 @@
     if (!host || !message) return;
     var el = document.createElement('div');
     el.className = 'toast-item';
-    el.textContent = message;
+    el.textContent = L(String(message));   // a message of the program itself comes in Korean
     if (action) {
       var button = document.createElement('button');
       button.className = 'toast-action';
@@ -372,18 +373,18 @@
     updateStatus = status || function () {};
     if (updating) return Promise.resolve(false);
     updating = true;
-    updateStatus('확인하는 중…');
+    updateStatus(L('확인하는 중…'));
     return invoke('update.check').then(function (u) {
-      if (!u.newer) { updateStatus('최신 버전이에요'); return false; }
+      if (!u.newer) { updateStatus(L('최신 버전이에요')); return false; }
       if (!u.installable) {
-        updateStatus('새 버전 ' + u.latest);
-        toast('새 버전 ' + u.latest + '이 있어요. 설치 파일로 설치한 프리즘에서만 자동 업데이트돼요');
+        updateStatus(L('새 버전 ') + u.latest);
+        toast(L('새 버전 ') + u.latest + L('이 있어요. 설치 파일로 설치한 프리즘에서만 자동 업데이트돼요'));
         return false;
       }
-      updateStatus('받는 중… 0%');
-      toast('새 버전 ' + u.latest + '을 받아 설치해요');
+      updateStatus(L('받는 중… 0%'));
+      toast(L('새 버전 ') + u.latest + L('을 받아 설치해요'));
       return invoke('update.install').then(function () {
-        updateStatus('설치하고 다시 시작해요');
+        updateStatus(L('설치하고 다시 시작해요'));
         return true;
       });
     }).then(function (done) {
@@ -392,7 +393,7 @@
     }).catch(function (e) {
       updating = false;
       var why = (e && e.message) || String(e || '');
-      updateStatus(/[가-힣]/.test(why) ? why : '업데이트하지 못했어요');
+      updateStatus(/[가-힣]/.test(why) ? L(why) : L('업데이트하지 못했어요'));
       return false;
     });
   }
@@ -403,7 +404,7 @@
     invoke('update.check').then(function (u) {
       if (!u.newer || !u.installable) return;
       if (isPlaying() || prefs.autoUpdateTried === u.latest) {
-        toast('새 버전 ' + u.latest + '이 있어요. 설정 > 정보에서 업데이트할 수 있어요');
+        toast(L('새 버전 ') + u.latest + L('이 있어요. 설정 > 정보에서 업데이트할 수 있어요'));
         return;
       }
       prefs.autoUpdateTried = u.latest;
@@ -423,7 +424,7 @@
     }).catch(function () { return appInfo; });
   }
 
-  on('update.progress', function (percent) { updateStatus('받는 중… ' + percent + '%'); });
+  on('update.progress', function (percent) { updateStatus(L('받는 중… ') + percent + '%'); });
   window.AppUpdate = { run: runUpdate };
 
   window.Bridge = {

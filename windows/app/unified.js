@@ -29,12 +29,12 @@
       var playlist = get(id);
       if (!file || !playlist) return false;
       return window.Bridge.invoke('lib.setCover', { key: coverKey(playlist), path: file }).then(function (ok) {
-        if (!ok) { window.Bridge.toast('이 그림은 쓸 수 없어요'); return false; }
+        if (!ok) { window.Bridge.toast(L('이 그림은 쓸 수 없어요')); return false; }
         playlist.coverAt = Date.now();
         save();
         return true;
       });
-    }).catch(function () { window.Bridge.toast('커버를 바꾸지 못했어요'); return false; });
+    }).catch(function () { window.Bridge.toast(L('커버를 바꾸지 못했어요')); return false; });
   }
 
   function clearCover(id) {
@@ -76,7 +76,7 @@
   function create(name, desc) {
     var pl = {
       id: 'unified_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-      name: String(name || '새 공용 플레이리스트').trim(),
+      name: String(name || L('새 공용 플레이리스트')).trim(),
       desc: String(desc || '').trim(),
       createdAt: Date.now(),
       tracks: []
@@ -109,12 +109,12 @@
     var playlist = get(id);
     if (!playlist || !track) return false;
     if (playlist.tracks.some(function (t) { return t.id === track.id; })) {
-      window.Bridge.toast('이미 플레이리스트에 있는 곡이에요');
+      window.Bridge.toast(L('이미 플레이리스트에 있는 곡이에요'));
       return false;
     }
     playlist.tracks.push(toEntry(track));
     save();
-    window.Bridge.toast('"' + playlist.name + '"에 추가했어요');
+    window.Bridge.toast('"' + playlist.name + L('"에 추가했어요'));
     return true;
   }
 
@@ -128,7 +128,7 @@
       playlist.tracks.push.apply(playlist.tracks, fresh.map(toEntry));
       save();
     }
-    if (!quiet) window.Bridge.toast(fresh.length ? '"' + playlist.name + '"에 ' + fresh.length + '곡을 추가했어요' : '이미 플레이리스트에 있는 곡이에요');
+    if (!quiet) window.Bridge.toast(fresh.length ? '"' + playlist.name + L('"에 ') + fresh.length + L('곡을 추가했어요') : L('이미 플레이리스트에 있는 곡이에요'));
     return fresh.length;
   }
 
@@ -241,7 +241,7 @@
       var here = get(p.id);
       if (here) { if (p.coverAt) here.coverAt = Date.now(); return; }   // its picture came with the backup
       playlists.push(withArt({
-        coverAt: p.coverAt || undefined, id: p.id, name: p.name || '공용 플레이리스트', desc: p.desc || '', createdAt: p.createdAt || Date.now(),
+        coverAt: p.coverAt || undefined, id: p.id, name: p.name || L('공용 플레이리스트'), desc: p.desc || '', createdAt: p.createdAt || Date.now(),
         tracks: (Array.isArray(p.tracks) ? p.tracks : []).map(fromBackup).filter(Boolean)
       }));
     });
@@ -263,7 +263,7 @@
   function openAddSheet(track) {
     if (!track) return;
     var add = function (plId) { return Array.isArray(track) ? addTracks(plId, track) : addTrack(plId, track); };
-    window.Glass.sheet('공용 플레이리스트에 추가', function (body, close) {
+    window.Glass.sheet(L('공용 플레이리스트에 추가'), function (body, close) {
       addCreateRow(add, body, close);
 
       var listWrap = document.createElement('div');
@@ -271,7 +271,7 @@
       listWrap.style.flexDirection = 'column';
       listWrap.style.gap = '6px';
       if (!playlists.length) {
-        listWrap.innerHTML = '<div style="font-size:13px;color:var(--fg-2);padding:8px 2px">위에서 새 공용 플레이리스트를 만들어 보세요.</div>';
+        listWrap.innerHTML = L('<div style="font-size:13px;color:var(--fg-2);padding:8px 2px">위에서 새 공용 플레이리스트를 만들어 보세요.</div>');
       } else {
         playlists.forEach(function (playlist) {
           var row = document.createElement('button');
@@ -280,7 +280,7 @@
           row.style.textAlign = 'left';
           row.innerHTML = '<div class="t-art">' + (playlist.art ? '<img src="' + window.Bridge.escapeHtml(playlist.art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('unified') + '</div>') + '</div>'
             + '<div class="t-meta"><div class="t-title">' + window.Bridge.escapeHtml(playlist.name) + '</div>'
-            + '<div class="t-sub">' + playlist.tracks.length + '곡</div></div>';
+            + '<div class="t-sub">' + playlist.tracks.length + L('곡</div></div>');
           row.onclick = function () { add(playlist.id); close(); };
           listWrap.appendChild(row);
         });
@@ -296,10 +296,10 @@
     createRow.style.marginBottom = '12px';
     var input = document.createElement('input');
     input.className = 'field-input';
-    input.placeholder = '새 공용 플레이리스트 이름';
+    input.placeholder = L('새 공용 플레이리스트 이름');
     var addBtn = document.createElement('button');
     addBtn.className = 'btn btn-primary';
-    addBtn.textContent = '만들기';
+    addBtn.textContent = L('만들기');
     addBtn.onclick = function () {
       var nm = input.value.trim();
       if (!nm) return;
@@ -317,7 +317,7 @@
     if (source === 'spotify') return '<span class="src-dot src-spotify" title="Spotify">' + window.Icons.svg('spotify') + '</span>';
     if (source === 'ytm') return '<span class="src-dot src-ytm" title="YouTube Music">' + window.Icons.svg('ytm') + '</span>';
     if (source === 'tidal') return '<span class="src-dot src-tidal" title="TIDAL">' + window.Icons.svg('tidal') + '</span>';
-    return '<span class="src-dot src-local" title="기기 음악">' + window.Icons.svg('music') + '</span>';
+    return L('<span class="src-dot src-local" title="기기 음악">') + window.Icons.svg('music') + '</span>';
   }
 
   // ------------------------------------------------------------------ B1C1: M3U / M3U8 import & export
@@ -421,11 +421,11 @@
       var pl = create(picked.name || 'M3U', '');
       if (matched.length) addTracks(pl.id, matched, true);
       window.Bridge.toast(missing > 0
-        ? (matched.length + '곡을 가져왔어요 (' + missing + '곡 못 찾음)')
-        : (matched.length + '곡을 가져왔어요'));
+        ? (matched.length + L('곡을 가져왔어요 (') + missing + L('곡 못 찾음)'))
+        : (matched.length + L('곡을 가져왔어요')));
       return { playlist: pl, matched: matched.length, missing: missing };
     }).catch(function (e) {
-      if (e && e.message) window.Bridge.toast('M3U 가져오기 실패: ' + e.message);
+      if (e && e.message) window.Bridge.toast(L('M3U 가져오기 실패: ') + e.message);
       return null;
     });
   }
@@ -444,7 +444,7 @@
         lines.push(target);
       });
       return window.Bridge.invoke('playlist.saveM3u', { name: pl.name, text: lines.join('\n') + '\n' }).then(function (r) {
-        if (r && r.ok) window.Bridge.toast('M3U8 파일로 내보냈어요');
+        if (r && r.ok) window.Bridge.toast(L('M3U8 파일로 내보냈어요'));
         return !!(r && r.ok);
       });
     });

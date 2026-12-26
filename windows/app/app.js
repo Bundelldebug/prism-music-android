@@ -1,35 +1,35 @@
 /* Prism Music PC 9.5 A1A3 — macOS 26 Tahoe Desktop Application Shell */
 (function () {
   var TAB_TITLES = {
-    recent: '최근 추가된 항목',
-    artists: '아티스트',
-    albums: '앨범',
-    folders: '폴더',
-    songs: '노래',
-    liked: '좋아요 표시한 곡',
-    playlists: '모든 플레이리스트',
-    home: '홈',
-    explore: '탐색',
-    search: '검색',
-    recap: '리캡',
-    history: '재생 기록',
-    settings: '설정'
+    recent: L('최근 추가된 항목'),
+    artists: L('아티스트'),
+    albums: L('앨범'),
+    folders: L('폴더'),
+    songs: L('노래'),
+    liked: L('좋아요 표시한 곡'),
+    playlists: L('모든 플레이리스트'),
+    home: L('홈'),
+    explore: L('탐색'),
+    search: L('검색'),
+    recap: L('리캡'),
+    history: L('재생 기록'),
+    settings: L('설정')
   };
 
   var SEARCH_PLACEHOLDERS = {
-    recent: '최근 추가된 항목에서 찾기',
-    artists: '아티스트에서 찾기',
-    albums: '앨범에서 찾기',
-    folders: '폴더에서 찾기',
-    songs: '노래에서 찾기',
-    liked: '좋아요 표시한 곡에서 찾기',
-    playlists: '플레이리스트에서 찾기',
-    home: '검색',
-    explore: '검색',
-    search: '아티스트, 곡, 앨범, 가사 검색…',
-    recap: '리캡',
-    history: '재생 기록에서 찾기',
-    settings: '검색'
+    recent: L('최근 추가된 항목에서 찾기'),
+    artists: L('아티스트에서 찾기'),
+    albums: L('앨범에서 찾기'),
+    folders: L('폴더에서 찾기'),
+    songs: L('노래에서 찾기'),
+    liked: L('좋아요 표시한 곡에서 찾기'),
+    playlists: L('플레이리스트에서 찾기'),
+    home: L('검색'),
+    explore: L('검색'),
+    search: L('아티스트, 곡, 앨범, 가사 검색…'),
+    recap: L('리캡'),
+    history: L('재생 기록에서 찾기'),
+    settings: L('검색')
   };
 
   var currentTab = 'recent';
@@ -77,9 +77,9 @@
     if (!b) return;
     var source = window.Bridge.prefs.source || 'local';
     var icon = source === 'spotify' ? 'spotify' : (source === 'ytm' ? 'ytm' : (source === 'tidal' ? 'tidal' : 'note'));
-    var names = { spotify: 'Spotify', ytm: 'YouTube Music', tidal: 'TIDAL', local: '기기 음악' };
+    var names = { spotify: 'Spotify', ytm: 'YouTube Music', tidal: 'TIDAL', local: L('기기 음악') };
     b.innerHTML = window.Icons.svg(icon);
-    b.title = '음악 소스 · ' + (names[source] || '기기 음악');
+    b.title = L('음악 소스 · ') + (names[source] || L('기기 음악'));
   }
 
   function updateProfileBar() {
@@ -100,32 +100,32 @@
     var tidalOn = window.Tidal && window.Tidal.isConnected();
     var source = window.Bridge.prefs.source || 'local';
 
-    var name = '프리즘 계정';
-    var subTxt = source === 'spotify' ? 'Spotify' : (source === 'ytm' ? 'YouTube Music' : (source === 'tidal' ? 'TIDAL' : '내 기기 음악'));
+    var name = L('프리즘 계정');
+    var subTxt = source === 'spotify' ? 'Spotify' : (source === 'ytm' ? 'YouTube Music' : (source === 'tidal' ? 'TIDAL' : L('내 기기 음악')));
     var img = '';
 
     if (source === 'spotify' && sp) {
       name = sp.display_name || 'Spotify';
-      subTxt = 'Spotify 연결됨';
+      subTxt = L('Spotify 연결됨');
       img = (sp.images && sp.images[0] && sp.images[0].url) || '';
     } else if (source === 'ytm' && ytmOn) {
       name = (ytmAccountCache && ytmAccountCache.name) || 'YouTube Music';
-      subTxt = (ytmAccountCache && ytmAccountCache.handle) || 'Google 계정 동기화됨';
+      subTxt = (ytmAccountCache && ytmAccountCache.handle) || L('Google 계정 동기화됨');
       img = (ytmAccountCache && ytmAccountCache.avatar) || '';
     } else if (source === 'tidal' && tidalOn) {
       name = (window.Tidal.profile && window.Tidal.profile.name) || 'TIDAL';
-      subTxt = 'TIDAL 연결됨';
+      subTxt = L('TIDAL 연결됨');
     } else if (sp) {
       name = sp.display_name || 'Spotify';
-      subTxt = '로컬 + 스트리밍';
+      subTxt = L('로컬 + 스트리밍');
       img = (sp.images && sp.images[0] && sp.images[0].url) || '';
     } else if (ytmOn) {
       name = (ytmAccountCache && ytmAccountCache.name) || 'YouTube Music';
-      subTxt = '로컬 + YouTube Music';
+      subTxt = L('로컬 + YouTube Music');
       img = (ytmAccountCache && ytmAccountCache.avatar) || '';
     } else {
       var count = window.LocalMusic && window.LocalMusic.tracks ? window.LocalMusic.tracks.length : 0;
-      subTxt = count ? ('내 기기 음악 · ' + count + '곡') : '소스 연결 및 환경설정';
+      subTxt = count ? (L('내 기기 음악 · ') + count + L('곡')) : L('소스 연결 및 환경설정');
     }
     return { name: name, sub: subTxt, img: img };
   }
@@ -193,7 +193,7 @@
       plHost.innerHTML = '';
       plHost.classList.toggle('is-closed', plCollapsed);
       if ($('sb-pl-chev')) $('sb-pl-chev').classList.toggle('is-closed', plCollapsed);
-      plHost.appendChild(makeSidebarRow('unified', '모든 플레이리스트', topRoute === 'playlists', function () {
+      plHost.appendChild(makeSidebarRow('unified', L('모든 플레이리스트'), topRoute === 'playlists', function () {
         navigate('playlists');
       }));
 
@@ -217,9 +217,9 @@
   function addTopRows(topHost, topRoute) {
     topHost.innerHTML = '';
     [
-      { k: 'search', ico: 'search', l: '검색' },
-      { k: 'home', ico: 'home', l: '홈' },
-      { k: 'explore', ico: 'explore', l: '탐색' }
+      { k: 'search', ico: 'search', l: L('검색') },
+      { k: 'home', ico: 'home', l: L('홈') },
+      { k: 'explore', ico: 'explore', l: L('탐색') }
     ].forEach(function (item) {
       topHost.appendChild(makeSidebarRow(item.ico, item.l, topRoute === item.k, function () { navigate(item.k); }));
     });
@@ -231,14 +231,14 @@
       libHost.classList.toggle('is-closed', libCollapsed);
       if ($('sb-lib-chev')) $('sb-lib-chev').classList.toggle('is-closed', libCollapsed);
       [
-        { k: 'recent', ico: 'clock', l: '최근 추가된 항목' },
-        { k: 'liked', ico: 'heartFill', l: '좋아요 표시한 곡' },
-        { k: 'artists', ico: 'artist', l: '아티스트' },
-        { k: 'albums', ico: 'album', l: '앨범' },
-        { k: 'folders', ico: 'folder', l: '폴더' },
-        { k: 'songs', ico: 'music', l: '노래' },
-        { k: 'recap', ico: 'recap', l: '리캡' },
-        { k: 'history', ico: 'queue', l: '재생 기록' }
+        { k: 'recent', ico: 'clock', l: L('최근 추가된 항목') },
+        { k: 'liked', ico: 'heartFill', l: L('좋아요 표시한 곡') },
+        { k: 'artists', ico: 'artist', l: L('아티스트') },
+        { k: 'albums', ico: 'album', l: L('앨범') },
+        { k: 'folders', ico: 'folder', l: L('폴더') },
+        { k: 'songs', ico: 'music', l: L('노래') },
+        { k: 'recap', ico: 'recap', l: L('리캡') },
+        { k: 'history', ico: 'queue', l: L('재생 기록') }
       ].forEach(function (item) {
         libHost.appendChild(makeSidebarRow(item.ico, item.l, topRoute === item.k, function () { navigate(item.k); }));
       });
@@ -252,7 +252,7 @@
       sCache.playlists.slice(0, 14).forEach(function (playlist) {
         var playlistId = playlist.id || playlist.browseId || '';
         var rawPid = playlist.rawId || playlist.browseId || playlistId;
-        var plTitle = playlist.name || playlist.title || '플레이리스트';
+        var plTitle = playlist.name || playlist.title || L('플레이리스트');
         var isAct = current && current.view === 'playlist' && current.params && (current.params.id === playlistId || current.params.rawId === rawPid);
         plHost.appendChild(makeSidebarRow('', plTitle, isAct, function () {
           viewStack = [];
@@ -451,7 +451,7 @@
     if (current && current.params && (current.params.name || current.params.title)) {
       defaultTitle = current.params.name || current.params.title;
     } else if (current && current.view === 'settings_sub') {
-      defaultTitle = '설정';
+      defaultTitle = L('설정');
     }
     setPageHeader(defaultTitle, '');
 
@@ -471,7 +471,7 @@
   }
 
   function syncSearchInput(current, topRoute, input, clearButton) {
-    input.placeholder = current ? '검색' : (SEARCH_PLACEHOLDERS[topRoute] || '검색');
+    input.placeholder = current ? L('검색') : (SEARCH_PLACEHOLDERS[topRoute] || L('검색'));
     var shouldKeep = (topRoute === 'search') || (!current && isLibraryFilterableTab(topRoute));
     var curVal = topRoute === 'search' ? searchQuery : (shouldKeep ? filterQuery : '');
     if (!shouldKeep) {
@@ -487,7 +487,7 @@
     var isMax = !!(window.Bridge && window.Bridge.info && window.Bridge.info.maximized);
     document.documentElement.classList.toggle('is-maximized', isMax);
     if (maxBtn) {
-      maxBtn.title = isMax ? '이전 크기로 복원' : '최대화';
+      maxBtn.title = isMax ? L('이전 크기로 복원') : L('최대화');
       maxBtn.innerHTML = window.Icons.svg(isMax ? 'winRestore' : 'winMax');
     }
   }
@@ -537,14 +537,14 @@
     if (track.source === 'local') {
       var alb = window.LocalMusic.albumOf(track);
       if (alb) pushView('album', { source: 'local', item: alb, name: alb.title });
-      else window.Bridge.toast('이 PC에서 앨범을 찾지 못했어요');
+      else window.Bridge.toast(L('이 PC에서 앨범을 찾지 못했어요'));
     } else if (track.albumId) {
       pushView('album', { source: track.source, id: track.albumId, browseId: track.albumId, name: track.album, art: track.art });
     }
   }
 
   function openBitPerfect() {
-    pushView('settings_sub', { key: 'bitperfect', name: '비트퍼펙트 어시스트' });
+    pushView('settings_sub', { key: 'bitperfect', name: L('비트퍼펙트 어시스트') });
   }
 
   function openArtistFromTrack(track) {
@@ -780,7 +780,7 @@
       $('btn-nav-refresh').onclick = function () { refreshCurrentView(); };
     }
     if ($('btn-sb-settings')) $('btn-sb-settings').onclick = function (e) { e.stopPropagation(); navigate('settings'); };
-    if ($('sb-profile-bar')) $('sb-profile-bar').onclick = function () { pushView('settings_sub', { key: 'accounts', name: '계정 및 연결' }); };
+    if ($('sb-profile-bar')) $('sb-profile-bar').onclick = function () { pushView('settings_sub', { key: 'accounts', name: L('계정 및 연결') }); };
     if ($('stage')) $('stage').addEventListener('pointerdown', function () {
       if (window.innerWidth <= 780 && $('app') && $('app').classList.contains('sidebar-mobile-open')) {
         $('app').classList.remove('sidebar-mobile-open');
@@ -850,7 +850,7 @@
         { icon: 'spotify', label: 'Spotify', checkable: true, checked: source === 'spotify', onClick: function () { setSource('spotify'); } },
         { icon: 'ytm', label: 'YouTube Music', checkable: true, checked: source === 'ytm', onClick: function () { setSource('ytm'); } },
         { icon: 'tidal', label: 'TIDAL', checkable: true, checked: source === 'tidal', onClick: function () { setSource('tidal'); } },
-        { icon: 'note', label: '기기 음악', checkable: true, checked: source === 'local', onClick: function () { setSource('local'); } }
+        { icon: 'note', label: L('기기 음악'), checkable: true, checked: source === 'local', onClick: function () { setSource('local'); } }
       ]);
     };
   }
@@ -859,20 +859,20 @@
     if ($('btn-hdr-account')) $('btn-hdr-account').onclick = function (e) {
       var current = window.Bridge.prefs.style || 'a';
       var nextStyle = current === 'a' ? 'g' : (current === 'g' ? 'e' : 'a');
-      var nextName = nextStyle === 'a' ? 'A 스타일 (리퀴드 글래스)' : (nextStyle === 'g' ? 'G 스타일' : '안드로이드 스타일');
+      var nextName = nextStyle === 'a' ? L('A 스타일 (리퀴드 글래스)') : (nextStyle === 'g' ? L('G 스타일') : L('안드로이드 스타일'));
       var isDark = window.Bridge.prefs.theme === 'dark';
       window.Glass.menu(e.currentTarget, [
         { icon: 'appearance', label: nextName, onClick: function () {
           window.Bridge.prefs.style = nextStyle; window.Bridge.savePrefs(); window.Bridge.applyThemeAndAppearance();
-          window.Bridge.toast(nextName + ' 적용됨');
+          window.Bridge.toast(nextName + L(' 적용됨'));
         } },
-        { icon: 'aod', label: isDark ? '라이트 모드' : '다크 모드 (OLED)', onClick: function () {
+        { icon: 'aod', label: isDark ? L('라이트 모드') : L('다크 모드 (OLED)'), onClick: function () {
           window.Bridge.prefs.theme = isDark ? 'light' : 'dark'; window.Bridge.savePrefs(); window.Bridge.applyThemeAndAppearance();
           if (currentTab === 'settings') renderCurrent();
         } },
         '-',
-        { icon: 'sliders', label: '비트퍼펙트 어시스트', onClick: function () { openBitPerfect(); } },
-        { icon: 'settings', label: '설정', onClick: function () { navigate('settings'); } }
+        { icon: 'sliders', label: L('비트퍼펙트 어시스트'), onClick: function () { openBitPerfect(); } },
+        { icon: 'settings', label: L('설정'), onClick: function () { navigate('settings'); } }
       ]);
     };
   }
@@ -896,8 +896,8 @@
     window.Bridge.on('drop.tracks', function (rawTracks) {
       if (!rawTracks || !rawTracks.length) return;
       var norm = rawTracks.map(window.LocalMusic.normalizeTrack);
-      window.Player.playQueue(norm, 0, '드롭된 음악 (' + norm.length + '곡)');
-      window.Bridge.toast(norm.length + '곡 바로 재생합니다');
+      window.Player.playQueue(norm, 0, L('드롭된 음악 (') + norm.length + L('곡)'));
+      window.Bridge.toast(norm.length + L('곡 바로 재생합니다'));
     });
   }
 
@@ -943,11 +943,11 @@
 
   // B1C4: what F1 shows. Keep it in step with bindShortcuts below.
   var SHORTCUTS = [
-    ['재생', [['재생 · 일시정지', 'Space'], ['다음 곡 · 이전 곡', 'Ctrl + → · ←'], ['5초 뒤로 · 앞으로', '← · →'],
-      ['음량 올리기 · 내리기', 'Ctrl + ↑ · ↓'], ['음소거', 'M'], ['가사 열기', 'L'], ['대기열 열기', 'Q'], ['재생 화면 열기 · 닫기', 'P'], ['셔플', 'S'], ['반복', 'R'], ['구간 반복 (기기 음악)', 'A'], ['기기로 넘기기 (재생 화면)', 'Ctrl + Shift + O']]],
-    ['화면', [['검색', 'Ctrl + F'], ['뒤로 · 앞으로', 'Alt + ← · →'], ['사이드바 접기', 'Ctrl + B'], ['항상 위 미니 창', 'Ctrl + Shift + M'], ['새로 고침', 'F5'],
-      ['재생 화면 닫기 · 뒤로', 'Esc'], ['단축키 보기', 'F1']]],
-    ['다른 앱을 쓰는 중 (설정 → 일반에서 켜기)', [['재생 · 일시정지', 'Ctrl + Alt + P'], ['다음 곡 · 이전 곡', 'Ctrl + Alt + → · ←'], ['음량 올리기 · 내리기', 'Ctrl + Alt + ↑ · ↓'], ['항상 위 미니 창', 'Ctrl + Alt + W']]]
+    [window.I18n.t('set.playback'), [[L('재생 · 일시정지'), 'Space'], [L('다음 곡 · 이전 곡'), 'Ctrl + → · ←'], [L('5초 뒤로 · 앞으로'), '← · →'],
+      [L('음량 올리기 · 내리기'), 'Ctrl + ↑ · ↓'], [L('음소거'), 'M'], [L('가사 열기'), 'L'], [L('대기열 열기'), 'Q'], [L('재생 화면 열기 · 닫기'), 'P'], [L('셔플'), 'S'], [L('반복'), 'R'], [L('구간 반복 (기기 음악)'), 'A'], [L('기기로 넘기기 (재생 화면)'), 'Ctrl + Shift + O']]],
+    [L('화면'), [[L('검색'), 'Ctrl + F'], [L('뒤로 · 앞으로'), 'Alt + ← · →'], [L('사이드바 접기'), 'Ctrl + B'], [L('항상 위 미니 창'), 'Ctrl + Shift + M'], [L('새로 고침'), 'F5'],
+      [L('재생 화면 닫기 · 뒤로'), 'Esc'], [L('단축키 보기'), 'F1']]],
+    [L('다른 앱을 쓰는 중 (설정 → 일반에서 켜기)'), [[L('재생 · 일시정지'), 'Ctrl + Alt + P'], [L('다음 곡 · 이전 곡'), 'Ctrl + Alt + → · ←'], [L('음량 올리기 · 내리기'), 'Ctrl + Alt + ↑ · ↓'], [L('항상 위 미니 창'), 'Ctrl + Alt + W']]]
   ];
 
   function nudgeVolume(by) {
@@ -969,14 +969,14 @@
   function applyHotkeys(tell) {
     return window.Bridge.invoke('win.hotkeys', { on: !!window.Bridge.prefs.globalHotkeys }).then(function (taken) {
       if (tell && taken && taken.length) {
-        window.Bridge.toast('다른 앱이 이미 쓰는 키는 빠졌어요: Ctrl + Alt + ' + taken.map(function (k) { return HOTKEY_LABELS[k]; }).join(', '));
+        window.Bridge.toast(L('다른 앱이 이미 쓰는 키는 빠졌어요: Ctrl + Alt + ') + taken.map(function (k) { return HOTKEY_LABELS[k]; }).join(', '));
       }
-    }).catch(function () { if (tell) window.Bridge.toast('단축키를 등록하지 못했어요'); });
+    }).catch(function () { if (tell) window.Bridge.toast(L('단축키를 등록하지 못했어요')); });
   }
 
   function openShortcutSheet() {
     if (document.querySelector('.shortcut-list')) return;
-    window.Glass.sheet('키보드 단축키', function (body) {
+    window.Glass.sheet(L('키보드 단축키'), function (body) {
       var list = document.createElement('div');
       list.className = 'shortcut-list';
       SHORTCUTS.forEach(function (group) {
@@ -1057,24 +1057,24 @@
     prefs.overrideBgPrompted = true;
     window.Bridge.savePrefs();
     setTimeout(function () {
-      window.Glass.sheet('백그라운드 오버라이드 자동 열기', function (body, close) {
+      window.Glass.sheet(L('백그라운드 오버라이드 자동 열기'), function (body, close) {
         var msg = document.createElement('div');
         msg.style.cssText = 'font-size:14px;line-height:1.58;color:var(--fg);padding:4px 4px 16px;';
-        msg.textContent = '창을 닫아도 시스템 트레이에서 프리즘을 유지해 다른 기기에서 오버라이드를 보내면 즉시 앱을 열고 재생을 시작할까요? 설정 > 기기 간 이어듣기에서 언제든 끄고 켤 수 있어요.';
+        msg.textContent = L('창을 닫아도 시스템 트레이에서 프리즘을 유지해 다른 기기에서 오버라이드를 보내면 즉시 앱을 열고 재생을 시작할까요? 설정 > 기기 간 이어듣기에서 언제든 끄고 켤 수 있어요.');
         body.appendChild(msg);
 
         var row = document.createElement('div');
         row.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;';
         var later = document.createElement('button');
-        later.type = 'button'; later.className = 'pill-btn'; later.textContent = '나중에';
+        later.type = 'button'; later.className = 'pill-btn'; later.textContent = L('나중에');
         later.onclick = function () { close(); };
         var allow = document.createElement('button');
-        allow.type = 'button'; allow.className = 'pill-btn primary'; allow.textContent = '허용';
+        allow.type = 'button'; allow.className = 'pill-btn primary'; allow.textContent = L('허용');
         allow.onclick = function () {
           prefs.overrideBgOpen = true;
           window.Bridge.savePrefs();
           window.Bridge.invoke('override.setBgPolicy', { enabled: true }).catch(function () {});
-          window.Bridge.toast('백그라운드 오버라이드 자동 열기가 켜졌어요');
+          window.Bridge.toast(L('백그라운드 오버라이드 자동 열기가 켜졌어요'));
           close();
         };
         row.appendChild(later);
@@ -1191,7 +1191,7 @@
       updateProfileBar();
       renderSidebar();
       renderCurrent();
-      window.Bridge.toast('새로고침했어요');
+      window.Bridge.toast(L('새로고침했어요'));
     });
   }
 

@@ -204,7 +204,7 @@
   function startLogin(clientId) {
     var clientIdText = String(clientId || window.Bridge.prefs.spotifyClientId || '').trim();
     if (!clientIdText) {
-      window.Bridge.toast('먼저 Spotify Client ID를 입력해 주세요');
+      window.Bridge.toast(L('먼저 Spotify Client ID를 입력해 주세요'));
       return Promise.resolve(false);
     }
     window.Bridge.prefs.spotifyClientId = clientIdText;
@@ -240,7 +240,7 @@
       pkceState = pkceVerifier = '';
       window.Bridge.invoke('vault.set', { key: 'sp_pkce_state', val: '' }).catch(function () {});
       window.Bridge.invoke('vault.set', { key: 'sp_pkce_verifier', val: '' }).catch(function () {});
-      window.Bridge.toast('Spotify 연결 취소: ' + cb.error);
+      window.Bridge.toast(L('Spotify 연결 취소: ') + cb.error);
       return;
     }
     if (!cb.code || !pkceVerifier) return;
@@ -250,7 +250,7 @@
     window.Bridge.invoke('vault.set', { key: 'sp_pkce_state', val: '' }).catch(function () {});
     window.Bridge.invoke('vault.set', { key: 'sp_pkce_verifier', val: '' }).catch(function () {});
     if (!expectedState || !constTimeEq(cb.state, expectedState)) {
-      window.Bridge.toast('보안 상태(state) 검증 실패');
+      window.Bridge.toast(L('보안 상태(state) 검증 실패'));
       return;
     }
     var clientIdText = window.Bridge.prefs.spotifyClientId;
@@ -267,11 +267,11 @@
         startSdk();
         return fetchProfile();
       }).then(function () {
-        window.Bridge.toast('Spotify 연결 완료!');
+        window.Bridge.toast(L('Spotify 연결 완료!'));
         window.Bridge.emit('spotify.updated');
       });
     }).catch(function (e) {
-      window.Bridge.toast('Spotify 토큰 교환 실패: ' + e.message);
+      window.Bridge.toast(L('Spotify 토큰 교환 실패: ') + e.message);
     });
   }
 
@@ -315,7 +315,7 @@
       window.Bridge.invoke('spotify.sdkStop')
     ]).then(function () {
       window.Bridge.emit('spotify.updated');
-      window.Bridge.toast('Spotify 연결이 해제되었어요');
+      window.Bridge.toast(L('Spotify 연결이 해제되었어요'));
     });
   }
 
@@ -442,7 +442,7 @@
     var pacingPromise = waitForTurn(isPlay);
 
     return pacingPromise.then(ensureToken).then(function (token) {
-      if (!token) throw new Error('Spotify 로그인 필요');
+      if (!token) throw new Error(L('Spotify 로그인 필요'));
       var bodyStr = body == null ? null : (typeof body === 'string' ? body : JSON.stringify(body));
       return window.Bridge.invoke('spotify.api', {
         method: method,
@@ -481,7 +481,7 @@
     if (isPlay) playCooldownUntil = Date.now() + waitSec * 1000;
     else browseCooldownUntil = Date.now() + waitSec * 1000;
     if (!isPlay && staleHit) return staleHit.v;
-    throw new Error('요청이 많아 ' + waitSec + '초 대기 중');
+    throw new Error(L('요청이 많아 ') + waitSec + L('초 대기 중'));
   }
 
   function parseAnswer(cacheKey, response) {
@@ -624,17 +624,17 @@
   // Spotify 2026 Dev Mode blocks /browse/new-releases & /browse/categories (403).
   // Mirror Android Pages.java Explore: personalized artist albums + /search?limit=10 by genre!
   var EXPLORE_GENRES = [
-    { id: 'foryou', label: '추천', q: '' },
-    { id: 'new', label: '최신 음악', q: 'year:2025-2026' },
+    { id: 'foryou', label: L('추천'), q: '' },
+    { id: 'new', label: L('최신 음악'), q: 'year:2025-2026' },
     { id: 'kpop', label: 'K-Pop', q: 'genre:"k-pop" year:2024-2026' },
     { id: 'jpop', label: 'J-Pop', q: 'genre:"j-pop" year:2024-2026' },
     { id: 'pop', label: 'Pop', q: 'genre:pop year:2024-2026' },
-    { id: 'hiphop', label: '힙합', q: 'genre:"hip hop" year:2024-2026' },
+    { id: 'hiphop', label: L('힙합'), q: 'genre:"hip hop" year:2024-2026' },
     { id: 'rnb', label: 'R&B', q: 'genre:r&b year:2024-2026' },
-    { id: 'rock', label: '록', q: 'genre:rock year:2024-2026' },
-    { id: 'indie', label: '인디', q: 'genre:indie year:2024-2026' },
-    { id: 'jazz', label: '재즈', q: 'genre:jazz' },
-    { id: 'classical', label: '클래식', q: 'genre:classical' },
+    { id: 'rock', label: L('록'), q: 'genre:rock year:2024-2026' },
+    { id: 'indie', label: L('인디'), q: 'genre:indie year:2024-2026' },
+    { id: 'jazz', label: L('재즈'), q: 'genre:jazz' },
+    { id: 'classical', label: L('클래식'), q: 'genre:classical' },
     { id: 'edm', label: 'EDM', q: 'genre:edm year:2024-2026' }
   ];
 
@@ -886,7 +886,7 @@
       api('GET', '/artists/' + encodeURIComponent(raw) + '/albums?include_groups=single&limit=10').catch(function () { return null; }),
       isFollowingArtist(raw).catch(function () { return false; })
     ]).then(function (r) {
-      var artist = r[0] ? normArtist(r[0]) : { id: 'sp_artist:' + raw, rawId: raw, source: 'spotify', name: nameHint || '아티스트', followers: 0, genres: [], art: '' };
+      var artist = r[0] ? normArtist(r[0]) : { id: 'sp_artist:' + raw, rawId: raw, source: 'spotify', name: nameHint || L('아티스트'), followers: 0, genres: [], art: '' };
       var albums = ((r[1] && r[1].items) || []).map(normAlbum).filter(Boolean);
       var singles = ((r[2] && r[2].items) || []).map(normAlbum).filter(Boolean);
       artist.following = !!r[3];
@@ -938,7 +938,7 @@
   }
 
   function createPlaylist(name, desc) {
-    if (!profile || !profile.id) return Promise.reject(new Error('프로필 없음'));
+    if (!profile || !profile.id) return Promise.reject(new Error(L('프로필 없음')));
     return api('POST', '/users/' + encodeURIComponent(profile.id) + '/playlists', { name: name, description: desc || '', public: false }, { noCache: true })
       .then(function (p) { invalidateCachePrefix('/me/playlists'); return normPlaylist(p); });
   }
@@ -1110,7 +1110,7 @@
     }).then(function () {
       var device = guardActive ? sdkDeviceId : (activeDeviceId || sdkDeviceId);
       if (guardActive && !device) {
-        window.Bridge.toast('PC Spotify 플레이어가 아직 준비되지 않았어요.');
+        window.Bridge.toast(L('PC Spotify 플레이어가 아직 준비되지 않았어요.'));
         throw new Error('PC Spotify SDK not ready for override');
       }
       var q = device ? ('?device_id=' + encodeURIComponent(device)) : '';
@@ -1131,7 +1131,7 @@
     }).then(function () {
       afterPlayStarted();
     }).catch(function (e) {
-      window.Bridge.toast('Spotify 재생 실패 (Premium 계정 또는 활성 기기 확인): ' + e.message);
+      window.Bridge.toast(L('Spotify 재생 실패 (Premium 계정 또는 활성 기기 확인): ') + e.message);
     });
   }
 
@@ -1156,7 +1156,7 @@
           });
         }
         if (guardActive) {
-          window.Bridge.toast('PC Spotify 플레이어가 아직 준비되지 않았어요.');
+          window.Bridge.toast(L('PC Spotify 플레이어가 아직 준비되지 않았어요.'));
           throw e;
         }
         var fallback = Array.isArray(devices) ? devices.find(function (d) { return d && !d.is_restricted && d.id; }) : null;

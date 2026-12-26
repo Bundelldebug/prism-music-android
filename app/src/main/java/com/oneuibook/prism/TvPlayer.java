@@ -25,7 +25,7 @@ final class TvPlayer extends FrameLayout {
     private final TvLyrics lyrics;
     private final LinearLayout controls;
     private final Scrubber scrubber;
-    private final TvUi.Pill shuffle, play, repeat, like, words;
+    private final TvUi.Pill shuffle, play, repeat, like, words, sleep;
     private final Flash flash;
     private final FrameLayout queue;
     private TvUi.Column queueList;
@@ -115,6 +115,7 @@ final class TvPlayer extends FrameLayout {
         like = button(buttons, Icons.HEART, R.string.lib_liked, Player::toggleLike);
         words = button(buttons, Icons.LYRICS, R.string.lyrics, this::toggleLyrics);
         button(buttons, Icons.OVERRIDE, R.string.override_title, tv::showDevices);
+        sleep = button(buttons, Icons.SLEEP, R.string.menu_sleep, tv::sleepMenu);
         button(buttons, Icons.QUEUE, R.string.up_next, () -> queue(true));
         controls.addView(buttons, TvUi.gap(-1, -2, 0, 10));
         controls.setVisibility(INVISIBLE);
@@ -293,6 +294,7 @@ final class TvPlayer extends FrameLayout {
         repeat.icon.setIcon("track".equals(Player.repeat) ? Icons.REPEAT_ONE : Icons.REPEAT);
         like.icon.setIcon(Player.liked ? Icons.HEART_FILL : Icons.HEART);
         words.setChosen(wantLyrics);
+        sleep.setChosen(TrackActions.sleepOn());
         cover.animate().scaleX(Player.playing ? 1f : 0.94f).scaleY(Player.playing ? 1f : 0.94f).setDuration(420).setInterpolator(Ui.EMPHASIZED).start();
         lyrics.invalidate();
         if (!Player.playing) controls(true);
