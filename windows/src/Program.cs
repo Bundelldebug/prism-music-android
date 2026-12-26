@@ -365,6 +365,9 @@ namespace PrismPC
         Rectangle lastNormalBounds;
         FormWindowState lastWinState = FormWindowState.Normal;
         bool restoringMinBounds;
+        bool miniMode, miniWasMaximized;
+        Size fullMinimumSize;
+        Point? miniPlace;
 
         protected override Size SizeFromClientSize(Size clientSize)
         {
@@ -454,11 +457,11 @@ namespace PrismPC
         /// <summary>Coming back from minimized or maximized, the window returns to the size it had before.</summary>
         void RestoreNormalBounds()
         {
-            if (restoringMinBounds || WindowState != FormWindowState.Normal) return;
+            if (miniMode || restoringMinBounds || WindowState != FormWindowState.Normal) return;
             if (lastWinState == FormWindowState.Normal || lastNormalBounds.Width < 400 || lastNormalBounds.Height < 300) return;
             BeginInvoke((Action)delegate
             {
-                if (!IsDisposed && WindowState == FormWindowState.Normal && Bounds != lastNormalBounds)
+                if (!IsDisposed && !miniMode && WindowState == FormWindowState.Normal && Bounds != lastNormalBounds)
                 {
                     restoringMinBounds = true;
                     try { Bounds = lastNormalBounds; } finally { restoringMinBounds = false; }
@@ -588,7 +591,7 @@ namespace PrismPC
                 if (cmd == SC_MINIMIZE || cmd == SC_MAXIMIZE) RememberNormalBounds();
             }
             if (m.Msg == WM_EXITSIZEMOVE) RememberNormalBounds();
-            if (m.Msg == WM_NCHITTEST && WindowState == FormWindowState.Normal)
+            if (m.Msg == WM_NCHITTEST && !miniMode && WindowState == FormWindowState.Normal)
             {
                 base.WndProc(ref m);
                 int edge = ResizeEdgeAt(m.LParam.ToInt32());
@@ -741,7 +744,7 @@ namespace PrismPC
             Activate();
             if (wakeOverride)
             {
-                try { TopMost = true; TopMost = false; } catch { }
+                try { TopMost = true; TopMost = miniMode; } catch { }
             }
             try { SetForegroundWindow(Handle); } catch { }
         }
@@ -854,13 +857,13 @@ namespace PrismPC
         {
             try
             {
-                Rectangle bounds = (WindowState == FormWindowState.Normal)
+                Rectangle bounds = (WindowState == FormWindowState.Normal && !miniMode)
                     ? Bounds
                     : ((lastNormalBounds.Width >= 400 && lastNormalBounds.Height >= 300) ? lastNormalBounds : RestoreBounds);
                 Dictionary<string, object> saved = new Dictionary<string, object>
                 {
                     { "x", bounds.X }, { "y", bounds.Y }, { "w", bounds.Width }, { "h", bounds.Height },
-                    { "max", WindowState == FormWindowState.Maximized }
+                    { "max", miniMode ? miniWasMaximized : WindowState == FormWindowState.Maximized }
                 };
                 File.WriteAllText(BoundsFile, Json.Stringify(saved), new UTF8Encoding(false));
             }

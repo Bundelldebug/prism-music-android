@@ -205,6 +205,7 @@ namespace PrismPC
                 case "win.resizeEnd": return WinResizeEnd();
                 case "win.min": return WinMin();
                 case "win.max": return WinMax();
+                case "win.mini": return WinMini(Json.Bool(args, "on"));
                 case "win.close": return WinClose();
                 case "win.theme": return WinTheme(args);
                 default: throw UnknownMethod(method);
@@ -302,6 +303,50 @@ namespace PrismPC
                 WindowState = (WindowState == FormWindowState.Maximized) ? FormWindowState.Normal : FormWindowState.Maximized;
             });
             return true;
+        }
+
+        /// <summary>A small window above other apps; switched off, the window is back where and how it was.</summary>
+        object WinMini(bool on)
+        {
+            Invoke((Action)delegate
+            {
+                if (on == miniMode) return;
+                if (on) ShrinkToMini(); else LeaveMini();
+            });
+            return true;
+        }
+
+        void ShrinkToMini()
+        {
+            RememberNormalBounds();
+            miniWasMaximized = WindowState == FormWindowState.Maximized;
+            Rectangle area = Screen.FromHandle(Handle).WorkingArea;
+            float scale;
+            using (Graphics graphics = CreateGraphics()) scale = graphics.DpiX / 96f;
+            Size size = new Size((int)(384 * scale), (int)(88 * scale));
+            int gap = (int)(16 * scale);
+            miniMode = true;
+            fullMinimumSize = MinimumSize;
+            MinimumSize = Size.Empty;
+            MaximizeBox = false;
+            WindowState = FormWindowState.Normal;
+            Point place = miniPlace ?? new Point(area.Right - size.Width - gap, area.Bottom - size.Height - gap);
+            // the screen it was on last time may be gone
+            if (!Screen.FromPoint(place).WorkingArea.Contains(place)) place = new Point(area.Right - size.Width - gap, area.Bottom - size.Height - gap);
+            Bounds = new Rectangle(place, size);
+            TopMost = true;
+        }
+
+        void LeaveMini()
+        {
+            miniPlace = Location;
+            TopMost = false;
+            MaximizeBox = true;
+            if (WindowState != FormWindowState.Normal) WindowState = FormWindowState.Normal;
+            MinimumSize = fullMinimumSize;
+            if (lastNormalBounds.Width >= 400 && lastNormalBounds.Height >= 300) Bounds = lastNormalBounds;
+            miniMode = false;
+            if (miniWasMaximized) WindowState = FormWindowState.Maximized;
         }
 
         object WinClose()

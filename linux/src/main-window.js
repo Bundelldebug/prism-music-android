@@ -136,8 +136,8 @@ class MainWindow {
   }
 
   saveBounds() {
-    const { x, y, width, height } = this.window.getNormalBounds();
-    try { writeFileAtomic(this.stateFile, JSON.stringify({ x, y, w: width, h: height, max: this.window.isMaximized() }), 0o644); } catch {}
+    const { x, y, width, height } = this.full ? this.full.bounds : this.window.getNormalBounds();
+    try { writeFileAtomic(this.stateFile, JSON.stringify({ x, y, w: width, h: height, max: this.full ? this.full.maximized : this.window.isMaximized() }), 0o644); } catch {}
   }
 
   startDrag() {
@@ -170,6 +170,27 @@ class MainWindow {
 
   endMove() {
     this.drag = this.resize = null;
+  }
+
+  /** A small window above other apps; switched off, the window is back where and how it was. */
+  setMini(on) {
+    if (on === !!this.full) return;
+    const { window } = this;
+    if (on) {
+      this.full = { bounds: window.getNormalBounds(), maximized: window.isMaximized() };
+      const { workArea } = screen.getDisplayMatching(window.getBounds()), width = 384, height = 88;
+      if (this.full.maximized) window.unmaximize();
+      window.setMinimumSize(width, height);
+      window.setBounds({ width, height, x: workArea.x + workArea.width - width - 16, y: workArea.y + workArea.height - height - 16 });
+      window.setAlwaysOnTop(true);
+    } else {
+      const { bounds, maximized } = this.full;
+      this.full = null;
+      window.setAlwaysOnTop(false);
+      window.setMinimumSize(MIN_WIDTH, MIN_HEIGHT);
+      window.setBounds(bounds);
+      if (maximized) window.maximize();
+    }
   }
 
   toggleMaximized() {

@@ -2199,13 +2199,19 @@ final class Tidal {
         if (index == from) index = to;
         else if (from < index && to >= index) index--;
         else if (from > index && to <= index) index++;
+        QueueOrder.arranged(unshuffled, queue);
+        if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
+    }
+
+    static void enqueue(Player.Track track, boolean next) {
+        QueueOrder.insert(unshuffled, queue, index, track, next);
         if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
     }
 
     static void removeFromQueue(int at) {
         int n = queue.size();
         if (at < 0 || at >= n || at == index) return;
-        queue.remove(at);
+        QueueOrder.removed(unshuffled, queue.remove(at));
         if (at < index) index--;
         if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
     }

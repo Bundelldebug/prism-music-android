@@ -3066,6 +3066,7 @@ final class YouTubeMusic {
         int ins = Math.min(queue.size(), index + 1);
         queue.add(ins, track);
         original.add(track);
+        QueueOrder.arranged(original, queue);
     }
 
     private static void shuffleRest() {
@@ -3409,13 +3410,14 @@ final class YouTubeMusic {
         if (index == from) index = to;
         else if (from < index && to >= index) index--;
         else if (from > index && to <= index) index++;
+        QueueOrder.arranged(original, queue);
         if (app != null) SessionState.saveSoon(app);
     }
 
     static void removeFromQueue(int at) {
         int n = queue.size();
         if (at < 0 || at >= n || at == index) return;
-        queue.remove(at);
+        QueueOrder.removed(original, queue.remove(at));
         if (at < index) index--;
         if (app != null) SessionState.saveSoon(app);
     }

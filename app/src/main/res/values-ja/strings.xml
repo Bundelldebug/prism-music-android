@@ -1005,4 +1005,10 @@
     <string name="lyrics_size_m">標準</string>
     <string name="lyrics_size_l">大</string>
     <string name="lyrics_size_xl">特大</string>
+    <string name="ab_repeat">区間リピート</string>
+    <string name="ab_sub_a">現在位置を開始にする</string>
+    <string name="ab_sub_b">%1$sから · 現在位置を終わりにする</string>
+    <string name="ab_sub_on">%1$s〜%2$s をリピート中 · タップで解除</string>
+    <string name="ab_too_short">区間は1秒以上必要です</string>
+    <string name="ab_off">区間リピートを解除しました</string>
 </resources>

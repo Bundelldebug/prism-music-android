@@ -2,6 +2,20 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1C5
+
+- **Repeat a section** (music on the device): pick the start and then the end in the player's More menu, and only that part repeats. Press once more to switch it off. On PC the A key does the same (Android, Windows, Linux).
+- **Mini window that stays on top** (PC): a small window with the cover, title and controls floats above other apps. Open it with Ctrl + Shift + M or the button in the player bar, and press Esc to go back.
+- **Shuffle plays every song once before mixing again** (PC). The previous button follows what was really played, and a song added with "Play next" comes right after the current one.
+- **More shortcuts** (PC): player (P), shuffle (S) and repeat (R). The button hints already named these keys, but they did nothing.
+- **Fixed** (Android):
+  - Switching shuffle off brought back songs removed from the queue and forgot a changed order.
+  - After "Play next", the song prepared earlier could play instead. Adding to the queue did not work in shared playlists and TIDAL.
+  - A playlist mixing several services only played songs of one service after the app was restarted.
+- **Fixed** (Android, PC): with the same song twice in the queue, a restart went back to the first one.
+
+**Not yet tried:** real phones, adding to the queue and resuming mixed playlists with signed-in services, the mini window on several monitors, and running the Linux build.
+
 ## 9.5 B1C4
 
 - **Lyrics text size**: small, normal, large or extra large. Translations and romanization follow it (Android, Windows, Linux).

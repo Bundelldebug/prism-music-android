@@ -4166,6 +4166,13 @@ final class NowPlaying extends FrameLayout {
         }
         if (LocalMusic.speedAvailable()) entries.add(new GlassMenu.Entry(c.getString(R.string.play_speed), Icons.CLOCK, LocalMusic.speed != 1f, this::speedMenu)
                 .sub(speedLabel(LocalMusic.speed)));
+        if (Player.local() && Player.overrideRemote == null) {
+            int state = AbRepeat.active() ? R.string.ab_sub_on : AbRepeat.started() ? R.string.ab_sub_b : R.string.ab_sub_a;
+            entries.add(new GlassMenu.Entry(c.getString(R.string.ab_repeat), Icons.REPEAT, AbRepeat.started(), () -> {
+                if (!AbRepeat.press()) Player.toast(R.string.ab_too_short);
+                seek.invalidate();
+            }).sub(c.getString(state, Ui.time(AbRepeat.a), Ui.time(AbRepeat.b))));
+        }
         entries.add(new GlassMenu.Entry(c.getString(R.string.radial_override_open), Icons.OVERRIDE, false, this::openRadialOverride));
         entries.add(new GlassMenu.Entry(c.getString(R.string.fullscreen_cover), Icons.ALBUM_STACK, fullscreenCover, () -> {
             fullscreenCover = !fullscreenCover;
@@ -5896,6 +5903,20 @@ final class NowPlaying extends FrameLayout {
         }
 
         boolean oneui;
+
+        /** The repeated part, over whichever bar the style draws. */
+        @Override protected void dispatchDraw(Canvas c) {
+            super.dispatchDraw(c);
+            if (!AbRepeat.started() || Player.track.duration <= 0) return;
+            float pad = Ui.dpf(oneui ? 10 : 8), w = getWidth() - pad * 2, cy = getHeight() / 2f, hh = Ui.dpf(9), hw = Ui.dpf(1.5f);
+            p.setShader(null);
+            p.setColor(eLight() ? GFx.deep() : 0xFFFFFFFF);
+            for (long at : new long[]{AbRepeat.a, AbRepeat.b}) {
+                if (at < 0) continue;
+                float x = pad + w * Ui.clamp(at / (float) Player.track.duration, 0f, 1f);
+                c.drawRoundRect(x - hw, cy - hh, x + hw, cy + hh, hw, hw, p);
+            }
+        }
 
         @Override protected void onDraw(Canvas c) {
             drawnFrac = frac;

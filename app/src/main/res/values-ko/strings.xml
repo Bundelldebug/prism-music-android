@@ -1035,4 +1035,10 @@
     <string name="lyrics_size_m">보통</string>
     <string name="lyrics_size_l">크게</string>
     <string name="lyrics_size_xl">아주 크게</string>
+    <string name="ab_repeat">구간 반복</string>
+    <string name="ab_sub_a">지금 위치를 시작으로 정하기</string>
+    <string name="ab_sub_b">%1$s부터 · 지금 위치를 끝으로 정하기</string>
+    <string name="ab_sub_on">%1$s~%2$s 반복 중 · 누르면 끄기</string>
+    <string name="ab_too_short">구간은 1초보다 길어야 해요</string>
+    <string name="ab_off">구간 반복을 껐어요</string>
 </resources>

@@ -603,6 +603,7 @@
 
   // ---- Window Edge & Corner Resize Hit-Testing (fixes WebView2 client capture) ----
   function getResizeEdge(x, y) {
+    if (window.MiniWindow && window.MiniWindow.active) return '';
     if (window.Bridge && window.Bridge.info && window.Bridge.info.maximized) return '';
     var screenW = window.innerWidth;
     var screenH = window.innerHeight;
@@ -938,8 +939,8 @@
   // B1C4: what F1 shows. Keep it in step with bindShortcuts below.
   var SHORTCUTS = [
     ['재생', [['재생 · 일시정지', 'Space'], ['다음 곡 · 이전 곡', 'Ctrl + → · ←'], ['5초 뒤로 · 앞으로', '← · →'],
-      ['음량 올리기 · 내리기', 'Ctrl + ↑ · ↓'], ['음소거', 'M'], ['가사 열기', 'L'], ['대기열 열기', 'Q'], ['기기로 넘기기 (재생 화면)', 'Ctrl + Shift + O']]],
-    ['화면', [['검색', 'Ctrl + F'], ['뒤로 · 앞으로', 'Alt + ← · →'], ['사이드바 접기', 'Ctrl + B'], ['새로 고침', 'F5'],
+      ['음량 올리기 · 내리기', 'Ctrl + ↑ · ↓'], ['음소거', 'M'], ['가사 열기', 'L'], ['대기열 열기', 'Q'], ['재생 화면 열기 · 닫기', 'P'], ['셔플', 'S'], ['반복', 'R'], ['구간 반복 (기기 음악)', 'A'], ['기기로 넘기기 (재생 화면)', 'Ctrl + Shift + O']]],
+    ['화면', [['검색', 'Ctrl + F'], ['뒤로 · 앞으로', 'Alt + ← · →'], ['사이드바 접기', 'Ctrl + B'], ['항상 위 미니 창', 'Ctrl + Shift + M'], ['새로 고침', 'F5'],
       ['재생 화면 닫기 · 뒤로', 'Esc'], ['단축키 보기', 'F1']]]
   ];
 
@@ -968,8 +969,16 @@
     });
   }
 
+  /** The small window only has room for the controls: keys that open something stay off, Esc brings the window back. */
+  function miniWindowKey(e) {
+    if (e.key === 'Escape') { e.preventDefault(); window.MiniWindow.set(false); return false; }
+    return e.code === 'Space' || /^Arrow/.test(e.key) && !e.altKey || !e.ctrlKey && /^Key[MSRA]$/.test(e.code);
+  }
+
   function bindShortcuts(input) {
     window.addEventListener('keydown', function (e) {
+      if (e.code === 'KeyM' && e.shiftKey && (e.ctrlKey || e.metaKey)) { e.preventDefault(); window.MiniWindow.toggle(); return; }
+      if (window.MiniWindow.active && !miniWindowKey(e)) return;
       if (e.key === 'F1') { e.preventDefault(); openShortcutSheet(); return; }
       if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r')) {
         e.preventDefault();
@@ -994,10 +1003,14 @@
         var volume = Number(window.Bridge.prefs.volume);
         window.Player.setVolume((isFinite(volume) ? volume : 0.85) + (e.key === 'ArrowUp' ? 0.05 : -0.05));
       }
-      else if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat && /^Key[MLQ]$/.test(e.code)) {
+      else if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat && /^Key[MLQPSRA]$/.test(e.code)) {
         // the physical key, so that they also work while the Korean keyboard is on
         e.preventDefault();
         if (e.code === 'KeyM') window.Player.toggleMute();
+        else if (e.code === 'KeyS') window.Player.toggleShuffle();
+        else if (e.code === 'KeyR') window.Player.cycleRepeat();
+        else if (e.code === 'KeyA') window.Player.pressLoop();
+        else if (e.code === 'KeyP') { if (window.Player.isNowPlayingOpen) window.Player.closeNowPlaying(); else if (window.Player.currentTrack) window.Player.openNowPlaying(); }
         else window.Player.openNowPlaying(e.code === 'KeyL' ? 'lyrics' : 'queue');
       }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar(); }

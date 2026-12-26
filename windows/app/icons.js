@@ -117,6 +117,8 @@
       + '<line x1="8.6" y1="6" x2="20.6" y2="6" ' + S + ' stroke-width="1.8"/><line x1="8.6" y1="12" x2="20.6" y2="12" ' + S + ' stroke-width="1.8"/><line x1="8.6" y1="18" x2="20.6" y2="18" ' + S + ' stroke-width="1.8"/>',
 
     // 18-19. CHEVRON / BACK (Icons.java:258, 264)
+    expand: '<path d="M13.5 5H19V10.5M19 5L12.8 11.2M10.5 19H5V13.5M5 19L11.2 12.8" ' + S + ' stroke-width="1.8"/>',
+    miniWindow: '<path d="M20 10.5V7C20 5.9 19.1 5 18 5H6C4.9 5 4 5.9 4 7V17C4 18.1 4.9 19 6 19H9.5M13.5 13.5H20V19H13.5Z" ' + S + ' stroke-width="1.8"/>',
     chevron: '<path d="M9.2 5L16 12L9.2 19" ' + S + ' stroke-width="2"/>',
     chevronRight: '<path d="M9.2 5L16 12L9.2 19" ' + S + ' stroke-width="2"/>',
     chevronLeft: '<path d="M15.2 4.6L7.8 12L15.2 19.4" ' + S + ' stroke-width="2.4"/>',

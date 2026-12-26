@@ -38,6 +38,7 @@ final class SessionState {
         final long savedAt;
         final String source;
         final boolean unified;
+        final String unifiedId = UnifiedPlaylist.activeId(), unifiedName = UnifiedPlaylist.activeName();
         final int savedIdx;
         final long posMs;
         final boolean shuffle;
@@ -100,7 +101,10 @@ final class SessionState {
         if (cur == null || LocalShare.isSharedTrack(cur) || Player.overrideRemote != null) return null;
         String src = sourceOf(cur);
         List<Player.Track> srcQueue = currentQueueFor(src);
-        int idx = srcQueue.indexOf(cur);
+        // the engine knows which one is playing when the same song is in the queue twice
+        int idx = UnifiedPlaylist.isActive() ? UnifiedPlaylist.currentIndex() : "local".equals(src) ? LocalMusic.index
+                : "ytm".equals(src) ? YouTubeMusic.index : "tidal".equals(src) ? Tidal.index : -1;
+        if (idx < 0 || idx >= srcQueue.size() || cur.id == null || !cur.id.equals(srcQueue.get(idx).id)) idx = srcQueue.indexOf(cur);
         if (idx < 0) {
             for (int i = 0; i < srcQueue.size(); i++) {
                 Player.Track q = srcQueue.get(i);
@@ -154,6 +158,8 @@ final class SessionState {
                     .put("savedAt", snap.savedAt)
                     .put("source", snap.source)
                     .put("unified", snap.unified)
+                    .put("unifiedId", snap.unified ? snap.unifiedId : null)
+                    .put("unifiedName", snap.unified ? snap.unifiedName : null)
                     .put("index", snap.savedIdx)
                     .put("posMs", snap.posMs)
                     .put("shuffle", snap.shuffle)
@@ -225,6 +231,7 @@ final class SessionState {
             Player.repeat = ("track".equals(rep) || "context".equals(rep)) ? rep : "off";
             Player.activeQueue.clear();
             Player.activeQueue.addAll(q);
+            if (isUnified) UnifiedPlaylist.restore(q, restoredIdx, root.optString("unifiedId"), root.optString("unifiedName"));
             if ("local".equals(src) && !isUnified) {
                 LocalMusic.original.clear();
                 LocalMusic.original.addAll(q);
@@ -259,11 +266,14 @@ final class SessionState {
         Player.restoredPending = false;
         Player.Track cur = Player.track;
         long posMs = Math.max(0L, Player.progress);
+        if (UnifiedPlaylist.isActive()) { UnifiedPlaylist.playRestored(posMs); return true; }
         String src = sourceOf(cur);
         List<Player.Track> q = new ArrayList<>(Player.activeQueue);
         if (q.isEmpty()) q.add(cur);
-        int idx = 0;
-        for (int i = 0; i < q.size(); i++) if (cur.id != null && cur.id.equals(q.get(i).id)) { idx = i; break; }
+        int idx = "local".equals(src) ? LocalMusic.index : "ytm".equals(src) ? YouTubeMusic.index : "tidal".equals(src) ? Tidal.index : 0;
+        // the same song may be in the queue twice: the saved place counts
+        boolean known = idx >= 0 && idx < q.size() && cur.id != null && cur.id.equals(q.get(idx).id);
+        for (int i = 0; !known && i < q.size(); i++) if (cur.id != null && cur.id.equals(q.get(i).id)) { idx = i; break; }
         if ("local".equals(src)) {
             LocalMusic.playRestored(q, idx, posMs);
             return true;

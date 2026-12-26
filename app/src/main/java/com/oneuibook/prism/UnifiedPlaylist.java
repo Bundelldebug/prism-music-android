@@ -528,6 +528,12 @@ final class UnifiedPlaylist {
         if (index == from) index = to;
         else if (from < index && to >= index) index--;
         else if (from > index && to <= index) index++;
+        QueueOrder.arranged(original, queue);
+        if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
+    }
+
+    static void enqueue(Player.Track track, boolean next) {
+        QueueOrder.insert(original, queue, index, track, next);
         if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
     }
 
@@ -535,7 +541,7 @@ final class UnifiedPlaylist {
         if (!isActive()) return;
         int n = queue.size();
         if (at < 0 || at >= n || at == index) return;
-        queue.remove(at);
+        QueueOrder.removed(original, queue.remove(at));
         if (at < index) index--;
         if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
     }
@@ -628,7 +634,30 @@ final class UnifiedPlaylist {
         }
     }
 
-    private static void playCurrent() {
+    static String activeId() { return activePlaylistId; }
+    static String activeName() { return activePlaylistName; }
+
+    /** B1C5: a mixed list from the last run is a mixed list again, so every song goes to its own service. */
+    static void restore(List<Player.Track> list, int at, String id, String name) {
+        active = true;
+        activePlaylistId = id;
+        activePlaylistName = name;
+        missing.clear();
+        original.clear();
+        original.addAll(list);
+        queue.clear();
+        queue.addAll(list);
+        index = Math.max(0, Math.min(at, queue.size() - 1));
+    }
+
+    static void playRestored(long posMs) {
+        LocalMusic.failedInARow = 0;
+        playCurrent(posMs);
+    }
+
+    private static void playCurrent() { playCurrent(0L); }
+
+    private static void playCurrent(long posMs) {
         if (!isActive() || index < 0 || index >= queue.size()) return;
         playGen++;
         Player.Track track = queue.get(index);
@@ -638,13 +667,13 @@ final class UnifiedPlaylist {
         String srcTitle = activePlaylistName;
         dispatching = true;
         try {
-            dispatchCurrent(srcUri, srcTitle, src, track);
+            dispatchCurrent(srcUri, srcTitle, src, track, posMs);
         } finally {
             dispatching = false;
         }
     }
 
-    private static void dispatchCurrent(String srcUri, String srcTitle, String src, Player.Track t) {
+    private static void dispatchCurrent(String srcUri, String srcTitle, String src, Player.Track t, long posMs) {
         Player.playingSourceUri = srcUri;
         Player.playingSourceTitle = srcTitle;
         if (SRC_YTM.equals(src)) {
@@ -652,19 +681,19 @@ final class UnifiedPlaylist {
             spotifySawPlaying = false;
             List<Player.Track> one = new ArrayList<>(1);
             one.add(t);
-            YouTubeMusic.play(one, 0, srcUri, srcTitle);
+            YouTubeMusic.play(one, 0, srcUri, srcTitle, posMs);
         } else if (SRC_TIDAL.equals(src)) {
             spotifyExpectedId = "";
             spotifySawPlaying = false;
             List<Player.Track> one = new ArrayList<>(1);
             one.add(t);
-            Tidal.play(one, 0, srcUri, srcTitle);
+            Tidal.play(one, 0, srcUri, srcTitle, posMs);
         } else if (SRC_LOCAL.equals(src)) {
             spotifyExpectedId = "";
             spotifySawPlaying = false;
             List<Player.Track> one = new ArrayList<>(1);
             one.add(t);
-            LocalMusic.play(one, 0, srcUri, srcTitle);
+            LocalMusic.play(one, 0, srcUri, srcTitle, posMs);
         } else {
             // Spotify track inside unified playlist
             spotifyStartStampMs = SystemClock.elapsedRealtime();
@@ -675,7 +704,7 @@ final class UnifiedPlaylist {
                 return;
             }
             List<String> oneUri = Collections.singletonList(t.uri);
-            Player.playUris(oneUri, 0, t);
+            Player.playUris(oneUri, 0, t, posMs);
             Player.playingSourceUri = srcUri;
             Player.playingSourceTitle = srcTitle;
         }

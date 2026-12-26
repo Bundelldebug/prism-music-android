@@ -1035,4 +1035,10 @@
     <string name="lyrics_size_m">Normal</string>
     <string name="lyrics_size_l">Large</string>
     <string name="lyrics_size_xl">Extra large</string>
+    <string name="ab_repeat">Repeat a section</string>
+    <string name="ab_sub_a">Set the start here</string>
+    <string name="ab_sub_b">From %1$s · set the end here</string>
+    <string name="ab_sub_on">Repeating %1$s – %2$s · tap to stop</string>
+    <string name="ab_too_short">The section has to be at least 1 second long</string>
+    <string name="ab_off">Section repeat is off</string>
 </resources>

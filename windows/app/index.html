@@ -102,9 +102,9 @@
         <div id="mini-player" class="mini-bar pg-surface is-hidden">
           <div class="mini-controls">
             <button id="mini-shuffle" class="mc-btn mc-sub" title="셔플 (S)"></button>
-            <button id="mini-prev" class="mc-btn" title="이전 곡 (←)"></button>
+            <button id="mini-prev" class="mc-btn" title="이전 곡 (Ctrl+←)"></button>
             <button id="mini-play" class="mc-btn mc-play" title="재생/일시정지 (Space)"></button>
-            <button id="mini-next" class="mc-btn" title="다음 곡 (→)"></button>
+            <button id="mini-next" class="mc-btn" title="다음 곡 (Ctrl+→)"></button>
             <button id="mini-repeat" class="mc-btn mc-sub" title="반복 (R)"></button>
           </div>
 
@@ -136,6 +136,7 @@
                 <input id="mini-vol-slider" class="np-glass-vol" type="range" min="0" max="100" value="85" aria-label="음량">
               </div>
             </div>
+            <button id="mini-window-btn" class="mc-btn mc-sub" title="항상 위 미니 창 (Ctrl+Shift+M)" aria-label="항상 위 미니 창"></button>
             <button id="mini-more-btn" class="mc-btn mc-sub" title="더 보기"></button>
           </div>
 
@@ -237,9 +238,9 @@
 
         <div class="np-transport">
           <button id="np-shuffle" class="np-ctl-sub" title="셔플 (S)"></button>
-          <button id="np-prev" class="np-ctl-main" title="이전 곡 (←)"></button>
+          <button id="np-prev" class="np-ctl-main" title="이전 곡 (Ctrl+←)"></button>
           <button id="np-play" class="np-ctl-play" title="재생/일시정지 (Space)"></button>
-          <button id="np-next" class="np-ctl-main" title="다음 곡 (→)"></button>
+          <button id="np-next" class="np-ctl-main" title="다음 곡 (Ctrl+→)"></button>
           <button id="np-repeat" class="np-ctl-sub" title="반복 (R)"></button>
         </div>
       </div>
@@ -363,6 +364,7 @@
   <script src="transfer.js"></script>
   <script src="motion.js"></script>
   <script src="player.js"></script>
+  <script src="mini.js"></script>
   <script src="detail.js"></script>
   <script src="qr.js"></script>
   <script src="pages.js"></script>

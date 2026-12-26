@@ -211,7 +211,8 @@
       if (!cur && q.length) cur = q[Math.max(0, Math.min(s.index || 0, q.length - 1))];
       if (!cur) { sessionRestored = false; return; }
       if (!q.length) q = [cur];
-      var idx = q.findIndex(function (x) { return x.id === cur.id; });
+      var idx = Number(s.index || 0);   // the same song may be in the queue twice
+      if (!q[idx] || q[idx].id !== cur.id) idx = q.findIndex(function (x) { return x.id === cur.id; });
       if (idx < 0) { q.unshift(cur); idx = 0; }
       currentTrack = cur;
       queue = q;
@@ -536,6 +537,9 @@
   }
 
   function bindMiniBar() {
+    window.Bridge.on('local.loop', drawLoopMarks);
+    $('mini-window-btn').innerHTML = window.Icons.svg('miniWindow');
+    $('mini-window-btn').addEventListener('click', function () { window.MiniWindow.toggle(); });
     $('mini-open-trigger').addEventListener('click', function () { openNowPlaying(); });
     $('mini-play').addEventListener('click', togglePlay);
     $('mini-prev').addEventListener('click', prev);
@@ -1461,6 +1465,9 @@
     overrideHandedOff = false;
     overrideRemote = null;
     queue = list.slice();
+    heard.clear();
+    trail = [];
+    asked = [];
     contextName = ctxLabel || '';
     contextNav = ctxNav || null;
     playAt(Math.max(0, Math.min(queue.length - 1, Number(startIndex || 0))), null, startPosMs);
@@ -1484,6 +1491,8 @@
     shufflePicked = null;
     var track = queue[index];
     if (!track) return;
+    if (forcedDir !== -1 && currentTrack && currentTrack !== track) { trail.push(currentTrack); if (trail.length > 200) trail.shift(); }
+    heard.add(track);
     currentTrack = track;
     var seekMs = Math.max(0, Number(startPosMs || 0));
     posMs = seekMs;
@@ -1588,7 +1597,8 @@
       if (queueIdx >= 0) { playAt(queueIdx); return; }
       if (currentTrack) { seek(0); resume(); return; }
     }
-    if (autoplayOn || repeatMode === 1 || queueIdx + 1 < queue.length) next(true);
+    if (autoplayOn || repeatMode === 1 || queueIdx + 1 < queue.length
+      || (window.Bridge.prefs.shuffle && queue.some(function (t) { return !heard.has(t); }))) next(true);
     else { playing = false; syncTransportUI(); if (currentTrack && currentTrack.source === 'ytm') window.YouTubeMusic.stop(); }
   }
 
@@ -1635,20 +1645,38 @@
     saveSessionSoon();
   }
 
-  var shufflePicked = null;
+  // B1C5: shuffle plays every song once before any comes back, songs asked for with "다음에 재생" first,
+  // and the previous button goes to what was really heard before
+  var shufflePicked = null, heard = new Set(), trail = [], asked = [];
   function shufflePick() {
-    if (!shufflePicked || shufflePicked === currentTrack || queue.indexOf(shufflePicked) < 0 || queue.indexOf(shufflePicked) === queueIdx) {
-      var rnd = queueIdx;
-      while (rnd === queueIdx) rnd = Math.floor(Math.random() * queue.length);
-      shufflePicked = queue[rnd];
+    asked = asked.filter(function (t) { return t !== currentTrack && queue.indexOf(t) >= 0; });
+    if (asked.length) return queue.indexOf(asked[0]);
+    var at = shufflePicked ? queue.indexOf(shufflePicked) : -1;
+    if (at < 0 || at === queueIdx) {
+      var others = queue.map(function (_, i) { return i; }).filter(function (i) { return i !== queueIdx; });
+      var fresh = others.filter(function (i) { return !heard.has(queue[i]); });
+      if (!fresh.length) { heard.clear(); fresh = others; }
+      at = fresh[Math.floor(Math.random() * fresh.length)];
+      shufflePicked = queue[at];
     }
-    return queue.indexOf(shufflePicked);
+    return at;
+  }
+
+  /** Where the previous button leads: with shuffle on, the song heard before this one if it is still in the queue. */
+  function previousIndex() {
+    if (window.Bridge.prefs.shuffle) {
+      for (var i = trail.length - 1; i >= 0; i--) {
+        var at = queue.indexOf(trail[i]);
+        if (at >= 0 && at !== queueIdx) return at;
+      }
+    }
+    return queueIdx > 0 ? queueIdx - 1 : queue.length - 1;
   }
 
   /** The song next() / prev() would go to, or null when it is not known or the same song restarts. */
   function neighbour(forward) {
     if (overrideRemote || !currentTrack || queue.length < 2) return null;
-    if (!forward) return posMs > 3500 ? null : queue[queueIdx > 0 ? queueIdx - 1 : queue.length - 1];
+    if (!forward) return posMs > 3500 ? null : queue[previousIndex()];
     if (window.Bridge.prefs.shuffle) return queue[shufflePick()];
     return queue[queueIdx + 1 < queue.length ? queueIdx + 1 : 0];
   }
@@ -1672,7 +1700,9 @@
     if (!currentTrack) return;
     if (posMs > 3500) { seek(0); return; }
     if (!queue.length) return;
-    playAt(queueIdx > 0 ? queueIdx - 1 : queue.length - 1, -1);
+    var at = previousIndex(), back = trail.lastIndexOf(queue[at]);
+    if (back >= 0) trail.length = back;
+    playAt(at, -1);
   }
 
   function seek(ms) {
@@ -1944,6 +1974,7 @@
   function updateTrackVisuals() {
     var track = currentTrack;
     updateRemoteCdPill();
+    drawLoopMarks();
     if (track && $('np-ov-dest')) $('np-ov-dest').classList.add('is-hidden');
     if (track && $('np-art-wrap')) $('np-art-wrap').classList.remove('is-ov-lifting');
     var title = track ? track.title : '재생 중인 곡 없음';
@@ -3423,6 +3454,33 @@
     });
   }
 
+  function canLoop() { return !!currentTrack && currentTrack.source === 'local' && !overrideRemote; }
+  function loopText() {
+    var l = window.LocalMusic.loop;
+    if (!l) return '지금 위치를 시작으로 정하기';
+    return l.on ? fmtMs(l.a) + '~' + fmtMs(l.b) + ' 반복 중 · 누르면 끄기' : fmtMs(l.a) + '부터 · 지금 위치를 끝으로 정하기';
+  }
+  function pressLoop() {
+    if (!canLoop()) { window.Bridge.toast('구간 반복은 기기 음악에서만 쓸 수 있어요'); return; }
+    if (!window.LocalMusic.pressLoop()) { window.Bridge.toast('구간은 1초보다 길어야 해요'); return; }
+    var l = window.LocalMusic.loop;
+    window.Bridge.toast(!l ? '구간 반복을 껐어요' : l.on ? fmtMs(l.a) + '~' + fmtMs(l.b) + '를 반복해요' : fmtMs(l.a) + '부터 · 한 번 더 누르면 끝을 정해요');
+  }
+  /** Marks A and B on the seek bar; the wave leaves 10 px free at both ends. */
+  function drawLoopMarks() {
+    var wrap = $('np-wave-wrap'), l = canLoop() ? window.LocalMusic.loop : null;
+    if (!wrap) return;
+    wrap.querySelectorAll('.np-loop-mark').forEach(function (m) { m.remove(); });
+    if (!l || !durMs) return;
+    [l.a, l.b].forEach(function (at) {
+      if (at < 0) return;
+      var m = document.createElement('i'), f = Math.min(1, at / durMs);
+      m.className = 'np-loop-mark';
+      m.style.left = 'calc(10px + (100% - 20px) * ' + f.toFixed(5) + ')';
+      wrap.appendChild(m);
+    });
+  }
+
   function rateLabel(r) { return String(r) + '×'; }
   function openRateSheet() {
     window.Glass.sheet('재생 속도', function (body, close) {
@@ -3439,15 +3497,19 @@
 
   function addToQueue(t) {
     if (!t) return;
-    queue.push(t);
+    queue.push(Object.assign({}, t));   // the same song may be in the queue twice
     renderQueuePanel();
+    saveSessionSoon();
     window.Bridge.toast('대기열 끝에 추가했어요');
   }
 
   function playNext(t) {
     if (!t) return;
-    queue.splice(queueIdx + 1, 0, t);
+    var copy = Object.assign({}, t);
+    queue.splice(queueIdx + 1, 0, copy);
+    asked.unshift(copy);
     renderQueuePanel();
+    saveSessionSoon();
     window.Bridge.toast('다음에 재생 목록에 추가했어요');
   }
 
@@ -3679,6 +3741,8 @@
       { icon: 'edit', label: '로컬 가사 편집 · 템플릿', onClick: function () { openLocalLyricsSheet(track); } },
       { icon: 'clock', label: '취침 타이머', sub: sleepEndOfSong ? '이 곡 끝' : (sleepOn ? (Math.ceil((sleepEndMs - Date.now()) / 60000) + '분 남음') : ''), onClick: openSleepTimerSheet },
       currentTrack && currentTrack.source === 'local' ? { icon: 'clock', label: '재생 속도', sub: window.LocalMusic.rate === 1 ? '보통' : rateLabel(window.LocalMusic.rate), onClick: openRateSheet } : null,
+      canLoop() ? { icon: 'repeat', label: '구간 반복', sub: loopText(), onClick: pressLoop } : null,
+      { icon: 'miniWindow', label: '항상 위 미니 창', sub: 'Ctrl+Shift+M', onClick: function () { window.MiniWindow.toggle(); } },
       { icon: 'override', label: '방사형 기기 넘기기', sub: 'Ctrl+Shift+O', onClick: openRadialOverride },
       { icon: 'album', label: '전체화면 앨범 커버 모드', checked: !!(window.Bridge.prefs && window.Bridge.prefs.fullscreenCover), checkable: true, onClick: function () {
         if (!window.Bridge.prefs) return;
@@ -4141,7 +4205,7 @@
     init: init, playQueue: playQueue, playAt: playAt, playNext: playNext, addToQueue: addToQueue,
     togglePlay: togglePlay, pause: pause, resume: resume, next: next, prev: prev,
     seek: seek, setVolume: setVolume, toggleMute: toggleMute,
-    toggleShuffle: toggleShuffle, cycleRepeat: cycleRepeat,
+    toggleShuffle: toggleShuffle, cycleRepeat: cycleRepeat, pressLoop: pressLoop,
     openNowPlaying: openNowPlaying, openNowPlayingFromOverride: openNowPlayingFromOverride, closeNowPlaying: closeNowPlaying, setNpPane: setNpPane,
     openTrackMenu: openTrackMenu, openAudioInfoSheet: openAudioInfoSheet, openSleepTimerSheet: openSleepTimerSheet, openRateSheet: openRateSheet,
     openLocalLyricsSheet: openLocalLyricsSheet, finishOverrideSenderIdle: finishOverrideSenderIdle, runOverrideSuckOut: runOverrideSuckOut,

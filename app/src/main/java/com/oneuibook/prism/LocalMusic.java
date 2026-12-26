@@ -763,6 +763,7 @@ final class LocalMusic {
     private static void onComplete() {
         failedInARow = 0;
         if (TrackActions.sleepAtSongEnd()) { Transitions.dropNext(); Player.playing = false; Player.progress = 0; sync(); return; }
+        if (AbRepeat.active()) { start(AbRepeat.a); return; }
         if (Transitions.takeOverGapless()) return;
         if (UnifiedPlaylist.onBackendTrackEnded()) return;
         if ("track".equals(Player.repeat)) { start(0); return; }
@@ -833,6 +834,7 @@ final class LocalMusic {
             } catch (IllegalStateException ignored) {}
         }
         Player.stamp = SystemClock.elapsedRealtime();
+        AbRepeat.check();
         Player.notifyAll0();
         PlaybackService.update(app);
     }
@@ -893,7 +895,15 @@ final class LocalMusic {
         start(0);
     }
 
+    /** A part of the song is repeated, or no longer: the next song is prepared again, or let go. */
+    static void loopChanged() { if (mp != null) Transitions.arm(); }
+
     static void seek(long ms) {
+        AbRepeat.sought(ms);
+        jump(ms);
+    }
+
+    static void jump(long ms) {
         Transitions.finishFade();
         try { if (mp != null) mp.seekTo((int) ms); } catch (IllegalStateException ignored) {}
         Player.progress = ms;
@@ -936,14 +946,21 @@ final class LocalMusic {
         if (index == from) index = to;
         else if (from < index && to >= index) index--;
         else if (from > index && to <= index) index++;
+        QueueOrder.arranged(original, queue);
         Transitions.dropNext();
+        if (app != null) SessionState.saveSoon(app);
+    }
+
+    static void enqueue(Player.Track track, boolean next) {
+        QueueOrder.insert(original, queue, index, track, next);
+        Transitions.dropNext();   // the song prepared for a gapless change may no longer be the next one
         if (app != null) SessionState.saveSoon(app);
     }
 
     static void removeFromQueue(int at) {
         int n = queue.size();
         if (at < 0 || at >= n || at == index) return;
-        queue.remove(at);
+        QueueOrder.removed(original, queue.remove(at));
         if (at < index) index--;
         Transitions.dropNext();
         if (app != null) SessionState.saveSoon(app);
@@ -1018,6 +1035,7 @@ final class LocalMusic {
             if (cur == null || nxt == null || !isLocal(cur) || !isLocal(nxt)) return false;
             if (LocalShare.isSharedTrack(cur) || LocalShare.isSharedTrack(nxt)) return false;
             if (UnifiedPlaylist.isActive()) return false;
+            if (AbRepeat.active()) return false;   // the end of the song is not reached
             if (speed != 1f) return false;   // each song sets its own speed when it starts
             if (app != null && BitPerfect.enabled(app) && BitPerfect.isActive()) return false;
             return gaplessOn() || crossfadeSeconds() > 0;

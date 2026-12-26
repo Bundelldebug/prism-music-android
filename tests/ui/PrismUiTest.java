@@ -2168,9 +2168,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C4", MainActivity.version());
-        assertEquals("9.5 B1C5", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1C5", MainActivity.version()));
+        assertEquals("9.5 B1C5", MainActivity.version());
+        assertEquals("9.5 B1C6", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1C6", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2922,8 +2922,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1C4", MainActivity.version());
-        assertEquals("9.5 B1C4", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1C5", MainActivity.version());
+        assertEquals("9.5 B1C5", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3109,8 +3109,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C4", MainActivity.version());
-        assertEquals("9.5 B1C5", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1C5", MainActivity.version());
+        assertEquals("9.5 B1C6", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4092,7 +4092,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C4", MainActivity.version());
+        assertEquals("9.5 B1C5", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4167,7 +4167,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1C5", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1C6", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -6673,5 +6673,94 @@ public class PrismUiTest {
         a.np.lyricsSizeChanged();
         assertEquals('I', Backup.typeOf(NowPlaying.PREF_LYRICS_SIZE));
         c.pause().stop().destroy();
+    }
+
+    // ------------------------------------------------------------------ B1C5 tests
+
+    /** One button sets A, then B, then switches off; reaching B goes back to A; another song or a jump past B ends it. */
+    @Test public void b1c5_sectionRepeat() throws Exception {
+        ActivityController<MainActivity> c = launch("w412dp-h915dp-xxhdpi");
+        try {
+            Player.track = b1c4Song(1);
+            Player.playing = true;
+            Player.progress = 10_000L;
+            Player.stamp = android.os.SystemClock.elapsedRealtime();
+            assertTrue(AbRepeat.press());
+            assertTrue(AbRepeat.started());
+            assertFalse(AbRepeat.active());
+            assertFalse("too short", AbRepeat.press());
+            Player.progress = 15_000L;
+            Player.stamp = android.os.SystemClock.elapsedRealtime();
+            assertTrue(AbRepeat.press());
+            assertTrue(AbRepeat.active());
+            assertEquals(10_000d, AbRepeat.a, 60d);
+            idle(500);
+            assertTrue("back at the start: " + Player.position(), Player.position() < 11_500L && Player.position() >= 9_900L);
+            c.get().np.open();
+            idle(900);
+            shot(c.get(), "b1c5_section_repeat");
+            LocalMusic.seek(60_000L);
+            assertFalse("jumped past the end of the section", AbRepeat.active());
+            Player.progress = 1000L; Player.stamp = android.os.SystemClock.elapsedRealtime();
+            assertTrue(AbRepeat.press());
+            Player.track = b1c4Song(2);
+            assertFalse("another song", AbRepeat.started());
+        } finally {
+            AbRepeat.clear();
+            Player.playing = false;
+            Player.track = null;
+        }
+        c.pause().stop().destroy();
+    }
+
+    /** Songs removed or moved by hand stay that way when shuffle is switched off again. */
+    @Test public void b1c5_queueEditsSurviveShuffle() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        try {
+            Player.Track[] t = new Player.Track[4];
+            LocalMusic.queue.clear(); LocalMusic.original.clear();
+            for (int i = 0; i < 4; i++) { t[i] = b1c4Song(i + 1); LocalMusic.queue.add(t[i]); LocalMusic.original.add(t[i]); }
+            LocalMusic.index = 0;
+            Player.shuffle = false;
+            LocalMusic.moveQueue(3, 1);
+            Player.shuffle = true;
+            LocalMusic.setShuffle(true);
+            LocalMusic.removeFromQueue(LocalMusic.queue.indexOf(t[1]));
+            Player.shuffle = false;
+            LocalMusic.setShuffle(false);
+            assertEquals(java.util.Arrays.asList(t[0], t[3], t[2]), new java.util.ArrayList<>(LocalMusic.queue));
+            assertEquals(0, LocalMusic.index);
+            LocalMusic.enqueue(t[1], true);
+            assertEquals(java.util.Arrays.asList(t[0], t[1], t[3], t[2]), new java.util.ArrayList<>(LocalMusic.queue));
+            assertEquals(LocalMusic.queue, LocalMusic.original);
+        } finally {
+            Player.shuffle = false;
+            LocalMusic.original.clear();
+            b1c1Cleanup(c);
+        }
+    }
+
+    /** A mixed playlist from the last run comes back as a mixed playlist, not as the queue of one service. */
+    @Test public void b1c5_mixedPlaylistRestored() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        try {
+            b1c1Cleanup(c);
+            Player.Track a = new Player.Track(); a.id = "abcdefghijk"; a.uri = "ytm:track:abcdefghijk"; a.name = "A"; a.artist = "X"; a.album = "";
+            Player.Track b = new Player.Track(); b.id = "sp1"; b.uri = "spotify:track:sp1"; b.name = "B"; b.artist = "Y"; b.album = "";
+            UnifiedPlaylist.restore(java.util.Arrays.asList(a, b, a), 2, "p1", "Mix");
+            Player.track = a;
+            Player.progress = 42_000L;
+            SessionState.saveNow(c);
+            UnifiedPlaylist.clearActive();
+            Player.track = null;
+            assertTrue(SessionState.restore(c));
+            assertTrue(UnifiedPlaylist.isActive());
+            assertEquals("Mix", UnifiedPlaylist.activeName());
+            assertEquals(3, UnifiedPlaylist.fullQueue().size());
+            assertEquals("the second time the song comes up", 2, UnifiedPlaylist.currentIndex());
+        } finally {
+            UnifiedPlaylist.clearActive();
+            b1c1Cleanup(c);
+        }
     }
 }

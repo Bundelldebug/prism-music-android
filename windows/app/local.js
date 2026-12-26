@@ -313,11 +313,36 @@
     });
   }
 
+  // B1C5: repeats a part of the song that plays now, from A to B (seconds)
+  var loop = { id: '', a: -1, b: -1 };
+  function loopStarted() { return loop.a >= 0 && !!currentTrackRef && currentTrackRef.id === loop.id; }
+  function loopActive() { return loopStarted() && loop.b > loop.a; }
+  function clearLoop() { loop = { id: '', a: -1, b: -1 }; window.Bridge.emit('local.loop'); }
+
+  /** The one button: A here, then B here, then off. False when B would be too close to A. */
+  function pressLoop() {
+    if (!audioEl || !currentTrackRef) return false;
+    if (loopActive()) { clearLoop(); return true; }
+    var at = audioEl.currentTime;
+    if (!loopStarted()) loop = { id: currentTrackRef.id, a: at, b: -1 };
+    else {
+      if (isFinite(audioEl.duration)) at = Math.min(at, audioEl.duration - 0.3);
+      if (at - loop.a < 1) return false;
+      loop.b = at;
+      finishFade();
+      dropPrepared();
+      watch();   // a wait of up to a second may be running
+    }
+    window.Bridge.emit('local.loop');
+    return true;
+  }
+
   function pause() { finishFade(); if (audioEl) audioEl.pause(); if (window.DSP.suspendIdle) window.DSP.suspendIdle(); }
   function resume() { if (audioEl) { if (window.DSP.cancelSuspend) window.DSP.cancelSuspend(); window.DSP.attachAudio(audioEl); audioEl.play().catch(function () {}); } }
   function stop() { finishFade(); dropPrepared(); handedOver = ''; if (audioEl) { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load(); } if (window.DSP.suspendIdle) window.DSP.suspendIdle(); }
   function seek(ms) {
     finishFade();
+    if (loopActive() && ms / 1000 > loop.b) { clearLoop(); window.Bridge.toast('구간 반복을 껐어요'); }
     if (audioEl && isFinite(audioEl.duration)) audioEl.currentTime = Math.max(0, Math.min(audioEl.duration, ms / 1000));
     if (prepared && prepared.el) prepared.el.currentTime = 0;
   }
@@ -349,6 +374,7 @@
     });
     el.addEventListener('ended', function () {
       if (el !== audioEl) return;
+      if (loopActive()) { el.currentTime = loop.a; el.play().catch(function () {}); return; }
       if (prepared && prepared.ready && gaplessOn()) { handOver(false); return; }
       if (onEndedCb) onEndedCb();
     });
@@ -609,6 +635,11 @@
     if (!audioEl || audioEl.paused) { watchTimer = 0; return; }
     // B1B8: exact only near the end of the song, once a second before that
     var togo = (audioEl.duration - audioEl.currentTime) / rate;
+    if (loopActive()) {
+      if (audioEl.currentTime >= loop.b) audioEl.currentTime = loop.a;
+      watchTimer = setTimeout(watch, Math.max(10, Math.min(1000, (loop.b - audioEl.currentTime) / rate * 1000)));
+      return;
+    }
     watchTimer = setTimeout(watch, togo > fadeSeconds() + 10 ? 1000 : 40);
     watchSong();
   }
@@ -738,6 +769,8 @@
     setVolume: setVolume,
     setRate: setRate,
     get rate() { return rate; },
+    pressLoop: pressLoop,
+    get loop() { return loopStarted() ? { a: loop.a * 1000, b: loop.b * 1000, on: loopActive() } : null; },
     setCustomAlbumCover: setCustomAlbumCover,
     search: search,
     relevel: relevel,

@@ -19,11 +19,11 @@ final class TrackActions {
     /** Puts {@code t} right after the playing song (next) or at the end of the queue, on whichever service plays. */
     static void enqueue(Player.Track track, boolean next) {
         if (track == null) return;
-        if (Player.local()) {
-            java.util.List<Player.Track> q = LocalMusic.queue;
-            int at = next ? Math.min(q.size(), LocalMusic.index + 1) : q.size();
-            q.add(at, track);
-            LocalMusic.original.add(track);
+        boolean mixed = UnifiedPlaylist.isActive();
+        if (mixed || Player.local() || Player.tidal()) {
+            if (mixed) UnifiedPlaylist.enqueue(track, next);
+            else if (Player.local()) LocalMusic.enqueue(track, next);
+            else Tidal.enqueue(track, next);
             Player.toast(next ? R.string.queued_next : R.string.added_to_queue);
             Player.notifyAll0();
             return;
