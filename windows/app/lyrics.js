@@ -119,13 +119,27 @@
     return lines;
   }
 
+  /** B1E6: a line that is only "♪" (or empty) is a break, not something to sing (as on Android). */
+  function markBreaks(lines) {
+    var out = [], isBreak = function (l) { return !!l.interlude || /^(♪|🎵|…|\.\.\.|\s)*$/u.test(l.text || ''); };
+    lines.forEach(function (l, i) {
+      if (!isBreak(l)) { out.push(l); return; }
+      if (out.length && out[out.length - 1].interlude) return;
+      var next = lines.slice(i + 1).find(function (x) { return !isBreak(x); });
+      if (next && next.t - l.t > 1500) out.push({ t: l.t, interlude: true, endT: next.t });
+    });
+    return out;
+  }
+
   function addInterludes(lines) {
     if (!lines || lines.length < 2) return lines || [];
+    lines = markBreaks(lines);
+    if (lines.length < 2) return lines;
     var out = [];
-    if (lines[0].t > 7000) out.push({ t: 0, interlude: true, endT: lines[0].t });
+    if (lines[0].t > 7000 && !lines[0].interlude) out.push({ t: 0, interlude: true, endT: lines[0].t });
     for (var i = 0; i < lines.length; i++) {
       out.push(lines[i]);
-      if (i + 1 < lines.length && lines[i + 1].t - lines[i].t > 9500) {
+      if (i + 1 < lines.length && !lines[i].interlude && !lines[i + 1].interlude && lines[i + 1].t - lines[i].t > 9500) {
         out.push({ t: lines[i].t + 4500, interlude: true, endT: lines[i + 1].t });
       }
     }
@@ -187,7 +201,7 @@
       if (response.status === 200) {
         var json = JSON.parse(response.body);
         if (json.instrumental) return { provider: 'LRCLIB', synced: true, instrumental: true, lines: [] };
-        if (json.syncedLyrics) return parseLrcFast(json.syncedLyrics).then(function (ls) { return { provider: 'LRCLIB', synced: true, lines: ls.some(function (x) { return x.interlude; }) ? ls : addInterludes(ls) }; });
+        if (json.syncedLyrics) return parseLrcFast(json.syncedLyrics).then(function (ls) { return { provider: 'LRCLIB', synced: true, lines: addInterludes(ls) }; });
         if (json.plainLyrics) return { provider: 'LRCLIB', synced: false, lines: toPlainLines(json.plainLyrics) };
       }
       return netGet('https://lrclib.net/api/search?q=' + encodeURIComponent(title + ' ' + artist)).then(function (sr) {
@@ -197,7 +211,7 @@
           function (x) { return { title: x.trackName, sec: x.duration, words: !!x.syncedLyrics }; }, title, durSec);
         if (!pick) return null;
         if (pick.instrumental && !pick.syncedLyrics && !pick.plainLyrics) return { provider: 'LRCLIB', synced: true, instrumental: true, lines: [] };
-        if (pick.syncedLyrics) return parseLrcFast(pick.syncedLyrics).then(function (ls) { return { provider: 'LRCLIB', synced: true, lines: ls.some(function (x) { return x.interlude; }) ? ls : addInterludes(ls) }; });
+        if (pick.syncedLyrics) return parseLrcFast(pick.syncedLyrics).then(function (ls) { return { provider: 'LRCLIB', synced: true, lines: addInterludes(ls) }; });
         if (pick.plainLyrics) return { provider: 'LRCLIB', synced: false, lines: toPlainLines(pick.plainLyrics) };
         return null;
       });
@@ -215,7 +229,7 @@
       var pick = list.find(function (x) { return x.syncedLyrics; }) || list.find(function (x) { return x.plainLyrics; });
       if (!pick) return null;
       if (!pick.syncedLyrics) return { provider: 'LRCLIB', synced: false, lines: toPlainLines(pick.plainLyrics) };
-      return parseLrcFast(pick.syncedLyrics).then(function (ls) { return { provider: 'LRCLIB', synced: true, lines: ls.some(function (x) { return x.interlude; }) ? ls : addInterludes(ls) }; });
+      return parseLrcFast(pick.syncedLyrics).then(function (ls) { return { provider: 'LRCLIB', synced: true, lines: addInterludes(ls) }; });
     }).catch(function () { return null; });
   }
 

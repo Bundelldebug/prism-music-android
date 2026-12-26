@@ -2,6 +2,9 @@
    A new text needs a line here; tests/pc_texts.js lists the ones that are missing.
    A value that starts with a space follows a number or a name. */
 window.PRISM_TEXTS = {
+  "어울리는 곡": ["Songs that fit", "合いそうな曲"],
+  "이 플레이리스트의 아티스트와 장르로 골랐어요": ["Picked by the artists and genres of this playlist", "このプレイリストのアーティストとジャンルから選びました"],
+  "다른 곡 보기": ["Show others", "ほかの曲を表示"],
   "가사 이미지로 공유": ["Share lyrics as a picture", "歌詞を画像で共有"],
   "선택": ["Select", "選択"],
   "여러 곡 선택": ["Select several songs", "複数の曲を選択"],

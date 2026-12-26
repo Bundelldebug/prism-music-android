@@ -2276,10 +2276,97 @@ final class Pages {
             songs.clear();
             for (UnifiedPlaylist.Entry e : playlist.tracks) songs.add(e.toItem());
             if (songs.isEmpty()) detail.clearList().addView(Widgets.caption(m, m.getString(R.string.upl_empty)));
-            else detail.setTracks(songs);
+            else {
+                detail.setTracks(songs);
+                addSuggestions(playlist);
+            }
         }
 
         private final List<Widgets.Item> songs = new ArrayList<>();
+
+        // ------------------------------------------------------------ B1E6: songs that would suit the list
+        private static final int SUGGESTED = 6;
+        private final List<Player.Track> suggested = new ArrayList<>();
+        private LinearLayout suggestBox;
+
+        private void addSuggestions(UnifiedPlaylist.Playlist playlist) {
+            LinearLayout box = new LinearLayout(main);
+            box.setOrientation(LinearLayout.VERTICAL);
+            suggestBox = box;
+            content.addView(box, Widgets.MW);
+            findSuggestions(playlist);
+        }
+
+        /** Songs of this phone first; when they are few, the YouTube Music mix of one of the list's songs fills up. */
+        private void findSuggestions(UnifiedPlaylist.Playlist playlist) {
+            LinearLayout box = suggestBox;
+            List<Player.Track> list = new ArrayList<>(), online = new ArrayList<>(), library = new ArrayList<>(LocalMusic.songs);
+            java.util.Set<String> have = new java.util.HashSet<>();
+            for (Widgets.Item it : songs) {
+                list.add(it.track);
+                have.add(it.track.uri);
+                if (YouTubeMusic.isYtm(it.track)) online.add(it.track);
+            }
+            Spotify.IO.execute(() -> {
+                java.util.Random luck = new java.util.Random();
+                List<Player.Track> found = SimilarSongs.fitting(list, library, 30, luck);
+                if (found.size() < SUGGESTED * 2 && !online.isEmpty()) {
+                    for (Player.Track t : YouTubeMusic.radio(YouTubeMusic.videoIdOf(online.get(luck.nextInt(online.size())).uri)))
+                        if (have.add(t.uri)) found.add(t);
+                }
+                Spotify.MAIN.post(() -> {
+                    if (box != suggestBox) return;   // the page was built anew meanwhile
+                    suggested.clear();
+                    suggested.addAll(found);
+                    showSuggestions(playlist);
+                });
+            });
+        }
+
+        void showSuggestions(UnifiedPlaylist.Playlist playlist) {
+            suggestBox.removeAllViews();
+            if (suggested.isEmpty()) return;
+            suggestBox.addView(Widgets.section(main, main.getString(R.string.upl_fit)));
+            suggestBox.addView(Widgets.caption(main, main.getString(R.string.upl_fit_note)));
+            UnifiedPlaylist.Playlist shown = new UnifiedPlaylist.Playlist();
+            shown.id = "";
+            shown.name = main.getString(R.string.upl_fit);
+            for (Player.Track t : suggested.subList(0, Math.min(SUGGESTED, suggested.size()))) shown.tracks.add(UnifiedPlaylist.Entry.fromTrack(t));
+            for (int i = 0; i < shown.tracks.size(); i++) {
+                int at = i;
+                LinearLayout row = (LinearLayout) Widgets.trackRow(main, shown.tracks.get(i).toItem(), 0, v -> UnifiedPlaylist.play(shown, at, false), null);
+                Icons.IconView add = new Icons.IconView(main, Icons.PLUS, 20, Ui.text2());
+                add.setContentDescription(main.getString(R.string.upl_add_track));
+                add.setOnClickListener(v -> { Ui.tick(v); addSuggested(playlist, suggested.get(at)); });
+                row.addView(add, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
+                suggestBox.addView(row, Widgets.MW);
+            }
+            LinearLayout foot = new LinearLayout(main);
+            foot.setGravity(Gravity.CENTER);
+            foot.setPadding(0, Ui.dp(10), 0, Ui.dp(6));
+            foot.addView(DetailPage.pillButton(main, Icons.SHUFFLE, main.getString(R.string.upl_fit_more), false, v -> otherSuggestions(playlist)));
+            suggestBox.addView(foot, Widgets.MW);
+        }
+
+        /** The next six of what was found, then a new search. */
+        private void otherSuggestions(UnifiedPlaylist.Playlist playlist) {
+            suggested.subList(0, Math.min(SUGGESTED, suggested.size())).clear();
+            if (suggested.isEmpty()) findSuggestions(playlist);
+            else showSuggestions(playlist);
+        }
+
+        /** The songs on screen stay where they are; the new one joins the end of the list. */
+        void addSuggested(UnifiedPlaylist.Playlist playlist, Player.Track t) {
+            UnifiedPlaylist.Entry e = UnifiedPlaylist.Entry.fromTrack(t);
+            if (!UnifiedPlaylist.addEntry(main, playlist.id, e)) { Player.toast(R.string.action_failed); return; }
+            suggested.remove(t);
+            Widgets.Item it = e.toItem();
+            songs.add(it);
+            detail.append(java.util.Collections.singletonList(it));
+            detail.setKind(serviceCounts(playlist));
+            showSuggestions(playlist);
+            Player.toast(R.string.upl_added);
+        }
 
         /** The playlist with the songs on screen in the order on screen (sorted, or only what a search found). */
         private UnifiedPlaylist.Playlist asShown(UnifiedPlaylist.Playlist playlist, List<Widgets.Item> order) {

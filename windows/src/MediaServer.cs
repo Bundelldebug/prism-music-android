@@ -635,7 +635,8 @@ namespace PrismPC
         public static Dictionary<string, object> YtmPost(string endpoint, string jsonBody, bool withAuth, string continuation = null)
         {
             if (HasCrLf(continuation)) throw new ApiException("Invalid continuation");
-            if (string.IsNullOrEmpty(endpoint) || (endpoint != "browse" && endpoint != "search" && endpoint != "next" && endpoint != "music/get_search_suggestions" && endpoint != "like/like" && endpoint != "like/removelike" && endpoint != "account/account_menu"))
+            if (string.IsNullOrEmpty(endpoint) || (endpoint != "browse" && endpoint != "search" && endpoint != "next" && endpoint != "music/get_search_suggestions" && endpoint != "music/get_queue"
+                && endpoint != "subscription/subscribe" && endpoint != "subscription/unsubscribe" && endpoint != "playlist/create" && endpoint != "like/like" && endpoint != "like/removelike" && endpoint != "account/account_menu"))
                 throw new ApiException("Invalid YTM endpoint");
 
             HttpWebRequest request = NewYtmRequest(YtmEndpointUrl(endpoint, continuation));

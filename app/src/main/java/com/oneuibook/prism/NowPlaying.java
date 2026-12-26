@@ -754,10 +754,21 @@ final class NowPlaying extends FrameLayout {
         float y0 = Math.max(top + Ui.dpf(32), (H - block) / 2f);
         artBig.set(colX, y0, colX + colW, y0 + colW);
         artSmall.set(artBig);
+        slotBottom = artBig.bottom;
         computeWideOneUiSlots();
         float px = colX + colW + Math.max(Ui.dpf(28), W * 0.04f);
         panelRect.set(px, top + Ui.dpf(30), W - Ui.dpf(28), bottomY - Ui.dpf(34));
+        if (!fullscreenCover) return;
+        // B1E6: the cover fills its side of the screen from edge to edge; alone in the middle it takes the whole width
+        float side = centreWhenClosed(W, H) ? sideK : 1f;
+        artBig.set(0, 0, Ui.lerp(W + railNow, px, side), titleBigY - Ui.dpf(6));
     }
+
+    /** Lower edge of the square cover slot of the two-pane layout; the full-screen cover reaches further. */
+    private float slotBottom;
+
+    /** The cover fills the top (or its side) of the screen right now; on a phone only while no lyrics / queue are open. */
+    private boolean fsCover(float k, float until) { return fullscreenCover && (wide || k < until); }
 
     private void computeWideOneUiSlots() {
         if (oneui) {
@@ -853,6 +864,7 @@ final class NowPlaying extends FrameLayout {
 
     /** Where the cover is for the current layout: square, or (videos) 16:9 across the content width, centred in the same slot. */
     private void coverBox(RectF out) {
+        if (wide && fullscreenCover) { out.set(artBig); return; }
         float bw = artBig.width(), bh = artBig.height();
         if (wideK > 0f) {
             float full = wide ? colW : getWidth() - railW(getWidth(), getHeight()) - Ui.dpf(28) * 2f;
@@ -1044,7 +1056,7 @@ final class NowPlaying extends FrameLayout {
                 place(sourceBadge, side, devY - Ui.dp(10));
                 place(aodBtn, W - side - aodBtn.getMeasuredWidth(), devY - aodBtn.getMeasuredHeight() / 2);
             } else if (oneui) {
-                int devY = (int) (artBig.bottom + Ui.dpf(22));
+                int devY = (int) (slotBottom + Ui.dpf(22));
                 place(sourceBadge, (int) colX, devY - Ui.dp(10));
                 place(aodBtn, (int) (colX + colW) - aodBtn.getMeasuredWidth(), devY - aodBtn.getMeasuredHeight() / 2);
             }
@@ -1179,7 +1191,7 @@ final class NowPlaying extends FrameLayout {
             int x = (int) colX, cw = (int) colW;
             int topSafe = Math.max(Ui.statusInset, Ui.captionInset);
             // the grabber always sits centred above the cover (it follows the cover as it slides)
-            place(handle, (int) (artBig.centerX() - handle.getMeasuredWidth() / 2f), topSafe + Ui.dp(14));
+            place(handle, (int) (colX + colW / 2f - handle.getMeasuredWidth() / 2f), topSafe + Ui.dp(14));
             if (Ui.desktopUi) {
                 place(desktopCloseBtn, Ui.dp(20), topSafe + Ui.dp(10));
             }
@@ -1188,7 +1200,7 @@ final class NowPlaying extends FrameLayout {
             place(elapsed, x, (int) timesY);
             place(remain, x + cw - remain.getMeasuredWidth(), (int) timesY);
             if (oneui) place(audioBadge, x + (cw - audioBadge.getMeasuredWidth()) / 2, (int) timesY - Ui.dp(3));
-            else place(audioBadge, x + (cw - audioBadge.getMeasuredWidth()) / 2, (int) (artBig.bottom + Ui.dpf(7)));
+            else place(audioBadge, x + (cw - audioBadge.getMeasuredWidth()) / 2, (int) (slotBottom + Ui.dpf(7)));
             int cy = (int) ctrlY, mid = x + cw / 2;
             int step = Math.min(Ui.dp(88), Math.max(Ui.dp(46), (cw - Ui.dp(16)) / 4));
             place(shuffleBtn, Math.max(x - Ui.dp(4), mid - step * 2 - shuffleBtn.getMeasuredWidth() / 2), cy - shuffleBtn.getMeasuredHeight() / 2);
@@ -1205,7 +1217,7 @@ final class NowPlaying extends FrameLayout {
 
         private void placeWideOneUi(int x, int cw) {
             if (oneui) {
-                int devY = (int) (artBig.bottom + Ui.dpf(22));
+                int devY = (int) (slotBottom + Ui.dpf(22));
                 place(chip, x, devY - chip.getMeasuredHeight() / 2);
                 place(sourceBadge, x + chip.getMeasuredWidth() + Ui.dp(6), devY - Ui.dp(10));
                 int rx = x + cw;
@@ -1550,7 +1562,7 @@ final class NowPlaying extends FrameLayout {
         float sc = W > 0 ? rect.width() / W : 1f;
         coverBox(tmp);
         // Exempt fullscreen cover from paused artScale shrink so top/side edges stay flush edge-to-edge
-        float ps = (fullscreenCover && !wide) ? 1f : Ui.lerp(artScale.value, 1f, Math.max(mode, wideK));   // a paused video's picture keeps its size
+        float ps = fullscreenCover ? 1f : Ui.lerp(artScale.value, 1f, Math.max(mode, wideK));   // a paused video's picture keeps its size
         float cx = tmp.centerX(), cy = tmp.centerY(), hw = tmp.width() / 2f * ps, hh = tmp.height() / 2f * ps;
         tmp.set(cx - hw, cy - hh, cx + hw, cy + hh);
         tmp.offset(nudge.value, 0f);
@@ -1563,7 +1575,7 @@ final class NowPlaying extends FrameLayout {
         }
         art.set(Ui.lerp(miniArt.left, mapped.left, ap), Ui.lerp(miniArt.top, mapped.top, ap),
                 Ui.lerp(miniArt.right, mapped.right, ap), Ui.lerp(miniArt.bottom, mapped.bottom, ap));
-        float openRad = (fullscreenCover && !wide) ? Ui.lerp(0f, Ui.dpf(8), mode)
+        float openRad = fullscreenCover ? (wide ? 0f : Ui.lerp(0f, Ui.dpf(8), mode))
                 : (fl ? Ui.lerp(Ui.dpf(12), Ui.dpf(8), mode) : Ui.dpf(mode > 0.5f ? 8 : (oneui && !wide ? 30 : 12)));
         return Ui.lerp(Ui.dpf(7), openRad, ap);
     }
@@ -1769,6 +1781,8 @@ final class NowPlaying extends FrameLayout {
         if (palMix < 1f) palMix = Math.min(1f, palMix + 0.03f);
     }
 
+    private static final int[] SIDE_FADE = {0xFF000000, 0xD8000000, 0x73000000, 0x1C000000, 0x00000000};
+
     private void drawArt(Canvas c, float radius) {
         if (art.width() <= 1 || isRadialOverrideOpen()) return;
         if (ovDestShown > 0.01f && !ovSucking) {
@@ -1778,7 +1792,7 @@ final class NowPlaying extends FrameLayout {
         }
         if (ovSucking) return;
         float bgMix = Ui.clamp((openP - 0.3f) / 0.5f, 0f, 1f);
-        boolean fsActive = fullscreenCover && !wide && mode < 0.85f;
+        boolean fsActive = fsCover(mode, 0.85f);
         if (bgMix > 0.01f && mode < 0.99f && !fsActive) {
             if (hiResTier > AudioInfo.TIER_NONE && NpuAudio.glowEnabled(getContext())) {
                 drawHiResAura(c, radius, bgMix * (1f - mode));
@@ -1792,7 +1806,7 @@ final class NowPlaying extends FrameLayout {
             int sc = c.saveLayer(art.left, art.top, art.right, art.bottom, null);
             drawCoverBitmap(c, radius);
             float h = art.height();
-            float shown = 1f - mode;
+            float shown = wide ? 1f : 1f - mode;
             if (Math.abs(fsMaskH - h) > 0.5f || Math.abs(fsMaskTop - art.top) > 0.5f || Math.abs(fsMaskMode - shown) > 0.01f || fsMaskGrad == null) {
                 fsMaskH = h;
                 fsMaskTop = art.top;
@@ -1811,6 +1825,11 @@ final class NowPlaying extends FrameLayout {
             }
             fsMaskPaint.setShader(fsMaskGrad);
             c.drawRect(art, fsMaskPaint);
+            if (wide && getWidth() - art.right > 1f) {   // towards the lyrics as well
+                fsMaskPaint.setShader(new LinearGradient(art.left + art.width() * 0.62f, 0f, art.right, 0f,
+                        SIDE_FADE, null, Shader.TileMode.CLAMP));
+                c.drawRect(art, fsMaskPaint);
+            }
             fsMaskPaint.setShader(null);
             c.restoreToCount(sc);
             // Subtle top scrim so status bar & playback hint remain legible on bright covers
@@ -1819,7 +1838,7 @@ final class NowPlaying extends FrameLayout {
                     Ui.alpha(0xFF000000, 0.28f * shown), 0x00000000, Shader.TileMode.CLAMP));
             c.drawRect(art.left, art.top, art.right, Math.min(art.bottom, art.top + scrimH), bgPaint);
             bgPaint.setShader(null);
-            if (openP > 0.85f && mode < 0.15f && Player.track != null) {
+            if (openP > 0.85f && (wide || mode < 0.15f) && Player.track != null) {
                 String srcLabel = Player.local() ? getContext().getString(R.string.source_local)
                         : Player.ytm() ? "YouTube Music" : Player.tidal() ? "TIDAL" : "Spotify";
                 String hint = getContext().getString(R.string.playing_from, srcLabel);
@@ -1829,7 +1848,7 @@ final class NowPlaying extends FrameLayout {
                 fsHintPaint.setColor(Ui.alpha(0xFFFFFFFF, 0.84f * shown));
                 fsHintPaint.setShadowLayer(Ui.dpf(6), 0f, Ui.dpf(1), 0x88000000);
                 float hy = Math.max(Ui.statusInset, Ui.captionInset) + Ui.dpf(34);
-                c.drawText(hint, (getWidth() - railNow) * 0.5f, hy, fsHintPaint);
+                c.drawText(hint, wide ? colX + colW / 2f : (getWidth() - railNow) * 0.5f, hy, fsHintPaint);
                 fsHintPaint.clearShadowLayer();
             }
         } else {
@@ -3969,7 +3988,11 @@ final class NowPlaying extends FrameLayout {
         if (!subLabel.isEmpty())
             head.addView(Ui.text(c, subLabel, 13, Ui.regular, 0x99FFFFFF), Widgets.MW);
         String left = queueLeft(c);
-        if (!left.isEmpty()) head.addView(Ui.text(c, left, 13, Ui.regular, 0x99FFFFFF), Widgets.MW);
+        if (!left.isEmpty()) {
+            TextView leftView = Ui.text(c, left, 13, Ui.regular, 0x99FFFFFF);
+            head.addView(leftView, Widgets.MW);
+            YouTubeMusic.askLengths(new ArrayList<>(TrackActions.upcoming()), () -> leftView.setText(queueLeft(c)));
+        }
         headRow.addView(head, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         if (queuePicks == null) {
@@ -5461,7 +5484,7 @@ final class NowPlaying extends FrameLayout {
         if (Player.track == null || Player.adPlaying || skipState == SKIP_SETTLE || skipState == SKIP_WAIT) return false;
         float dx = e.getX() - downX, dy = e.getY() - downY;
         if (Math.abs(dx) < slop || Math.abs(dx) < Math.abs(dy) * 1.2f) return false;
-        boolean in = wide ? downX < artBig.right + Ui.dpf(20) && downX > artBig.left - Ui.dpf(20) && downY < seekY - Ui.dpf(14)
+        boolean in = wide ? downX < colX + colW + Ui.dpf(20) && downX > colX - Ui.dpf(20) && downY < seekY - Ui.dpf(14)
                 : panel == 0 || downY < panelRect.top;
         if (!in) return false;
         removeCallbacks(ovLongPressRun);

@@ -203,6 +203,7 @@
       var localList = (window.LocalMusic && window.LocalMusic.tracks) || [];
       function resolve(t) {
         if (!t) return null;
+        if (t.source === 'ytm' && /^(VL|RD|PL|MPRE)/.test(t.rawId || '') && t.rawId.length > 11) return null;   // a playlist an older version put into the queue
         if (t.source !== 'local') return t;
         var hit = localList.find(function (x) { return x.id === t.id; });
         if (hit) return hit;
@@ -309,7 +310,10 @@
         if (!adShowing) {
           playing = state.playing;
           posMs = state.posMs;
-          if (state.durMs > 0) durMs = state.durMs;
+          if (state.durMs > 0) {
+            durMs = state.durMs;
+            if (!(currentTrack.duration > 0)) currentTrack.duration = durMs;
+          }
           lastTickTs = performance.now();
           endLoadingFrom(state);
         } else setTrackLoading(false);
@@ -2920,9 +2924,19 @@
     ]);
   }
 
+  function lengthOf(track) { return track && track.duration > 0 ? window.Bridge.fmtTime(track.duration) : ''; }
+
+  /** The lengths YouTube Music told later go into the rows that are there already. */
+  function showLengths() {
+    document.querySelectorAll('#np-queue-panel .q-time').forEach(function (el) { el.textContent = lengthOf(queue[Number(el.parentNode.dataset.qIdx)]); });
+    if ($('np-queue-left')) $('np-queue-left').textContent = queueLeftText();
+    saveSessionSoon();
+  }
+
   function renderQueuePanel() {
     var panel = $('np-queue-panel');
     if (!panel) return;
+    window.YouTubeMusic.askLengths(queue.slice(Math.max(0, queueIdx)).concat(queue.slice(0, Math.max(0, queueIdx))), showLengths);
     requestAnimationFrame(function () { showPlayingRow(false); });
     if ($('np-queue-left')) $('np-queue-left').textContent = queueLeftText();
     if ($('np-q-save')) $('np-q-save').classList.toggle('is-hidden', !queue.length);
@@ -2947,7 +2961,7 @@
         + '<div class="q-sub">' + window.Bridge.escapeHtml(track.artist) + '</div></div>'
         + window.Unified.badgeHtml(track.source)
         + (isCur ? '<div class="eq-bars' + (playing ? ' is-anim' : '') + '"><i></i><i></i><i></i><i></i></div>'
-          : '<span style="font-size:12px;color:var(--np-dim,rgba(255,255,255,0.52));min-width:34px;text-align:right">' + window.Bridge.fmtTime(track.duration) + '</span>');
+          : '<span class="q-time" style="font-size:12px;color:var(--np-dim,rgba(255,255,255,0.52));min-width:34px;text-align:right">' + lengthOf(track) + '</span>');
       // Item 2: inline add-to-playlist button on every queue row
       var addPlBtn = document.createElement('button');
       addPlBtn.className = 'q-add-pl';

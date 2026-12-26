@@ -2187,9 +2187,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E5", MainActivity.version());
-        assertEquals("9.5 B1E6", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1E6", MainActivity.version()));
+        assertEquals("9.5 B1E6", MainActivity.version());
+        assertEquals("9.5 B1E7", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E7", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2941,8 +2941,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1E5", MainActivity.version());
-        assertEquals("9.5 B1E5", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1E6", MainActivity.version());
+        assertEquals("9.5 B1E6", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3128,8 +3128,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E5", MainActivity.version());
-        assertEquals("9.5 B1E6", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1E6", MainActivity.version());
+        assertEquals("9.5 B1E7", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4111,7 +4111,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E5", MainActivity.version());
+        assertEquals("9.5 B1E6", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4186,7 +4186,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1E6", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E7", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -8592,5 +8592,103 @@ public class PrismUiTest {
             assertNull("one note, not two", findText(m.root, m.getString(R.string.ytm_hidden, 6, 4)));
             assertNull(findText(m.root, m.getString(R.string.empty)));
         } finally { YouTubeMusic.testFixtures = null; b1c7Stop(); }
+    }
+
+    // ------------------------------------------------------------------ 9.5 B1E6
+    @Test public void b1e6_ytmLengths() throws Exception {
+        org.json.JSONObject r = new org.json.JSONObject("{\"queueDatas\":[{\"content\":{\"playlistPanelVideoRenderer\":{\"videoId\":\"aaaaaaaaaaa\",\"lengthText\":{\"runs\":[{\"text\":\"4:25\"}]}}}},"
+                + "{\"content\":{\"playlistPanelVideoRenderer\":{\"videoId\":\"bbbbbbbbbbb\",\"unplayableText\":{\"runs\":[{\"text\":\"x\"}]}}}}]}");
+        java.util.Map<String, Long> lengths = YouTubeMusic.readLengths(r);
+        assertEquals(1, lengths.size());
+        Player.Track a = YouTubeMusic.buildItem("aaaaaaaaaaa", "A", "X", "", "", 0).track, b = YouTubeMusic.buildItem("bbbbbbbbbbb", "B", "X", "", "", 0).track;
+        assertEquals(YouTubeMusic.UNKNOWN_LENGTH, a.duration);
+        assertEquals(1, YouTubeMusic.putLengths(java.util.Arrays.asList(a, b), lengths));
+        assertEquals(265_000L, a.duration);
+        assertEquals(YouTubeMusic.UNKNOWN_LENGTH, b.duration);
+    }
+
+    private static Player.Track b1e6Song(String id, String name, String artist, String genre) {
+        Player.Track t = new Player.Track();
+        t.id = id; t.uri = "local:track:" + id; t.name = name; t.artist = artist; t.genre = genre; t.album = "Al"; t.art = ""; t.artSmall = ""; t.duration = 200_000L;
+        return t;
+    }
+
+    @Test public void b1e6_songsThatFit() {
+        java.util.List<Player.Track> lib = new java.util.ArrayList<>();
+        for (int i = 0; i < 5; i++) lib.add(b1e6Song("x" + i, "X" + i, "Xeno", "Rock"));
+        for (int i = 0; i < 5; i++) lib.add(b1e6Song("j" + i, "J" + i, "Jay" + i, "Jazz"));
+        lib.add(b1e6Song("p", "Pop", "Pia", "Pop"));
+        Player.Track spotify = b1e6Song("sp", "x4", "Xeno & Friend", "");
+        java.util.List<Player.Track> list = java.util.Arrays.asList(lib.get(0), lib.get(5), spotify);
+        java.util.List<Player.Track> fit = SimilarSongs.fitting(list, lib, 30, new java.util.Random(1));
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        int xeno = 0;
+        for (Player.Track t : fit) { ids.add(t.id); if ("Xeno".equals(t.artist)) xeno++; }
+        assertEquals("two of an artist", 2, xeno);
+        assertFalse("in the list from another service", ids.contains("x4"));
+        assertFalse(ids.contains("x0") || ids.contains("j0") || ids.contains("p"));
+        assertEquals(6, fit.size());
+    }
+
+    @Test public void b1e6_suggestionsUnderSharedPlaylist() throws Exception {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        java.util.List<Player.Track> before = new java.util.ArrayList<>(LocalMusic.songs);
+        LocalMusic.songs.clear();
+        for (int i = 0; i < 9; i++) LocalMusic.songs.add(b1e6Song("j" + i, "Jazz song " + i, "Jay" + i, "Jazz"));
+        UnifiedPlaylist.Playlist p = UnifiedPlaylist.create(m, "B1E6", "");
+        try {
+            UnifiedPlaylist.addEntry(m, p.id, UnifiedPlaylist.Entry.fromTrack(LocalMusic.songs.get(0)));
+            Pages.UnifiedPlaylistDetailPage page = new Pages.UnifiedPlaylistDetailPage(m, p.id);
+            m.push(page); idle(1500);
+            assertNotNull(findText(m.root, m.getString(R.string.upl_fit)));
+            shot(m, "b1e6_fit");
+            View add = findDesc(page, m.getString(R.string.upl_add_track), 1);
+            assertNotNull(add);
+            add.performClick(); idle(600);
+            assertEquals(2, UnifiedPlaylist.get(m, p.id).tracks.size());
+            assertNotNull("the list goes on with it", findText(page, UnifiedPlaylist.get(m, p.id).tracks.get(1).title));
+            View more = findText(page, m.getString(R.string.upl_fit_more));
+            ((View) more.getParent()).performClick(); idle(900);
+            assertNotNull(findText(page, m.getString(R.string.upl_fit)));
+        } finally {
+            UnifiedPlaylist.delete(m, p.id);
+            LocalMusic.songs.clear(); LocalMusic.songs.addAll(before);
+        }
+    }
+
+    /** The n-th view (from 0) with this description. */
+    private static View findDesc(View v, String desc, int n) { int[] left = {n}; return findDesc(v, desc, left); }
+    private static View findDesc(View v, String desc, int[] left) {
+        if (desc.contentEquals(v.getContentDescription() == null ? "" : v.getContentDescription()) && left[0]-- == 0) return v;
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) {
+            View f = findDesc(((android.view.ViewGroup) v).getChildAt(i), desc, left);
+            if (f != null) return f;
+        }
+        return null;
+    }
+
+    @Test public void b1e6_fullCoverOnWideScreens() throws Exception {
+        for (String size : new String[]{"w1280dp-h800dp-xhdpi", "w933dp-h800dp-xhdpi"}) {
+            MainActivity a = launch(size).get();
+            fakeTrack();
+            for (String style : new String[]{"prism", "oneui"}) {
+                MainActivity.prefs(a).edit().putBoolean("fullscreen_cover", true).putString("player_style", style).apply();
+                a.np.applyStyle(); a.np.open(); idle(1100);
+                RectF box = new RectF((RectF) b1e6Field(a.np, "artBig"));
+                assertEquals(0f, box.left, 0.5f);
+                assertEquals(0f, box.top, 0.5f);
+                assertTrue("wider than the square slot", box.width() > (float) b1e6Field(a.np, "colW") + 10);
+                assertTrue(box.bottom <= (float) b1e6Field(a.np, "titleBigY"));
+                shot(a, "b1e6_cover_" + size.substring(1, 5) + "_" + style);
+            }
+            MainActivity.prefs(a).edit().putBoolean("fullscreen_cover", false).remove("player_style").apply();
+            a.np.applyStyle();
+        }
+    }
+
+    private static Object b1e6Field(Object o, String name) throws Exception {
+        java.lang.reflect.Field f = o.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(o);
     }
 }

@@ -213,6 +213,10 @@
         round = parseFloat(getComputedStyle(art).borderTopLeftRadius) || 20;
         flight = document.createElement('div');
         flight.className = 'np-flight';
+        if (np().classList.contains('is-fs-cover')) {     // the full-screen cover fades out on its way as well
+          flight.classList.add('is-fs');
+          flight.style.setProperty('--fs-side', getComputedStyle(art).getPropertyValue('--fs-side') || 'linear-gradient(#000, #000)');
+        }
         flight.setAttribute('aria-hidden', 'true');
         document.body.appendChild(flight);
         dress();
@@ -302,6 +306,9 @@
       var x = lerp(mini.left, target.left, p);
       var y = lerp(mini.top, ty, p);
       var s = lerp(mini.width, target.width, p) / target.width;
+      var spare = Math.max(0, target.height - target.width) / 2 * (1 - p);   // a tall cover starts as the bar's square one
+      y -= spare * s;
+      flight.style.clipPath = spare ? 'inset(' + spare.toFixed(1) + 'px 0)' : '';
       var coverCorner = lerp(8, round * target.width / Math.max(1, art.offsetWidth), p);
       flight.style.width = target.width + 'px';
       flight.style.height = target.height + 'px';
@@ -354,7 +361,8 @@
   var swipe = (function () {
     var on = false, busy = false, waiting = 0, side = 0, ghost = null, width = 0, offset = 0;
     var nudge = new Spring(400, 1, function (x) {
-      var st = document.querySelector('.np-art-stage');
+      // moving the stage would move what the full-screen cover is placed in
+      var st = document.querySelector(np().classList.contains('is-fs-cover') ? '#np-art-wrap' : '.np-art-stage');
       if (st) st.style.transform = x ? 'translate3d(' + x.toFixed(2) + 'px,0,0)' : '';
     });
     nudge.eps = 0.1;

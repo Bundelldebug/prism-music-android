@@ -997,6 +997,39 @@
     return s;
   }
 
+  /**
+   * B1E6: songs of this PC that would suit a list: by its artists, or of the genres most of it has. None that is in it
+   * already (also not under another file or service), two of an artist at most. Same rules as SimilarSongs on Android.
+   */
+  function fitting(list, count) {
+    var have = new Set(), artists = new Set(), genres = {}, known = 0, byId = new Map(tracks.map(function (t) { return [t.id, t]; }));
+    var nameOf = function (t) { return String(t.title || '').trim().toLowerCase() + '|' + firstArtist(t).toLowerCase(); };
+    list.forEach(function (t) {
+      have.add(t.id).add(nameOf(t));
+      if (firstArtist(t)) artists.add(firstArtist(t).toLowerCase());
+      var own = genresOf(byId.get(t.id) || t);
+      if (own.length) known++;
+      own.forEach(function (g) { genres[g] = (genres[g] || 0) + 1; });
+    });
+    var found = [];
+    tracks.forEach(function (t) {
+      if (have.has(t.id) || have.has(nameOf(t))) return;
+      var share = Math.max.apply(null, [0].concat(genresOf(t).map(function (g) { return (genres[g] || 0) / (known || 1); })));
+      var s = (artists.has(firstArtist(t).toLowerCase()) ? 3 : 0) + (share >= 0.2 ? 3 * share : 0);
+      if (s > 0) found.push({ t: t, s: s + Math.random() * 2 });
+    });
+    found.sort(function (a, b) { return b.s - a.s; });
+    var out = [], perArtist = {};
+    found.forEach(function (f) {
+      var who = 'a:' + firstArtist(f.t).toLowerCase(), name = nameOf(f.t);
+      if (out.length >= count || have.has(name) || (perArtist[who] || 0) >= 2) return;
+      perArtist[who] = (perArtist[who] || 0) + 1;
+      have.add(name);
+      out.push(f.t);
+    });
+    return out;
+  }
+
   /** What follows when the queue has run out: similar songs, or any others when there are none. */
   function songsAfter(last, queue) {
     var next = similar(last, queue, 25);
@@ -1091,6 +1124,7 @@
     unfinished: unfinished,
     forgetPlace: forgetPlace,
     similar: similar,
+    fitting: fitting,
     songsAfter: songsAfter,
     knownArtist: knownArtist,
     albumOf: albumOf,

@@ -1148,4 +1148,7 @@
     <string name="n_artists">Artists: %1$d</string>
     <string name="tile_add">Add play button to quick settings</string>
     <string name="tile_there">It is already in your quick settings</string>
+    <string name="upl_fit">Songs that fit</string>
+    <string name="upl_fit_note">Picked by the artists and genres of this playlist</string>
+    <string name="upl_fit_more">Show others</string>
 </resources>

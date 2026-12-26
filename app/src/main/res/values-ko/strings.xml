@@ -1148,4 +1148,7 @@
     <string name="n_artists">아티스트 %1$d명</string>
     <string name="tile_add">빠른 설정에 재생 버튼 추가</string>
     <string name="tile_there">이미 빠른 설정에 있어요</string>
+    <string name="upl_fit">어울리는 곡</string>
+    <string name="upl_fit_note">이 플레이리스트의 아티스트와 장르로 골랐어요</string>
+    <string name="upl_fit_more">다른 곡 보기</string>
 </resources>

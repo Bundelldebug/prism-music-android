@@ -2644,12 +2644,26 @@ html[data-e="1"] .mc-btn.is-tap::before { display: none; }
 .np-lyr-src-btn:hover { transform: scale(1.08); }
 #now-playing.is-cover-only .np-right { display: none !important; }
 #now-playing.is-cover-only .np-body { grid-template-columns: 1fr !important; max-width: 560px; margin: 0 auto; }
-#now-playing.is-fs-cover .np-art-wrap {
-  border-radius: 0 !important; box-shadow: none !important; overflow: hidden;
-  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 58%, rgba(0,0,0,0.88) 68%, rgba(0,0,0,0.48) 81%, rgba(0,0,0,0.14) 92%, transparent 100%);
-  mask-image: linear-gradient(to right, #000 0%, #000 58%, rgba(0,0,0,0.88) 68%, rgba(0,0,0,0.48) 81%, rgba(0,0,0,0.14) 92%, transparent 100%);
+#now-playing.is-fs-cover .np-art-wrap { border-radius: 0; box-shadow: none; overflow: hidden; }
+#now-playing.is-fs-cover .np-art-wrap img { border-radius: 0; object-fit: cover; }
+#now-playing.is-fs-cover :is(.np-art-wrap, .np-art-wrap.is-paused) { transform: none; }
+#now-playing.is-fs-cover :is(.np-aura-canvas, .np-art-wave) { display: none; }
+/* B1E6: the cover fills its side of the window from edge to edge and fades out under the title and the lyrics */
+@media (min-width: 901px) {
+  #now-playing.is-fs-cover :is(.np-body, .np-art-stage) { position: static; }
+  #now-playing.is-fs-cover :is(.np-left > :not(.np-art-stage), .np-right) { position: relative; z-index: 4; }
+  #now-playing.is-fs-cover .np-art-wrap, #now-playing.is-fs-cover .np-art-wrap.is-wide {
+    position: absolute; left: 0; top: 0; z-index: 1; width: 49vw; height: 74vh; aspect-ratio: auto; background: transparent;
+    --fs-side: linear-gradient(to right, #000 56%, rgba(0,0,0,0.86) 66%, rgba(0,0,0,0.46) 80%, rgba(0,0,0,0.12) 92%, transparent);
+  }
+  #now-playing.is-fs-cover.is-cover-only .np-art-wrap { width: 100%; --fs-side: linear-gradient(#000, #000); }
+  #now-playing.is-fs-cover .np-art-wrap, .np-flight.is-fs {
+    --fs-foot: linear-gradient(to bottom, #000 50%, rgba(0,0,0,0.86) 62%, rgba(0,0,0,0.46) 77%, rgba(0,0,0,0.12) 91%, transparent);
+    -webkit-mask-image: var(--fs-foot), var(--fs-side); -webkit-mask-composite: source-in;
+    mask-image: var(--fs-foot), var(--fs-side); mask-composite: intersect;
+  }
+  .np-flight.is-fs { background: transparent; box-shadow: none; }
 }
-#now-playing.is-fs-cover .np-art-wrap img { border-radius: 0 !important; object-fit: cover; }
 @media (max-width: 900px) {
   #now-playing.is-fs-cover .np-art-wrap {
     -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 58%, rgba(0,0,0,0.84) 70%, rgba(0,0,0,0.42) 84%, rgba(0,0,0,0.12) 94%, transparent 100%);
@@ -3020,6 +3034,11 @@ html.mini-window #mini-window {
 /* B1C9: disc headings in albums with several discs */
 .dt-disc { margin: 22px 10px 8px; font-size: 15px; font-weight: 700; color: var(--tone, var(--fg-2)); }
 .dt-disc:first-child { margin-top: 6px; }
+.dt-suggest { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--sep); }
+.dt-suggest-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 10px 10px; }
+.dt-suggest-head h3 { font-size: 17px; font-weight: 700; }
+.dt-suggest-head p { margin-top: 3px; font-size: 13px; color: var(--tone, var(--fg-2)); }
+.dt-page:is(.is-searching, .is-picking) .dt-suggest { display: none; }
 
 /* B1D1: picking the songs a transfer did not find */
 .xfer-list { max-height: min(46vh, 380px); overflow: auto; margin: 10px 0 14px; display: flex; flex-direction: column; gap: 2px; }

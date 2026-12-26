@@ -2,6 +2,18 @@
 
 [README](../README-ko.md) · [English](CHANGELOG.md) · [다운로드](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1E6
+
+- **넓은 화면의 전체화면 앨범 커버**: 전체화면 앨범 커버 모드를 켜면 태블릿, 펼친 폴더블, PC 창에서도 커버가 화면 가장자리까지 꽉 찹니다. 가사와 제목 쪽으로 갈수록 자연스럽게 흐려집니다(Android · Windows · Linux).
+- **어울리는 곡**: 공용 플레이리스트 아래에 그 목록의 아티스트와 장르에 맞는 곡이 나옵니다. 더하기 버튼으로 바로 넣거나 다른 곡을 볼 수 있습니다. 기기 음악에서 먼저 고르고, 모자라면 YouTube Music 믹스로 채웁니다(Android · Windows · Linux).
+- **YouTube Music 대기열의 곡 길이**: 0:00이나 어림값으로 나오던 길이를 실제 길이로 채우고, 남은 시간도 맞게 계산합니다(Android · Windows · Linux).
+- **수정**(Windows · Linux):
+  - YouTube Music 홈에서 노래를 틀면 같은 줄의 믹스와 플레이리스트까지 대기열에 들어가던 문제.
+  - YouTube Music 구독 버튼과 YouTube Music으로 플레이리스트 옮기기가 항상 실패하던 문제.
+  - "♪"만 있는 가사 줄이 노랫말처럼 나오던 문제. 이제 간주로 보여 줍니다.
+
+**확인하지 못한 것:** 실제 휴대폰·태블릿, Linux 실행, 실제 계정에서 구독하기와 YouTube Music에 플레이리스트 만들기.
+
 ## 9.5 B1E5
 
 - **곡 앞뒤의 무음 건너뛰기**: 기기 음악에서 곡의 앞이나 뒤에 소리 없는 구간이 길게 있으면 건너뛰고, 다음 곡으로 바로 이어집니다. 처음에는 꺼져 있고 설정의 곡 전환에서 켤 수 있습니다(Android · Windows · Linux).

@@ -299,7 +299,9 @@
 
   function openYtmOrSpItem(item, listForTrack, index) {
     if (item.kind === 'track' || (!item.kind && item.source && !String(item.id).includes('_'))) {
-      window.Player.playQueue(listForTrack || [item], index || 0, item.title);
+      // B1E6: a shelf also holds albums, playlists and artists; only its songs make a queue
+      var songs = (listForTrack || [item]).filter(function (x) { return x === item || x.kind === 'track'; });
+      window.Player.playQueue(songs, Math.max(0, songs.indexOf(item)), item.title);
     } else if (item.kind === 'artist') window.App.pushView('artist', { source: item.source, rawId: item.rawId, name: item.name });
     else if (item.kind === 'album') window.App.pushView('album', { source: item.source, rawId: item.rawId, item: item });
     else if (item.kind === 'playlist') window.App.pushView('playlist', { source: item.source, rawId: item.rawId, item: item });
@@ -2027,6 +2029,57 @@
       }
     });
     page.setTracks(playlist.tracks, true);
+    addSuggestions(page, playlist);
+  }
+
+  // ---------------------------------------------------------------- B1E6: songs that would suit a shared playlist
+  var SUGGESTED = 6;
+
+  /** Songs of this PC first; when they are few, the YouTube Music mix of one of the list's songs fills up. */
+  function suggestionsFor(playlist) {
+    var own = window.LocalMusic.fitting(playlist.tracks, 30);
+    var online = playlist.tracks.filter(function (t) { return t.source === 'ytm' && t.rawId; });
+    if (own.length >= SUGGESTED * 2 || !online.length) return Promise.resolve(own);
+    var seed = online[Math.floor(Math.random() * online.length)];
+    var have = new Set(playlist.tracks.map(function (t) { return t.id; }));
+    return window.YouTubeMusic.getRadio(seed.rawId).then(function (mix) {
+      return own.concat(mix.filter(function (t) { return !have.has(t.id); }));
+    }).catch(function () { return own; });
+  }
+
+  function addSuggestions(page, playlist) {
+    if (!playlist.tracks.length) return;
+    var box = document.createElement('section');
+    box.className = 'dt-suggest is-hidden';
+    box.innerHTML = '<div class="dt-suggest-head"><div><h3>' + L('어울리는 곡') + '</h3><p>' + L('이 플레이리스트의 아티스트와 장르로 골랐어요') + '</p></div>'
+      + '<button class="btn btn-soft">' + L('다른 곡 보기') + '</button></div><div class="dt-list"></div>';
+    page.root.appendChild(box);
+    var rows = box.querySelector('.dt-list'), pool = [];
+    var paint = function () {
+      var shown = pool.slice(0, SUGGESTED);
+      box.classList.toggle('is-hidden', !shown.length);
+      rows.innerHTML = '';
+      shown.forEach(function (track, i) {
+        var row = makeTrackRow(track, i, shown, L('어울리는 곡'), { showSource: true, onMore: function () { add(track); } });
+        var button = row.querySelector('.t-more-btn');
+        button.innerHTML = window.Icons.svg('plus');
+        button.title = L('플레이리스트에 추가');
+        rows.appendChild(row);
+      });
+    };
+    var add = function (track) {
+      if (!window.Unified.addTrack(playlist.id, track)) return;
+      pool = pool.filter(function (t) { return t !== track; });
+      page.spec.kind = serviceCounts(playlist.tracks);
+      page.setTracks(playlist.tracks, true);
+      paint();
+    };
+    var load = function () {
+      suggestionsFor(playlist).then(function (songs) { if (page.alive()) { pool = songs; paint(); } });
+    };
+    // the next six of what was found, then a new search
+    box.querySelector('button').onclick = function () { pool = pool.slice(SUGGESTED); if (pool.length) paint(); else load(); };
+    load();
   }
 
   /** How many songs come from each service, e.g. "Spotify 3 · YouTube Music 4". */

@@ -68,7 +68,7 @@ final class DetailPanel {
     private final Page page;
     private final MainActivity main;
     private final Host host;
-    private final String kind;
+    private String kind;
     private final List<Widgets.Item> tracks = new ArrayList<>();
     private List<Widgets.Item> shown = tracks;
     /** What each row holds: the position of a song in {@link #shown}, or the text of a heading. */
@@ -329,6 +329,8 @@ final class DetailPanel {
         fillCells(tracks.size() - more.size());
         rows.grow(cells.size());
     }
+
+    void setKind(String kind) { this.kind = kind; syncMeta(); }
 
     private void syncMeta() {
         long totalMs = 0;

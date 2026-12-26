@@ -66,6 +66,53 @@ final class SimilarSongs {
         return out;
     }
 
+    /**
+     * B1E6: songs of this phone that would suit a list: by its artists, or of the genres most of it has. None that is in
+     * it already (also not under another file or service), two of an artist at most. Same rules as local.js (fitting).
+     */
+    static List<Player.Track> fitting(List<Player.Track> list, List<Player.Track> library, int n, Random luck) {
+        Map<String, Player.Track> byId = new HashMap<>();
+        for (Player.Track t : library) byId.put(t.id, t);
+        Set<String> have = new HashSet<>(), artists = new HashSet<>();
+        Map<String, Integer> genres = new HashMap<>();
+        int known = 0;
+        for (Player.Track t : list) {
+            have.add(t.id);
+            have.add(nameOf(t));
+            String who = artistKey(t);
+            if (!who.isEmpty()) artists.add(who);
+            Set<String> own = genres((byId.containsKey(t.id) ? byId.get(t.id) : t).genre);
+            if (!own.isEmpty()) known++;
+            for (String g : own) genres.merge(g, 1, Integer::sum);
+        }
+        Map<Player.Track, Double> scores = new IdentityHashMap<>();
+        List<Player.Track> found = new ArrayList<>();
+        for (Player.Track t : library) {
+            if (have.contains(t.id) || have.contains(nameOf(t))) continue;
+            double share = 0;
+            for (String g : genres(t.genre)) share = Math.max(share, genres.getOrDefault(g, 0) / (double) Math.max(1, known));
+            double s = (artists.contains(artistKey(t)) ? 3 : 0) + (share >= 0.2 ? 3 * share : 0);
+            if (s <= 0) continue;
+            scores.put(t, s + luck.nextDouble() * 2);
+            found.add(t);
+        }
+        found.sort((a, b) -> Double.compare(scores.get(b), scores.get(a)));
+        List<Player.Track> out = new ArrayList<>();
+        Map<String, Integer> perArtist = new HashMap<>();
+        for (Player.Track t : found) {
+            if (out.size() >= n) break;
+            if (have.contains(nameOf(t)) || perArtist.getOrDefault(artistKey(t), 0) >= 2) continue;
+            perArtist.merge(artistKey(t), 1, Integer::sum);
+            have.add(nameOf(t));
+            out.add(t);
+        }
+        return out;
+    }
+
+    private static String artistKey(Player.Track t) { return Lyrics.primaryArtist(t.artist).toLowerCase(Locale.ROOT); }
+
+    private static String nameOf(Player.Track t) { return (t.name == null ? "" : t.name.trim().toLowerCase(Locale.ROOT)) + "|" + artistKey(t); }
+
     /** What follows when the queue has run out: similar songs, or any others when there are none. */
     static List<Player.Track> after(Player.Track last, List<Player.Track> library, List<Player.Track> queue) {
         Random luck = new Random();

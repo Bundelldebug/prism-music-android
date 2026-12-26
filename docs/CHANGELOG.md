@@ -2,6 +2,18 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1E6
+
+- **Fullscreen album cover on wide screens**: with fullscreen album cover mode on, the cover now reaches the edges on tablets, unfolded foldables and PC windows too, and fades out towards the lyrics and the title (Android, Windows, Linux).
+- **Songs that fit**: below a shared playlist, Prism suggests songs that match its artists and genres. Add one with the plus button, or ask for others. Songs on the device come first; a YouTube Music mix fills up the rest (Android, Windows, Linux).
+- **Real song lengths in the YouTube Music queue**: lengths that showed as 0:00 or as a guess are filled in, so the time left is right as well (Android, Windows, Linux).
+- **Fixes** (Windows, Linux):
+  - Playing a song from the YouTube Music home also put the mixes and playlists of that row into the queue.
+  - The YouTube Music subscribe button and moving a playlist to YouTube Music always failed.
+  - Lyric lines with only "♪" were shown as words. They are now shown as an instrumental break.
+
+**Not yet tried:** a real phone or tablet, running the Linux build, and subscribing or creating a YouTube Music playlist on a real account.
+
 ## 9.5 B1E5
 
 - **Skip silence at the start and end of songs**: for music on the device, long silent parts at either end are skipped and the next song follows right away. It is off at first; turn it on under song transitions in settings (Android, Windows, Linux).

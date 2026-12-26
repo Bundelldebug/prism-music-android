@@ -1148,4 +1148,7 @@
     <string name="n_artists">アーティスト %1$d組</string>
     <string name="tile_add">クイック設定に再生ボタンを追加</string>
     <string name="tile_there">すでにクイック設定にあります</string>
+    <string name="upl_fit">合いそうな曲</string>
+    <string name="upl_fit_note">このプレイリストのアーティストとジャンルから選びました</string>
+    <string name="upl_fit_more">ほかの曲を表示</string>
 </resources>

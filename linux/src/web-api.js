@@ -84,7 +84,8 @@ class WebApi {
   // ---- YouTube Music
   async ytm(endpoint, body, signedIn, continuation) {
     if (hasLineBreak(continuation)) throw new ApiError('Invalid continuation');
-    const allowed = ['browse', 'search', 'next', 'music/get_search_suggestions', 'like/like', 'like/removelike', 'account/account_menu'];
+    const allowed = ['browse', 'search', 'next', 'music/get_search_suggestions', 'music/get_queue',
+      'subscription/subscribe', 'subscription/unsubscribe', 'playlist/create', 'like/like', 'like/removelike', 'account/account_menu'];
     if (!allowed.includes(endpoint)) throw new ApiError('Invalid YTM endpoint');
     const token = encodeURIComponent(continuation || '');
     const url = token && endpoint === 'browse'

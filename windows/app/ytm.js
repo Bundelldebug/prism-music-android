@@ -316,7 +316,9 @@
     var artist = credits.artist;
     if (!artist) artist = cleanSubtitleArtist(textOf(col1)) || cleanSubtitleArtist(textOf(col2));
 
-    var videoId = listItemVideoId(r, cols, col0);
+    // B1E6: a row that opens a page is that page, even when its menu could play something (as on Android)
+    var opens = findBrowseId(r.navigationEndpoint) || findBrowseId(col0 && col0.runs && col0.runs[0] && col0.runs[0].navigationEndpoint);
+    var videoId = opens ? '' : listItemVideoId(r, cols, col0);
 
     var browseId = listItemBrowseId(r, col0);
     var art = bestThumb(r.thumbnail) || fallbackArt || '';
@@ -1110,6 +1112,70 @@
     return out;
   }
 
+  // ---- B1E6: cards on the home screen name no length; YouTube Music tells it for up to fifty songs at a time
+  var askedLengths = new Set();
+  var askAloneIds = new Set(), ALONE_AT_ONCE = 12;
+
+  /** Fills in the length of the songs that have none; {@code done} runs when some were found. Same rule as on Android. */
+  function askLengths(tracks, done) {
+    var open = tracks.filter(function (t) { return t && t.source === 'ytm' && !(t.duration > 0) && /^[\w-]{11}$/.test(t.rawId || '') && !askedLengths.has(t.rawId); });
+    var ids = Array.from(new Set(open.map(function (t) { return t.rawId; })));
+    for (var i = 0; i < ids.length; i += 50) askSome(ids.slice(i, i + 50), open, done);
+    askAlone(tracks, done);
+  }
+
+  /** Songs the list request answers without a length ("not available here"): the watch page of each one still tells it. A few per call. */
+  function askAlone(tracks, done) {
+    var open = tracks.filter(function (t) { return t && t.source === 'ytm' && !(t.duration > 0) && askAloneIds.has(t.rawId); });
+    Array.from(new Set(open.map(function (t) { return t.rawId; }))).slice(0, ALONE_AT_ONCE).forEach(function (id) {
+      askAloneIds.delete(id);
+      post('next', { videoId: id, isAudioOnly: true, enablePersistentPlaylistPanel: true }).then(function (r) {
+        if (putLengths(open, readLengths(r)) && done) done();
+      }).catch(function () { askAloneIds.add(id); });
+    });
+  }
+
+  function putLengths(tracks, lengths) {
+    var found = 0;
+    tracks.forEach(function (t) { if (!(t.duration > 0) && lengths[t.rawId]) { t.duration = lengths[t.rawId]; found++; } });
+    return found;
+  }
+
+  function askSome(ids, open, done) {
+    ids.forEach(function (id) { askedLengths.add(id); });
+    post('music/get_queue', { videoIds: ids }).then(function (r) {
+      var lengths = readLengths(r);
+      ids.forEach(function (id) { if (!lengths[id]) askAloneIds.add(id); });
+      if (putLengths(open, lengths) && done) done();
+      askAlone(open, done);
+    }).catch(function () { ids.forEach(function (id) { askedLengths.delete(id); }); });
+  }
+
+  /** B1E6: YouTube Music's own mix of songs that go with this one. */
+  function getRadio(videoId) {
+    return post('next', { videoId: videoId, playlistId: 'RDAMVM' + videoId, isAudioOnly: true, enablePersistentPlaylistPanel: true }, 'radio_' + videoId).then(readRadio);
+  }
+
+  function readRadio(response) {
+    var seen = new Set();
+    return findAllKey(response, 'playlistPanelVideoRenderer').filter(function (r) { return r.videoId && !seen.has(r.videoId) && seen.add(r.videoId); }).map(function (r) {
+      var by = (textOf(r.longBylineText) || textOf(r.shortBylineText)).split(/\s*•\s*/);   // "Artist • Album • 2024"
+      var song = twoRowTrack(textOf(r.title), by[0], bestThumb(r), r.videoId);
+      song.album = by.length > 2 ? by[1] : '';
+      song.duration = parseDurMs(textOf(r.lengthText));
+      return song;
+    });
+  }
+
+  function readLengths(response) {
+    var out = {};
+    findAllKey(response, 'playlistPanelVideoRenderer').forEach(function (r) {
+      var ms = parseDurMs(textOf(r.lengthText));
+      if (r.videoId && ms) out[r.videoId] = ms;
+    });
+    return out;
+  }
+
   // ---- Playback via Hidden Official HTML5 WebView2 ----
   function playTrack(track, startSec) {
     if (!track || !track.rawId) return;
@@ -1163,6 +1229,11 @@
     likeTrack: likeTrack,
     getAccountInfo: getAccountInfo,
     playTrack: playTrack,
+    askLengths: askLengths,
+    getRadio: getRadio,
+    readRadio: readRadio,
+    readLengths: readLengths,
+    parseRow: parseListItem,
     pause: pause,
     resume: resume,
     stop: stop,

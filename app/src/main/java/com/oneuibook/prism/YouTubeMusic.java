@@ -1953,7 +1953,7 @@ final class YouTubeMusic {
         tr.album = album == null ? "" : album;
         tr.art = (thumb == null || thumb.isEmpty()) ? ("https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg") : thumb;
         tr.artSmall = tr.art;
-        tr.duration = durationMs > 0 ? durationMs : 210_000L;
+        tr.duration = durationMs > 0 ? durationMs : UNKNOWN_LENGTH;
 
         Widgets.Item it = new Widgets.Item();
         it.type = "ytm_track";
@@ -3528,6 +3528,76 @@ final class YouTubeMusic {
             }
         } catch (Throwable ignored) {}
         return out;
+    }
+
+    // ---------------------------------------------------------------- B1E6: lengths the home screen does not tell
+    /** What a song without a known length is given (buildItem). */
+    static final long UNKNOWN_LENGTH = 210_000L;
+    private static final java.util.Set<String> askedLengths = new java.util.HashSet<>();
+    private static final int ALONE_AT_ONCE = 12;
+
+    /** Fills in the real length of the songs that have none; {@code done} runs when some were found. Main thread. */
+    static void askLengths(List<Player.Track> songs, Runnable done) {
+        List<Player.Track> open = new ArrayList<>();
+        java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>();
+        for (Player.Track t : songs) {
+            if (t == null || !isYtm(t) || t.duration != UNKNOWN_LENGTH || askedLengths.contains(videoIdOf(t.uri))) continue;
+            open.add(t);
+            ids.add(videoIdOf(t.uri));
+        }
+        if (ids.isEmpty()) return;
+        askedLengths.addAll(ids);
+        List<String> all = new ArrayList<>(ids);
+        IO.execute(() -> {
+            java.util.Map<String, Long> lengths = new java.util.HashMap<>();
+            for (int i = 0; i < all.size(); i += 50) {
+                List<String> some = all.subList(i, Math.min(all.size(), i + 50));
+                try {
+                    lengths.putAll(readLengths(postJson(API_BASE + "music/get_queue?prettyPrint=false",
+                            new JSONObject().put("context", webRemixContext()).put("videoIds", new JSONArray(some)), null, app != null && signedIn(app))));
+                } catch (Throwable offline) { Spotify.MAIN.post(() -> askedLengths.removeAll(some)); }
+            }
+            Spotify.MAIN.post(() -> { if (putLengths(open, lengths) > 0) done.run(); });
+            all.removeAll(lengths.keySet());
+            java.util.Map<String, Long> alone = lengthsOneByOne(all);
+            if (!alone.isEmpty()) Spotify.MAIN.post(() -> { if (putLengths(open, alone) > 0) done.run(); });
+        });
+    }
+
+    /** Songs the list request answers without a length ("not available here"): the watch page of each one still tells it. A few per call. */
+    private static java.util.Map<String, Long> lengthsOneByOne(List<String> ids) {
+        java.util.Map<String, Long> out = new java.util.HashMap<>();
+        for (int i = 0; i < ids.size(); i++) {
+            String id = ids.get(i);
+            try {
+                if (i >= ALONE_AT_ONCE) throw new IllegalStateException("next time");
+                out.putAll(readLengths(postJson(API_BASE + "next?prettyPrint=false", new JSONObject().put("context", webRemixContext())
+                        .put("videoId", id).put("isAudioOnly", true).put("enablePersistentPlaylistPanel", true), null, app != null && signedIn(app))));
+            } catch (Throwable later) { Spotify.MAIN.post(() -> askedLengths.remove(id)); }
+        }
+        return out;
+    }
+
+    static java.util.Map<String, Long> readLengths(JSONObject response) {
+        java.util.Map<String, Long> out = new java.util.HashMap<>();
+        List<JSONObject> rows = new ArrayList<>();
+        if (response != null) collectKey(response, "playlistPanelVideoRenderer", rows);
+        for (JSONObject r : rows) {
+            long ms = parseDurationFromText(extractText(r.opt("lengthText")));
+            if (ms > 0) out.put(r.optString("videoId"), ms);
+        }
+        return out;
+    }
+
+    static int putLengths(List<Player.Track> songs, java.util.Map<String, Long> lengths) {
+        int found = 0;
+        for (Player.Track t : songs) {
+            Long ms = lengths.get(videoIdOf(t.uri));
+            if (ms == null) continue;
+            t.duration = ms;
+            found++;
+        }
+        return found;
     }
 
     static void enqueue(List<Player.Track> songs, boolean next) {
