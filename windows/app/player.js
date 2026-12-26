@@ -246,6 +246,7 @@
         syncTransportUI();
       },
       onEnded: handleTrackEnded,
+      onFailed: handleTrackFailed,
       // B1B4: the song that will follow on its own (none for repeat-one or the end of the queue)
       peekNext: function () {
         if (sleepEndOfSong || !currentTrack || currentTrack.source !== 'local' || overrideRemote) return null;
@@ -1615,6 +1616,21 @@
     if (autoplayOn() || repeatMode === 1 || queueIdx + 1 < queue.length
       || (window.Bridge.prefs.shuffle && queue.some(function (t) { return !heard.has(t); }))) next(true);
     else { playing = false; syncTransportUI(); if (currentTrack && currentTrack.source === 'ytm') window.YouTubeMusic.stop(); }
+  }
+
+  /** B1D8: a file that is gone or broken must not end the music: the next song plays, like on Android. */
+  function handleTrackFailed(track, inARow) {
+    if (!currentTrack || currentTrack.source !== 'local' || !track || track.id !== currentTrack.id) return;
+    window.Bridge.toast(L('재생할 수 없는 파일이에요: ') + (track.title || ''));
+    var repeatAll = Number(window.Bridge.prefs.repeat || 0) === 1;
+    var last = window.Bridge.prefs.shuffle ? queueRanOut() : queueIdx + 1 >= queue.length;
+    if (inARow >= Math.min(10, queue.length) || (last && !repeatAll)) {
+      setTrackLoading(false);
+      playing = false;
+      syncTransportUI();
+      return;
+    }
+    next(true);
   }
 
   function togglePlay() {

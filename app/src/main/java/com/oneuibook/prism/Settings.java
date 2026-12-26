@@ -989,6 +989,9 @@ final class Settings {
                 m.reloadContent();
             });
             toggleRow(dg, Icons.ALBUM, m.getString(R.string.merge_discs), "merge_discs", true, () -> LocalMusic.reload(m, m::reloadContent));
+            toggleRow(dg, Icons.NOTE, m.getString(R.string.dup_hide), Duplicates.PREF_HIDE, false, () -> LocalMusic.reload(m, m::reloadContent));
+            dg.row(Icons.LIST, Ui.ACCENT, m.getString(R.string.dup_files), LocalMusic.duplicates.isEmpty() ? m.getString(R.string.filter_none)
+                    : m.getString(R.string.n_tracks, LocalMusic.duplicates.size()), true, v -> m.push(new DuplicatesPage(m)));
             int curMin = LocalMusic.minDurationSec(m);
             String minLabel = curMin <= 0 ? m.getString(R.string.filter_off) : m.getString(R.string.filter_seconds, curMin);
             dg.row(Icons.CLOCK, Ui.ACCENT, m.getString(R.string.local_min_dur_title), minLabel, true, v -> {
@@ -1036,6 +1039,7 @@ final class Settings {
                         .setNegativeButton(R.string.cancel, null).show();
             });
             content.addView(dg, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.dup_note)));
             content.addView(Widgets.caption(m, m.getString(R.string.merge_discs_note)));
 
             // home order: each section with up / down buttons

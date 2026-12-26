@@ -364,12 +364,47 @@ final class Pages {
     }
 
     static List<Widgets.Item> localSearch(String q) {
-        String s = q.toLowerCase(Locale.ROOT);
+        SearchText want = new SearchText(q);
+        List<List<Widgets.Item>> ranks = java.util.Arrays.asList(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        for (Player.Track t : LocalMusic.songs) if (want.matches(t.name, t.artist, t.album)) ranks.get(want.rank(t.name)).add(LocalMusic.item(t));
         List<Widgets.Item> l = new ArrayList<>();
-        for (Player.Track t : LocalMusic.songs)
-            if (t.name.toLowerCase(Locale.ROOT).contains(s) || t.artist.toLowerCase(Locale.ROOT).contains(s) || t.album.toLowerCase(Locale.ROOT).contains(s))
-                l.add(LocalMusic.item(t));
+        for (List<Widgets.Item> r : ranks) l.addAll(r);
         return l;
+    }
+
+    /** Albums and artists of this device; albums also by their artist. */
+    static List<Widgets.Item> localGroupSearch(boolean album, String q) {
+        SearchText want = new SearchText(q);
+        List<List<Widgets.Item>> ranks = java.util.Arrays.asList(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        for (Widgets.Item x : localGroups(album)) if (want.matches(x.title, x.subtitle)) ranks.get(want.rank(x.title)).add(x);
+        List<Widgets.Item> l = new ArrayList<>();
+        for (List<Widgets.Item> r : ranks) l.addAll(r);
+        return l.size() > 20 ? l.subList(0, 20) : l;
+    }
+
+    /** Shared and smart playlists by name. */
+    static List<Widgets.Item> playlistSearch(MainActivity m, String q) {
+        SearchText want = new SearchText(q);
+        List<Widgets.Item> l = new ArrayList<>();
+        for (UnifiedPlaylist.Playlist p : UnifiedPlaylist.list(m)) if (want.matches(p.name, p.desc)) l.add(sharedItem(p));
+        Map<String, long[]> stats = null;
+        for (SmartPlaylist p : SmartPlaylist.all(m)) {
+            if (LocalMusic.songs.isEmpty() || !want.matches(p.title(m))) continue;
+            if (stats == null) stats = Recap.statsById(m);
+            l.add(SmartPlaylist.item(m, p, p.evaluate(LocalMusic.songs, stats, System.currentTimeMillis())));
+        }
+        return l;
+    }
+
+    static Widgets.Item sharedItem(UnifiedPlaylist.Playlist pl) {
+        Widgets.Item xi = new Widgets.Item();
+        xi.type = "upl";
+        xi.id = pl.id;
+        xi.title = pl.name;
+        xi.subtitle = pl.desc;
+        xi.count = pl.tracks.size();
+        xi.image = pl.coverArt();
+        return xi;
     }
 
     /** Shown when Spotify is not connected yet. */
@@ -556,14 +591,7 @@ final class Pages {
             LinearLayout uRow = Widgets.rail(c, 8);
             int sz = Widgets.squareDp();
             for (UnifiedPlaylist.Playlist pl : upls) {
-                Widgets.Item xi = new Widgets.Item();
-                xi.type = "upl";
-                xi.id = pl.id;
-                xi.title = pl.name;
-                xi.subtitle = pl.desc;
-                xi.count = pl.tracks.size();
-                xi.image = pl.coverArt();
-                Widgets.addToRail(uRow, Widgets.squareCard(m, xi, sz, v -> m.push(new UnifiedPlaylistDetailPage(m, pl.id))), Ui.dp(sz));
+                Widgets.addToRail(uRow, Widgets.squareCard(m, sharedItem(pl), sz, v -> m.push(new UnifiedPlaylistDetailPage(m, pl.id))), Ui.dp(sz));
             }
         }
     }
@@ -4718,7 +4746,7 @@ final class Pages {
     static final class SearchPage extends Page {
         private static final String PREF_HISTORY = "search_history_v1";
         private LinearLayout suggestSlot;
-        private LinearLayout results, byLyrics;
+        private LinearLayout mine, results, byLyrics;
         private String pending = "";
         private volatile int req;
         private int sugReq;
@@ -4732,6 +4760,7 @@ final class Pages {
 
         @Override void build() {
             suggestSlot = slot();
+            mine = slot();
             results = slot();
             byLyrics = slot();
             showBrowse();
@@ -4764,6 +4793,7 @@ final class Pages {
             suggestSlot.removeAllViews();
             results.removeAllViews();
             byLyrics.removeAllViews();
+            mine.removeAllViews();
             List<String> hist = getHistory();
             if (!hist.isEmpty()) {
                 addRecentSearches(m, hist);
@@ -4874,14 +4904,14 @@ final class Pages {
             final String query = pending;
             if (query.isEmpty() || suggestSlot == null) return;
             List<String> instant = new ArrayList<>();
-            String low = query.toLowerCase(Locale.ROOT);
+            SearchText want = new SearchText(query);
             for (String h : getHistory()) {
-                if (h.toLowerCase(Locale.ROOT).contains(low) && !instant.contains(h)) instant.add(h);
+                if (want.matches(h) && !instant.contains(h)) instant.add(h);
                 if (instant.size() >= 3) break;
             }
             for (Player.Track t : LocalMusic.songs) {
-                if (t.name.toLowerCase(Locale.ROOT).contains(low) && !instant.contains(t.name)) instant.add(t.name);
-                else if (t.artist.toLowerCase(Locale.ROOT).contains(low) && !instant.contains(t.artist)) instant.add(t.artist);
+                if (want.matches(t.name) && !instant.contains(t.name)) instant.add(t.name);
+                else if (want.matches(t.artist) && !instant.contains(t.artist)) instant.add(t.artist);
                 if (instant.size() >= 5) break;
             }
             renderSuggestions(instant);
@@ -4938,8 +4968,12 @@ final class Pages {
             MainActivity m = main;
             results.removeAllViews();
             searchLyrics(m, query, requestId);
+            showMyPlaylists(m, playlistSearch(m, query));
             if (m.isLocalSource()) {
                 List<Widgets.Item> tr = localSearch(query);
+                rail(R.string.artists, localGroupSearch(false, query));
+                rail(R.string.albums, localGroupSearch(true, query));
+                if (tr.isEmpty() && (results.getChildCount() > 0 || mine.getChildCount() > 0)) return;
                 if (tr.isEmpty()) { results.addView(Widgets.caption(m, m.getString(R.string.no_results))); return; }
                 results.addView(Widgets.section(m, m.getString(R.string.songs)));
                 for (int i = 0; i < Math.min(100, tr.size()); i++) {
@@ -4959,6 +4993,16 @@ final class Pages {
             searchSpotify(m, query, requestId);
         }
 
+        /** B1D8: the listener's own playlists come first, whatever service is chosen. */
+        private void showMyPlaylists(MainActivity m, List<Widgets.Item> lists) {
+            mine.removeAllViews();
+            if (lists.isEmpty()) return;
+            mine.addView(Widgets.section(m, m.getString(R.string.search_my_playlists)));
+            LinearLayout row = Widgets.rail(mine, 10);
+            for (Widgets.Item x : lists) Widgets.addToRail(row, Widgets.squareCard(m, x, 120,
+                    v -> m.push("smart".equals(x.type) ? new SmartPlaylist.DetailPage(m, x.id) : new UnifiedPlaylistDetailPage(m, x.id))), Ui.dp(120));
+        }
+
         /** B1D7: below the other results, whatever service is chosen. */
         private void searchLyrics(MainActivity m, String query, int requestId) {
             byLyrics.removeAllViews();
@@ -4970,7 +5014,7 @@ final class Pages {
         }
 
         private void showLyricHits(MainActivity m, List<LyricsSearch.Hit> hits) {
-            if (m.isLocalSource() && localSearch(pending).isEmpty()) results.removeAllViews();   // "no results" would not be true
+            if (m.isLocalSource() && localSearch(pending).isEmpty() && results.getChildCount() == 1) results.removeAllViews();   // "no results" would not be true
             byLyrics.addView(Widgets.section(m, m.getString(R.string.search_in_lyrics)));
             List<Widgets.Item> songs = new ArrayList<>();
             for (LyricsSearch.Hit h : hits) songs.add(h.item);

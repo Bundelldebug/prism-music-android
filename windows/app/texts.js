@@ -824,6 +824,7 @@ window.PRISM_TEXTS = {
   "재생 기록에서 찾기": ["Find in play history", "再生履歴から検索"],
   "재생 대기열": ["Queue", "再生待ち"],
   "재생 속도": ["Playback speed", "再生速度"],
+  "재생할 수 없는 파일이에요:": ["This file can’t be played:", "再生できないファイルです:"],
   "재생 실패:": ["Couldn’t play:", "再生できませんでした:"],
   "재생 위치 이동": ["Move in the song", "再生位置を移動"],
   "재생 중 — 클릭하여 이 기기로 이어받기": ["Playing — click to continue on this device", "再生中 — クリックしてこの端末で引き継ぐ"],
@@ -1078,5 +1079,10 @@ window.PRISM_TEXTS = {
   "가사에서 찾은 곡": ["Found in lyrics", "歌詞で見つかった曲"],
   "처음 들은 날": ["First played", "初めて聴いた日"],
   "마지막으로 들은 날": ["Last played", "最後に聴いた日"],
-  "파일 위치": ["File", "ファイルの場所"]
+  "파일 위치": ["File", "ファイルの場所"],
+  "같은 곡은 한 번만 보기": ["Show each song only once", "同じ曲は一度だけ表示"],
+  "음질이 가장 좋은 파일만 보여줘요": ["Shows only the best-quality file", "音質が最も良いファイルだけを表示します"],
+  "파일이 여러 개인 곡": ["Songs with more than one file", "ファイルが複数ある曲"],
+  "파일이 여러 개인 곡이 없어요.": ["No song has more than one file.", "ファイルが複数ある曲はありません。"],
+  "제목, 아티스트, 앨범, 길이가 같은 파일이에요. 한 번만 볼 때는 맨 위 파일이 남아요. 파일은 지우지 않아요.": ["These files have the same title, artist, album and length. The first one is kept when each song is shown once. No files are deleted.", "タイトル、アーティスト、アルバム、長さが同じファイルです。一度だけ表示するときは一番上のファイルが残ります。ファイルは削除しません。"]
 };

@@ -238,6 +238,14 @@
     <string name="disc_other">Other</string>
     <string name="merge_discs">Group multi-disc albums</string>
     <string name="merge_discs_note">Albums named like “Title Disc 1”, “Title CD2” or “Title (Disc 3)” are shown as one album “Title”, with each disc in order.</string>
+    <string name="dup_hide">Show each song only once</string>
+    <string name="dup_files">Songs with more than one file</string>
+    <string name="dup_note">When files have the same title, artist, album and length, only the best-quality one is shown. No files are deleted.</string>
+    <string name="dup_none">No song here has more than one file.</string>
+    <string name="dup_best">Shown when extra files are hidden</string>
+    <string name="dup_lossless">Lossless</string>
+    <string name="dup_lossy">Compressed</string>
+    <string name="search_my_playlists">Your playlists</string>
     <string name="style_note">A: glass that bends the light behind it. G: frosted, translucent pills with a media-player-style now playing screen and a wave seek bar. Animations are the same in both.</string>
     <string name="set_accent">Accent color</string>
     <string name="accent_red">Prism Red</string>

@@ -1134,13 +1134,10 @@
   var songSortCol = 'title';
   var songSortAsc = true;
 
+  var matchedQuery = null, matcher = null;
   function matchQuery(query, fields) {
-    var s = String(query || '').trim().toLowerCase();
-    if (!s) return true;
-    for (var i = 0; i < fields.length; i++) {
-      if (String(fields[i] || '').toLowerCase().indexOf(s) >= 0) return true;
-    }
-    return false;
+    if (query !== matchedQuery) { matchedQuery = query; matcher = window.searchText(query); }
+    return matcher.matches(fields);
   }
 
   function sortLibArr(list) {
@@ -1151,7 +1148,8 @@
   }
 
   function updateLibHeader(title, q, matchCount) {
-    if (!window.App || !window.App.setPageHeader) return;
+    // B1D8: a list that was still loading must not put its title on the screen that is shown by now
+    if (!window.App || !window.App.setPageHeader || !window.App.shows(title)) return;
     var s = String(q || '').trim();
     if (!s) {
       window.App.setPageHeader(title, '');
@@ -1731,6 +1729,7 @@
     sugBox.className = 'search-suggest-row';
     wrap.appendChild(sugBox);
 
+    var mine = document.createElement('div'); wrap.appendChild(mine);
     var body = document.createElement('div'); wrap.appendChild(body); container.appendChild(wrap);
     var byLyrics = document.createElement('div'); wrap.appendChild(byLyrics);
 
@@ -1739,6 +1738,7 @@
     }
 
     rememberSearch(q);
+    showMyPlaylists(mine, body, q);
     window.Lyrics.search(q).then(function (hits) { if (reqId === searchReqSeq) showLyricHits(byLyrics, body, q, hits); });
 
     // Instant live search suggestions (Local matches + YouTube Music InnerTube suggestions!)
@@ -1758,6 +1758,22 @@
 
     paint(null, src === 'local');
     showRemoteResults(spP, tdP, ytP, paint);
+  }
+
+  /** B1D8: the listener's own shared and smart playlists come first, whatever service is chosen. */
+  function showMyPlaylists(box, body, query) {
+    var want = window.searchText(query), stats = null;
+    var cards = (window.Unified.list || []).filter(function (p) { return want.matches([p.name, p.desc]); }).map(function (p) {
+      return makeMediaCard(p, { kind: 'unified', sub: p.tracks.length + L('곡 · 공용 플리'), onOpen: function () { window.App.pushView('unified', { id: p.id }); } });
+    });
+    if (window.LocalMusic.tracks.length) window.Smart.all().filter(function (p) { return want.matches([p.name]); }).forEach(function (p) {
+      stats = stats || window.Smart.stats();
+      var songs = window.Smart.evaluate(p, null, stats, Date.now());
+      cards.push(makeMediaCard(window.Smart.cardItem(p, songs), { kind: 'playlist', sub: songs.length + L('곡'), onOpen: function () { window.App.pushView('smart', { id: p.id, name: p.name }); } }));
+    });
+    if (!cards.length) return;
+    box.appendChild(makeRailSection(L('내 플레이리스트'), cards));
+    body.classList.add('has-lyric-hits');
   }
 
   /** B1D7: songs whose kept lyrics have these words, below the other results. */
@@ -3209,10 +3225,8 @@
   function renderFoldersView(container, query) {
     container.innerHTML = '';
     var wrap = document.createElement('div'); wrap.className = 'page-enter';
-    var q = String(query || '').trim().toLowerCase();
-    var list = (window.LocalMusic.folders || []).filter(function (f) {
-      return !q || f.name.toLowerCase().indexOf(q) >= 0 || f.path.toLowerCase().indexOf(q) >= 0;
-    });
+    var q = String(query || '').trim();
+    var list = (window.LocalMusic.folders || []).filter(function (f) { return matchQuery(q, [f.name, f.path]); });
     if (window.App && window.App.setPageHeader) window.App.setPageHeader(L('폴더'), q ? (L('필터: ') + q + ' · ' + list.length + L('개')) : (list.length + L('개')));
     if (!list.length) {
       wrap.innerHTML = L('<div class="empty-msg">표시할 음악 폴더가 없어요.</div>');
@@ -3271,6 +3285,11 @@
     gD.appendChild(makeToggleRow('album', L('여러 디스크 앨범 하나로 묶기'), '', prefs.mergeDiscs !== false, function (v) {
       prefs.mergeDiscs = v; window.Bridge.savePrefs(); window.LocalMusic.rebuildIndexes();
     }));
+    gD.appendChild(makeToggleRow('music', L('같은 곡은 한 번만 보기'), L('음질이 가장 좋은 파일만 보여줘요'), !!prefs.hideDuplicates, function (v) {
+      prefs.hideDuplicates = v; window.Bridge.savePrefs(); window.LocalMusic.rebuildIndexes(); window.Bridge.emit('local.updated'); rebuild();
+    }));
+    var twice = window.LocalMusic.duplicates.length;
+    gD.appendChild(makeNavRow('list', L('파일이 여러 개인 곡'), twice ? twice + L('곡') : L('없음'), openDuplicatesSheet));
     var minSec = Number(prefs.localMinDurSec || 0);
     gD.appendChild(makePillLabel(L('최소 곡 길이 필터')));
     gD.appendChild(makePillSelector([[0, L('끔')], [15, L('15초')], [30, L('30초')], [60, L('60초')]], minSec, function (v) {
@@ -3838,7 +3857,7 @@
     var safePrefs = {
       lang: prefs.lang, theme: prefs.theme, style: prefs.style,
       localHome: prefs.localHome, homeRecap: prefs.homeRecap, homeArtists: prefs.homeArtists,
-      mergeDiscs: prefs.mergeDiscs, localMinDurSec: prefs.localMinDurSec || 0,
+      mergeDiscs: prefs.mergeDiscs, hideDuplicates: !!prefs.hideDuplicates, localMinDurSec: prefs.localMinDurSec || 0,
       gapless: prefs.gapless, crossfade: prefs.crossfade || 0, crossfadeKeepAlbum: prefs.crossfadeKeepAlbum,
       ytmAdBlock: prefs.ytmAdBlock, lyricsKeep: prefs.lyricsKeep, lyricsKoTrans: prefs.lyricsKoTrans,
       lyricsSize: Number(prefs.lyricsSize) || 100,
@@ -3882,6 +3901,8 @@
     else if (typeof incoming.home_artists === 'boolean') prefs.homeArtists = incoming.home_artists;
     if (typeof incoming.mergeDiscs === 'boolean') prefs.mergeDiscs = incoming.mergeDiscs;
     else if (typeof incoming.merge_discs === 'boolean') prefs.mergeDiscs = incoming.merge_discs;
+    if (typeof incoming.hideDuplicates === 'boolean') prefs.hideDuplicates = incoming.hideDuplicates;
+    else if (typeof incoming.hide_duplicates === 'boolean') prefs.hideDuplicates = incoming.hide_duplicates;
     if (typeof incoming.gapless === 'boolean') prefs.gapless = incoming.gapless;
     if (typeof incoming.crossfade === 'number') prefs.crossfade = incoming.crossfade;
     else if (typeof incoming.crossfade_s === 'number') prefs.crossfade = incoming.crossfade_s;
@@ -3955,6 +3976,7 @@
             if (!hit) missing++;
           });
         }
+        if (window.I18n.choose(prefs.lang)) { setTimeout(function () { location.reload(); }, 500); return; }   // B1D8: the texts are chosen while the page loads
         window.Bridge.toast(missing > 0 ? (L('백업을 복원했어요 (이 PC에 없는 곡 ') + missing + L('곡)')) : L('백업을 복원했어요'));
       });
     }).catch(function (e) { window.Bridge.toast(L('백업 복원 실패: ') + (e && e.message || L('오류'))); });
@@ -4149,6 +4171,26 @@
       window.Bridge.prefs.localFolders = list;
       window.Bridge.savePrefs();
       return window.LocalMusic.scan(true).then(function (l) { window.Bridge.toast(l.length + L('곡 스캔 완료')); });
+    });
+  }
+
+  /** B1D8: songs that have more than one file: what each file is and where it is. A click plays that very file. */
+  function openDuplicatesSheet() {
+    var all = window.LocalMusic.duplicates;
+    window.Glass.sheet(L('파일이 여러 개인 곡'), function (body) {
+      body.appendChild(makeCaption(all.length ? L('제목, 아티스트, 앨범, 길이가 같은 파일이에요. 한 번만 볼 때는 맨 위 파일이 남아요. 파일은 지우지 않아요.') : L('파일이 여러 개인 곡이 없어요.')));
+      all.slice(0, 200).forEach(function (files) {
+        var g = makeGroup(files[0].title + ' · ' + files[0].artist);
+        files.forEach(function (t) {
+          var about = [t.codec, t.lossless ? t.bits + 'bit / ' + t.sampleRate / 1000 + 'kHz' : (t.bitrate > 0 ? Math.round(t.bitrate / (t.bitrate > 5000 ? 1000 : 1)) + 'kbps' : ''), t.folder];
+          var row = makeSimpleRow('music', String(t.path).split(/[\\/]/).pop(), about.filter(Boolean).join(' · '), '');
+          row.classList.add('is-clickable');
+          row.querySelector('.oneui-row-sub').style.overflowWrap = 'anywhere';   // a long path has no spaces
+          row.onclick = function () { window.Player.playQueue([t], 0, t.album); };
+          g.appendChild(row);
+        });
+        body.appendChild(g);
+      });
     });
   }
 

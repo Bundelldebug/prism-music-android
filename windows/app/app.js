@@ -532,6 +532,12 @@
     renderInto(inner);
   }
 
+  /** Whether the library list with this title is the screen shown now. */
+  function shows(listTitle) {
+    var current = currentView();
+    return TAB_TITLES[current ? current.view : currentTab] === listTitle;
+  }
+
   function openAlbumFromTrack(track) {
     if (!track) return;
     if (track.source === 'local') {
@@ -1203,7 +1209,7 @@
     runSearch: runSearch,
     renderCurrent: renderCurrent, renderAfterUndo: renderAfterUndo, renderSidebar: renderSidebar, setSource: setSource,
     openAlbumFromTrack: openAlbumFromTrack, openArtistFromTrack: openArtistFromTrack,
-    openBitPerfect: openBitPerfect, setPageHeader: setPageHeader,
+    openBitPerfect: openBitPerfect, setPageHeader: setPageHeader, shows: shows,
     refreshChromeLabels: refreshChromeLabels,
     get currentTab() { return currentTab; },
     get filterQuery() { return filterQuery; },

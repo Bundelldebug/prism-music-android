@@ -238,6 +238,14 @@
     <string name="disc_other">기타</string>
     <string name="merge_discs">멀티 디스크 앨범 묶기</string>
     <string name="merge_discs_note">“제목 Disc 1”, “제목 CD2”, “제목 (디스크 3)”처럼 디스크 번호가 붙은 앨범을 “제목” 하나로 묶고, 안의 곡은 디스크 순서대로 보여줘요.</string>
+    <string name="dup_hide">같은 곡은 한 번만 보기</string>
+    <string name="dup_files">파일이 여러 개인 곡</string>
+    <string name="dup_note">제목, 아티스트, 앨범, 길이가 같은 파일이 여러 개면 음질이 가장 좋은 파일만 보여줘요. 파일은 지우지 않아요.</string>
+    <string name="dup_none">파일이 여러 개인 곡이 없어요.</string>
+    <string name="dup_best">한 번만 볼 때 남는 파일</string>
+    <string name="dup_lossless">무손실</string>
+    <string name="dup_lossy">손실 압축</string>
+    <string name="search_my_playlists">내 플레이리스트</string>
     <string name="style_note">A: 뒤 화면을 굴절하는 글래스. G: 블러가 있는 반투명 알약, 미디어 플레이어형 재생 화면과 웨이브 재생 바. 애니메이션은 둘 다 같아요.</string>
     <string name="set_accent">강조 색상</string>
     <string name="accent_red">프리즘 레드</string>

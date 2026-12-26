@@ -39,7 +39,7 @@ final class Backup {
     private static final long MAX_TOTAL = 400L * 1024 * 1024;
 
     // the value types matter: a setting read back with another type would crash the app at every start
-    private static final String BOOLS = " home_recap home_artists merge_discs show_total shrink_paused keep_expanded autoplay"
+    private static final String BOOLS = " home_recap home_artists merge_discs hide_duplicates show_total shrink_paused keep_expanded autoplay"
             + " cover_right_rail glass aod_auto_bright aod_dim aod_on_screen_off lyrics lyrics_keep lyrics_ko_trans lyrics_namuwiki"
             + " lyr_show_ro lyr_show_tr eq_on gapless crossfade_keep_album hires_glow media_notif_source_icon ytm_adblock ytm_automix"
             + " npu_audio_on npu_bt_deess npu_limiter npu_per_device bp_crossfeed bp_mono bp_replaygain update_auto ";
@@ -309,6 +309,7 @@ final class Backup {
         if (p.has("homeRecap") && p.opt("homeRecap") instanceof Boolean) e.putBoolean("home_recap", p.optBoolean("homeRecap"));
         if (p.has("homeArtists") && p.opt("homeArtists") instanceof Boolean) e.putBoolean("home_artists", p.optBoolean("homeArtists"));
         if (p.has("mergeDiscs") && p.opt("mergeDiscs") instanceof Boolean) e.putBoolean("merge_discs", p.optBoolean("mergeDiscs"));
+        if (p.opt("hideDuplicates") instanceof Boolean) e.putBoolean("hide_duplicates", p.optBoolean("hideDuplicates"));
         if (p.has("gapless") && p.opt("gapless") instanceof Boolean) e.putBoolean("gapless", p.optBoolean("gapless"));
         if (p.has("crossfade") && p.opt("crossfade") instanceof Number) e.putInt("crossfade_s", p.optInt("crossfade"));
         if (p.has("crossfadeKeepAlbum") && p.opt("crossfadeKeepAlbum") instanceof Boolean) e.putBoolean("crossfade_keep_album", p.optBoolean("crossfadeKeepAlbum"));

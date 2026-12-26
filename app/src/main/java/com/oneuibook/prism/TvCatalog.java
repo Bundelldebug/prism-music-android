@@ -330,9 +330,10 @@ final class TvCatalog {
     }
 
     private static List<Widgets.Item> matching(List<Widgets.Item> all, String q) {
+        SearchText want = new SearchText(q);
         List<Widgets.Item> out = new ArrayList<>();
         for (Widgets.Item i : all) {
-            if ((i.title + "\n" + i.subtitle).toLowerCase(java.util.Locale.ROOT).contains(q)) out.add(i);
+            if (want.matches(i.title, i.subtitle)) out.add(i);
             if (out.size() >= 50) break;
         }
         return out;

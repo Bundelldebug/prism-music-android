@@ -16,6 +16,7 @@
   var allFolders = [];
   var audioEl = null;
   var onEndedCb = null;
+  var onFailedCb = null, unplayable = '', failedInARow = 0;   // B1D8: songs in a row whose file could not be played
   var onStateCb = null;
   var pendingSeekSec = 0;
   // B1B4: a second <audio> takes the next song for gapless playback and crossfade
@@ -106,6 +107,44 @@
     return t;
   }
 
+  /**
+   * B1D8: the same song stored in several files (an MP3 next to a FLAC, a copy in another folder), best file first.
+   * Only files of the same album count: a song that is also on a compilation belongs there. Same rules as
+   * Duplicates.java on Android.
+   */
+  var duplicates = [];
+  function findDuplicates(songs) {
+    var byName = new Map(), out = [];
+    var same = function (s) { return String(s || '').trim().toLowerCase(); };
+    songs.forEach(function (t) {
+      var artist = knownArtist(t.artist);
+      if (!artist || !(t.duration > 0)) return;   // "Track 1" without an artist says nothing
+      var key = [same(t.title), same(artist), same(stripDiscSuffix(t.album))].join('\n');
+      if (byName.has(key)) byName.get(key).push(t); else byName.set(key, [t]);
+    });
+    byName.forEach(function (list) {
+      if (list.length < 2) return;
+      var groups = [];
+      list.sort(function (a, b) { return a.duration - b.duration; }).forEach(function (t) {
+        var home = groups.find(function (g) { return g.every(function (o) { return sameSong(o, t); }); });
+        if (home) home.push(t); else groups.push([t]);
+      });
+      groups.forEach(function (g) { if (g.length > 1) out.push(g.sort(betterFile)); });
+    });
+    return out;
+  }
+
+  /** Same length, and not two different tracks of the album (a live album can have two songs called "Intro"). */
+  function sameSong(a, b) {
+    return Math.abs(a.duration - b.duration) <= 2000 && !(a.trackNo > 0 && b.trackNo > 0 && a.trackNo !== b.trackNo)
+      && !(a.disc > 0 && b.disc > 0 && a.disc !== b.disc);
+  }
+
+  function betterFile(a, b) {
+    return (b.lossless ? 1 : 0) - (a.lossless ? 1 : 0) || (a.lossless ? b.bits * b.sampleRate - a.bits * a.sampleRate : 0)
+      || b.bitrate - a.bitrate || a.added - b.added;
+  }
+
   function rebuildIndexes() {
     var merge = window.Bridge.prefs.mergeDiscs !== false;
     var minSec = Math.max(0, Number(window.Bridge.prefs.localMinDurSec || 0));
@@ -123,6 +162,12 @@
       if (minMs > 0 && t.duration > 0 && t.duration < minMs) return false;
       return true;
     });
+    duplicates = findDuplicates(tracks);
+    if (window.Bridge.prefs.hideDuplicates) {
+      var extra = new Set();
+      duplicates.forEach(function (g) { g.slice(1).forEach(function (t) { extra.add(t); }); });
+      tracks = tracks.filter(function (t) { return !extra.has(t); });
+    }
     var albumMap = new Map();
     var artistMap = new Map();
     var folderMap = new Map();
@@ -265,6 +310,7 @@
 
   function init(callbacks) {
     onEndedCb = callbacks && callbacks.onEnded;
+    onFailedCb = callbacks && callbacks.onFailed;
     onStateCb = callbacks && callbacks.onState;
     onAdvanceCb = callbacks && callbacks.onAdvance;
     peekNextCb = callbacks && callbacks.peekNext;
@@ -352,6 +398,7 @@
     window.DSP.attachAudio(audioEl);
     setLevel(audioEl, track, currentTrackRef);
     currentTrackRef = track;
+    unplayable = '';
     setGain(audioEl, 1);
     maybeMeasureTrack(track);
     pendingSeekSec = (seekMs && Number(seekMs) > 800) ? (Number(seekMs) / 1000) : 0;
@@ -360,6 +407,8 @@
     audioEl.src = url;
     audioEl.volume = Math.max(0, Math.min(1, volumePref()));
     audioEl.play().catch(function (e) {
+      // B1D8: another song was asked for meanwhile (AbortError), or the file can't be played (its error event says so)
+      if (e && (e.name === 'AbortError' || e.name === 'NotSupportedError')) return;
       window.Bridge.toast(L('재생 실패: ') + (e.message || L('오디오 오류')));
     });
   }
@@ -411,7 +460,7 @@
 
   // ------------------------------------------------------------------ B1B4: gapless + crossfade
   function wireElement(el) {
-    el.addEventListener('timeupdate', function () { if (el === audioEl) emitState(); });
+    el.addEventListener('timeupdate', function () { if (el === audioEl) { if (el.currentTime > 0) failedInARow = 0; emitState(); } });
     el.addEventListener('play', function () { if (el === audioEl) { emitState(); startWatch(); } });
     el.addEventListener('pause', function () { if (el === audioEl) emitState(); });
     el.addEventListener('loadedmetadata', function () {
@@ -429,7 +478,10 @@
       if (prepared && prepared.ready && gaplessOn()) { handOver(false); return; }
       if (onEndedCb) onEndedCb();
     });
-    el.addEventListener('error', function () { if (prepared && el === prepared.el) dropPrepared(); });
+    el.addEventListener('error', function () {
+      if (prepared && el === prepared.el) { unplayable = prepared.track.id; dropPrepared(); }   // asked for again only when its turn comes
+      else if (el === audioEl && el.getAttribute('src') && onFailedCb) onFailedCb(currentTrackRef, ++failedInARow);
+    });
   }
 
   /** The volume set in Prism; 0 is a choice, not a missing value. */
@@ -706,7 +758,7 @@
     var next = peekNextCb ? peekNextCb() : null;
     if (!next || next.source !== 'local') { dropPrepared(); return; }
     if (prepared && prepared.track.id !== next.id) dropPrepared();
-    if (!prepared && left <= fade + 8) prepare(next);
+    if (!prepared && left <= fade + 8 && next.id !== unplayable) prepare(next);
     if (!prepared || !prepared.ready) return;
     var useFade = fade > 0 && dur > fade * 3 && !(window.Bridge.prefs.crossfadeKeepAlbum !== false && sameAlbum(currentOf(), next));
     if (useFade && left <= fade) handOver(true);
@@ -860,18 +912,12 @@
   }
 
   function search(query) {
-    var q = String(query || '').trim().toLowerCase();
-    if (!q) return { tracks: [], albums: [], artists: [] };
+    if (!String(query || '').trim()) return { tracks: [], albums: [], artists: [] };
+    var want = window.searchText(query);
     return {
-      tracks: tracks.filter(function (track) {
-        return track.title.toLowerCase().indexOf(q) >= 0 || track.artist.toLowerCase().indexOf(q) >= 0 || track.album.toLowerCase().indexOf(q) >= 0;
-      }).slice(0, 30),
-      albums: albums.filter(function (a) {
-        return a.title.toLowerCase().indexOf(q) >= 0 || a.artist.toLowerCase().indexOf(q) >= 0;
-      }).slice(0, 16),
-      artists: artists.filter(function (a) {
-        return a.name.toLowerCase().indexOf(q) >= 0;
-      }).slice(0, 12)
+      tracks: want.pick(tracks, function (t) { return [t.title, t.artist, t.album]; }).slice(0, 30),
+      albums: want.pick(albums, function (a) { return [a.title, a.artist]; }).slice(0, 16),
+      artists: want.pick(artists, function (a) { return [a.name]; }).slice(0, 12)
     };
   }
 
@@ -900,6 +946,8 @@
     isAnalyzingLoudness: isAnalyzingLoudness,
     get ready() { return readyPromise; },
     get tracks() { return tracks; },
+    /** Songs with more than one file, also while the extra files are hidden. */
+    get duplicates() { return duplicates; },
     find: find,
     similar: similar,
     songsAfter: songsAfter,

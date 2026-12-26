@@ -219,8 +219,9 @@
   };
 
   Page.prototype.arranged = function (want) {
+    var search = want && window.searchText(want);
     var key = this.sort;
-    var out = this.tracks.filter(function (track) { return !want || (track.title + ' ' + track.artist).toLowerCase().indexOf(want) >= 0; });
+    var out = this.tracks.filter(function (track) { return !search || search.matches([track.title, track.artist, track.album]); });
     if (key === 'duration') out.sort(function (a, b) { return (a.duration || 0) - (b.duration || 0); });
     else if (key === 'added') out.sort(function (a, b) { return (b.added || 0) - (a.added || 0); });
     else if (key !== 'none') out.sort(function (a, b) { return String(a[key] || '').localeCompare(String(b[key] || '')); });

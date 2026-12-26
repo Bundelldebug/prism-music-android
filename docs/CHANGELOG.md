@@ -2,6 +2,20 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1D8
+
+- **Better search**: Korean first consonants work ("ㅈㅇㄴ", "좋ㅇ"), words can be in any order, and spaces in Korean do not matter. Titles that start with what you typed come first. Shared and smart playlists now appear in the results, and on Android so do artists and albums on the device. Searching inside an album or playlist works the same way (Android, Windows, Linux).
+- **Show each song once** (music on the device): when a song is stored in several files, such as MP3 and FLAC, only the best-quality one is shown. Turn it on in Settings → Content; it is off by default. "Songs with more than one file" lists the quality and location of each file. No files are deleted (Android, Windows, Linux).
+- **Fixed**:
+  - Playback stopped at a deleted or damaged file. Prism now tells you and goes on to the next song. It stops after ten unplayable songs in a row (Windows, Linux).
+  - Moving to another screen while a list was loading could leave the old screen's title there (Windows, Linux).
+  - Restoring a backup made in another language did not change the display language right away (Windows, Linux).
+  - Cover pictures of deleted shared playlists were never removed (Android, Windows, Linux).
+
+**Good to know:** files count as the same song only when title, artist, album and length match. Songs on different albums and files without an artist are left alone.
+
+**Not yet tried:** real phones, restoring a real backup made in another language, and running the Linux build.
+
 ## 9.5 B1D7
 
 - **Play similar songs** (music on the device): choose it in a song's More menu to go on with up to 25 songs by the same artist or in the same genre. If that song is already playing, it continues without a break and only what follows changes (Android, Windows, Linux).

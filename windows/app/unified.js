@@ -100,8 +100,10 @@
   function remove(id) {
     var index = playlists.findIndex(function (p) { return p.id === id; });
     if (index < 0) return false;
-    playlists.splice(index, 1);
+    var gone = playlists.splice(index, 1)[0];
     save();
+    // B1D8: its cover goes once the playlist can't be taken back any more
+    if (gone.coverAt) setTimeout(function () { if (!get(id)) window.Bridge.invoke('lib.clearCover', { key: coverKey(gone) }).catch(function () {}); }, 15000);
     return true;
   }
 

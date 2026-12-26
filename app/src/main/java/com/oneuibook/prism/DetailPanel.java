@@ -355,10 +355,9 @@ final class DetailPanel {
 
     private List<Widgets.Item> arranged(String filter) {
         List<Widgets.Item> out = new ArrayList<>();
-        String want = filter.toLowerCase(Locale.getDefault());
+        SearchText want = new SearchText(filter);
         for (Widgets.Item it : tracks) {
-            String text = (Widgets.nonEmpty(it.title, "") + " " + artistOf(it)).toLowerCase(Locale.getDefault());
-            if (text.contains(want)) out.add(it);
+            if (want.matches(it.title, artistOf(it), it.track == null ? "" : it.track.album)) out.add(it);
         }
         Comparator<Widgets.Item> order = comparator();
         if (order != null) Collections.sort(out, order);

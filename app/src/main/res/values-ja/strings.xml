@@ -238,6 +238,14 @@
     <string name="disc_other">その他</string>
     <string name="merge_discs">複数ディスクをまとめる</string>
     <string name="merge_discs_note">「タイトル Disc 1」「タイトル CD2」「タイトル (ディスク 3)」のようにディスク番号の付いたアルバムを「タイトル」1つにまとめ、曲はディスク順に表示します。</string>
+    <string name="dup_hide">同じ曲は一度だけ表示</string>
+    <string name="dup_files">ファイルが複数ある曲</string>
+    <string name="dup_note">タイトル、アーティスト、アルバム、長さが同じファイルが複数ある場合、音質が最も良いものだけを表示します。ファイルは削除しません。</string>
+    <string name="dup_none">ファイルが複数ある曲はありません。</string>
+    <string name="dup_best">一度だけ表示するときに残るファイル</string>
+    <string name="dup_lossless">ロスレス</string>
+    <string name="dup_lossy">圧縮</string>
+    <string name="search_my_playlists">自分のプレイリスト</string>
     <string name="style_note">A：背景を屈折させるグラス。G：ぼかしのある半透明のピル、メディアプレーヤー風の再生画面とウェーブ再生バー。アニメーションはどちらも同じです。</string>
     <string name="set_accent">アクセントカラー</string>
     <string name="accent_red">レッド</string>

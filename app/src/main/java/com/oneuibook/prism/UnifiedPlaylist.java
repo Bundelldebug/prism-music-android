@@ -509,9 +509,20 @@ final class UnifiedPlaylist {
                 Playlist p = Playlist.fromJson(a.optJSONObject(i));
                 if (p != null) cache.add(p);
             }
+            dropOldCovers(new File(c.getFilesDir(), "covers"));
         } catch (Exception unreadable) {
             keepUnreadable(f);
         }
+    }
+
+    /** B1D8: covers of playlists deleted in an earlier run (within one, a deleted playlist can still come back). */
+    private static void dropOldCovers(File dir) {
+        File[] own = dir.listFiles((d, name) -> name.startsWith("upl_"));
+        if (own == null || own.length == 0) return;
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (Playlist p : cache) used.add(coverName(p.id));
+        long yesterday = System.currentTimeMillis() - 24 * 3600_000L;   // a backup puts its covers here before its playlists
+        for (File f : own) if (!used.contains(f.getName()) && f.lastModified() < yesterday) f.delete();
     }
 
     /** Puts a file that can't be read aside, so that the next save does not replace what is still in it. */

@@ -2180,9 +2180,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D7", MainActivity.version());
-        assertEquals("9.5 B1D8", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1D8", MainActivity.version()));
+        assertEquals("9.5 B1D8", MainActivity.version());
+        assertEquals("9.5 B1D9", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1D9", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2934,8 +2934,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1D7", MainActivity.version());
-        assertEquals("9.5 B1D7", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1D8", MainActivity.version());
+        assertEquals("9.5 B1D8", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3121,8 +3121,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D7", MainActivity.version());
-        assertEquals("9.5 B1D8", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1D8", MainActivity.version());
+        assertEquals("9.5 B1D9", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4104,7 +4104,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D7", MainActivity.version());
+        assertEquals("9.5 B1D8", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4179,7 +4179,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1D8", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1D9", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -4262,7 +4262,7 @@ public class PrismUiTest {
             java.lang.reflect.Field box = DetailPanel.class.getDeclaredField("searchField");
             box.setAccessible(true);
             ((android.widget.EditText) box.get(page.detail)).setText("Song 12"); idle(300);
-            assertEquals("12, 120-129 (+12 again from the appended page)", 12, page.window.count());
+            assertEquals("12, 112, 120-129, 212 (+12 again from the appended page); B1D8: every word counts on its own", 14, page.window.count());
             shot(a, "b1a9_playlist_search");
         } finally {
             YouTubeMusic.testFixtures = null;
@@ -7488,6 +7488,109 @@ public class PrismUiTest {
         Player.Track t = b1c4Song(n);
         t.artist = artist; t.genre = genre; t.year = year;
         return t;
+    }
+
+    @Test public void b1d8_searchText() throws Exception {
+        assertTrue("first consonants", new SearchText("ㅈㅇㄴ").matches("좋은 날", "아이유"));
+        assertTrue(new SearchText("좋ㅇ").matches("좋은 날"));
+        assertTrue("any order, any field", new SearchText("아이유 좋은").matches("좋은 날", "아이유"));
+        assertTrue("spaces in Korean", new SearchText("좋은날").matches("좋은 날"));
+        assertTrue(new SearchText("dont stop").matches("Don’t  Stop Me"));
+        assertFalse("not in English", new SearchText("dontstop").matches("Don't Stop"));
+        assertFalse(new SearchText("좋은 밤").matches("좋은 날", "아이유"));
+        assertFalse("not across two fields", new SearchText("날아이").matches("좋은 날", "아이유"));
+        assertTrue("nothing typed", new SearchText("  ").matches((String) null));
+        SearchText q = new SearchText("날");
+        assertEquals(0, q.rank("날개"));
+        assertEquals(1, q.rank("좋은 날"));
+        assertEquals(2, q.rank("밤편지"));
+        assertEquals("the whole phrase comes first", 0, new SearchText("song 12").rank("Song 12"));
+        assertEquals(1, new SearchText("song 12").rank("Song 112"));
+    }
+
+    private static Player.Track b1d8File(int n, String title, String album, int trackNo, long length, boolean lossless, long size) {
+        Player.Track t = b1d7Song(n, "아이유", "", 2020);
+        t.name = title; t.album = album; t.albumGroup = null; t.trackNo = trackNo; t.disc = 0; t.duration = length;
+        t.lossless = lossless; t.size = size; t.folder = "Music/" + n;
+        return t;
+    }
+
+    @Test public void b1d8_songsWithSeveralFiles() throws Exception {
+        java.util.List<Player.Track> l = new java.util.ArrayList<>();
+        l.add(b1d8File(1, "좋은 날", "Real", 3, 233_000, false, 9_000_000));
+        l.add(b1d8File(2, "좋은 날 ", "real", 0, 234_500, true, 30_000_000));
+        l.add(b1d8File(3, "좋은 날", "Best", 1, 233_000, false, 9_000_000));
+        l.add(b1d8File(4, "Intro", "Live", 1, 60_000, false, 1_000_000));
+        l.add(b1d8File(5, "Intro", "Live", 9, 60_500, false, 1_000_000));
+        l.add(b1d8File(6, "좋은 날", "Real", 3, 300_000, false, 9_000_000));
+        Player.Track nobody = b1d8File(7, "Track 1", "", 0, 60_000, false, 1), other = b1d8File(8, "Track 1", "", 0, 60_000, false, 1);
+        nobody.artist = "<unknown>"; other.artist = "";
+        l.add(nobody); l.add(other);
+        java.util.List<java.util.List<Player.Track>> g = Duplicates.groups(l);
+        assertEquals("other albums, track numbers, lengths and unknown artists stay apart", 1, g.size());
+        assertEquals("the lossless file first", l.get(1).id, g.get(0).get(0).id);
+        assertEquals(2, g.get(0).size());
+        java.util.List<Player.Track> best = Duplicates.bestOnly(l);
+        assertEquals(7, best.size());
+        assertFalse(best.contains(l.get(0)));
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        try {
+            LocalMusic.duplicates = g;
+            m.push(new DuplicatesPage(m)); idle(900);
+            assertNotNull(findText(m.root, "Music/2"));
+            shot(m, "b1d8_files");
+        } finally { LocalMusic.duplicates = new java.util.ArrayList<>(); b1c7Stop(); wipe(m.getFilesDir()); forgetStores(); }
+    }
+
+    @Test public void b1d8_searchPage() throws Exception {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        wipe(m.getFilesDir()); forgetStores();
+        try {
+            MainActivity.prefs(m).edit().putString("source", "local").commit();
+            LocalMusic.songs.clear();
+            LocalMusic.songs.add(b1d8File(1, "좋은 날", "Real", 3, 233_000, false, 9_000_000));
+            LocalMusic.songs.add(b1d8File(2, "밤편지", "Palette", 1, 253_000, true, 9_000_000));
+            UnifiedPlaylist.create(m, "잠들기 전", "");
+            m.onSearch(); idle(600);
+            m.onQuery("ㅈㄷㄱ", true); idle(900);
+            assertNotNull("own playlists", findText(m.root, "잠들기 전"));
+            assertNull(findText(m.root, m.getString(R.string.no_results)));
+            m.onQuery("ㅂㅍㅈ", true); idle(900);
+            assertNotNull(findText(m.root, "밤편지"));
+            assertNull(findText(m.root, "잠들기 전"));
+            m.onQuery("아이유 좋은", true); idle(900);
+            assertNotNull(findText(m.root, "좋은 날"));
+            shot(m, "b1d8_search");
+        } finally { MainActivity.prefs(m).edit().remove("source").commit(); LocalMusic.songs.clear(); b1c7Stop(); wipe(m.getFilesDir()); forgetStores(); }
+    }
+
+    @Test public void b1d8_coversOfDeletedPlaylists() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        wipe(c.getFilesDir()); forgetStores();
+        try {
+            UnifiedPlaylist.Playlist kept = UnifiedPlaylist.create(c, "있음", "");
+            java.io.File dir = new java.io.File(c.getFilesDir(), "covers");
+            assertTrue(dir.isDirectory() || dir.mkdirs());
+            String[] names = {UnifiedPlaylist.coverName(kept.id), "upl_000000000000.jpg", "upl_111111111111.jpg", "42.jpg"};
+            for (String n : names) {
+                java.io.File f = new java.io.File(dir, n);
+                java.nio.file.Files.write(f.toPath(), new byte[]{1});
+                if (!n.startsWith("upl_1")) assertTrue(f.setLastModified(System.currentTimeMillis() - 48 * 3600_000L));
+            }
+            forgetStores();
+            UnifiedPlaylist.list(c);
+            assertTrue("in use", new java.io.File(dir, names[0]).exists());
+            assertFalse("its playlist is gone", new java.io.File(dir, names[1]).exists());
+            assertTrue("just restored", new java.io.File(dir, names[2]).exists());
+            assertTrue("an album's", new java.io.File(dir, names[3]).exists());
+            java.io.File old = new java.io.File(dir, names[1]);
+            java.nio.file.Files.write(old.toPath(), new byte[]{1});
+            assertTrue(old.setLastModified(1000L * 86400 * 365));
+            java.nio.file.Files.write(new java.io.File(c.getFilesDir(), "unified_playlists_v1.json").toPath(), "[{".getBytes());
+            forgetStores();
+            UnifiedPlaylist.list(c);
+            assertTrue("a damaged list says nothing about covers", old.exists());
+        } finally { wipe(c.getFilesDir()); forgetStores(); }
     }
 
     @Test public void b1d7_similarSongs() throws Exception {

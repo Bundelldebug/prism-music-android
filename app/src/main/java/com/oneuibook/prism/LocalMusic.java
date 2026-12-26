@@ -64,6 +64,9 @@ final class LocalMusic {
         return t != null && t.uri != null && (t.uri.startsWith("content://") || LocalShare.isSharedUri(t.uri));
     }
 
+    /** Songs with more than one file, also while the extra files are hidden. */
+    static List<List<Player.Track>> duplicates = new ArrayList<>();
+
     private static boolean loading;
     private static final List<Runnable> afterLoad = new ArrayList<>();
 
@@ -89,7 +92,8 @@ final class LocalMusic {
                 MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.DURATION,
                 MediaStore.Audio.Media.DATE_ADDED, MediaStore.Audio.Media.TRACK, MediaStore.Audio.Media.ALBUM_ARTIST,
                 MediaStore.Audio.Media.RELATIVE_PATH, MediaStore.Audio.Media.BUCKET_DISPLAY_NAME,
-                MediaStore.Audio.Media.GENRE, MediaStore.Audio.Media.YEAR, MediaStore.Audio.Media.MIME_TYPE};
+                MediaStore.Audio.Media.GENRE, MediaStore.Audio.Media.YEAR, MediaStore.Audio.Media.MIME_TYPE,
+                MediaStore.Audio.Media.SIZE};
         boolean merge = mergeDiscs(app);
         queryAudio(cols, merge, l, folderCounts);
         int minSec = minDurationSec(app);
@@ -101,6 +105,9 @@ final class LocalMusic {
             if (minMs > 0 && t.duration > 0 && t.duration < minMs) continue;
             filtered.add(t);
         }
+        List<List<Player.Track>> twice = Duplicates.groups(filtered);
+        if (MainActivity.prefs(app).getBoolean(Duplicates.PREF_HIDE, false)) filtered = Duplicates.bestOnly(filtered);
+        final List<Player.Track> library = filtered;
         pickRepresentatives(filtered);
         File coversDir = new File(app.getFilesDir(), "covers");
         Map<String, Long> coverModTimes = new java.util.HashMap<>();
@@ -130,7 +137,8 @@ final class LocalMusic {
             allFolders.clear();
             allFolders.putAll(folderCounts);
             songs.clear();
-            songs.addAll(filtered);
+            songs.addAll(library);
+            duplicates = twice;
             songsStamp++;
             loaded = true;
             loading = false;
@@ -202,6 +210,7 @@ final class LocalMusic {
                     t.genre = nz(cur.getString(11), "");
                     t.year = cur.isNull(12) ? 0 : cur.getInt(12);
                     t.lossless = isLossless(cur.getString(13));
+                    if (cur.getColumnCount() > 14) t.size = cur.getLong(14);
                 }
                 folderCounts.put(t.folder, folderCounts.getOrDefault(t.folder, 0) + 1);
                 keyAlbum(t, aa, merge);

@@ -31,6 +31,8 @@ final class Player {
         String genre = "";
         int year;
         boolean lossless;
+        /** Bytes of the file, on-device songs only. */
+        long size;
         boolean explicit;
 
         static Track from(JSONObject t) {
