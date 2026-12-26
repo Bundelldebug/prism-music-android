@@ -43,7 +43,7 @@ final class Backup {
             + " cover_right_rail glass aod_auto_bright aod_dim aod_on_screen_off lyrics lyrics_keep lyrics_ko_trans lyrics_namuwiki"
             + " lyr_show_ro lyr_show_tr eq_on gapless crossfade_keep_album hires_glow media_notif_source_icon ytm_adblock ytm_automix"
             + " npu_audio_on npu_bt_deess npu_limiter npu_per_device bp_crossfeed bp_mono bp_replaygain update_auto ";
-    private static final String INTS = " raise_dp eq_preset crossfade_s local_min_dur_s npu_air npu_dyn npu_vocal npu_bass npu_space npu_strength"
+    private static final String INTS = " raise_dp lyrics_size eq_preset crossfade_s local_min_dur_s npu_air npu_dyn npu_vocal npu_bass npu_space npu_strength"
             + " bp_balance bp_buffer_ms bp_sample_rate ";
     private static final String STRINGS = " lang theme player_style accent_color accent_color_local accent_color_spotify accent_color_ytm"
             + " accent_color_tidal e_color e_color_local e_color_spotify e_color_ytm e_color_tidal home_order local_home local_excluded_folders desktop_ui_mode"
@@ -285,6 +285,7 @@ final class Backup {
         if (p.has("crossfadeKeepAlbum") && p.opt("crossfadeKeepAlbum") instanceof Boolean) e.putBoolean("crossfade_keep_album", p.optBoolean("crossfadeKeepAlbum"));
         if (p.has("ytmAdBlock") && p.opt("ytmAdBlock") instanceof Boolean) e.putBoolean("ytm_adblock", p.optBoolean("ytmAdBlock"));
         if (p.has("lyricsKeep") && p.opt("lyricsKeep") instanceof Boolean) e.putBoolean("lyrics_keep", p.optBoolean("lyricsKeep"));
+        if (p.has("lyricsSize") && p.opt("lyricsSize") instanceof Number) e.putInt("lyrics_size", Math.max(60, Math.min(200, p.optInt("lyricsSize"))));
         if (p.has("lyricsKoTrans") && p.opt("lyricsKoTrans") instanceof Boolean) e.putBoolean("lyrics_ko_trans", p.optBoolean("lyricsKoTrans"));
         if (p.has("lyricsPriority") && p.opt("lyricsPriority") instanceof String) e.putString("lyrics_priority", p.optString("lyricsPriority"));
         if (p.has("localMinDurSec") && p.opt("localMinDurSec") instanceof Number) e.putInt("local_min_dur_s", Math.max(0, p.optInt("localMinDurSec")));

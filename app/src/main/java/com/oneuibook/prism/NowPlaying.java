@@ -2537,8 +2537,10 @@ final class NowPlaying extends FrameLayout {
         if (play.getBackground() instanceof AiStyle.BlobDrawable) ((AiStyle.BlobDrawable) play.getBackground()).setPlaying(Player.playing);
         star.set(Player.liked ? Icons.HEART_FILL : Icons.HEART, getVisibility() == VISIBLE);
         repeatBtn.set("track".equals(Player.repeat) ? Icons.REPEAT_ONE : Icons.REPEAT, getVisibility() == VISIBLE);
-        star.setVisibility(Player.local() ? INVISIBLE : VISIBLE);
-        if (railed && railLocal != Player.local()) { railLocal = Player.local(); content.requestLayout(); }   // 2 or 3 buttons up top
+        // sent to another device: nothing plays here any more, and the folding player must not turn into a Spotify one
+        boolean gone = Player.track == null;
+        if (!gone) star.setVisibility(Player.local() ? INVISIBLE : VISIBLE);
+        if (!gone && railed && railLocal != Player.local()) { railLocal = Player.local(); content.requestLayout(); }   // 2 or 3 buttons up top
         if (!wide && mode > 0.01f) applyMode();
         if (Player.track != null) {
             String adLbl = Player.adStatusText(getContext());
@@ -2547,7 +2549,7 @@ final class NowPlaying extends FrameLayout {
             title.setSelected(true);
             artist.setSelected(true);
         }
-        chipText.setText(Player.outputName(getContext()));
+        if (!gone) chipText.setText(Player.outputName(getContext()));
         refreshSourceBadge();
         refreshAudioBadge();
         showTotal = Settings.pref(getContext(), "show_total", false);
@@ -3845,9 +3847,33 @@ final class NowPlaying extends FrameLayout {
             head.addView(Ui.text(c, subLabel, 13, Ui.regular, 0x99FFFFFF), Widgets.MW);
         headRow.addView(head, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        addSaveQueueButton(c, headRow);
         addOpenSourceButton(current, c, headRow);
         queueList.addView(headRow, Widgets.MW);
         return current;
+    }
+
+    /** B1C4: everything lined up goes into a new or existing shared playlist. */
+    private void addSaveQueueButton(Context c, LinearLayout headRow) {
+        if (Player.wholeQueue().size() < 2) return;
+        View b = new Icons.IconView(c, Icons.PLUS, 15, 0xFFFFFFFF);
+        b.setContentDescription(c.getString(R.string.queue_save));
+        android.graphics.drawable.GradientDrawable bg = Ui.round(0x2EFFFFFF, 100);
+        bg.setStroke(Math.max(1, Ui.dp(0.75f)), 0x44FFFFFF);
+        b.setBackground(bg);
+        b.setOnClickListener(v -> {
+            List<UnifiedPlaylist.Entry> all = new ArrayList<>();
+            for (Player.Track t : Player.wholeQueue()) {
+                UnifiedPlaylist.Entry e = UnifiedPlaylist.Entry.fromTrack(t);
+                if (e != null && !e.uri.isEmpty()) all.add(e);
+            }
+            if (all.isEmpty()) Player.toast(R.string.action_failed);
+            else main.addToUnifiedPlaylistDialog(all);
+        });
+        Ui.press(b, 0.9f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(32), Ui.dp(32));
+        lp.rightMargin = Ui.dp(8);
+        headRow.addView(b, lp);
     }
 
     private void addOpenSourceButton(Player.Track current, Context c, LinearLayout headRow) {
@@ -4138,6 +4164,8 @@ final class NowPlaying extends FrameLayout {
         } else if (sp) {
             entries.add(new GlassMenu.Entry(c.getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(t.uri)));
         }
+        if (LocalMusic.speedAvailable()) entries.add(new GlassMenu.Entry(c.getString(R.string.play_speed), Icons.CLOCK, LocalMusic.speed != 1f, this::speedMenu)
+                .sub(speedLabel(LocalMusic.speed)));
         entries.add(new GlassMenu.Entry(c.getString(R.string.radial_override_open), Icons.OVERRIDE, false, this::openRadialOverride));
         entries.add(new GlassMenu.Entry(c.getString(R.string.fullscreen_cover), Icons.ALBUM_STACK, fullscreenCover, () -> {
             fullscreenCover = !fullscreenCover;
@@ -4150,6 +4178,20 @@ final class NowPlaying extends FrameLayout {
     }
 
     private static GlassMenu.Entry withGroup(GlassMenu.Entry e, boolean group) { return group ? e.group() : e; }
+
+    static String speedLabel(float s) {
+        return new java.text.DecimalFormat("0.##", java.text.DecimalFormatSymbols.getInstance(java.util.Locale.US)).format(s) + "×";
+    }
+
+    private void speedMenu() {
+        Context c = getContext();
+        List<GlassMenu.Entry> entries = new ArrayList<>();
+        for (float s : LocalMusic.SPEEDS) {
+            String label = s == 1f ? c.getString(R.string.play_speed_normal) : speedLabel(s);
+            entries.add(new GlassMenu.Entry(label, Icons.CLOCK, LocalMusic.speed == s, () -> LocalMusic.setSpeed(s)));
+        }
+        GlassMenu.sheet(main, anchorOf(more), c.getString(R.string.play_speed), entries, null);
+    }
 
     private void sleepMenu(View v) {
         Context c = getContext();
@@ -6468,6 +6510,20 @@ final class NowPlaying extends FrameLayout {
     }
 
     // ================================================================ lyrics
+    static final String PREF_LYRICS_SIZE = "lyrics_size";
+    static final int[] LYRICS_SIZES = {80, 100, 120, 145};
+
+    static float lyricsScale(Context c) {
+        return Math.max(60, Math.min(200, MainActivity.prefs(c).getInt(PREF_LYRICS_SIZE, 100))) / 100f;
+    }
+
+    void lyricsSizeChanged() {
+        if (lyrics == null) return;
+        lyrics.laidW = -1;
+        lyrics.current = -1;   // the line that plays is looked up and scrolled to again
+        lyrics.invalidate();
+    }
+
     private final class LyricsView extends View {
         private Lyrics.Result res;
         private String message = "";
@@ -6703,6 +6759,10 @@ final class NowPlaying extends FrameLayout {
             int w = getWidth() - Ui.dp(56);
             if (w <= 0 || w == laidW || res == null) return;
             laidW = w;
+            float k = lyricsScale(getContext());
+            tp.setTextSize(Ui.sp(26) * k);
+            transTp.setTextSize(Ui.sp(14.5f) * k);
+            romanTp.setTextSize(Ui.sp(15.5f) * k);
             int n = res.lines.size();
             layouts.clear();
             transLayouts.clear();
@@ -6759,8 +6819,7 @@ final class NowPlaying extends FrameLayout {
                     c.drawText(getContext().getString(R.string.lyrics_loading_sub), Ui.dpf(28), Ui.dpf(82), transTp);
                     postInvalidateDelayed(220);
                 }
-                tp.setTextSize(Ui.sp(26));
-                return;
+                return;   // ensureLayouts sets the size of the lines again
             }
             ensureLayouts();
             long pos = effectivePos(Player.position());

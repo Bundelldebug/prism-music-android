@@ -1745,10 +1745,10 @@ html[data-style="a"] .np-pane-anim { animation-name: npPaneFade; }
 .np-lyrics-body { padding: 18px 4px 80px; overflow-x: hidden; scroll-behavior: smooth; }
 .lyr-line { content-visibility: auto; contain-intrinsic-size: auto 44px; padding: 10px 8px; border-radius: 12px; margin-bottom: 4px; cursor: pointer; opacity: 0.42; transition: opacity 0.24s ease, transform 0.24s var(--ease-spring); transform-origin: left center; }
 .lyr-line.is-active { opacity: 1; transform: scale(1.03); }
-.lyr-text { font-size: clamp(20px, 1.8vw, 28px); font-weight: 800; line-height: 1.38; letter-spacing: -0.02em; }
+.lyr-text { font-size: calc(clamp(20px, 1.8vw, 28px) * var(--lyr-scale, 1)); font-weight: 800; line-height: 1.38; letter-spacing: -0.02em; }
 .lyr-word { color: rgba(255, 255, 255, 0.38); }
 .lyr-word.is-sung { color: #ffffff; }
-.lyr-trans { font-size: 14.5px; color: rgba(255, 255, 255, 0.68); margin-top: 4px; }
+.lyr-trans { font-size: calc(14.5px * var(--lyr-scale, 1)); color: rgba(255, 255, 255, 0.68); margin-top: 4px; }
 .lyr-dots { display: inline-flex; gap: 8px; padding: 14px 8px; }
 .lyr-dots span { width: 9px; height: 9px; border-radius: 50%; background: #fff; opacity: 0.28; animation: lyrPulse 1.4s ease-in-out infinite; }
 .lyr-dots span:nth-child(2) { animation-delay: 0.22s; }
@@ -1758,6 +1758,10 @@ html[data-style="a"] .np-pane-anim { animation-name: npPaneFade; }
 /* ==========================================================================
    Glass Menu, Sheets, DSP Curve, 10-Band EQ, Empty State & Toasts
    ========================================================================== */
+.shortcut-list { max-height: 62vh; overflow-y: auto; padding: 0 4px 8px; }
+.shortcut-head { font-size: 13px; font-weight: 600; opacity: 0.6; padding: 14px 4px 6px; }
+.shortcut-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 4px; font-size: 14px; }
+.shortcut-row kbd { font: inherit; font-size: 12.5px; white-space: nowrap; padding: 4px 10px; border-radius: 8px; background: rgba(127, 127, 127, 0.18); }
 .glass-portal { position: fixed; inset: 0; z-index: 80; pointer-events: none; }
 .glass-portal.is-active { pointer-events: auto; }
 .glass-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.22); opacity: 0; transition: opacity 0.2s ease; }

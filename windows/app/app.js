@@ -935,8 +935,42 @@
     });
   }
 
+  // B1C4: what F1 shows. Keep it in step with bindShortcuts below.
+  var SHORTCUTS = [
+    ['재생', [['재생 · 일시정지', 'Space'], ['다음 곡 · 이전 곡', 'Ctrl + → · ←'], ['5초 뒤로 · 앞으로', '← · →'],
+      ['음량 올리기 · 내리기', 'Ctrl + ↑ · ↓'], ['음소거', 'M'], ['가사 열기', 'L'], ['대기열 열기', 'Q'], ['기기로 넘기기 (재생 화면)', 'Ctrl + Shift + O']]],
+    ['화면', [['검색', 'Ctrl + F'], ['뒤로 · 앞으로', 'Alt + ← · →'], ['사이드바 접기', 'Ctrl + B'], ['새로 고침', 'F5'],
+      ['재생 화면 닫기 · 뒤로', 'Esc'], ['단축키 보기', 'F1']]]
+  ];
+
+  function openShortcutSheet() {
+    if (document.querySelector('.shortcut-list')) return;
+    window.Glass.sheet('키보드 단축키', function (body) {
+      var list = document.createElement('div');
+      list.className = 'shortcut-list';
+      SHORTCUTS.forEach(function (group) {
+        var head = document.createElement('div');
+        head.className = 'shortcut-head';
+        head.textContent = group[0];
+        list.appendChild(head);
+        group[1].forEach(function (item) {
+          var row = document.createElement('div');
+          row.className = 'shortcut-row';
+          var name = document.createElement('span'), key = document.createElement('kbd');
+          name.textContent = item[0];
+          key.textContent = item[1];
+          row.appendChild(name);
+          row.appendChild(key);
+          list.appendChild(row);
+        });
+      });
+      body.appendChild(list);
+    });
+  }
+
   function bindShortcuts(input) {
     window.addEventListener('keydown', function (e) {
+      if (e.key === 'F1') { e.preventDefault(); openShortcutSheet(); return; }
       if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r')) {
         e.preventDefault();
         refreshCurrentView();
@@ -955,6 +989,17 @@
       else if (e.key === 'ArrowLeft' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); window.Player.prev(); }
       else if (e.key === 'ArrowRight' && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); window.Player.seek(window.Player.posMs + 5000); }
       else if (e.key === 'ArrowLeft' && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); window.Player.seek(Math.max(0, window.Player.posMs - 5000)); }
+      else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        var volume = Number(window.Bridge.prefs.volume);
+        window.Player.setVolume((isFinite(volume) ? volume : 0.85) + (e.key === 'ArrowUp' ? 0.05 : -0.05));
+      }
+      else if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat && /^Key[MLQ]$/.test(e.code)) {
+        // the physical key, so that they also work while the Korean keyboard is on
+        e.preventDefault();
+        if (e.code === 'KeyM') window.Player.toggleMute();
+        else window.Player.openNowPlaying(e.code === 'KeyL' ? 'lyrics' : 'queue');
+      }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar(); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault();
@@ -1101,6 +1146,7 @@
   }
 
   window.App = {
+    openShortcutSheet: openShortcutSheet,
     navigate: navigate, pushView: pushView, popView: popView, goBack: goBack, goForward: goForward,
     refreshCurrentView: refreshCurrentView,
     runSearch: runSearch,

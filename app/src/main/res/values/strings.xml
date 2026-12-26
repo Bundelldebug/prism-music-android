@@ -1027,4 +1027,12 @@
     <string name="followers_count">%1$s followers</string>
     <string name="rate_limited">Rate limited — please try again shortly</string>
     <string name="singles_and_eps">Singles &amp; EPs</string>
+    <string name="play_speed">Playback speed</string>
+    <string name="play_speed_normal">Normal</string>
+    <string name="queue_save">Save queue to a playlist</string>
+    <string name="lyrics_size">Lyrics text size</string>
+    <string name="lyrics_size_s">Small</string>
+    <string name="lyrics_size_m">Normal</string>
+    <string name="lyrics_size_l">Large</string>
+    <string name="lyrics_size_xl">Extra large</string>
 </resources>

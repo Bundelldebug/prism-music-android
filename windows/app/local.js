@@ -321,6 +321,13 @@
     if (audioEl && isFinite(audioEl.duration)) audioEl.currentTime = Math.max(0, Math.min(audioEl.duration, ms / 1000));
     if (prepared && prepared.el) prepared.el.currentTime = 0;
   }
+  // B1C4: playback speed, kept until Prism is closed. The browser keeps the pitch.
+  var rate = 1;
+  function setRate(r) {
+    rate = Math.max(0.5, Math.min(2, Number(r) || 1));
+    [audioEl, spareEl].forEach(function (el) { if (el) { el.defaultPlaybackRate = rate; el.playbackRate = rate; } });
+    emitState();
+  }
   function setVolume(v) {
     v = Math.max(0, Math.min(1, v));
     [audioEl, spareEl].forEach(function (el) { if (el) el.volume = v; });
@@ -601,7 +608,7 @@
     clearTimeout(watchTimer);
     if (!audioEl || audioEl.paused) { watchTimer = 0; return; }
     // B1B8: exact only near the end of the song, once a second before that
-    var togo = audioEl.duration - audioEl.currentTime;
+    var togo = (audioEl.duration - audioEl.currentTime) / rate;
     watchTimer = setTimeout(watch, togo > fadeSeconds() + 10 ? 1000 : 40);
     watchSong();
   }
@@ -609,7 +616,7 @@
   function watchSong() {
     var dur = audioEl.duration;
     if (!isFinite(dur) || dur <= 0) return;
-    var left = dur - audioEl.currentTime;
+    var left = (dur - audioEl.currentTime) / rate;   // real seconds, not song seconds
     var fade = fadeSeconds();
     if (!gaplessOn() && fade <= 0) return;
     var next = peekNextCb ? peekNextCb() : null;
@@ -658,7 +665,7 @@
     var old = audioEl, secs = fadeSeconds();
     audioEl = p.el;
     spareEl = old;
-    var left = isFinite(old.duration) ? Math.max(0.05, old.duration - old.currentTime) : secs;
+    var left = isFinite(old.duration) ? Math.max(0.05, (old.duration - old.currentTime) / rate) : secs;
     if (fade) {
       setGain(audioEl, 0);
       ramp(audioEl, 0, 1, left);
@@ -729,6 +736,8 @@
     stop: stop,
     seek: seek,
     setVolume: setVolume,
+    setRate: setRate,
+    get rate() { return rate; },
     setCustomAlbumCover: setCustomAlbumCover,
     search: search,
     relevel: relevel,

@@ -116,6 +116,7 @@
     // Lyrics
     lyricsOnline: true,
     lyricsKoTrans: true,
+    lyricsSize: 100,
     lyricsPriority: 'auto',
     lyricsOffsets: {},
     lyricsProviders: {
@@ -334,6 +335,7 @@
     // Bottom bar lift (raise_dp: 0..24)
     var raise = Math.max(0, Math.min(24, Number(prefs.raiseDp || 0)));
     root.style.setProperty('--mini-bottom', (14 + raise) + 'px');
+    root.style.setProperty('--lyr-scale', String(Math.max(60, Math.min(200, Number(prefs.lyricsSize) || 100)) / 100));
 
     if (accKey === 'dynamic') {
       var hex = appInfo.accent || '#E92D44';

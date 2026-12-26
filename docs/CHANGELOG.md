@@ -2,6 +2,16 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1C4
+
+- **Lyrics text size**: small, normal, large or extra large. Translations and romanization follow it (Android, Windows, Linux).
+- **Playback speed for music on the device**: 0.5× to 2× in the player's More menu. The pitch stays the same, and it goes back to normal when the app is closed. Not available during Bit-Perfect output. On Android, gapless playback and crossfade pause while the speed is changed (Android, Windows, Linux).
+- **Save the queue to a playlist** (Android): the + button above the queue puts every song into a new or existing shared playlist.
+- **Keyboard shortcut list** (PC): press F1 or open Settings → General. New shortcuts: volume (Ctrl + ↑ / ↓), mute (M), lyrics (L) and queue (Q).
+- **Fixed**: the output device name briefly changing to "Spotify" while the player folds away after sending music to another device (Android).
+
+**Not yet tried:** real phones, playback speed over Bluetooth and USB outputs, the text sizes with real lyrics on screen, and running the Linux build.
+
 ## 9.5 B1C3
 
 - **The player folds away after an Override is sent** (Android), also from the two-finger device menu. A device found while that menu is searching now appears in it by itself.

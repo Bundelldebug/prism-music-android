@@ -687,7 +687,7 @@ final class LocalMusic {
             ReplayGain.whenKnown(app, current(), () -> {
                 if (p != mp) return;
                 applyChannelBalance();
-                if (requestFocus()) p.start();
+                if (requestFocus()) { p.start(); applySpeed(); }
                 sync();
                 Transitions.arm();
             });
@@ -799,6 +799,7 @@ final class LocalMusic {
             resumeOnFocus = false;
             if (mp == null || !isLocal(Player.track)) return;
             try { mp.start(); } catch (IllegalStateException ignored) {}
+            applySpeed();
             sync();
         }
     }
@@ -836,13 +837,43 @@ final class LocalMusic {
         PlaybackService.update(app);
     }
 
+    /** B1C4: playback speed of music on this device, kept until Prism is closed. The pitch stays the same. */
+    static final float[] SPEEDS = {0.5f, 0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 2f};
+    static float speed = 1f;
+
+    /** Bit-Perfect output hands the file's own samples to the DAC, so there is nothing that could stretch them. */
+    static boolean speedAvailable() { return isLocal(Player.track) && !(app != null && BitPerfect.enabled(app) && BitPerfect.isActive()); }
+
+    static void setSpeed(float s) {
+        Player.progress = Player.position();   // the time so far ran at the old speed
+        Player.stamp = SystemClock.elapsedRealtime();
+        Transitions.finishFade();
+        speed = s;
+        applySpeed();
+        Transitions.arm();   // the prepared next song would start at normal speed
+        sync();
+    }
+
+    /** Setting the speed of a paused player would start it, so this waits for the next start. */
+    private static void applySpeed() {
+        if (mp == null) return;
+        try {
+            if (!mp.isPlaying()) return;
+            float want = speedAvailable() ? speed : 1f;
+            if (Math.abs(mp.getPlaybackParams().getSpeed() - want) < 0.001f) return;
+            mp.setPlaybackParams(new android.media.PlaybackParams().setSpeed(want).setPitch(1f));
+        } catch (RuntimeException e) {
+            speed = 1f;   // this output cannot do it: the clock must not run ahead of the sound
+        }
+    }
+
     static void toggle() {
         if (mp == null) { if (!queue.isEmpty()) start(Player.progress); return; }
         resumeOnFocus = false;
         Transitions.finishFade();
         try {
             if (mp.isPlaying()) mp.pause();
-            else if (requestFocus()) mp.start();
+            else if (requestFocus()) { mp.start(); applySpeed(); }
         } catch (IllegalStateException ignored) {}
         sync();
     }
@@ -987,6 +1018,7 @@ final class LocalMusic {
             if (cur == null || nxt == null || !isLocal(cur) || !isLocal(nxt)) return false;
             if (LocalShare.isSharedTrack(cur) || LocalShare.isSharedTrack(nxt)) return false;
             if (UnifiedPlaylist.isActive()) return false;
+            if (speed != 1f) return false;   // each song sets its own speed when it starts
             if (app != null && BitPerfect.enabled(app) && BitPerfect.isActive()) return false;
             return gaplessOn() || crossfadeSeconds() > 0;
         }
@@ -1340,6 +1372,7 @@ final class LocalMusic {
         long shownPos;
         private long shownAt;
         private boolean shownPlaying;
+        private float shownSpeed = 1f;
 
         void postIfChanged() {
             Player.Track t = Player.track;
@@ -1347,8 +1380,8 @@ final class LocalMusic {
             if (!shownKeyFor(t, Img.cached(t.art)).equals(shownKey)) { post(); return; }
             holdWake(wantsWake());
             long now = SystemClock.elapsedRealtime(), pos = Player.position();
-            long expected = shownPos + (shownPlaying ? now - shownAt : 0);
-            if (Math.abs(pos - expected) > 1500L) {
+            long expected = shownPos + (shownPlaying ? (long) ((now - shownAt) * shownSpeed) : 0);
+            if (Math.abs(pos - expected) > 1500L || shownSpeed != Player.speed()) {
                 try { publishState(); } catch (Throwable ignored) {}
             }
         }
@@ -1433,11 +1466,12 @@ final class LocalMusic {
             shownPos = Player.position();
             shownAt = SystemClock.elapsedRealtime();
             shownPlaying = Player.playing;
+            shownSpeed = Player.speed();
             session.setPlaybackState(new PlaybackState.Builder()
                     .setActions(PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
                             | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO
                             | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH)
-                    .setState(Player.playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, Player.position(), Player.playing ? 1f : 0f)
+                    .setState(Player.playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, Player.position(), Player.playing ? Player.speed() : 0f)
                     // Android 13+ media controls (and One UI's Now Bar) place up to two custom actions beside
                     // previous / play / next: shuffle on the left, repeat on the right
                     .addCustomAction(new PlaybackState.CustomAction.Builder(A_SHUFFLE, shuffleLabel(), shuffleIcon()).build())

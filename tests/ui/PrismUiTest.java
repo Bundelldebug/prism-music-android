@@ -2168,9 +2168,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C3", MainActivity.version());
-        assertEquals("9.5 B1C4", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1C4", MainActivity.version()));
+        assertEquals("9.5 B1C4", MainActivity.version());
+        assertEquals("9.5 B1C5", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1C5", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2922,8 +2922,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1C3", MainActivity.version());
-        assertEquals("9.5 B1C3", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1C4", MainActivity.version());
+        assertEquals("9.5 B1C4", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3109,8 +3109,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C3", MainActivity.version());
-        assertEquals("9.5 B1C4", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1C4", MainActivity.version());
+        assertEquals("9.5 B1C5", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4092,7 +4092,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C3", MainActivity.version());
+        assertEquals("9.5 B1C4", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4167,7 +4167,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1C4", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1C5", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -6600,6 +6600,78 @@ public class PrismUiTest {
         idle(5500);
         assertFalse(TrackActions.sleepOn());
         assertEquals("full volume for the next song", 1f, TrackActions.sleepGain(), 0.001f);
+        c.pause().stop().destroy();
+    }
+
+    // ------------------------------------------------------------------ B1C4 tests
+
+    private static Player.Track b1c4Song(int n) {
+        Player.Track t = new Player.Track();
+        t.id = "local:" + n; t.uri = "content://media/external/audio/media/" + n;
+        t.name = "Song " + n; t.artist = "Artist"; t.album = "Album"; t.duration = 180000L;
+        return t;
+    }
+
+    /** At double speed the song's clock runs twice as fast; changing the speed does not move the position. */
+    @Test public void b1c4_playbackSpeedClock() throws Exception {
+        ActivityController<MainActivity> c = launch("w412dp-h915dp-xxhdpi");
+        try {
+            Player.track = b1c4Song(1);
+            Player.playing = true;
+            Player.progress = 10_000L;
+            Player.stamp = android.os.SystemClock.elapsedRealtime();
+            assertTrue(LocalMusic.speedAvailable());
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(4000));
+            LocalMusic.setSpeed(2f);
+            assertEquals("position stays", 14_000d, Player.position(), 60d);
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(3000));
+            assertEquals("twice as fast", 20_000d, Player.position(), 120d);
+            Player.track.uri = "spotify:track:x"; Player.track.id = "x";
+            assertEquals("only music on this device", 1f, Player.speed(), 0f);
+            assertEquals("1.25×", NowPlaying.speedLabel(1.25f));
+            assertEquals("2×", NowPlaying.speedLabel(2f));
+        } finally {
+            LocalMusic.speed = 1f;
+            Player.playing = false;
+            Player.track = null;
+        }
+        c.pause().stop().destroy();
+    }
+
+    /** The queue head offers to save everything lined up; the lyric size setting is read, limited and backed up. */
+    @Test public void b1c4_saveQueueAndLyricsSize() throws Exception {
+        ActivityController<MainActivity> c = launch("w412dp-h915dp-xxhdpi");
+        MainActivity a = c.get();
+        try {
+            LocalMusic.queue.clear();
+            for (int i = 1; i <= 3; i++) LocalMusic.queue.add(b1c4Song(i));
+            LocalMusic.index = 0;
+            Player.track = LocalMusic.queue.get(0);
+            assertEquals(3, Player.wholeQueue().size());
+            Player.notifyAll0();
+            a.np.openPanel(2);
+            idle(900);
+            java.util.ArrayList<View> found = new java.util.ArrayList<>();
+            a.np.findViewsWithText(found, a.getString(R.string.queue_save), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            assertEquals(1, found.size());
+            shot(a, "b1c4_queue_save");
+            // sent to another device: the folding player keeps what it showed
+            java.lang.reflect.Field f = NowPlaying.class.getDeclaredField("chipText"), sf = NowPlaying.class.getDeclaredField("star");
+            f.setAccessible(true); sf.setAccessible(true);
+            String chip = String.valueOf(((TextView) f.get(a.np)).getText());
+            Player.track = null;
+            Player.notifyAll0();
+            assertEquals(chip, String.valueOf(((TextView) f.get(a.np)).getText()));
+            assertEquals("no heart while it folds", View.INVISIBLE, ((View) sf.get(a.np)).getVisibility());
+        } finally {
+            LocalMusic.queue.clear();
+            Player.track = null;
+        }
+        assertEquals(1f, NowPlaying.lyricsScale(a), 0f);
+        MainActivity.prefs(a).edit().putInt(NowPlaying.PREF_LYRICS_SIZE, 145).commit();
+        assertEquals(1.45f, NowPlaying.lyricsScale(a), 0.001f);
+        a.np.lyricsSizeChanged();
+        assertEquals('I', Backup.typeOf(NowPlaying.PREF_LYRICS_SIZE));
         c.pause().stop().destroy();
     }
 }

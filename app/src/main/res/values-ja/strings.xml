@@ -997,4 +997,12 @@
     <string name="followers_count">フォロワー %1$s人</string>
     <string name="rate_limited">リクエスト制限中です。しばらくしてから再試行してください</string>
     <string name="singles_and_eps">シングル・EP</string>
+    <string name="play_speed">再生速度</string>
+    <string name="play_speed_normal">標準</string>
+    <string name="queue_save">キューをプレイリストに保存</string>
+    <string name="lyrics_size">歌詞の文字サイズ</string>
+    <string name="lyrics_size_s">小</string>
+    <string name="lyrics_size_m">標準</string>
+    <string name="lyrics_size_l">大</string>
+    <string name="lyrics_size_xl">特大</string>
 </resources>

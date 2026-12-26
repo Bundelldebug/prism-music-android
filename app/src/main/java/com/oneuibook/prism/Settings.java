@@ -1929,6 +1929,7 @@ final class Settings {
             toggleRow(g, Icons.LYRICS, m.getString(R.string.lyrics_online), "lyrics", true, Lyrics::settingsChanged);
             toggleRow(g, Icons.GLOBE, m.getString(R.string.lyrics_ko_trans), Lyrics.PREF_KO_TRANS, true, () -> Lyrics.clearCache(m));
             toggleRow(g, Icons.DOWNLOAD, m.getString(R.string.lyrics_keep), Lyrics.PREF_KEEP, true, null);
+            g.row(Icons.LYRICS, Ui.ACCENT, m.getString(R.string.lyrics_size), sizeName(MainActivity.prefs(m).getInt(NowPlaying.PREF_LYRICS_SIZE, 100)), true, v -> pickSize());
             content.addView(g, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.lyrics_note)));
             content.addView(Widgets.caption(m, m.getString(R.string.lyrics_keep_note)));
@@ -1995,6 +1996,32 @@ final class Settings {
 
         private String keyState(String key) {
             return SecureVault.has(MainActivity.prefs(main), key) ? main.getString(R.string.key_set) : main.getString(R.string.not_set);
+        }
+
+        private String sizeName(int percent) {
+            int[] names = {R.string.lyrics_size_s, R.string.lyrics_size_m, R.string.lyrics_size_l, R.string.lyrics_size_xl};
+            for (int i = 0; i < names.length; i++) if (NowPlaying.LYRICS_SIZES[i] == percent) return main.getString(names[i]);
+            return percent + "%";
+        }
+
+        private void pickSize() {
+            MainActivity m = main;
+            String[] names = new String[NowPlaying.LYRICS_SIZES.length];
+            int cur = -1, now = MainActivity.prefs(m).getInt(NowPlaying.PREF_LYRICS_SIZE, 100);
+            for (int i = 0; i < names.length; i++) {
+                names[i] = sizeName(NowPlaying.LYRICS_SIZES[i]);
+                if (NowPlaying.LYRICS_SIZES[i] == now) cur = i;
+            }
+            new AlertDialog.Builder(m)
+                    .setTitle(R.string.lyrics_size)
+                    .setSingleChoiceItems(names, cur, (d, w) -> {
+                        MainActivity.prefs(m).edit().putInt(NowPlaying.PREF_LYRICS_SIZE, NowPlaying.LYRICS_SIZES[w]).apply();
+                        d.dismiss();
+                        if (m.np != null) m.np.lyricsSizeChanged();
+                        rebuild();
+                    })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
         }
 
         private void pickPriority() {

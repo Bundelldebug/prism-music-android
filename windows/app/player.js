@@ -2078,7 +2078,7 @@
     if (!force && now - lastSmtcTimelineTs < 2500) return;
     lastSmtcTimelineTs = now;
     if (currentTrack.source === 'local' && 'mediaSession' in navigator) {
-      try { navigator.mediaSession.setPositionState({ duration: durMs / 1000, playbackRate: 1, position: Math.max(0, Math.min(durMs / 1000, (posMs || 0) / 1000)) }); } catch (_) {}
+      try { navigator.mediaSession.setPositionState({ duration: durMs / 1000, playbackRate: songRate(), position: Math.max(0, Math.min(durMs / 1000, (posMs || 0) / 1000)) }); } catch (_) {}
     }
     window.Bridge.invoke('smtc.timeline', { source: currentTrack.source || 'local', pos: (posMs || 0) / 1000, dur: durMs / 1000 }).catch(function () {});
   }
@@ -2989,10 +2989,16 @@
     }
   }
 
+  /** How fast the song's own clock runs: only music on this PC can be sped up or slowed down. */
+  function songRate() {
+    return currentTrack && currentTrack.source === 'local' && !overrideRemote ? window.LocalMusic.rate : 1;
+  }
+
   function advancePlaybackClock(now) {
     if (playing && lastTickTs > 0 && !waveDragging) {
       var dt = now - lastTickTs;
       if (dt > 0 && dt < 5000) {
+        dt *= songRate();
         posMs = Math.min(durMs || posMs + dt, posMs + dt);
       }
       lastTickTs = now;
@@ -3417,6 +3423,20 @@
     });
   }
 
+  function rateLabel(r) { return String(r) + '×'; }
+  function openRateSheet() {
+    window.Glass.sheet('재생 속도', function (body, close) {
+      [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2].forEach(function (r) {
+        var row = document.createElement('div');
+        row.className = 'oneui-row no-icon is-clickable';
+        row.innerHTML = '<div class="oneui-row-left"><div class="oneui-row-title">' + (r === 1 ? '보통' : rateLabel(r)) + '</div></div>'
+          + (window.LocalMusic.rate === r ? '<div class="oneui-row-right">' + window.Icons.svg('check') + '</div>' : '');
+        row.onclick = function () { window.LocalMusic.setRate(r); close(); };
+        body.appendChild(row);
+      });
+    });
+  }
+
   function addToQueue(t) {
     if (!t) return;
     queue.push(t);
@@ -3658,6 +3678,7 @@
       { icon: 'lyrics', label: '가사 보기', onClick: function () { if (!currentTrack || currentTrack.id !== track.id) playQueue([track], 0, track.title); openNowPlaying('lyrics'); } },
       { icon: 'edit', label: '로컬 가사 편집 · 템플릿', onClick: function () { openLocalLyricsSheet(track); } },
       { icon: 'clock', label: '취침 타이머', sub: sleepEndOfSong ? '이 곡 끝' : (sleepOn ? (Math.ceil((sleepEndMs - Date.now()) / 60000) + '분 남음') : ''), onClick: openSleepTimerSheet },
+      currentTrack && currentTrack.source === 'local' ? { icon: 'clock', label: '재생 속도', sub: window.LocalMusic.rate === 1 ? '보통' : rateLabel(window.LocalMusic.rate), onClick: openRateSheet } : null,
       { icon: 'override', label: '방사형 기기 넘기기', sub: 'Ctrl+Shift+O', onClick: openRadialOverride },
       { icon: 'album', label: '전체화면 앨범 커버 모드', checked: !!(window.Bridge.prefs && window.Bridge.prefs.fullscreenCover), checkable: true, onClick: function () {
         if (!window.Bridge.prefs) return;
@@ -3667,7 +3688,7 @@
         if (np) np.classList.toggle('is-fs-cover', !!window.Bridge.prefs.fullscreenCover);
       } },
       { icon: 'sliders', label: '비트퍼펙트 어시스트', onClick: function () { closeNowPlaying(); window.App.openBitPerfect(); } }
-    ], { tiles: [
+    ].filter(Boolean), { tiles: [
       { icon: liked ? 'heartFill' : 'heart', label: liked ? '좋아요 취소' : '좋아요', active: liked, onClick: function () { toggleLikeTrack(track); } },
       { icon: 'share', label: '공유', onClick: function () { shareTrack(track); } }
     ], width: 320 });
@@ -4122,7 +4143,7 @@
     seek: seek, setVolume: setVolume, toggleMute: toggleMute,
     toggleShuffle: toggleShuffle, cycleRepeat: cycleRepeat,
     openNowPlaying: openNowPlaying, openNowPlayingFromOverride: openNowPlayingFromOverride, closeNowPlaying: closeNowPlaying, setNpPane: setNpPane,
-    openTrackMenu: openTrackMenu, openAudioInfoSheet: openAudioInfoSheet, openSleepTimerSheet: openSleepTimerSheet,
+    openTrackMenu: openTrackMenu, openAudioInfoSheet: openAudioInfoSheet, openSleepTimerSheet: openSleepTimerSheet, openRateSheet: openRateSheet,
     openLocalLyricsSheet: openLocalLyricsSheet, finishOverrideSenderIdle: finishOverrideSenderIdle, runOverrideSuckOut: runOverrideSuckOut,
     syncOverrideConfig: syncOverrideConfig, triggerOverrideAnim: triggerOverrideAnim,
     refreshStyleCache: refreshStyleCache,

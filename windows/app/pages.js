@@ -2847,6 +2847,9 @@
       }));
     });
     wrap.appendChild(gLang);
+    var gKeys = makeGroup('');
+    gKeys.appendChild(makeNavRow('info', '키보드 단축키', 'F1', function () { window.App.openShortcutSheet(); }));
+    wrap.appendChild(gKeys);
   }
 
   function fillAppearance(wrap, prefs, rebuild) {
@@ -3560,6 +3563,10 @@
     gL1.appendChild(makeToggleRow('explore', '한국어 번역 자막 표시', '', prefs.lyricsKoTrans !== false, function (v) { prefs.lyricsKoTrans = v; window.Bridge.savePrefs(); window.Lyrics.clearCache(); }));
     gL1.appendChild(makeToggleRow('info', '나무위키 실시간 번역 가사', '', !!lp.namuwiki, function (v) { lp.namuwiki = v; window.Bridge.savePrefs(); window.Lyrics.clearCache(); }));
     gL1.appendChild(makeToggleRow('download', '가사 저장해 두고 바로 불러오기', '', prefs.lyricsKeep !== false, function (v) { prefs.lyricsKeep = v; window.Bridge.savePrefs(); }));
+    gL1.appendChild(makePillLabel('가사 글자 크기'));
+    gL1.appendChild(makePillSelector([[80, '작게'], [100, '보통'], [120, '크게'], [145, '아주 크게']], Number(prefs.lyricsSize) || 100, function (v) {
+      prefs.lyricsSize = v; window.Bridge.savePrefs(); window.Bridge.applyThemeAndAppearance(); rebuild();
+    }));
     wrap.appendChild(gL1);
     wrap.appendChild(makeCaption('기계 번역 대신, 자막 소스에 한국어 번역 자막이 함께 포함된 경우에만 원문 아래에 작게 표시해요.'));
     wrap.appendChild(makeCaption('한 번 불러온 가사는 이 PC에 저장해 두고 다음에는 로딩 없이 바로 보여 줘요. 가사 캐시를 비우면 함께 지워져요.'));
@@ -3619,6 +3626,7 @@
       mergeDiscs: prefs.mergeDiscs, localMinDurSec: prefs.localMinDurSec || 0,
       gapless: prefs.gapless, crossfade: prefs.crossfade || 0, crossfadeKeepAlbum: prefs.crossfadeKeepAlbum,
       ytmAdBlock: prefs.ytmAdBlock, lyricsKeep: prefs.lyricsKeep, lyricsKoTrans: prefs.lyricsKoTrans,
+      lyricsSize: Number(prefs.lyricsSize) || 100,
       lyricsPriority: prefs.lyricsPriority, glassT: prefs.glassT,
       dsp: prefs.dsp ? { replayGain: !!prefs.dsp.replayGain, crossfeed: !!prefs.dsp.crossfeed, mono: !!prefs.dsp.mono, balance: Number(prefs.dsp.balance || 0) } : {}
     };
@@ -3669,6 +3677,8 @@
     else if (typeof incoming.lyrics_keep === 'boolean') prefs.lyricsKeep = incoming.lyrics_keep;
     if (typeof incoming.lyricsKoTrans === 'boolean') prefs.lyricsKoTrans = incoming.lyricsKoTrans;
     else if (typeof incoming.lyrics_ko_trans === 'boolean') prefs.lyricsKoTrans = incoming.lyrics_ko_trans;
+    var size = typeof incoming.lyricsSize === 'number' ? incoming.lyricsSize : incoming.lyrics_size;
+    if (typeof size === 'number') prefs.lyricsSize = Math.max(60, Math.min(200, size));
     if (typeof incoming.lyricsPriority === 'string') prefs.lyricsPriority = incoming.lyricsPriority;
     else if (typeof incoming.lyrics_priority === 'string') prefs.lyricsPriority = incoming.lyrics_priority;
     if (typeof incoming.localMinDurSec === 'number') prefs.localMinDurSec = Math.max(0, incoming.localMinDurSec);

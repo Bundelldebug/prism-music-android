@@ -110,8 +110,11 @@ final class Player {
 
     static void setFast(boolean f) { fast = f; }
 
+    /** How fast the song's own clock runs: only music on this device can be sped up or slowed down. */
+    static float speed() { return overrideRemote == null && LocalMusic.speed != 1f && LocalMusic.speedAvailable() ? LocalMusic.speed : 1f; }
+
     static long position() {
-        long p = playing ? progress + (SystemClock.elapsedRealtime() - stamp) : progress;
+        long p = playing ? progress + (long) ((SystemClock.elapsedRealtime() - stamp) * speed()) : progress;
         if (track != null && track.duration > 0) p = Math.min(p, track.duration);
         return Math.max(0, p);
     }
@@ -306,6 +309,11 @@ final class Player {
         r.artSmall = r.art;
         r.duration = json.optLong("duration", 0L);
         return r;
+    }
+
+    /** Everything lined up now, whichever service plays it. */
+    static List<Track> wholeQueue() {
+        return UnifiedPlaylist.isActive() ? UnifiedPlaylist.fullQueue() : new ArrayList<>(snapshotQueueList());
     }
 
     private static List<Track> snapshotQueueList() {
