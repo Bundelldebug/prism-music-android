@@ -177,6 +177,7 @@ final class Widgets {
         addPosterTitle(c, item, txt, frame, w);
         frame.setLayoutParams(new LinearLayout.LayoutParams(w, h));
         frame.setOnClickListener(click);
+        CardMenu.attach(frame, item);
         Ui.press(frame, Ui.gStyle ? 0.98f : 0.96f);
         return frame;
     }
@@ -262,6 +263,7 @@ final class Widgets {
         }
         addCardTexts(v, frame, w, s, c, item, art);
         v.setOnClickListener(click);
+        CardMenu.attach(v, item);
         Ui.press(v, Ui.gStyle ? 0.98f : 0.96f);
         return v;
     }

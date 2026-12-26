@@ -874,7 +874,6 @@
     <string name="smart_new">New smart playlist</string>
     <string name="smart_edit">Edit rules</string>
     <string name="smart_delete">Delete</string>
-    <string name="smart_delete_q">Delete \"%1$s\"? The songs stay on your device.</string>
     <string name="smart_duplicate">Make my own copy</string>
     <string name="smart_b_top">Most played</string>
     <string name="smart_b_new">Recently added</string>
@@ -1049,4 +1048,11 @@
     <string name="queued_next_n">%1$d songs play next</string>
     <string name="queue_removed">Song removed</string>
     <string name="undo">Undo</string>
+    <string name="history_title">Play history</string>
+    <string name="history_empty">Songs you play in Prism show up here, day by day.</string>
+    <string name="history_today">Today</string>
+    <string name="history_yesterday">Yesterday</string>
+    <string name="history_all">All</string>
+    <string name="upl_deleted">Playlist deleted</string>
+    <string name="undo_failed">That can\'t be undone any more</string>
 </resources>

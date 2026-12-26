@@ -158,12 +158,7 @@ final class Pages {
             final java.text.Collator col = java.text.Collator.getInstance();
             switch (sort()) {
                 case "track":
-                    java.util.Collections.sort(l, (a, b) -> {
-                        if (a.disc != b.disc) return Integer.compare(a.disc, b.disc);
-                        // songs without a number go after the numbered ones, by title
-                        int ta = a.trackNo == 0 ? Integer.MAX_VALUE : a.trackNo, tb = b.trackNo == 0 ? Integer.MAX_VALUE : b.trackNo;
-                        return ta != tb ? Integer.compare(ta, tb) : col.compare(a.name, b.name);
-                    });
+                    java.util.Collections.sort(l, LocalMusic.albumOrder());
                     break;
                 case "title": java.util.Collections.sort(l, (a, b) -> col.compare(a.name, b.name)); break;
                 case "artist": java.util.Collections.sort(l, (a, b) -> col.compare(a.artist, b.artist)); break;
@@ -555,7 +550,7 @@ final class Pages {
             int sz = Widgets.squareDp();
             for (UnifiedPlaylist.Playlist pl : upls) {
                 Widgets.Item xi = new Widgets.Item();
-                xi.type = "playlist";
+                xi.type = "upl";
                 xi.id = pl.id;
                 xi.title = pl.name;
                 xi.subtitle = pl.desc;
@@ -2181,7 +2176,7 @@ final class Pages {
             } else {
                 for (UnifiedPlaylist.Playlist pl : pls) {
                     Widgets.Item item = new Widgets.Item();
-                    item.type = "playlist";
+                    item.type = "upl";
                     item.id = pl.id;
                     item.title = pl.name;
                     item.subtitle = pl.desc;
@@ -2297,8 +2292,8 @@ final class Pages {
             }
             entries.add(new GlassMenu.Entry(main.getString(R.string.pl_remove_track), Icons.CLOSE, false, () -> {
                 UnifiedPlaylist.removeTrack(main, playlist.id, idx);
-                Player.toast(R.string.pl_removed);
                 rebuild();
+                UndoPill.offer(main, R.string.pl_removed, () -> UnifiedPlaylist.putTrackBack(main, playlist.id, idx, en));
             }));
             GlassMenu.show(main, a, entries);
         }
@@ -2316,8 +2311,10 @@ final class Pages {
             if (!songs.isEmpty()) entries.add(new GlassMenu.Entry(main.getString(R.string.xfer_action), Icons.SHARE, false,
                     () -> PlaylistTransfer.start(main, playlist.name, new ArrayList<>(songs))));
             entries.add(new GlassMenu.Entry(main.getString(R.string.upl_delete), Icons.CLOSE, false, () -> {
+                int at = UnifiedPlaylist.list(main).indexOf(playlist);
                 UnifiedPlaylist.delete(main, playlist.id);
-                main.pop();
+                main.popDeleted();
+                UndoPill.offer(main, R.string.upl_deleted, () -> UnifiedPlaylist.putBack(main, playlist, at));
             }));
             GlassMenu.show(main, anchor, entries);
         }
@@ -2829,6 +2826,7 @@ final class Pages {
         row.addView(new Icons.IconView(m, Icons.CHEVRON, 15, Ui.text3()), new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
         row.setBackground(Widgets.ripple());
         row.setOnClickListener(v -> m.openItem(item));
+        CardMenu.attach(row, item);
         return row;
     }
 
@@ -4014,6 +4012,11 @@ final class Pages {
                     new LinearLayout.LayoutParams(0, Ui.dp(36), 1f));
             content.addView(srcRow, Widgets.MW);
             if (sourceMode != 0) content.addView(wrappedCard(m), Widgets.MW);
+            Widgets.Group history = new Widgets.Group(m, null);
+            history.row(Icons.CLOCK, Ui.ACCENT, m.getString(R.string.history_title), null, true, v -> m.push(new HistoryPage(m)));
+            LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(Widgets.MW);
+            hl.bottomMargin = Ui.dp(12);
+            content.addView(history, hl);
 
             String[] periods = sourceMode != 0
                     ? new String[]{m.getString(R.string.recap_quarter), m.getString(R.string.recap_yearend), m.getString(R.string.recap_month), m.getString(R.string.recap_all)}

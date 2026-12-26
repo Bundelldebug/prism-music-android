@@ -844,7 +844,6 @@
     <string name="smart_new">新しいスマートプレイリスト</string>
     <string name="smart_edit">ルールを編集</string>
     <string name="smart_delete">削除</string>
-    <string name="smart_delete_q">「%1$s」を削除しますか？曲は端末に残ります。</string>
     <string name="smart_duplicate">自分用にコピー</string>
     <string name="smart_b_top">よく聴く曲</string>
     <string name="smart_b_new">最近追加した曲</string>
@@ -1019,4 +1018,11 @@
     <string name="queued_next_n">次に%1$d曲を再生します</string>
     <string name="queue_removed">曲を削除しました</string>
     <string name="undo">元に戻す</string>
+    <string name="history_title">再生履歴</string>
+    <string name="history_empty">Prismで再生した曲が日付ごとにここに並びます。</string>
+    <string name="history_today">今日</string>
+    <string name="history_yesterday">昨日</string>
+    <string name="history_all">すべて</string>
+    <string name="upl_deleted">プレイリストを削除しました</string>
+    <string name="undo_failed">もう元に戻せません</string>
 </resources>

@@ -204,9 +204,19 @@ final class LocalHome {
         });
         g.row(Icons.ALBUM, Ui.ACCENT, m.getString(R.string.lib_albums), String.valueOf(LocalMusic.group(true).size()), true,
                 v -> m.push(new Pages.LocalGroupsPage(m, true)));
+        g.row(Icons.CLOCK, Ui.ACCENT, m.getString(R.string.history_title), null, true, v -> m.push(new HistoryPage(m)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Widgets.MW);
         lp.topMargin = Ui.dp(22);
         c.addView(g, lp);
+    }
+
+    /** An on-device album by disc and track number. */
+    static List<Widgets.Item> albumSongs(String uri) {
+        List<Player.Track> tracks = LocalMusic.tracksFor(uri);
+        Collections.sort(tracks, LocalMusic.albumOrder());
+        List<Widgets.Item> songs = new ArrayList<>();
+        for (Player.Track t : tracks) songs.add(LocalMusic.item(t));
+        return songs;
     }
 
     /** A section title with a "See all" link on the right. */
@@ -235,6 +245,7 @@ final class LocalHome {
      * artist, play/shuffle and page dots under it follow the middle cover; the colour wash behind follows too.
      */
     static final class Showcase extends LinearLayout {
+
         private final Page page;
         private final List<Widgets.Item> albums;
         private final FrameLayout stage;
@@ -333,11 +344,7 @@ final class LocalHome {
         void play(boolean shuffle) {
             Widgets.Item album = albums.get(index());
             if (player != null) { player.play(album, shuffle); return; }
-            List<Widgets.Item> songs = new ArrayList<>();
-            List<Player.Track> tracks = new ArrayList<>(LocalMusic.tracksFor(album.uri));
-            Collections.sort(tracks, (a, b) -> a.disc != b.disc ? Integer.compare(a.disc, b.disc)
-                    : Integer.compare(a.trackNo == 0 ? Integer.MAX_VALUE : a.trackNo, b.trackNo == 0 ? Integer.MAX_VALUE : b.trackNo));
-            for (Player.Track t : tracks) songs.add(LocalMusic.item(t));
+            List<Widgets.Item> songs = albumSongs(album.uri);
             if (songs.isEmpty()) return;
             Player.shuffle = shuffle;
             page.main.playList(songs, shuffle ? (int) (Math.random() * songs.size()) : 0, album.uri);
@@ -428,6 +435,15 @@ final class LocalHome {
         private float downX, downY, startPos;
         private boolean dragging;
         private VelocityTracker vt;
+        /** A finger resting on the middle cover opens the menu every other card has (B1C8). */
+        private final Runnable held = this::openMenu;
+        private boolean holding;
+
+        private void openMenu() {
+            holding = true;
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            CardMenu.open(page.main, albums.get(index()), covers[index()]);
+        }
 
         @Override public boolean onInterceptTouchEvent(MotionEvent e) {
             if (e.getY() > stage.getBottom()) return false;
@@ -457,10 +473,13 @@ final class LocalHome {
                 case MotionEvent.ACTION_DOWN:
                     downX = e.getX(); downY = e.getY(); startPos = pos.value;
                     pos.halt();
+                    waitForHold(downX, downY);
                     return true;
                 case MotionEvent.ACTION_MOVE: {
+                    if (holding) return true;
                     float dx = e.getX() - downX;
                     if (!dragging && Math.abs(dx) > ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
+                        removeCallbacks(held);
                         dragging = true;
                         getParent().requestDisallowInterceptTouchEvent(true);
                     }
@@ -479,7 +498,8 @@ final class LocalHome {
                     float v = vt.getXVelocity();
                     vt.recycle();
                     vt = null;
-                    if (!dragging && e.getActionMasked() == MotionEvent.ACTION_UP) { tap(e.getX()); return true; }
+                    removeCallbacks(held);
+                    if (!dragging && !holding && e.getActionMasked() == MotionEvent.ACTION_UP) { tap(e.getX()); return true; }
                     dragging = false;
                     float aim = pos.value - v / gap * 0.22f;
                     int to = Math.max(0, Math.min(albums.size() - 1, Math.round(aim)));
@@ -490,6 +510,18 @@ final class LocalHome {
                 }
                 default: return true;
             }
+        }
+
+        private void waitForHold(float x, float y) {
+            removeCallbacks(held);
+            holding = false;
+            if (y < stage.getBottom() && Math.abs(x - getWidth() / 2f) <= coverSize() / 2f && CardMenu.offers(albums.get(index())))
+                postDelayed(held, ViewConfiguration.getLongPressTimeout());
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            removeCallbacks(held);
+            super.onDetachedFromWindow();
         }
 
         /** A tap on the middle cover opens the album; on a side one, brings it to the middle. */

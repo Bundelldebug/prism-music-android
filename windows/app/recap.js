@@ -165,10 +165,33 @@
       uniqueArtists: artistMap.size,
       monthlyPlays: monthlyPlays,
       peakMonth: busiestMonth(monthlyPlays),
-      topTracks: mostPlayed(trackMap, 20),
+      topTracks: mostPlayed(trackMap, 20).map(function (x) { return { count: x.count, track: songOf(x.track) }; }),
       topArtists: mostPlayed(artistMap, 15),
       topAlbums: mostPlayed(albumMap, 12)
     };
+  }
+
+  /** B1C8: a play as a song the players can play: the log keeps no service ids, and a file may have moved since. */
+  function songOf(play) {
+    var song = Object.assign({}, play, { source: play.source || 'local' });
+    delete song.ts;
+    if (song.source !== 'local') return window.Unified.identify(song);
+    return window.LocalMusic.tracks.find(function (t) { return t.id === play.id; })
+      || window.LocalMusic.find(play.title, play.artist, play.duration) || song;
+  }
+
+  /** Newest first, one entry per day: {start, plays}. */
+  function days(wanted) {
+    var out = [], day = null;
+    events.slice().sort(function (a, b) { return b.ts - a.ts; }).forEach(function (play) {
+      if (!isPlay(play) || !wanted(play)) return;
+      if (!day || play.ts < day.start) {
+        day = { start: new Date(play.ts).setHours(0, 0, 0, 0), plays: [] };
+        out.push(day);
+      }
+      day.plays.push(play);
+    });
+    return out;
   }
 
   function countPlay(trackMap, artistMap, albumMap, play) {
@@ -288,6 +311,8 @@
     load: load,
     recordPlay: recordPlay,
     mergeBackup: mergeBackup,
+    songOf: songOf,
+    days: days,
     aggregate: aggregate,
     listQuarters: listQuarters,
     listYears: listYears,

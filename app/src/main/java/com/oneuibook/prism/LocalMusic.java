@@ -274,6 +274,16 @@ final class LocalMusic {
         }
     }
 
+    /** Album order: disc, track number, then the songs without a number by title. */
+    static java.util.Comparator<Player.Track> albumOrder() {
+        java.text.Collator titles = java.text.Collator.getInstance();
+        return (a, b) -> {
+            if (a.disc != b.disc) return Integer.compare(a.disc, b.disc);
+            int na = a.trackNo == 0 ? Integer.MAX_VALUE : a.trackNo, nb = b.trackNo == 0 ? Integer.MAX_VALUE : b.trackNo;
+            return na != nb ? Integer.compare(na, nb) : titles.compare(String.valueOf(a.name), String.valueOf(b.name));
+        };
+    }
+
     private static long order(Player.Track t) {
         return (t.disc == 0 ? 0 : t.disc) * 10000L + (t.trackNo == 0 ? 9999 : t.trackNo);
     }

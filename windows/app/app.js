@@ -12,6 +12,7 @@
     explore: '탐색',
     search: '검색',
     recap: '리캡',
+    history: '재생 기록',
     settings: '설정'
   };
 
@@ -27,6 +28,7 @@
     explore: '검색',
     search: '아티스트, 곡, 앨범, 가사 검색…',
     recap: '리캡',
+    history: '재생 기록에서 찾기',
     settings: '검색'
   };
 
@@ -235,7 +237,8 @@
         { k: 'albums', ico: 'album', l: '앨범' },
         { k: 'folders', ico: 'folder', l: '폴더' },
         { k: 'songs', ico: 'music', l: '노래' },
-        { k: 'recap', ico: 'recap', l: '리캡' }
+        { k: 'recap', ico: 'recap', l: '리캡' },
+        { k: 'history', ico: 'queue', l: '재생 기록' }
       ].forEach(function (item) {
         libHost.appendChild(makeSidebarRow(item.ico, item.l, topRoute === item.k, function () { navigate(item.k); }));
       });
@@ -305,7 +308,7 @@
   }
 
   function isLibraryFilterableTab(tab) {
-    return tab === 'recent' || tab === 'liked' || tab === 'artists' || tab === 'albums' || tab === 'folders' || tab === 'songs' || tab === 'playlists';
+    return tab === 'recent' || tab === 'liked' || tab === 'artists' || tab === 'albums' || tab === 'folders' || tab === 'songs' || tab === 'playlists' || tab === 'history';
   }
 
   function cloneViewStack(vs) {
@@ -508,6 +511,7 @@
     if (currentTab === 'folders') return window.Pages.renderFoldersView(host, filterQuery);
     if (currentTab === 'songs') return window.Pages.renderSongsTable(host, filterQuery);
     if (currentTab === 'playlists') return window.Pages.renderPlaylistsGrid(host, filterQuery);
+    if (currentTab === 'history') return window.Pages.renderHistory(host, filterQuery);
     if (currentTab === 'home') return window.Pages.renderHome(host);
     if (currentTab === 'explore') return window.Pages.renderExplore(host);
     if (currentTab === 'search') return window.Pages.renderSearch(host, searchQuery);
@@ -1115,7 +1119,7 @@
         if (currentTab === 'playlists' || currentTab === 'home') renderCurrent();
       }).catch(function () {});
       window.Recap.load().then(function () {
-        if (currentTab === 'recap') renderCurrent();
+        if (currentTab === 'recap' || currentTab === 'history') renderCurrent();
       }).catch(function () {});
       window.Smart.load().then(function () {
         var cv = currentView();
@@ -1125,6 +1129,12 @@
       maybePromptOverrideBgPolicy();
       setTimeout(function () { window.Bridge.autoUpdate(function () { return window.Player.isPlaying; }); }, 6000);
     });
+  }
+
+  /** Something deleted is back: pages that list it are drawn again, others stay as they are. */
+  function renderAfterUndo() {
+    var current = currentView();
+    if (current ? current.view === 'smart' : (currentTab === 'home' || currentTab === 'playlists')) renderCurrent();
   }
 
   function showCollapsedSidebar() {
@@ -1190,7 +1200,7 @@
     navigate: navigate, pushView: pushView, popView: popView, goBack: goBack, goForward: goForward,
     refreshCurrentView: refreshCurrentView,
     runSearch: runSearch,
-    renderCurrent: renderCurrent, renderSidebar: renderSidebar, setSource: setSource,
+    renderCurrent: renderCurrent, renderAfterUndo: renderAfterUndo, renderSidebar: renderSidebar, setSource: setSource,
     openAlbumFromTrack: openAlbumFromTrack, openArtistFromTrack: openArtistFromTrack,
     openBitPerfect: openBitPerfect, setPageHeader: setPageHeader,
     refreshChromeLabels: refreshChromeLabels,

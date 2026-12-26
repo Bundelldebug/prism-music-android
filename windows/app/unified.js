@@ -126,6 +126,23 @@
     return true;
   }
 
+  /** B1C8: takes back remove(); a playlist that is there again stays as it is. */
+  function putBack(playlist, at) {
+    if (get(playlist.id)) return false;
+    playlists.splice(Math.min(at, playlists.length), 0, playlist);
+    save();
+    return true;
+  }
+
+  /** B1C8: takes back removeTrack(); false when the playlist is gone by now. */
+  function putTrackBack(id, index, track) {
+    var playlist = get(id);
+    if (!playlist) return false;
+    playlist.tracks.splice(Math.min(index, playlist.tracks.length), 0, track);
+    save();
+    return true;
+  }
+
   function moveTrack(id, fromIdx, toIdx) {
     var playlist = get(id);
     if (!playlist || fromIdx < 0 || fromIdx >= playlist.tracks.length || toIdx < 0 || toIdx >= playlist.tracks.length) return false;
@@ -348,6 +365,9 @@
     addTracks: addTracks,
     mergeBackup: mergeBackup,
     removeTrack: removeTrack,
+    putBack: putBack,
+    putTrackBack: putTrackBack,
+    identify: identify,
     moveTrack: moveTrack,
     openAddSheet: openAddSheet,
     importM3u: importM3u,

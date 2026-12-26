@@ -59,6 +59,19 @@
 
   function remove(id) { own = own.filter(function (x) { return x.id !== id; }); save(); }
 
+  /** Deletes a playlist from its page; the message can take it back (B1C8). */
+  function removeWithUndo(p) {
+    var at = own.indexOf(p);
+    remove(p.id);
+    window.App.popView();
+    window.Bridge.toast('"' + p.name + '" 플레이리스트를 삭제했어요', 0, { label: '되돌리기', onClick: function () {
+      if (get(p.id)) return;
+      own.splice(Math.max(0, at), 0, p);
+      save();
+      window.App.renderAfterUndo();
+    } });
+  }
+
   // ------------------------------------------------------------------ evaluation
   /** id → {plays, last} from the recap history. */
   function stats() {
@@ -205,6 +218,7 @@
       card.innerHTML = '<div class="smart-art">' + (songs[0] && songs[0].art ? '<img src="' + esc(songs[0].art) + '" alt="">' : window.Icons.svg(p.icon || 'music')) + '</div>'
         + '<div class="smart-name">' + esc(p.name) + '</div>'
         + '<div class="smart-sub">' + songs.length + '곡 · ' + (p.builtin ? '기본 제공' : '규칙 ' + (p.rules || []).length + '개') + '</div>';
+      window.Pages.attachCardMenu(card, cardItem(p, songs));
       card.onclick = function () { window.App.pushView('smart', { id: p.id, name: p.name }); };
       grid.appendChild(card);
     });
@@ -226,7 +240,7 @@
         if (p.builtin) items.push({ icon: 'plus', label: '내 것으로 복사', onClick: function () { openEditor(copyOf(p), container, params); } });
         else items.push({ icon: 'edit', label: '규칙 편집', onClick: function () { openEditor(p, container, params); } });
         if (songs.length && window.Transfer) items.push({ icon: 'share', label: '다른 서비스로 옮기기', onClick: function () { window.Transfer.start(p.name, songs); } });
-        if (!p.builtin) items.push({ icon: 'trash', label: '삭제', danger: true, onClick: function () { remove(p.id); window.App.popView(); } });
+        if (!p.builtin) items.push({ icon: 'trash', label: '삭제', danger: true, onClick: function () { removeWithUndo(p); } });
         return items;
       }
     });

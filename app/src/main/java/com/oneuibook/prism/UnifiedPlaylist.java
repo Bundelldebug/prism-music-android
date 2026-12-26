@@ -325,6 +325,23 @@ final class UnifiedPlaylist {
         return true;
     }
 
+    /** B1C8: takes back {@link #removeTrack}; false when the playlist is gone by now. */
+    static synchronized boolean putTrackBack(Context c, String id, int index, Entry e) {
+        Playlist p = get(c, id);
+        if (p == null) return false;
+        p.tracks.add(Math.min(index, p.tracks.size()), e);
+        saveLocked(c);
+        return true;
+    }
+
+    /** B1C8: takes back {@link #delete}. */
+    static synchronized boolean putBack(Context c, Playlist p, int at) {
+        if (get(c, p.id) != null) return false;
+        cache.add(Math.max(0, Math.min(at, cache.size())), p);
+        saveLocked(c);
+        return true;
+    }
+
     static synchronized boolean moveTrack(Context c, String id, int from, int to) {
         Playlist p = get(c, id);
         if (p == null || from < 0 || from >= p.tracks.size() || to < 0 || to >= p.tracks.size() || from == to) return false;

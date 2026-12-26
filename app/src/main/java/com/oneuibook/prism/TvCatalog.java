@@ -174,7 +174,10 @@ final class TvCatalog {
         d.title = Widgets.nonEmpty(item.title, "");
         d.subtitle = Widgets.nonEmpty(item.subtitle, "");
         d.image = Widgets.nonEmpty(item.image, "");
-        if (type.startsWith("lalbum") || type.startsWith("lartist")) {
+        if (type.startsWith("lalbum")) {
+            d.songs.addAll(LocalHome.albumSongs(uri));
+            cb.accept(d);
+        } else if (type.startsWith("lartist")) {
             for (Player.Track t : LocalMusic.tracksFor(uri)) d.songs.add(LocalMusic.item(t));
             cb.accept(d);
         } else if ("upl".equals(type)) {

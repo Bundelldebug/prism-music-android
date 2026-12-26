@@ -163,6 +163,15 @@ final class SmartPlaylist {
         write(c);
     }
 
+    /** B1C8: takes back {@link #delete}. */
+    static synchronized boolean putBack(Context c, SmartPlaylist p, int at) {
+        if (get(c, p.id) != null) return false;
+        List<SmartPlaylist> l = mine(c);
+        l.add(Math.max(0, Math.min(at, l.size())), p);
+        write(c);
+        return true;
+    }
+
     static synchronized JSONArray export(Context c) throws org.json.JSONException {
         JSONArray a = new JSONArray();
         for (SmartPlaylist p : mine(c)) a.put(p.json());
@@ -468,16 +477,15 @@ final class SmartPlaylist {
             else e.add(new GlassMenu.Entry(m.getString(R.string.smart_edit), Icons.APPEARANCE, false, () -> m.push(new EditPage(m, id))));
             if (!items.isEmpty()) e.add(new GlassMenu.Entry(m.getString(R.string.xfer_action), Icons.SHARE, false,
                     () -> PlaylistTransfer.start(m, p.title(m), items)));
-            if (!p.builtin) e.add(new GlassMenu.Entry(m.getString(R.string.smart_delete), Icons.CLOSE, false, () -> confirmDelete(p)));
+            if (!p.builtin) e.add(new GlassMenu.Entry(m.getString(R.string.smart_delete), Icons.CLOSE, false, () -> deleteWithUndo(p)));
             GlassMenu.show(m, anchor, e);
         }
 
-        private void confirmDelete(SmartPlaylist p) {
-            new android.app.AlertDialog.Builder(main)
-                    .setMessage(main.getString(R.string.smart_delete_q, p.title(main)))
-                    .setNegativeButton(R.string.cancel, null)
-                    .setPositiveButton(R.string.smart_delete, (d, w) -> { delete(main, p.id); main.pop(); })
-                    .show();
+        private void deleteWithUndo(SmartPlaylist p) {
+            int at = mine(main).indexOf(p);
+            delete(main, p.id);
+            main.popDeleted();
+            UndoPill.offer(main, R.string.upl_deleted, () -> putBack(main, p, at));
         }
     }
 

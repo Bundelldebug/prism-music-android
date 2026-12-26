@@ -2,6 +2,20 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1C8
+
+- **Play albums and playlists without opening them**: press and hold a card (right-click on PC) for Play, Shuffle, Play next and Add to queue. It works on the large covers of the home page too (Android, Windows, Linux).
+- **Play history**: the songs you played, day by day. You can filter by service, and choosing a song plays on through that day. On Android it is in the on-device home and in Recap; on PC it is in the sidebar (Android, Windows, Linux).
+- **Undo for deleting**: after you delete a shared playlist, a song in one, or a smart playlist, "Undo" stays for 6 seconds (Android, Windows, Linux).
+- **Fixed** (PC): YouTube Music songs in Recap did not play when clicked.
+- **Fixed** (Android):
+  - Albums without track numbers played from the home page in a different order than the album page shows.
+  - A deleted shared playlist stayed visible in the list.
+
+**Good to know:** on Android, adding a long YouTube Music list to the queue from its card only adds the songs of the first page. To add all of them, open the list and use its More menu.
+
+**Not yet tried:** real phones, the card menu and play history with signed-in services, and running the Linux build.
+
 ## 9.5 B1C7
 
 - **Whole albums and playlists in the queue**: "Play next" and "Add to queue" in the More menu add every song in order (Android, Windows, Linux).

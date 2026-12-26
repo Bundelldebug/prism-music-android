@@ -874,7 +874,6 @@
     <string name="smart_new">새 스마트 플레이리스트</string>
     <string name="smart_edit">규칙 편집</string>
     <string name="smart_delete">삭제</string>
-    <string name="smart_delete_q">\"%1$s\"을(를) 삭제할까요? 곡은 기기에 그대로 남아요.</string>
     <string name="smart_duplicate">내 것으로 복사</string>
     <string name="smart_b_top">많이 들은 곡</string>
     <string name="smart_b_new">최근 추가한 곡</string>
@@ -1049,4 +1048,11 @@
     <string name="queued_next_n">%1$d곡을 다음에 재생해요</string>
     <string name="queue_removed">곡을 지웠어요</string>
     <string name="undo">되돌리기</string>
+    <string name="history_title">재생 기록</string>
+    <string name="history_empty">프리즘에서 재생한 곡이 날짜별로 여기에 모여요.</string>
+    <string name="history_today">오늘</string>
+    <string name="history_yesterday">어제</string>
+    <string name="history_all">전체</string>
+    <string name="upl_deleted">플레이리스트를 삭제했어요</string>
+    <string name="undo_failed">이제는 되돌릴 수 없어요</string>
 </resources>

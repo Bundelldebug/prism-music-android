@@ -674,6 +674,45 @@ final class Recap {
         return n;
     }
 
+    /** B1C8: one play of the log, with the song's names from the monthly lists. */
+    static final class Play {
+        long ts;
+        UnifiedPlaylist.Entry song;
+    }
+
+    /** Every logged play whose song is known, newest first. */
+    static List<Play> history(Context c) {
+        List<Play> out = new ArrayList<>();
+        synchronized (LOCK) {
+            Map<String, UnifiedPlaylist.Entry> songs = new java.util.HashMap<>();
+            for (Entry e : loadLocked(c)) if (e.id != null && e.name != null && !e.name.isEmpty()) songs.put(e.id, song(e));
+            for (Event e : eventsLocked(c)) {
+                UnifiedPlaylist.Entry song = songs.get(e.id);
+                if (song == null || e.ts <= 0) continue;
+                Play p = new Play();
+                p.ts = e.ts;
+                p.song = song;
+                out.add(p);
+            }
+        }
+        out.sort((a, b) -> Long.compare(b.ts, a.ts));
+        return out;
+    }
+
+    private static UnifiedPlaylist.Entry song(Entry e) {
+        UnifiedPlaylist.Entry s = new UnifiedPlaylist.Entry();
+        s.source = sourceOf(e.id, e.uri);
+        s.id = e.id;
+        s.uri = e.uri == null ? "" : e.uri;
+        s.title = e.name;
+        s.artist = e.artist == null ? "" : e.artist;
+        s.album = e.album == null ? "" : e.album;
+        s.art = e.art == null ? "" : e.art;
+        s.durationMs = e.durationMs;
+        s.imported = UnifiedPlaylist.SRC_LOCAL.equals(s.source);   // looked up by name: the file may have moved since
+        return s;
+    }
+
     /** Everything the year-end story shows. */
     static final class Wrapped {
         String year, source;

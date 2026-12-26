@@ -3607,33 +3607,11 @@ final class NowPlaying extends FrameLayout {
     private void offerUndo(int what) {
         dropUndo();
         if (!QueueUndo.available()) return;
-        Context c = getContext();
-        LinearLayout pill = new LinearLayout(c);
-        pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setPadding(Ui.dp(18), 0, Ui.dp(6), 0);
-        pill.setBackground(Ui.round(0xF02A2A30, 100));
-        pill.setElevation(Ui.dpf(6));
-        pill.addView(Ui.text(c, c.getString(what), 13.5f, Ui.medium, 0xFFFFFFFF));
-        TextView undo = Ui.text(c, c.getString(R.string.undo), 13.5f, Ui.bold, 0xFFFFFFFF);
-        undo.setGravity(Gravity.CENTER);
-        undo.setPadding(Ui.dp(14), 0, Ui.dp(14), 0);
-        undo.setBackground(Ui.round(0x33FFFFFF, 100));
-        undo.setOnClickListener(v -> {
+        View pill = undoPill = UndoPill.add(panelHost, -1, Ui.dp(10), what, () -> {
             dropUndo();
             if (QueueUndo.undo()) loadQueue();
         });
-        Ui.press(undo, 0.94f);
-        LinearLayout.LayoutParams ul = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(34));
-        ul.leftMargin = Ui.dp(14);
-        pill.addView(undo, ul);
-        LayoutParams lp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(46), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        lp.bottomMargin = Ui.dp(10);
-        panelHost.addView(pill, lp);
-        undoPill = pill;
-        pill.setAlpha(0f);
-        pill.setTranslationY(Ui.dpf(16));
-        pill.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(Ui.FLUID_OUT).start();
-        pill.postDelayed(() -> { if (undoPill == pill) dropUndo(); }, 6000);
+        pill.postDelayed(() -> { if (undoPill == pill) dropUndo(); }, UndoPill.SHOWN_MS);
     }
 
     private void dropUndo() {

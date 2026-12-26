@@ -147,8 +147,7 @@ public final class PrismBrowser extends MediaBrowserService {
         }
         if (parentId.startsWith("album:")) {
             List<Player.Track> l = LocalMusic.tracksFor(parentId.substring(6));
-            Collections.sort(l, (a, b) -> a.disc != b.disc ? Integer.compare(a.disc, b.disc)
-                    : Integer.compare(a.trackNo == 0 ? Integer.MAX_VALUE : a.trackNo, b.trackNo == 0 ? Integer.MAX_VALUE : b.trackNo));
+            Collections.sort(l, LocalMusic.albumOrder());
             return l;
         }
         if (parentId.startsWith("artist:")) return LocalMusic.tracksFor(parentId.substring(7));
@@ -284,11 +283,10 @@ public final class PrismBrowser extends MediaBrowserService {
     }
 
     private static List<Player.Track> sortedAlbum(List<Player.Track> l) {
+        java.util.Comparator<Player.Track> inAlbum = LocalMusic.albumOrder();
         Collections.sort(l, (a, b) -> {
             int c = String.valueOf(a.albumUri).compareTo(String.valueOf(b.albumUri));
-            if (c != 0) return c;
-            if (a.disc != b.disc) return Integer.compare(a.disc, b.disc);
-            return Integer.compare(a.trackNo == 0 ? Integer.MAX_VALUE : a.trackNo, b.trackNo == 0 ? Integer.MAX_VALUE : b.trackNo);
+            return c != 0 ? c : inAlbum.compare(a, b);
         });
         return l;
     }

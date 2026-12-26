@@ -108,6 +108,46 @@
     return section;
   }
 
+  /** How to get the songs of a card's album or playlist; null for cards that are not a list of songs. */
+  function songsLoader(item, kind) {
+    if (item.kind === 'smart') {
+      var smart = window.Smart.get(String(item.id).slice(6));
+      return smart && function () { return Promise.resolve(window.Smart.evaluate(smart)); };
+    }
+    if (Array.isArray(item.tracks) && item.tracks.length) return function () { return Promise.resolve(item.tracks); };
+    kind = item.kind || kind;
+    if ((kind !== 'album' && kind !== 'playlist') || !/^(spotify|ytm|tidal)$/.test(item.source) || !(item.rawId || item.id)) return null;
+    return function () { return songsOfCollection(Object.assign({}, item, { kind: kind })); };
+  }
+
+  /** B1C8: right-click on the card of an album or playlist plays or queues it without opening it first. */
+  function attachCardMenu(card, item, kind) {
+    var load = songsLoader(item, kind);
+    if (!load) return;
+    var title = item.title || item.name || '';
+    function withSongs(use) {
+      var slow = setTimeout(function () { window.Bridge.toast('불러오는 중…'); }, 500);
+      load().then(function (songs) {
+        clearTimeout(slow);
+        if (songs.length) use(songs); else window.Bridge.toast('재생할 곡이 없어요');
+      }).catch(function () { clearTimeout(slow); window.Bridge.toast('곡을 불러오지 못했어요'); });
+    }
+    function start(songs, shuffle) {
+      window.Bridge.prefs.shuffle = shuffle;
+      window.Player.playQueue(songs, shuffle ? Math.floor(Math.random() * songs.length) : 0, title);
+    }
+    card.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      var entries = [
+        { icon: 'play', label: '재생', onClick: function () { withSongs(function (songs) { start(songs, false); }); } },
+        { icon: 'shuffle', label: '셔플', onClick: function () { withSongs(function (songs) { start(songs, true); }); } },
+        { icon: 'queue', label: '다음에 재생', onClick: function () { withSongs(function (songs) { window.Player.playNext(songs, title); }); } }
+      ];
+      if (window.Player.currentTrack) entries.push({ icon: 'list', label: '대기열 끝에 추가', onClick: function () { withSongs(function (songs) { window.Player.addToQueue(songs, title); }); } });
+      window.Glass.menu({ x: e.clientX, y: e.clientY }, entries);
+    });
+  }
+
   function makeWideFeatureCard(item, opts) {
     opts = opts || {};
     var card = document.createElement('div');
@@ -119,6 +159,7 @@
     card.innerHTML = '<div class="wf-art' + (isArtist ? ' is-round' : '') + '">'
       + (art ? '<img decoding="async" src="' + esc(art) + '">' : '<div class="m-art-ph">' + window.Icons.svg(isArtist ? 'artist' : (opts.kind === 'unified' ? 'unified' : 'music')) + '</div>')
       + '</div><div class="wf-meta"><div class="wf-title">' + esc(title) + '</div><div class="wf-sub">' + esc(sub) + '</div></div>';
+    attachCardMenu(card, item, opts.kind);
     card.addEventListener('click', function () { if (opts.onOpen) opts.onOpen(item); });
     return card;
   }
@@ -176,6 +217,7 @@
       + (tagText ? '<div class="poster-tag">' + esc(tagText) + '</div>' : '')
       + '<div class="poster-title">' + esc(item.title || item.name || '') + '</div>'
       + '</div>';
+    attachCardMenu(card, item);
     card.addEventListener('click', onOpen);
     return card;
   }
@@ -213,6 +255,7 @@
     card.innerHTML = '<div class="m-art-box' + (isArtist ? ' is-round' : '') + '">'
       + (art ? '<img class="m-art-img" loading="lazy" decoding="async" src="' + esc(art) + '">' : '<div class="m-art-ph">' + window.Icons.svg(isArtist ? 'artist' : (opts.kind === 'unified' ? 'unified' : 'music')) + '</div>')
       + '</div><div class="m-card-title">' + esc(title) + '</div><div class="m-card-sub">' + esc(sub) + '</div>';
+    attachCardMenu(card, item, opts.kind);
     card.addEventListener('click', function () { if (opts.onOpen) opts.onOpen(item); });
     return card;
   }
@@ -234,6 +277,7 @@
       + '<div class="t-meta"><div class="t-title">' + esc(track.title) + '</div>'
       + '<div class="t-sub">' + esc(track.artist) + '</div></div>'
       + '<div class="t-right">' + badge
+      + (opts.time ? '<span class="t-dur">' + esc(opts.time) + '</span>' : '')
       + ((opts.hideDur || !(track.duration > 0)) ? '' : '<span class="t-dur">' + window.Bridge.fmtTime(track.duration) + '</span>')
       + '<button class="t-more-btn">' + window.Icons.svg('more') + '</button></div>';
       row.addEventListener('click', function (e) {
@@ -468,6 +512,7 @@
       c.onclick = function () { if (i !== at) return go(i);
         window.App.pushView(album.kind === 'playlist' ? 'playlist' : 'album', { source: album.source || 'local', rawId: album.rawId, item: album });
       };
+      attachCardMenu(c, album, album.kind === 'playlist' ? 'playlist' : 'album');
       stageEl.appendChild(c);
       return c;
     });
@@ -1660,6 +1705,7 @@
       var meta = document.createElement('div');
       meta.innerHTML = '<div class="m-card-title">' + esc(playlist.name) + '</div><div class="m-card-sub">공용 · ' + (playlist.tracks ? playlist.tracks.length : 0) + '곡</div>';
       card.appendChild(meta);
+      attachCardMenu(card, playlist);
       card.onclick = function () { window.App.pushView('unified', { id: playlist.id, name: playlist.name }); };
       grid.appendChild(card);
     });
@@ -1825,6 +1871,15 @@
     });
   }
 
+  function removeUnified(playlist) {
+    var at = window.Unified.list.indexOf(playlist);
+    window.Unified.remove(playlist.id);
+    window.App.popView();
+    window.Bridge.toast('"' + playlist.name + '" 플레이리스트를 삭제했어요', 0, { label: '되돌리기', onClick: function () {
+      if (window.Unified.putBack(playlist, at)) window.App.renderAfterUndo();
+    } });
+  }
+
   function renderUnifiedDetail(container, params) {
     var playlist = window.Unified.get(params.id);
     if (!playlist) { window.App.popView(); return; }
@@ -1838,13 +1893,20 @@
           { icon: 'edit', label: '플레이리스트 편집', onClick: rename },
           { icon: 'share', label: '다른 서비스로 옮기기', onClick: function () { window.Transfer.start(playlist.name, playlist.tracks.slice()); } },
           { icon: 'download', label: 'M3U8로 내보내기', onClick: function () { window.Unified.exportM3u(playlist.id); } },
-          { icon: 'trash', label: '공용 플레이리스트 삭제', danger: true, onClick: function () { window.Unified.remove(playlist.id); window.App.popView(); } }
+          { icon: 'trash', label: '공용 플레이리스트 삭제', danger: true, onClick: function () { removeUnified(playlist); } }
         ];
       },
       onMore: function (anchor, trk, index) {
         window.Glass.menu(anchor, [
           { icon: 'play', label: '바로 재생', onClick: function () { window.Player.playQueue(playlist.tracks, index, playlist.name); } },
-          { icon: 'trash', label: '플레이리스트에서 삭제', danger: true, onClick: function () { window.Unified.removeTrack(playlist.id, index); renderUnifiedDetail(container, params); } }
+          { icon: 'trash', label: '플레이리스트에서 삭제', danger: true, onClick: function () {
+            window.Unified.removeTrack(playlist.id, index);
+            renderUnifiedDetail(container, params);
+            window.Bridge.toast('플레이리스트에서 삭제했어요', 0, { label: '되돌리기', onClick: function () {
+              if (!window.Unified.putTrackBack(playlist.id, index, trk)) window.Bridge.toast('이제는 되돌릴 수 없어요');
+              else if (container.isConnected) renderUnifiedDetail(container, params);
+            } });
+          } }
         ]);
       }
     });
@@ -2355,6 +2417,85 @@
     });
   }
 
+  // B1C8: everything played in Prism, newest first and day by day
+  var historySource = 'all';
+  var HISTORY_SOURCES = [['all', '전체'], ['local', '내 기기'], ['spotify', 'Spotify'], ['ytm', 'YouTube Music'], ['tidal', 'TIDAL']];
+
+  function dayName(start) {
+    var today = new Date().setHours(0, 0, 0, 0), d = new Date(start);
+    if (start >= today) return '오늘';
+    if (start >= new Date(today - 1).setHours(0, 0, 0, 0)) return '어제';
+    return (d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '년 ')
+      + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + '일월화수목금토'.charAt(d.getDay()) + '요일';
+  }
+
+  function renderHistory(container, query) {
+    container.innerHTML = '';
+    var wrap = document.createElement('div'); wrap.className = 'page-enter history-page';
+    container.appendChild(wrap);
+    var heard = {};
+    window.Recap.events.forEach(function (e) { if (e) heard[e.source || 'local'] = true; });
+    if (historySource !== 'all' && !heard[historySource]) historySource = 'all';
+    if (Object.keys(heard).length > 1) wrap.appendChild(historyChips(container, query, heard));
+    var days = window.Recap.days(function (play) {
+      return (historySource === 'all' || (play.source || 'local') === historySource) && matchQuery(query, [play.title, play.artist, play.album]);
+    });
+    updateLibHeader('재생 기록', query, days.reduce(function (n, d) { return n + d.plays.length; }, 0));
+    if (!days.length) {
+      wrap.insertAdjacentHTML('beforeend', '<div class="empty-card"><div class="empty-ico">' + window.Icons.svg('clock') + '</div><div class="empty-title">'
+        + (String(query || '').trim() ? '검색 결과가 없어요' : '프리즘에서 재생한 곡이 날짜별로 여기에 모여요') + '</div></div>');
+      return;
+    }
+    showDays(wrap, days);
+  }
+
+  function historyChips(container, query, heard) {
+    var row = document.createElement('div'); row.className = 'chip-row';
+    HISTORY_SOURCES.forEach(function (s) {
+      if (s[0] !== 'all' && !heard[s[0]]) return;
+      var chip = document.createElement('button');
+      chip.className = 'chip' + (historySource === s[0] ? ' is-active' : '');
+      chip.textContent = s[1];
+      chip.onclick = function () { historySource = s[0]; renderHistory(container, query); };
+      row.appendChild(chip);
+    });
+    return row;
+  }
+
+  /** Days come in as the page is scrolled towards them. */
+  function showDays(wrap, days) {
+    var next = 0, end = document.createElement('div');
+    wrap.appendChild(end);
+    function more() {
+      for (var rows = 0; rows < 120 && next < days.length; next++) {
+        wrap.insertBefore(daySection(days[next]), end);
+        rows += days[next].plays.length;
+      }
+      if (next >= days.length) seen.disconnect();
+    }
+    var seen = new IntersectionObserver(function (hits) { if (hits[hits.length - 1].isIntersecting) { more(); seen.unobserve(end); if (next < days.length) seen.observe(end); } }, { rootMargin: '900px' });
+    more();
+    if (next < days.length) seen.observe(end);
+  }
+
+  function daySection(day) {
+    var name = dayName(day.start), songs = [], placeOf = {};
+    var section = document.createElement('section'); section.className = 'history-day';
+    section.innerHTML = '<div class="history-head"><h2 class="sec-title">' + name + '</h2><span>' + day.plays.length + '곡</span></div>';
+    var list = document.createElement('div'); list.className = 'dt-list';
+    day.plays.forEach(function (play) {   // a song played several times is once in the queue
+      if (!(play.id in placeOf)) placeOf[play.id] = songs.push(window.Recap.songOf(play)) - 1;
+    });
+    day.plays.forEach(function (play) {
+      var at = placeOf[play.id], t = new Date(play.ts);
+      list.appendChild(makeTrackRow(songs[at], at, songs, name, {
+        showSource: true, hideDur: true, time: t.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })
+      }));
+    });
+    section.appendChild(list);
+    return section;
+  }
+
   function renderRecap(container) {
     var reqId = ++recapReqSeq;
     if (!recapTab) {
@@ -2371,6 +2512,9 @@
       var b = document.createElement('button'); b.className = 'chip' + (recapTab === x.k ? ' is-active' : '');
       b.textContent = x.l; b.onclick = function () { recapTab = x.k; renderRecap(container); }; tr.appendChild(b);
     });
+    var toHistory = document.createElement('button'); toHistory.className = 'chip'; toHistory.textContent = '재생 기록';
+    toHistory.onclick = function () { window.App.navigate('history'); };
+    tr.appendChild(toHistory);
     toolbar.appendChild(tr);
 
     var pr = document.createElement('div'); pr.className = 'chip-row'; pr.style.marginBottom = '0';
@@ -3968,7 +4112,7 @@
     renderSongsTable: renderSongsTable, renderPlaylistsGrid: renderPlaylistsGrid, openSortMenu: openSortMenu,
     renderAlbumDetail: renderAlbumDetail, renderPlaylistDetail: renderPlaylistDetail,
     renderUnifiedDetail: renderUnifiedDetail, renderArtistDetail: renderArtistDetail,
-    renderRecap: renderRecap, renderSettings: renderSettings, renderSettingsSub: renderSettingsSub,
+    attachCardMenu: attachCardMenu, renderRecap: renderRecap, renderHistory: renderHistory, renderSettings: renderSettings, renderSettingsSub: renderSettingsSub,
     openCreateUnifiedSheet: openCreateUnifiedSheet
   };
 })();

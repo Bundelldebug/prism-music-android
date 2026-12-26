@@ -1091,6 +1091,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     void pop() { tabs[tab].pop(); }
 
+    /** Leaves the page of something just deleted; the page below must not show it any more. */
+    void popDeleted() {
+        pop();
+        currentPage().rebuild();
+    }
+
     /** Foldable inner screens (or wide cover screens with right-rail enabled) keep a safe right margin for buttons. */
     int sideInset() {
         if (Dock.coverRailFor(Ui.screenW, Ui.screenH)) return Ui.dp(12 + 54 + 10);
@@ -2399,7 +2405,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             entries.add(new GlassMenu.Entry(getString(R.string.add_to_queue), Icons.ADD_QUEUE, false, () -> TrackActions.enqueue(songsOf(items), title, false)));
     }
 
-    private static List<Player.Track> songsOf(List<Widgets.Item> items) {
+    static List<Player.Track> songsOf(List<Widgets.Item> items) {
         List<Player.Track> songs = new ArrayList<>();
         for (Widgets.Item it : items) {
             UnifiedPlaylist.Entry e = it.track != null ? null : UnifiedPlaylist.Entry.fromItem(it);
