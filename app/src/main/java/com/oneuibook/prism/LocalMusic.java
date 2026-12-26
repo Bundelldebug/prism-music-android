@@ -88,7 +88,8 @@ final class LocalMusic {
         String[] cols = {MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
                 MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.DURATION,
                 MediaStore.Audio.Media.DATE_ADDED, MediaStore.Audio.Media.TRACK, MediaStore.Audio.Media.ALBUM_ARTIST,
-                MediaStore.Audio.Media.RELATIVE_PATH, MediaStore.Audio.Media.BUCKET_DISPLAY_NAME};
+                MediaStore.Audio.Media.RELATIVE_PATH, MediaStore.Audio.Media.BUCKET_DISPLAY_NAME,
+                MediaStore.Audio.Media.GENRE, MediaStore.Audio.Media.YEAR, MediaStore.Audio.Media.MIME_TYPE};
         boolean merge = mergeDiscs(app);
         queryAudio(cols, merge, l, folderCounts);
         int minSec = minDurationSec(app);
@@ -197,11 +198,21 @@ final class LocalMusic {
                 String rel = cur.getColumnCount() > 9 && !cur.isNull(9) ? cur.getString(9) : null;
                 String bucket = cur.getColumnCount() > 10 && !cur.isNull(10) ? cur.getString(10) : null;
                 t.folder = normalizeFolder(rel, bucket);
+                if (cur.getColumnCount() > 13) {
+                    t.genre = nz(cur.getString(11), "");
+                    t.year = cur.isNull(12) ? 0 : cur.getInt(12);
+                    t.lossless = isLossless(cur.getString(13));
+                }
                 folderCounts.put(t.folder, folderCounts.getOrDefault(t.folder, 0) + 1);
                 keyAlbum(t, aa, merge);
                 l.add(t);
             }
         } catch (Exception ignored) {}
+    }
+
+    /** By file type; Apple Lossless shares its type with AAC and counts as compressed. */
+    static boolean isLossless(String mime) {
+        return mime != null && mime.toLowerCase(java.util.Locale.ROOT).matches("audio/(x-)?(flac|wav|wave|vnd\\.wave|aiff|aif|ape|wavpack|dsf|dsd|dff|alac)");
     }
 
     /** Reads the library again (e.g. after the disc-merge setting changed). */

@@ -79,7 +79,7 @@ public final class TvActivity extends Activity implements PlayerHost, TvUi.TabHo
         Player.listeners.add(changed);
         showTab(0);
         root.post(() -> { if (root.findFocus() == null) tabs.tab(0).requestFocus(); });
-        handleIntent(getIntent());
+        if (state == null) handleIntent(getIntent());
         if (state == null) root.postDelayed(() -> Updater.autoCheck(this), 4000);
         root.postDelayed(() -> TvHome.sync(this, true), 6000);
     }

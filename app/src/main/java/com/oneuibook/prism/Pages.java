@@ -28,6 +28,13 @@ import java.util.TimeZone;
 
 /** Content screens. */
 final class Pages {
+    /** Names an album or playlist of a service, for the order remembered for it. */
+    static String listKey(Widgets.Item item) {
+        if (item == null) return null;
+        String id = Widgets.nonEmpty(item.uri, item.id);
+        return id == null || id.isEmpty() ? null : item.type + ":" + id;
+    }
+
     private Pages() {}
 
     private static final ThreadLocal<SimpleDateFormat> ISO_UTC_FMT = new ThreadLocal<SimpleDateFormat>() {
@@ -2224,10 +2231,10 @@ final class Pages {
             detail = new DetailPanel(this, serviceCounts(playlist), new DetailPanel.Host() {
                 @Override public void play(List<Widgets.Item> order, int index, boolean shuffle, boolean natural) {
                     if (playlist.tracks.isEmpty()) { Player.toast(R.string.empty); return; }
-                    int at = shuffle ? (int) (Math.random() * playlist.tracks.size()) : indexOf(order.get(index));
-                    UnifiedPlaylist.play(playlist, Math.max(0, at), shuffle);
+                    UnifiedPlaylist.Playlist list = natural ? playlist : asShown(playlist, order);
+                    UnifiedPlaylist.play(list, shuffle ? (int) (Math.random() * list.tracks.size()) : index, shuffle);
                 }
-                private int indexOf(Widgets.Item it) { return songs.indexOf(it); }
+                @Override public String sortKey() { return "unified:" + playlistId; }
                 @Override public void menu(Widgets.Item it, int index, View anchor) { trackRowMenu(playlist, playlist.tracks.get(index), index, anchor); }
                 @Override public boolean numbered() { return false; }
                 @Override public int addIcon() { return Icons.APPEARANCE; }
@@ -2249,6 +2256,34 @@ final class Pages {
         }
 
         private final List<Widgets.Item> songs = new ArrayList<>();
+
+        /** The playlist with the songs on screen in the order on screen (sorted, or only what a search found). */
+        private UnifiedPlaylist.Playlist asShown(UnifiedPlaylist.Playlist playlist, List<Widgets.Item> order) {
+            UnifiedPlaylist.Playlist p = new UnifiedPlaylist.Playlist();
+            p.id = playlist.id;
+            p.name = playlist.name;
+            for (Widgets.Item it : order) p.tracks.add(playlist.tracks.get(songs.indexOf(it)));
+            return p;
+        }
+
+        private void askDuplicates(UnifiedPlaylist.Playlist playlist) {
+            List<Integer> twice = UnifiedPlaylist.duplicates(playlist);
+            if (twice.isEmpty()) { Player.toast(R.string.upl_dup_none); return; }
+            StringBuilder names = new StringBuilder();
+            for (int i : twice) names.append(playlist.tracks.get(i).title).append(" — ").append(playlist.tracks.get(i).artist).append('\n');
+            new android.app.AlertDialog.Builder(main)
+                    .setTitle(main.getString(R.string.upl_dup_title, twice.size()))
+                    .setMessage(names.toString().trim())
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(R.string.upl_dup_remove, (d, w) -> {
+                        List<UnifiedPlaylist.Entry> before = UnifiedPlaylist.removeTracks(main, playlist.id, twice);
+                        if (before == null) return;
+                        rebuild();
+                        int left = before.size() - twice.size();
+                        UndoPill.offer(main, R.string.upl_dup_removed, () -> UnifiedPlaylist.putTracksBack(main, playlist.id, before, left));
+                    })
+                    .show();
+        }
 
         /** How many songs come from each service, e.g. "Spotify 3 · YouTube Music 4". */
         private String serviceCounts(UnifiedPlaylist.Playlist playlist) {
@@ -2310,6 +2345,7 @@ final class Pages {
             entries.add(new GlassMenu.Entry(main.getString(R.string.pl_edit), Icons.APPEARANCE, false, () -> main.editUnifiedPlaylistDialog(playlist, this::rebuild)));
             if (!songs.isEmpty()) entries.add(new GlassMenu.Entry(main.getString(R.string.xfer_action), Icons.SHARE, false,
                     () -> PlaylistTransfer.start(main, playlist.name, new ArrayList<>(songs))));
+            if (songs.size() > 1) entries.add(new GlassMenu.Entry(main.getString(R.string.upl_dup_action), Icons.CHECK, false, () -> askDuplicates(playlist)));
             entries.add(new GlassMenu.Entry(main.getString(R.string.upl_delete), Icons.CLOSE, false, () -> {
                 int at = UnifiedPlaylist.list(main).indexOf(playlist);
                 UnifiedPlaylist.delete(main, playlist.id);
@@ -2368,6 +2404,7 @@ final class Pages {
                 @Override public void play(List<Widgets.Item> order, int index, boolean shuffle, boolean natural) { playFrom(order, index, shuffle); }
                 @Override public void menu(Widgets.Item it, int index, View anchor) { m.trackMenu(it, anchor); }
                 @Override public boolean numbered() { return isAlbum(); }
+                @Override public String sortKey() { return listKey(item); }
                 @Override public void add(View anchor) { detail.addAllToShared(); }
             });
             detail.build(item.title, item.subtitle, item.image, item.image);
@@ -2883,6 +2920,7 @@ final class Pages {
                     else m.trackMenu(it, anchor);
                 }
                 @Override public boolean numbered() { return numbered; }
+                @Override public String sortKey() { return listKey(item); }
                 @Override public void add(View anchor) { detail.addAllToShared(); }
             });
             numbered = isAlbumItem();
@@ -5163,6 +5201,7 @@ final class Pages {
                 }
                 @Override public void menu(Widgets.Item it, int index, View anchor) { m.trackMenu(it, anchor); }
                 @Override public boolean numbered() { return "tidal_album".equals(type()); }
+                @Override public String sortKey() { return listKey(item); }
                 @Override public void add(View anchor) { detail.addAllToShared(); }
             });
             String art = item == null ? null : item.image;

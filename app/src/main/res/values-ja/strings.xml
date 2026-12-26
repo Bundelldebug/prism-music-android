@@ -1037,4 +1037,19 @@
     <string name="smart_s_oldest">長く聴いていない順</string>
     <string name="smart_s_longest">長い曲から</string>
     <string name="smart_s_shortest">短い曲から</string>
+    <string name="smart_f_year">年</string>
+    <string name="smart_f_genre">ジャンル</string>
+    <string name="smart_f_folder">フォルダ</string>
+    <string name="smart_f_quality">音質</string>
+    <string name="smart_o_year_gte">%1$d年以降</string>
+    <string name="smart_o_year_lte">%1$d年以前</string>
+    <string name="smart_o_lossless">ロスレス</string>
+    <string name="smart_o_lossy">圧縮</string>
+    <string name="sort_reversed">逆順</string>
+    <string name="sort_again">もう一度タップで逆順</string>
+    <string name="upl_dup_action">重複曲を整理</string>
+    <string name="upl_dup_none">重複している曲はありません。</string>
+    <string name="upl_dup_title">2回入っている曲 %1$d</string>
+    <string name="upl_dup_remove">削除</string>
+    <string name="upl_dup_removed">重複曲を削除しました</string>
 </resources>

@@ -325,6 +325,53 @@ final class UnifiedPlaylist {
         return true;
     }
 
+    /**
+     * Places of the songs that are in the list already: the same address, or the same title and artist with nearly
+     * the same length (one song from two services). The first one stays.
+     */
+    static List<Integer> duplicates(Playlist p) {
+        List<Integer> out = new ArrayList<>();
+        java.util.Set<String> uris = new java.util.HashSet<>();
+        java.util.Map<String, List<Long>> kept = new java.util.HashMap<>();
+        for (int i = 0; i < p.tracks.size(); i++) {
+            Entry e = p.tracks.get(i);
+            boolean twice = !e.uri.isEmpty() && !uris.add(e.uri);
+            String name = plain(e.title) + "\n" + plain(PlaylistTransfer.firstArtist(e.artist));
+            List<Long> lengths = kept.computeIfAbsent(name, k -> new ArrayList<>());
+            if (!twice && !plain(e.title).isEmpty() && e.durationMs > 0)
+                for (long ms : lengths) twice |= Math.abs(ms - e.durationMs) <= SAME_LENGTH_MS;
+            if (twice) out.add(i);
+            else if (e.durationMs > 0) lengths.add(e.durationMs);
+        }
+        return out;
+    }
+
+    private static final long SAME_LENGTH_MS = 3000;
+
+    private static String plain(String s) { return nz(s).trim().replaceAll("\\s+", " ").toLowerCase(java.util.Locale.ROOT); }
+
+    /** Removes the songs at these places with one write. Returns the list as it was, or null. */
+    static synchronized List<Entry> removeTracks(Context c, String id, List<Integer> places) {
+        Playlist p = get(c, id);
+        if (p == null) return null;
+        List<Entry> before = new ArrayList<>(p.tracks);
+        java.util.Set<Integer> gone = new java.util.HashSet<>(places);
+        p.tracks.clear();
+        for (int i = 0; i < before.size(); i++) if (!gone.contains(i)) p.tracks.add(before.get(i));
+        saveLocked(c);
+        return before;
+    }
+
+    /** Takes back {@link #removeTracks}, unless the list was changed since ({@code left}: its size after the removal). */
+    static synchronized boolean putTracksBack(Context c, String id, List<Entry> before, int left) {
+        Playlist p = get(c, id);
+        if (p == null || p.tracks.size() != left || !before.containsAll(p.tracks)) return false;
+        p.tracks.clear();
+        p.tracks.addAll(before);
+        saveLocked(c);
+        return true;
+    }
+
     /** B1C8: takes back {@link #removeTrack}; false when the playlist is gone by now. */
     static synchronized boolean putTrackBack(Context c, String id, int index, Entry e) {
         Playlist p = get(c, id);

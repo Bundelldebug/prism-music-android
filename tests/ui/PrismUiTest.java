@@ -2177,9 +2177,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D1", MainActivity.version());
-        assertEquals("9.5 B1D2", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1D2", MainActivity.version()));
+        assertEquals("9.5 B1D2", MainActivity.version());
+        assertEquals("9.5 B1D3", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1D3", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2931,8 +2931,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1D1", MainActivity.version());
-        assertEquals("9.5 B1D1", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1D2", MainActivity.version());
+        assertEquals("9.5 B1D2", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3118,8 +3118,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D1", MainActivity.version());
-        assertEquals("9.5 B1D2", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1D2", MainActivity.version());
+        assertEquals("9.5 B1D3", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4101,7 +4101,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D1", MainActivity.version());
+        assertEquals("9.5 B1D2", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4176,7 +4176,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1D2", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1D3", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -7118,6 +7118,136 @@ public class PrismUiTest {
             if (l != null) return l;
         }
         return null;
+    }
+
+    @Test public void b1d2_shuffledQueueKeepsItsOrder() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        try {
+            b1c1Cleanup(c);
+            java.util.List<Player.Track> songs = new java.util.ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                Player.Track t = new Player.Track();
+                t.id = "abcdefghij" + i; t.uri = "ytm:track:abcdefghij" + i; t.name = "S" + i; t.artist = "X"; t.album = "";
+                songs.add(t);
+            }
+            YouTubeMusic.original.clear(); YouTubeMusic.original.addAll(songs);
+            YouTubeMusic.queue.clear();
+            for (int i : new int[]{2, 0, 3, 1}) YouTubeMusic.queue.add(songs.get(i));
+            YouTubeMusic.index = 1;
+            Player.track = songs.get(0);
+            Player.shuffle = true;
+            SessionState.saveNow(c);
+            Player.track = null; Player.shuffle = false;
+            YouTubeMusic.queue.clear(); YouTubeMusic.original.clear();
+            assertTrue(SessionState.restore(c));
+            assertEquals("S2", YouTubeMusic.queue.get(0).name);
+            YouTubeMusic.setShuffle(false);
+            StringBuilder order = new StringBuilder();
+            for (Player.Track t : YouTubeMusic.queue) order.append(t.name);
+            assertEquals("S0S1S2S3", order.toString());
+            assertEquals(0, YouTubeMusic.index);
+        } finally {
+            YouTubeMusic.queue.clear(); YouTubeMusic.original.clear();
+            Player.shuffle = false;
+            b1c1Cleanup(c);
+        }
+    }
+
+    @Test public void b1d2_widgetQueue() throws Exception {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        try {
+            UnifiedPlaylist.clearActive();
+            Player.clearOverrideRemote();   // an earlier test may leave one
+            b1c7Play(4, 1);
+            LocalMusic.queue.set(3, LocalMusic.queue.get(1));   // the playing song comes once more at the end
+            assertEquals(2, PrismWidget.upcomingQueue().size());
+            LocalMusic.index = 3;
+            assertEquals("nothing after the last song", 0, PrismWidget.upcomingQueue().size());
+            LocalMusic.index = 0;
+            Player.track = LocalMusic.queue.get(0);
+            java.lang.reflect.Method open = MainActivity.class.getDeclaredMethod("openQueueIndex", int.class);
+            open.setAccessible(true);
+            open.invoke(m, 1);
+            assertEquals("the second song after the playing one", 2, LocalMusic.index);
+        } finally { stopQaSongs(); b1c7Stop(); }
+    }
+
+    @Test public void b1d2_m3uByFile() {
+        java.util.Map<String, String> files = new java.util.HashMap<>();
+        java.util.List<Player.Track> songs = new java.util.ArrayList<>();
+        String[] paths = {"/storage/emulated/0/Music/One/track.mp3", "/storage/emulated/0/Music/Two/track.mp3", "/storage/emulated/0/Music/Two/Hello.flac"};
+        for (int i = 0; i < 3; i++) {
+            Player.Track t = b1c4Song(i);
+            songs.add(t);
+            files.put(t.id, paths[i]);
+        }
+        String m3u = "#EXTM3U\n#EXTINF:180 tvg-id=\"x\",Artist - Other name\nD:\\Two\\track.mp3\n../track.mp3\nfile:///D:/x/HELLO.flac\n#EXTINF:500,A - B\nHello.flac\n";
+        java.util.List<M3uPlaylist.Item> l = M3uPlaylist.parse(m3u);
+        assertEquals(180000L, l.get(0).durationMs);
+        assertSame(songs.get(1), M3uPlaylist.byFile(l.get(0), songs, files));
+        assertNull("two files of that name", M3uPlaylist.byFile(l.get(1), songs, files));
+        assertSame(songs.get(2), M3uPlaylist.byFile(l.get(2), songs, files));
+        assertNull("another length", M3uPlaylist.byFile(l.get(3), songs, files));
+    }
+
+    @Test public void b1d2_smartRules() {
+        Context c = RuntimeEnvironment.getApplication();
+        Player.Track t = b1c4Song(1);
+        t.genre = "K-Pop"; t.year = 2021; t.folder = "Music/New"; t.lossless = true;
+        java.util.Map<String, long[]> none = new java.util.HashMap<>();
+        Object[][] rules = {{"year", "gte", "2021", true}, {"year", "lte", "2020", false}, {"genre", "contains", "k-pop", true},
+                {"folder", "is", "music/new", true}, {"quality", "lossless", "", true}, {"quality", "lossy", "", false}};
+        for (Object[] r : rules) {
+            SmartPlaylist.Rule rule = new SmartPlaylist.Rule((String) r[0], (String) r[1], (String) r[2]);
+            assertEquals(r[0] + " " + r[1], r[3], SmartPlaylist.test(rule, t, null, 0));
+            assertFalse(SmartPlaylist.describe(c, rule).startsWith(c.getString(R.string.smart_f_artist)));
+        }
+        t.year = 0;
+        assertFalse("no year in the file", SmartPlaylist.test(new SmartPlaylist.Rule("year", "lte", "2020"), t, null, 0));
+        assertTrue(LocalMusic.isLossless("audio/flac") && LocalMusic.isLossless("audio/x-wav"));
+        assertFalse(LocalMusic.isLossless("audio/mpeg") || LocalMusic.isLossless(null) || LocalMusic.isLossless("audio/mp4"));
+    }
+
+    private static UnifiedPlaylist.Entry b1d2Entry(String uri, String title, String artist, long ms) {
+        UnifiedPlaylist.Entry e = new UnifiedPlaylist.Entry();
+        e.uri = uri; e.id = uri; e.title = title; e.artist = artist; e.durationMs = ms;
+        e.source = UnifiedPlaylist.sourceOfUri(uri);
+        return e;
+    }
+
+    @Test public void b1d2_duplicatesAndOrder() throws Exception {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        try {
+            UnifiedPlaylist.Playlist p = UnifiedPlaylist.create(m, "Dup", "");
+            UnifiedPlaylist.addEntries(m, p.id, java.util.Arrays.asList(
+                    b1d2Entry("spotify:track:a", "Song", "Muse", 200_000), b1d2Entry("ytm:b", "song ", "Muse, IU", 201_500),
+                    b1d2Entry("ytm:c", "Song", "Muse", 260_000), b1d2Entry("spotify:track:a", "Song", "Muse", 200_000),
+                    b1d2Entry("ytm:d", "Alpha", "Muse", 100_000)));
+            java.util.List<Integer> twice = UnifiedPlaylist.duplicates(p);
+            assertEquals(java.util.Arrays.asList(1, 3), twice);
+
+            Pages.UnifiedPlaylistDetailPage page = new Pages.UnifiedPlaylistDetailPage(m, p.id);
+            m.push(page); idle(600);
+            java.lang.reflect.Field sort = DetailPanel.class.getDeclaredField("sort"), rev = DetailPanel.class.getDeclaredField("reversed");
+            sort.setAccessible(true); rev.setAccessible(true);
+            sort.set(page.detail, "title"); rev.set(page.detail, true);
+            java.lang.reflect.Method keep = DetailPanel.class.getDeclaredMethod("keepSort"), arrange = DetailPanel.class.getDeclaredMethod("arranged");
+            keep.setAccessible(true); arrange.setAccessible(true);
+            keep.invoke(page.detail);
+            page.rebuild(); idle(300);
+            assertEquals("the order comes back with the page", "title", sort.get(page.detail));
+            assertEquals(true, rev.get(page.detail));
+            java.util.List<Widgets.Item> shown = (java.util.List<Widgets.Item>) arrange.invoke(page.detail);
+            assertEquals("Alpha", shown.get(4).title);
+
+            java.util.List<UnifiedPlaylist.Entry> before = UnifiedPlaylist.removeTracks(m, p.id, twice);
+            assertEquals(3, UnifiedPlaylist.get(m, p.id).tracks.size());
+            assertTrue(UnifiedPlaylist.putTracksBack(m, p.id, before, 3));
+            assertEquals(5, UnifiedPlaylist.get(m, p.id).tracks.size());
+            UnifiedPlaylist.removeTracks(m, p.id, twice);
+            UnifiedPlaylist.removeTrack(m, p.id, 0);
+            assertFalse("changed since", UnifiedPlaylist.putTracksBack(m, p.id, before, 3));
+        } finally { wipe(m.getFilesDir()); forgetStores(); }
     }
 
     @Test public void b1d1_smartOrders() {

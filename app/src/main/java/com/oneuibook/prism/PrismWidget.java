@@ -32,6 +32,7 @@ public final class PrismWidget extends AppWidgetProvider {
     static final String ACTION_LIKE = "com.oneuibook.prism.WIDGET_LIKE";
 
     private static long lastRefreshMs;
+    private static boolean refreshQueued;
 
     @Override public void onUpdate(Context context, AppWidgetManager mgr, int[] appWidgetIds) {
         placed = null;
@@ -119,7 +120,15 @@ public final class PrismWidget extends AppWidgetProvider {
         if (Boolean.FALSE.equals(placed)) return;
         if (!screenOn(c)) { refreshWhenScreenOn(c); return; }
         long now = SystemClock.elapsedRealtime();
-        if (now - lastRefreshMs < 1500L) return;
+        long wait = lastRefreshMs + 1500L - now;
+        if (wait > 0) {
+            // B1D2: the last change (a pause right after a skip) must not be the one that gets lost
+            if (refreshQueued) return;
+            refreshQueued = true;
+            Context app = c.getApplicationContext();
+            Spotify.MAIN.postDelayed(() -> { refreshQueued = false; refreshThrottled(app); }, wait);
+            return;
+        }
         lastRefreshMs = now;
         refreshAll(c);
     }
@@ -246,17 +255,9 @@ public final class PrismWidget extends AppWidgetProvider {
     }
 
     static List<Player.Track> upcomingQueue() {
-        List<Player.Track> all;
-        if (UnifiedPlaylist.isActive()) {
-            all = UnifiedPlaylist.fullQueue();
-        } else if (Player.local()) {
-            all = LocalMusic.fullQueue();
-        } else if (Player.ytm()) {
-            all = YouTubeMusic.fullQueue();
-        } else {
-            all = new ArrayList<>(Player.activeQueue);
-        }
-        if (all == null) return new ArrayList<>();
+        // Prism's own engines know their place, also when a song is in the queue twice
+        if (Player.track != null && TrackActions.ownQueue()) return new ArrayList<>(TrackActions.upcoming());
+        List<Player.Track> all = new ArrayList<>(Player.activeQueue);
         if (Player.track == null || Player.track.uri == null) return all;
         int curIdx = -1;
         for (int i = 0; i < all.size(); i++) {
@@ -266,7 +267,7 @@ public final class PrismWidget extends AppWidgetProvider {
                 break;
             }
         }
-        if (curIdx >= 0 && curIdx + 1 < all.size()) {
+        if (curIdx >= 0) {
             return new ArrayList<>(all.subList(curIdx + 1, all.size()));
         }
         List<Player.Track> out = new ArrayList<>();
@@ -363,7 +364,7 @@ public final class PrismWidget extends AppWidgetProvider {
                     Bitmap qr = roundBitmap(qb, 96, 16);
                     if (qr != null) views.setImageViewBitmap(artIds[i], qr);
                     else views.setImageViewResource(artIds[i], R.drawable.ic_stat_note);
-                    views.setOnClickPendingIntent(rowIds[i], openPlayerIntent(c, 420 + i, false, i));
+                    views.setOnClickPendingIntent(rowIds[i], openPlayerIntent(c, 440 + i, false, i));
                 } else {
                     views.setViewVisibility(rowIds[i], View.GONE);
                 }

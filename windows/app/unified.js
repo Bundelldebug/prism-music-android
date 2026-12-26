@@ -126,6 +126,41 @@
     return true;
   }
 
+  /**
+   * The songs that are in the list already: the same song, or the same title and artist with nearly the same
+   * length (one song from two services). The first one stays. Same rule as UnifiedPlaylist.duplicates on Android.
+   */
+  function duplicates(playlist) {
+    var ids = new Set(), kept = {};
+    var plain = function (s) { return String(s || '').trim().replace(/\s+/g, ' ').toLowerCase(); };
+    return playlist.tracks.filter(function (t) {
+      var id = t.id || t.uri, twice = !!id && ids.has(id), ms = Number(t.duration || 0);
+      if (id) ids.add(id);
+      var name = plain(t.title) + '\n' + plain(window.Transfer.firstArtist(t.artist));
+      var lengths = kept[name] || (kept[name] = []);
+      if (!twice && ms > 0 && plain(t.title)) twice = lengths.some(function (x) { return Math.abs(x - ms) <= 3000; });
+      if (!twice && ms > 0) lengths.push(ms);
+      return twice;
+    });
+  }
+
+  /** Removes these songs with one write; returns what puts them back (false when the list was changed since). */
+  function removeTracks(id, gone) {
+    var playlist = get(id);
+    if (!playlist) return null;
+    var before = playlist.tracks.slice();
+    var after = before.filter(function (t) { return gone.indexOf(t) < 0; });
+    playlist.tracks = after.slice();
+    save();
+    return function () {
+      var now = get(id);
+      if (!now || now.tracks.length !== after.length || !now.tracks.every(function (t, i) { return t === after[i]; })) return false;
+      now.tracks = before.slice();
+      save();
+      return true;
+    };
+  }
+
   /** B1C8: takes back remove(); a playlist that is there again stays as it is. */
   function putBack(playlist, at) {
     if (get(playlist.id)) return false;
@@ -248,7 +283,7 @@
         var rest = line.slice(8);
         var comma = rest.indexOf(',');
         if (comma >= 0) {
-          var sec = Number(rest.slice(0, comma).trim());
+          var sec = parseFloat(rest.slice(0, comma));   // "215 tvg-id=…": some programs write more than the length
           pendingDur = isFinite(sec) && sec > 0 ? Math.round(sec * 1000) : 0;
           var meta = rest.slice(comma + 1).trim();
           var dash = meta.indexOf(' - ');
@@ -282,7 +317,12 @@
   }
 
   function normPath(p) {
-    return decodeM3uPath(p).replace(/\\/g, '/').toLowerCase();
+    // lists next to the music say "../Album/song.mp3"
+    return decodeM3uPath(p).replace(/\\/g, '/').normalize('NFC').toLowerCase().split('/').reduce(function (out, part) {
+      if (part === '..' && out.length > 1) out.pop();
+      else if (part !== '.') out.push(part);
+      return out;
+    }, []).join('/');
   }
 
   /** The file name fits; without an equal length the artist must not say it is someone else's song of that name. */
@@ -373,6 +413,8 @@
     mergeBackup: mergeBackup,
     removeTrack: removeTrack,
     putBack: putBack,
+    duplicates: duplicates,
+    removeTracks: removeTracks,
     putTrackBack: putTrackBack,
     identify: identify,
     moveTrack: moveTrack,

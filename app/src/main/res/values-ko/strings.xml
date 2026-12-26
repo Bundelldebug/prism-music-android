@@ -1067,4 +1067,19 @@
     <string name="smart_s_oldest">오래 안 들은 순</string>
     <string name="smart_s_longest">긴 곡부터</string>
     <string name="smart_s_shortest">짧은 곡부터</string>
+    <string name="smart_f_year">연도</string>
+    <string name="smart_f_genre">장르</string>
+    <string name="smart_f_folder">폴더</string>
+    <string name="smart_f_quality">음질</string>
+    <string name="smart_o_year_gte">%1$d년 이후</string>
+    <string name="smart_o_year_lte">%1$d년 이전</string>
+    <string name="smart_o_lossless">무손실</string>
+    <string name="smart_o_lossy">손실 압축</string>
+    <string name="sort_reversed">거꾸로</string>
+    <string name="sort_again">한 번 더 누르면 거꾸로</string>
+    <string name="upl_dup_action">중복 곡 정리</string>
+    <string name="upl_dup_none">중복된 곡이 없어요.</string>
+    <string name="upl_dup_title">두 번 들어간 곡 %1$d곡</string>
+    <string name="upl_dup_remove">지우기</string>
+    <string name="upl_dup_removed">중복 곡을 지웠어요</string>
 </resources>

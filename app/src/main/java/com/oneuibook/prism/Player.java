@@ -27,6 +27,10 @@ final class Player {
         long added;
         long albumId = -1;
         String folder;
+        /** On-device songs only, for the rules of smart playlists: "" / 0 when the file does not say. */
+        String genre = "";
+        int year;
+        boolean lossless;
         boolean explicit;
 
         static Track from(JSONObject t) {

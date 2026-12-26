@@ -27,9 +27,11 @@ import java.util.Random;
  */
 final class SmartPlaylist {
     static final String F_TITLE = "title", F_ARTIST = "artist", F_ALBUM = "album", F_ADDED = "added",
-            F_PLAYS = "plays", F_PLAYED = "played", F_LENGTH = "length";
+            F_PLAYS = "plays", F_PLAYED = "played", F_LENGTH = "length",
+            F_YEAR = "year", F_GENRE = "genre", F_FOLDER = "folder", F_QUALITY = "quality";
     static final String O_CONTAINS = "contains", O_NOT_CONTAINS = "not_contains", O_IS = "is",
-            O_WITHIN = "within", O_BEFORE = "before", O_GTE = "gte", O_LTE = "lte", O_NEVER = "never";
+            O_WITHIN = "within", O_BEFORE = "before", O_GTE = "gte", O_LTE = "lte", O_NEVER = "never",
+            O_LOSSLESS = "lossless", O_LOSSY = "lossy";
     static final String S_PLAYS = "plays", S_RECENT = "recent", S_ADDED = "added", S_TITLE = "title",
             S_ARTIST = "artist", S_RANDOM = "random",
             S_ALBUM = "album", S_OLDEST = "oldest", S_LONGEST = "longest", S_SHORTEST = "shortest";
@@ -53,7 +55,15 @@ final class SmartPlaylist {
             try { return Math.max(0, Integer.parseInt(value.trim())); } catch (Exception e) { return 0; }
         }
 
-        boolean isText() { return F_TITLE.equals(field) || F_ARTIST.equals(field) || F_ALBUM.equals(field); }
+        boolean isText() {
+            switch (field) {
+                case F_TITLE: case F_ARTIST: case F_ALBUM: case F_GENRE: case F_FOLDER: return true;
+                default: return false;
+            }
+        }
+
+        /** "Never played" and the sound quality say everything by themselves. */
+        boolean hasValue() { return !O_NEVER.equals(op) && !F_QUALITY.equals(field); }
     }
 
     String id, name;
@@ -238,6 +248,10 @@ final class SmartPlaylist {
             case F_ADDED:
                 if (t.added <= 0) return false;
                 return O_BEFORE.equals(r.op) ? now - t.added > n * DAY : now - t.added <= n * DAY;
+            case F_GENRE: return text(r, t.genre);
+            case F_FOLDER: return text(r, t.folder);
+            case F_YEAR: return t.year > 0 && (O_LTE.equals(r.op) ? t.year <= n : t.year >= n);
+            case F_QUALITY: return t.lossless == !O_LOSSY.equals(r.op);
             case F_PLAYS: return O_LTE.equals(r.op) ? plays <= n : plays >= n;
             case F_PLAYED:
                 if (O_NEVER.equals(r.op)) return plays == 0;
@@ -308,6 +322,10 @@ final class SmartPlaylist {
             case F_PLAYS: return c.getString(R.string.smart_f_plays);
             case F_PLAYED: return c.getString(R.string.smart_f_played);
             case F_LENGTH: return c.getString(R.string.smart_f_length);
+            case F_YEAR: return c.getString(R.string.smart_f_year);
+            case F_GENRE: return c.getString(R.string.smart_f_genre);
+            case F_FOLDER: return c.getString(R.string.smart_f_folder);
+            case F_QUALITY: return c.getString(R.string.smart_f_quality);
             default: return c.getString(R.string.smart_f_artist);
         }
     }
@@ -316,7 +334,8 @@ final class SmartPlaylist {
     static String[] ops(String field) {
         switch (field) {
             case F_ADDED: return new String[]{O_WITHIN, O_BEFORE};
-            case F_PLAYS: case F_LENGTH: return new String[]{O_GTE, O_LTE};
+            case F_QUALITY: return new String[]{O_LOSSLESS, O_LOSSY};
+            case F_PLAYS: case F_LENGTH: case F_YEAR: return new String[]{O_GTE, O_LTE};
             case F_PLAYED: return new String[]{O_WITHIN, O_BEFORE, O_NEVER};
             default: return new String[]{O_CONTAINS, O_NOT_CONTAINS, O_IS};
         }
@@ -327,6 +346,7 @@ final class SmartPlaylist {
             case F_ADDED: case F_PLAYED: return "30";
             case F_PLAYS: return "3";
             case F_LENGTH: return "4";
+            case F_YEAR: return "2020";
             default: return "";
         }
     }
@@ -336,6 +356,8 @@ final class SmartPlaylist {
         switch (r.field) {
             case F_ADDED: return c.getString(O_BEFORE.equals(r.op) ? R.string.smart_o_added_before : R.string.smart_o_added_within, n);
             case F_PLAYS: return c.getString(O_LTE.equals(r.op) ? R.string.smart_o_lte : R.string.smart_o_gte, n);
+            case F_YEAR: return c.getString(O_LTE.equals(r.op) ? R.string.smart_o_year_lte : R.string.smart_o_year_gte, n);
+            case F_QUALITY: return c.getString(O_LOSSY.equals(r.op) ? R.string.smart_o_lossy : R.string.smart_o_lossless);
             case F_LENGTH: return c.getString(O_LTE.equals(r.op) ? R.string.smart_o_len_lte : R.string.smart_o_len_gte, n);
             case F_PLAYED:
                 if (O_NEVER.equals(r.op)) return c.getString(R.string.smart_o_never);
@@ -577,7 +599,7 @@ final class SmartPlaylist {
             List<GlassMenu.Entry> e = new ArrayList<>();
             e.add(new GlassMenu.Entry(fieldName(main, r.field), Icons.SLIDERS, false, () -> fieldMenu(at, anchor)));
             e.add(new GlassMenu.Entry(opName(main, r), Icons.SORT, false, () -> opMenu(at, anchor)));
-            if (!O_NEVER.equals(r.op)) e.add(new GlassMenu.Entry(main.getString(R.string.smart_value) + ": " + (r.value.isEmpty() ? "…" : r.value),
+            if (r.hasValue()) e.add(new GlassMenu.Entry(main.getString(R.string.smart_value) + ": " + (r.value.isEmpty() ? "…" : r.value),
                     Icons.APPEARANCE, false, () -> askValue(at)));
             e.add(new GlassMenu.Entry(main.getString(R.string.smart_remove_rule), Icons.CLOSE, false, () -> { draft.rules.remove(at); rebuild(); }));
             GlassMenu.show(main, anchor, e);
@@ -586,7 +608,7 @@ final class SmartPlaylist {
         private void fieldMenu(int at, RectF anchor) {
             List<GlassMenu.Entry> e = new ArrayList<>();
             Rule r = draft.rules.get(at);
-            for (String f : new String[]{F_ARTIST, F_ALBUM, F_TITLE, F_ADDED, F_PLAYS, F_PLAYED, F_LENGTH}) {
+            for (String f : new String[]{F_ARTIST, F_ALBUM, F_TITLE, F_GENRE, F_YEAR, F_ADDED, F_PLAYS, F_PLAYED, F_LENGTH, F_QUALITY, F_FOLDER}) {
                 e.add(new GlassMenu.Entry(fieldName(main, f), f.equals(r.field) ? Icons.CHECK : 0, f.equals(r.field), () -> {
                     boolean changed = !f.equals(r.field);
                     r.field = f;

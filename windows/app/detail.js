@@ -70,6 +70,7 @@
 
   /** What names this list between visits; '' for lists without an address. */
   function listKey(spec) {
+    if (spec.sortKey) return spec.sortKey;
     var nav = spec.ctxNav, p = nav && nav.params;
     var album = p && (p.item || p.albumObj);
     var id = p && (p.rawId || p.id || (album && (album.id || album.coverKey)));

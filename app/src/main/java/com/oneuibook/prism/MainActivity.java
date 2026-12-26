@@ -113,7 +113,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         LocalMusic.artChanged = this::onAlbumArtChanged;
         // once per process: the notification must follow playback even after this window is gone
         hookServiceOnce();
-        handleIntent(getIntent());
+        if (state == null) handleIntent(getIntent());   // a window made again (dark mode, language) must not play the widget's song again
         // new release on GitHub? (at most once a day, can be turned off in Settings → About)
         if (state == null) root.postDelayed(() -> Updater.autoCheck(this), 3000);
         // tablet & GoogleBook OS desktop: keep sidebar synced with mode
@@ -883,10 +883,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     private boolean openQueueIndex(int qi) {
         if (qi >= 0) {
-            List<Player.Track> q = PrismWidget.upcomingQueue();
-            if (qi < q.size()) {
-                Player.playFromActiveQueue(q, qi);
-            }
+            // B1D2: only Spotify's songs could be started this way; every other service has its own queue
+            if (Player.track != null && TrackActions.ownQueue()) SongList.queue(q -> SongList.jumpTo(q, q.index + 1 + qi));
+            else Player.playFromActiveQueue(PrismWidget.upcomingQueue(), qi);
             if (Player.track != null && np != null) root.post(() -> np.openPanel(2));
             return true;
         }

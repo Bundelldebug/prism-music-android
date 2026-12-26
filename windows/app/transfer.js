@@ -310,5 +310,5 @@
     body.appendChild(ok);
   }
 
-  window.Transfer = { start: start, score: score, best: best, near: near, find: find, norm: norm, targets: targets, songOf: songOf, hitOf: hitOf };
+  window.Transfer = { start: start, score: score, best: best, near: near, find: find, norm: norm, firstArtist: firstArtist, targets: targets, songOf: songOf, hitOf: hitOf };
 })();

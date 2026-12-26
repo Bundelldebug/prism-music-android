@@ -1067,4 +1067,19 @@
     <string name="smart_s_oldest">Not played for longest</string>
     <string name="smart_s_longest">Longest first</string>
     <string name="smart_s_shortest">Shortest first</string>
+    <string name="smart_f_year">Year</string>
+    <string name="smart_f_genre">Genre</string>
+    <string name="smart_f_folder">Folder</string>
+    <string name="smart_f_quality">Sound quality</string>
+    <string name="smart_o_year_gte">%1$d or later</string>
+    <string name="smart_o_year_lte">%1$d or earlier</string>
+    <string name="smart_o_lossless">lossless</string>
+    <string name="smart_o_lossy">compressed</string>
+    <string name="sort_reversed">reversed</string>
+    <string name="sort_again">tap to reverse</string>
+    <string name="upl_dup_action">Remove duplicates</string>
+    <string name="upl_dup_none">No duplicates in this playlist.</string>
+    <string name="upl_dup_title">Songs in the list twice: %1$d</string>
+    <string name="upl_dup_remove">Remove</string>
+    <string name="upl_dup_removed">Duplicates removed</string>
 </resources>

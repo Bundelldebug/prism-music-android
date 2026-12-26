@@ -53,7 +53,8 @@ final class M3uPlaylist {
                 int comma = rest.indexOf(',');
                 if (comma >= 0) {
                     try {
-                        long sec = Math.round(Double.parseDouble(rest.substring(0, comma).trim()));
+                        // "#EXTINF:215 tvg-id=\"x\",…": some programs write more than the length
+                        long sec = Math.round(Double.parseDouble(rest.substring(0, comma).trim().split("\\s")[0]));
                         pendingDurMs = sec > 0 ? sec * 1000L : 0L;
                     } catch (NumberFormatException ignored) { pendingDurMs = 0L; }
                     String meta = rest.substring(comma + 1).trim();
@@ -111,8 +112,10 @@ final class M3uPlaylist {
         List<Item> items = parse(text);
         List<Player.Track> matched = new ArrayList<>();
         int missing = 0;
+        java.util.Map<String, String> files = filesById(c);
         for (Item it : items) {
-            Player.Track hit = findInLibrary(it);
+            Player.Track hit = byFile(it, LocalMusic.songs, files);
+            if (hit == null) hit = findInLibrary(it);
             if (hit != null) matched.add(hit);
             else if (it.path.startsWith("spotify:") || it.path.startsWith("ytm:") || it.path.startsWith("tidal:")) {
                 Player.Track st = new Player.Track();
@@ -147,6 +150,46 @@ final class M3uPlaylist {
             return p != null && !p.isEmpty() ? p : e.uri;
         });
         out.write(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Where every song of this device is stored: song id → path. */
+    private static java.util.Map<String, String> filesById(Context c) {
+        java.util.Map<String, String> out = new java.util.HashMap<>();
+        try (Cursor cur = c.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                new String[]{MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATA}, null, null, null)) {
+            while (cur != null && cur.moveToNext()) if (cur.getString(1) != null) out.put("local:" + cur.getLong(0), cur.getString(1));
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    /**
+     * B1D2: the song whose file the line names. Tags often differ from the file name, and the folders in front differ
+     * between devices, so the paths are compared from their ends. A bare file name needs an equal length as well, or a
+     * list that says nothing else about its songs.
+     */
+    static Player.Track byFile(Item it, List<Player.Track> songs, java.util.Map<String, String> files) {
+        String[] want = segments(it.path);
+        Player.Track best = null;
+        int most = 0;
+        boolean several = false;
+        for (Player.Track t : songs) {
+            String path = files.get(t.id);
+            if (path == null) continue;
+            boolean lengths = it.durationMs > 0 && t.duration > 0;
+            if (lengths && Math.abs(t.duration - it.durationMs) > 3000L) continue;
+            String[] have = segments(path);
+            int same = 0;
+            while (same < want.length && same < have.length && want[want.length - 1 - same].equals(have[have.length - 1 - same])) same++;
+            if (same == 1 && !lengths && !(it.artist.isEmpty() && want[want.length - 1].replaceAll("\\.[^.]*$", "").matches(".*\\p{L}.*"))) continue;
+            if (same > most) { most = same; best = t; several = false; }
+            else if (same == most && same > 0) several = true;
+        }
+        return several && most < 2 ? null : best;
+    }
+
+    private static String[] segments(String path) {
+        String p = plainPath(path).replaceAll("^/+", "").toLowerCase(Locale.ROOT);
+        return java.text.Normalizer.normalize(p, java.text.Normalizer.Form.NFC).split("/+");
     }
 
     private static Player.Track findInLibrary(Item it) {
@@ -195,16 +238,20 @@ final class M3uPlaylist {
     }
 
     static String stemOf(String path) {
+        String p = plainPath(path);
+        int slash = p.lastIndexOf('/');
+        String file = slash >= 0 ? p.substring(slash + 1) : p;
+        int dot = file.lastIndexOf('.');
+        return dot > 0 ? file.substring(0, dot) : file;
+    }
+
+    private static String plainPath(String path) {
         String p = path == null ? "" : path.trim();
         if (p.regionMatches(true, 0, "file://", 0, 7)) p = p.substring(7);
         if (p.indexOf('%') >= 0) {
             try { p = java.net.URLDecoder.decode(p.replace("+", "%2B"), "UTF-8"); } catch (Throwable ignored) {}
         }
-        p = p.replace('\\', '/');
-        int slash = p.lastIndexOf('/');
-        String file = slash >= 0 ? p.substring(slash + 1) : p;
-        int dot = file.lastIndexOf('.');
-        return dot > 0 ? file.substring(0, dot) : file;
+        return p.replace('\\', '/');
     }
 
     private static byte[] readAllLimited(InputStream in) throws IOException {

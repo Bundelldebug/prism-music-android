@@ -2,6 +2,26 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1D2
+
+- **More rules for smart playlists**: you can also collect songs by genre, year, folder and quality (lossless or compressed) (Android, Windows, Linux).
+- **Better sorting of lists** (Android): you can also sort by album and date added, and choosing the same order again reverses it. Each list remembers its order. Shared playlists now remember theirs on the PC too.
+- **Remove duplicate songs**: the More menu of a shared playlist finds songs that are in it twice, including the same song from another service. You can undo the removal (Android, Windows, Linux).
+- **Fixed** (Android):
+  - Choosing one of the next songs in the widget only worked for Spotify songs.
+  - Pausing right after skipping a song could leave the old state in the widget.
+  - After restarting the app while shuffling, turning shuffle off did not bring back the original order.
+  - Changes made to the queue after a restart, before pressing play, were lost when playback started.
+  - A sorted or searched shared playlist played in a different order from the one on screen.
+- **Fixed** (M3U import):
+  - Songs whose title differs from the file name were not found (Android).
+  - Paths starting with `../` were not found (Windows, Linux).
+  - The song length was not read when other details followed it (all).
+
+**Good to know:** Android cannot tell whether an m4a file is lossless (ALAC), so it counts as compressed.
+
+**Not yet tried:** real phones and home screen widgets, sorting lists of signed-in Spotify, YouTube Music or TIDAL accounts, and running the Linux build.
+
 ## 9.5 B1D1
 
 - **Pick the songs a playlist copy could not find**: before the playlist is made, Prism shows the songs it did not find. Choose one to see similar songs or to search yourself; your pick keeps its place in the playlist. If a song was missed because of a connection error, "Search again" looks up only those songs (Android, Windows, Linux).

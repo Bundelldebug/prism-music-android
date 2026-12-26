@@ -1880,19 +1880,44 @@
     } });
   }
 
+  /** Shows the songs that are in the list twice, and removes them when asked to. */
+  function askDuplicates(playlist, container, params) {
+    var twice = window.Unified.duplicates(playlist);
+    if (!twice.length) { window.Bridge.toast('중복된 곡이 없어요'); return; }
+    window.Glass.sheet('중복 곡 정리', function (body, close) {
+      body.innerHTML = '<div class="xfer-label">두 번 들어간 곡 ' + twice.length + '곡이에요. 먼저 나온 곡은 남겨 둬요.</div>'
+        + '<div class="xfer-list">' + twice.map(function (t) {
+          return '<div class="xfer-row"><b>' + esc(t.title) + '</b><span>' + esc(t.artist) + '</span></div>';
+        }).join('') + '</div><div class="xfer-foot"><button class="btn btn-soft">취소</button><button class="btn btn-primary">지우기</button></div>';
+      var buttons = body.querySelectorAll('.xfer-foot .btn');
+      buttons[0].onclick = close;
+      buttons[1].onclick = function () {
+        close();
+        var undo = window.Unified.removeTracks(playlist.id, twice);
+        if (!undo) return;
+        renderUnifiedDetail(container, params);
+        window.Bridge.toast('중복 곡 ' + twice.length + '곡을 지웠어요', 0, { label: '되돌리기', onClick: function () {
+          if (!undo()) window.Bridge.toast('이제는 되돌릴 수 없어요');
+          else if (container.isConnected) renderUnifiedDetail(container, params);
+        } });
+      };
+    });
+  }
+
   function renderUnifiedDetail(container, params) {
     var playlist = window.Unified.get(params.id);
     if (!playlist) { window.App.popView(); return; }
     var rename = function () { openRenameUnified(playlist, container, params); };
     var page = window.Detail.open(container, {
       kind: serviceCounts(playlist.tracks) || '공용 플레이리스트', title: playlist.name, sub: playlist.desc, phIcon: 'unified',
-      art: playlist.tracks[0] && playlist.tracks[0].art, showSource: true, ctxLabel: playlist.name,
+      art: playlist.tracks[0] && playlist.tracks[0].art, showSource: true, ctxLabel: playlist.name, sortKey: 'unified:' + playlist.id,
       addIcon: 'edit', addTitle: '플레이리스트 편집', onAdd: rename,
       moreMenu: function () {
         return [
           { icon: 'edit', label: '플레이리스트 편집', onClick: rename },
           { icon: 'share', label: '다른 서비스로 옮기기', onClick: function () { window.Transfer.start(playlist.name, playlist.tracks.slice()); } },
           { icon: 'download', label: 'M3U8로 내보내기', onClick: function () { window.Unified.exportM3u(playlist.id); } },
+          { icon: 'check', label: '중복 곡 정리', onClick: function () { askDuplicates(playlist, container, params); } },
           { icon: 'trash', label: '공용 플레이리스트 삭제', danger: true, onClick: function () { removeUnified(playlist); } }
         ];
       },

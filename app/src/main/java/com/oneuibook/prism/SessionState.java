@@ -45,6 +45,8 @@ final class SessionState {
         final String repeat;
         final Player.Track cur;
         final List<Player.Track> queueSlice;
+        /** B1D2: the place of each queue song in the order from before shuffle; null while not shuffled. */
+        final int[] plainOrder;
 
         Snapshot(long savedAt, String source, boolean unified, int savedIdx, long posMs, boolean shuffle,
                  String repeat, Player.Track cur, List<Player.Track> queueSlice) {
@@ -57,6 +59,7 @@ final class SessionState {
             this.repeat = repeat;
             this.cur = cur;
             this.queueSlice = queueSlice;
+            plainOrder = shuffle ? placesIn(plainQueueFor(source), queueSlice) : null;
         }
     }
 
@@ -165,6 +168,7 @@ final class SessionState {
                     .put("shuffle", snap.shuffle)
                     .put("repeat", snap.repeat)
                     .put("track", trackToJson(snap.cur))
+                    .put("order", snap.plainOrder == null ? null : new JSONArray(snap.plainOrder))
                     .put("queue", qArr);
             synchronized (WRITE_LOCK) {
                 writeAtomic(target, root.toString());
@@ -178,6 +182,33 @@ final class SessionState {
         if ("ytm".equals(src)) return YouTubeMusic.fullQueue();
         if ("tidal".equals(src)) return Tidal.fullQueue();
         return new ArrayList<>(Player.activeQueue);
+    }
+
+    /** The playing engine's own list from before shuffle (Spotify keeps its order itself). */
+    private static List<Player.Track> plainQueueFor(String src) {
+        if (UnifiedPlaylist.isActive()) return UnifiedPlaylist.original;
+        if ("local".equals(src)) return LocalMusic.original;
+        if ("ytm".equals(src)) return YouTubeMusic.original;
+        if ("tidal".equals(src)) return Tidal.unshuffled;
+        return new ArrayList<>();
+    }
+
+    /** Where each song stands in {@code plain}; a song that is there twice takes both places. */
+    private static int[] placesIn(List<Player.Track> plain, List<Player.Track> songs) {
+        java.util.Map<Player.Track, java.util.ArrayDeque<Integer>> places = new java.util.IdentityHashMap<>();
+        for (int i = 0; i < plain.size(); i++) places.computeIfAbsent(plain.get(i), t -> new java.util.ArrayDeque<>()).add(i);
+        int[] out = new int[songs.size()];
+        for (int i = 0; i < out.length; i++) {
+            java.util.ArrayDeque<Integer> p = places.get(songs.get(i));
+            out[i] = p == null || p.isEmpty() ? plain.size() + i : p.poll();
+        }
+        return out;
+    }
+
+    private static void setPlain(List<Player.Track> target, List<Player.Track> plain) {
+        List<Player.Track> l = new ArrayList<>(plain);
+        target.clear();
+        target.addAll(l);
     }
 
     static boolean restore(Context c) {
@@ -198,6 +229,8 @@ final class SessionState {
             JSONArray qArr = root.optJSONArray("queue");
             int savedIdx = root.optInt("index", 0);
             int restoredIdx = -1;
+            JSONArray order = root.optJSONArray("order");
+            java.util.TreeMap<Integer, Player.Track> plainPlaces = new java.util.TreeMap<>();
             for (int i = 0; qArr != null && i < qArr.length() && i < MAX_QUEUE; i++) {
                 JSONObject jo = qArr.optJSONObject(i);
                 if (jo == null) continue;
@@ -205,6 +238,7 @@ final class SessionState {
                 if (t == null) continue;
                 if (i == savedIdx) restoredIdx = q.size();
                 q.add(t);
+                if (order != null) plainPlaces.put(order.optInt(i, -1 - i), t);
             }
             Player.Track cur = resolveTrack(curObj, isUnified ? null : src);
             if (cur == null) {
@@ -251,6 +285,8 @@ final class SessionState {
                 Tidal.queue.addAll(q);
                 Tidal.index = restoredIdx;
             }
+            if (Player.shuffle && plainPlaces.size() == q.size() && (isUnified || !"spotify".equals(src)))
+                setPlain(plainQueueFor(src), new ArrayList<>(plainPlaces.values()));
             Player.restoredPending = true;
             restoredOnce = true;
             Player.notifyAll0();
@@ -268,18 +304,22 @@ final class SessionState {
         long posMs = Math.max(0L, Player.progress);
         if (UnifiedPlaylist.isActive()) { UnifiedPlaylist.playRestored(posMs); return true; }
         String src = sourceOf(cur);
-        List<Player.Track> q = new ArrayList<>(Player.activeQueue);
+        List<Player.Track> q = currentQueueFor(src);   // with what was moved, added or removed since the start
+        if (q.isEmpty()) q = new ArrayList<>(Player.activeQueue);
         if (q.isEmpty()) q.add(cur);
+        List<Player.Track> plain = new ArrayList<>(plainQueueFor(src));
         int idx = "local".equals(src) ? LocalMusic.index : "ytm".equals(src) ? YouTubeMusic.index : "tidal".equals(src) ? Tidal.index : 0;
         // the same song may be in the queue twice: the saved place counts
         boolean known = idx >= 0 && idx < q.size() && cur.id != null && cur.id.equals(q.get(idx).id);
         for (int i = 0; !known && i < q.size(); i++) if (cur.id != null && cur.id.equals(q.get(i).id)) { idx = i; break; }
         if ("local".equals(src)) {
             LocalMusic.playRestored(q, idx, posMs);
+            if (Player.shuffle) setPlain(LocalMusic.original, plain);
             return true;
         }
         if ("ytm".equals(src)) {
             YouTubeMusic.playRestored(q, idx, posMs);
+            if (Player.shuffle) setPlain(YouTubeMusic.original, plain);
             if (posMs > 1000L) Spotify.MAIN.postDelayed(() -> {
                 Player.Track now = Player.track;
                 if (now != null && java.util.Objects.equals(cur.id, now.id)) YouTubeMusic.seek(posMs);
@@ -288,6 +328,7 @@ final class SessionState {
         }
         if ("tidal".equals(src)) {
             Tidal.play(q, idx, null, null, posMs);
+            if (Player.shuffle) setPlain(Tidal.unshuffled, plain);
             if (posMs > 1000L) Spotify.MAIN.postDelayed(() -> {
                 Player.Track now = Player.track;
                 if (now != null && java.util.Objects.equals(cur.id, now.id)) Tidal.seek(posMs);

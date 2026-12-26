@@ -51,10 +51,15 @@ final class DetailPanel {
         default String heading(int index) { return null; }
         /** True when the page has its own sort menu and has shown it. */
         default boolean showSort(RectF anchor) { return false; }
+        /** What names this list between visits, so that its order is remembered; null = not remembered. */
+        default String sortKey() { return null; }
     }
 
     static final int[] HEADER_ICONS = {Icons.SEARCH, Icons.SORT, Icons.MORE};
-    private static final String SORT_NONE = "none", SORT_TITLE = "title", SORT_ARTIST = "artist", SORT_LENGTH = "duration";
+    private static final String SORT_NONE = "none", SORT_TITLE = "title", SORT_ARTIST = "artist", SORT_LENGTH = "duration",
+            SORT_ALBUM = "album", SORT_ADDED = "added";
+    private static final String PREF_SORTS = "list_sorts";
+    private static final int MAX_SORTS = 200;
 
     private static final int NEUTRAL_WASH = 0xFFF0F0F3;
 
@@ -67,6 +72,8 @@ final class DetailPanel {
     /** What each row holds: the position of a song in {@link #shown}, or the text of a heading. */
     private final List<Object> cells = new ArrayList<>();
     private String sort = SORT_NONE, filter = "";
+    /** B1D2: the same order chosen once more turns the list around. */
+    private boolean reversed;
 
     private Img.ArtView cover;
     TextView titleView;
@@ -88,6 +95,7 @@ final class DetailPanel {
         this.main = page.main;
         this.kind = kind;
         this.host = host;
+        recallSort();
     }
 
     // ---------------------------------------------------------------- header
@@ -324,7 +332,7 @@ final class DetailPanel {
 
     private static String artistOf(Widgets.Item it) { return Widgets.nonEmpty(it.subtitle, ""); }
 
-    private boolean natural() { return SORT_NONE.equals(sort) && filter.isEmpty(); }
+    private boolean natural() { return SORT_NONE.equals(sort) && !reversed && filter.isEmpty(); }
 
     /** Works out the list in the chosen order with only the songs that match the search, then shows it. */
     private void arrange() {
@@ -342,6 +350,7 @@ final class DetailPanel {
         }
         Comparator<Widgets.Item> order = comparator();
         if (order != null) Collections.sort(out, order);
+        if (reversed) Collections.reverse(out);
         return out;
     }
 
@@ -350,9 +359,46 @@ final class DetailPanel {
         switch (sort) {
             case SORT_TITLE: return (a, b) -> words.compare(Widgets.nonEmpty(a.title, ""), Widgets.nonEmpty(b.title, ""));
             case SORT_ARTIST: return (a, b) -> words.compare(artistOf(a), artistOf(b));
+            case SORT_ALBUM: {
+                java.util.Map<Widgets.Item, String> names = new java.util.IdentityHashMap<>();
+                for (Widgets.Item it : tracks) names.put(it, albumOf(it));
+                return (a, b) -> words.compare(names.get(a), names.get(b));
+            }
+            case SORT_ADDED: return (a, b) -> Long.compare(addedOf(b), addedOf(a));
             case SORT_LENGTH: return (a, b) -> Long.compare(durationOf(a), durationOf(b));
             default: return null;
         }
+    }
+
+    private static String albumOf(Widgets.Item it) {
+        Player.Track t = it.track != null ? it.track : it.raw == null ? null : Player.Track.from(it.raw);
+        return t == null ? "" : Widgets.nonEmpty(t.albumGroup != null ? t.albumGroup : t.album, "");
+    }
+
+    private static long addedOf(Widgets.Item it) { return it.track == null ? 0L : it.track.added; }
+
+    // ---------------------------------------------------------------- the order, remembered for each list
+    private static org.json.JSONObject keptSorts(MainActivity m) {
+        try { return new org.json.JSONObject(MainActivity.prefs(m).getString(PREF_SORTS, "{}")); }
+        catch (Exception unreadable) { return new org.json.JSONObject(); }
+    }
+
+    private void recallSort() {
+        String key = host.sortKey();
+        if (key == null) return;
+        String kept = keptSorts(main).optString(key, SORT_NONE);
+        reversed = kept.startsWith("-");
+        sort = reversed ? kept.substring(1) : kept;
+    }
+
+    private void keepSort() {
+        String key = host.sortKey();
+        if (key == null) return;
+        org.json.JSONObject all = keptSorts(main);
+        all.remove(key);   // so that the lists used last stand at the end
+        try { if (!SORT_NONE.equals(sort) || reversed) all.put(key, (reversed ? "-" : "") + sort); } catch (Exception ignored) {}
+        while (all.length() > MAX_SORTS) all.remove(all.keys().next());
+        MainActivity.prefs(main).edit().putString(PREF_SORTS, all.toString()).apply();
     }
 
     private void showRows() {
@@ -426,15 +472,28 @@ final class DetailPanel {
         addSort(e, SORT_NONE, host.numbered() ? R.string.sort_track : R.string.sort_default);
         addSort(e, SORT_TITLE, R.string.sort_title);
         addSort(e, SORT_ARTIST, R.string.sort_artist);
+        if (differ(DetailPanel::albumOf)) addSort(e, SORT_ALBUM, R.string.smart_f_album);
         addSort(e, SORT_LENGTH, R.string.sort_duration);
+        if (differ(DetailPanel::addedOf)) addSort(e, SORT_ADDED, R.string.sort_added);
         GlassMenu.show(main, anchor, e);
     }
 
     private void addSort(List<GlassMenu.Entry> menu, String key, int label) {
-        menu.add(new GlassMenu.Entry(main.getString(label), key.equals(sort) ? Icons.CHECK : 0, key.equals(sort), () -> {
+        boolean on = key.equals(sort);
+        String text = main.getString(label);
+        if (on) text += " · " + main.getString(reversed ? R.string.sort_reversed : R.string.sort_again);
+        menu.add(new GlassMenu.Entry(text, on ? Icons.CHECK : 0, on, () -> {
+            reversed = on && !reversed;
             sort = key;
+            keepSort();
             if (!tracks.isEmpty()) arrange();
         }));
+    }
+
+    /** Whether the songs differ in this at all: one album has nothing to sort by album. */
+    private boolean differ(java.util.function.Function<Widgets.Item, Object> of) {
+        for (Widgets.Item it : tracks) if (!of.apply(it).equals(of.apply(tracks.get(0)))) return true;
+        return false;
     }
 
     private View buildSearch() {

@@ -12,8 +12,8 @@
   var own = [];
 
   var FIELDS = [
-    ['artist', '아티스트'], ['album', '앨범'], ['title', '제목'], ['added', '추가한 날'],
-    ['plays', '재생 횟수'], ['played', '마지막 재생'], ['length', '길이']
+    ['artist', '아티스트'], ['album', '앨범'], ['title', '제목'], ['genre', '장르'], ['year', '연도'], ['added', '추가한 날'],
+    ['plays', '재생 횟수'], ['played', '마지막 재생'], ['length', '길이'], ['quality', '음질'], ['folder', '폴더']
   ];
   var SORTS = [
     ['plays', '많이 들은 순'], ['recent', '최근 들은 순'], ['oldest', '오래 안 들은 순'], ['added', '최근 추가 순'],
@@ -106,6 +106,10 @@
       case 'added':
         if (!t.added) return false;
         return rule.o === 'before' ? now - t.added > n * DAY : now - t.added <= n * DAY;
+      case 'genre': return text(rule, t.genre);
+      case 'folder': return text(rule, t.folder);
+      case 'year': return t.year > 0 && (rule.o === 'lte' ? t.year <= n : t.year >= n);
+      case 'quality': return !!t.lossless === (rule.o !== 'lossy');
       case 'plays': return rule.o === 'lte' ? plays <= n : plays >= n;
       case 'played':
         if (rule.o === 'never') return plays === 0;
@@ -169,19 +173,22 @@
 
   function ops(f) {
     if (f === 'added') return ['within', 'before'];
-    if (f === 'plays' || f === 'length') return ['gte', 'lte'];
+    if (f === 'quality') return ['lossless', 'lossy'];
+    if (f === 'plays' || f === 'length' || f === 'year') return ['gte', 'lte'];
     if (f === 'played') return ['within', 'before', 'never'];
     return ['contains', 'not_contains', 'is'];
   }
 
-  function defaultValue(f) { return f === 'added' || f === 'played' ? '30' : f === 'plays' ? '3' : f === 'length' ? '4' : ''; }
-  function isText(f) { return f === 'title' || f === 'artist' || f === 'album'; }
+  function defaultValue(f) { return f === 'added' || f === 'played' ? '30' : f === 'plays' ? '3' : f === 'length' ? '4' : f === 'year' ? '2020' : ''; }
+  function isText(f) { return /^(title|artist|album|genre|folder)$/.test(f); }
 
   function opName(r) {
     var n = num(r.v);
     switch (r.f) {
       case 'added': return r.o === 'before' ? n + '일보다 전' : '최근 ' + n + '일 안';
       case 'plays': return r.o === 'lte' ? n + '번 이하' : n + '번 이상';
+      case 'year': return r.o === 'lte' ? n + '년 이전' : n + '년 이후';
+      case 'quality': return r.o === 'lossy' ? '손실 압축' : '무손실';
       case 'length': return r.o === 'lte' ? n + '분 이하' : n + '분 이상';
       case 'played': return r.o === 'never' ? '한 번도 안 들음' : r.o === 'before' ? n + '일 넘게 안 들음' : '최근 ' + n + '일 안';
       default: return r.o === 'not_contains' ? '포함 안 함' : r.o === 'is' ? '일치' : '포함';
@@ -307,7 +314,7 @@
         line.className = 'smart-rule';
         line.appendChild(select(FIELDS, r.f, function (v) { r.f = v; r.o = ops(v)[0]; r.v = defaultValue(v); paint(); }));
         line.appendChild(select(ops(r.f).map(function (o) { return [o, opName({ f: r.f, o: o, v: r.v || defaultValue(r.f) })]; }), r.o, function (v) { r.o = v; paint(); }));
-        if (r.o !== 'never') {
+        if (r.o !== 'never' && r.f !== 'quality') {
           var val = document.createElement('input');
           val.className = 'field-input smart-val';
           val.value = r.v;
