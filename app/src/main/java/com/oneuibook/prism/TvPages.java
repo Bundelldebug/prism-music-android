@@ -319,7 +319,7 @@ final class TvPages {
         private void suggest() {
             String q = field.getText().toString().trim();
             if (q.isEmpty()) { words(history()); return; }
-            if ("local".equals(MainActivity.source(tv))) { run(q); return; }
+            if ("local".equals(MainActivity.source(tv))) { search(q); return; }   // words that are still being typed are no search to remember
             YouTubeMusic.fetchSuggestions(q, l -> { if (l != null && !l.isEmpty() && q.equals(field.getText().toString().trim())) words(l); });
         }
 
@@ -328,13 +328,17 @@ final class TvPages {
             if (q.isEmpty()) return;
             if (field != null && !q.equals(field.getText().toString().trim())) field.setText(q);
             removeCallbacks(suggest);
-            final int mine = ++load;
-            while (column.content.getChildCount() > 2) column.content.removeViewAt(2);
-            busy(true);
             List<String> h = history();
             h.remove(q);
             h.add(0, q);
             MainActivity.prefs(tv).edit().putString("tv_searches", android.text.TextUtils.join("\n", h.subList(0, Math.min(12, h.size())))).apply();
+            search(q);
+        }
+
+        private void search(String q) {
+            final int mine = ++load;
+            while (column.content.getChildCount() > 2) column.content.removeViewAt(2);
+            busy(true);
             TvCatalog.search(tv, q, l -> {
                 if (mine != load) return;
                 busy(false);

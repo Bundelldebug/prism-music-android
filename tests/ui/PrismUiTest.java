@@ -2177,9 +2177,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D3", MainActivity.version());
-        assertEquals("9.5 B1D4", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1D4", MainActivity.version()));
+        assertEquals("9.5 B1D4", MainActivity.version());
+        assertEquals("9.5 B1D5", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1D5", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2931,8 +2931,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1D3", MainActivity.version());
-        assertEquals("9.5 B1D3", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1D4", MainActivity.version());
+        assertEquals("9.5 B1D4", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3118,8 +3118,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D3", MainActivity.version());
-        assertEquals("9.5 B1D4", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1D4", MainActivity.version());
+        assertEquals("9.5 B1D5", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4101,7 +4101,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D3", MainActivity.version());
+        assertEquals("9.5 B1D4", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4176,7 +4176,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1D4", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1D5", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -7309,6 +7309,100 @@ public class PrismUiTest {
             old.startPicking(); idle(100);
             page.rebuild(); idle(300);
             assertFalse("a rebuilt page has no bar left over", old.isPicking());
+        } finally { wipe(m.getFilesDir()); forgetStores(); }
+    }
+
+    @Test public void b1d4_smartPagePicks() throws Exception {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        java.util.List<Player.Track> before = new java.util.ArrayList<>(LocalMusic.songs);
+        boolean loaded = LocalMusic.loaded;
+        try {
+            Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(LocalMusic.permission());
+            LocalMusic.songs.clear();
+            for (int i = 0; i < 5; i++) { Player.Track t = b1c4Song(i); t.name = "S" + i; t.added = System.currentTimeMillis(); LocalMusic.songs.add(t); }
+            LocalMusic.loaded = true;
+            String recent = SmartPlaylist.builtins().get(1).id;
+            SmartPlaylist.DetailPage page = new SmartPlaylist.DetailPage(m, recent);
+            m.push(page); idle(600);
+            shot(m, "b1d4_smart");
+            page.detail.startPicking(); idle(300);
+            b1d3Tap(m, "S1"); b1d3Tap(m, "S3");
+            assertEquals(2, page.detail.pickedSongs().size());
+            assertNull(Player.track);
+            shot(m, "b1d4_smart_pick");
+            page.detail.endPicking();
+            assertEquals(0, page.detail.pickedSongs().size());
+            LocalMusic.songs.clear();
+            page.rebuild(); idle(300);
+        } finally { LocalMusic.songs.clear(); LocalMusic.songs.addAll(before); LocalMusic.loaded = loaded; wipe(m.getFilesDir()); forgetStores(); }
+    }
+
+    /** A cover travels under the name a computer uses, and finds its playlist by id or by name. */
+    @Test public void b1d4_coverInBackup() throws Exception {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        try {
+            UnifiedPlaylist.Playlist p = UnifiedPlaylist.create(m, "Cover", "");
+            UnifiedPlaylist.addEntries(m, p.id, java.util.Collections.singletonList(b1d2Entry("ytm:b", "Two", "Muse", 201_000)));
+            assertTrue(UnifiedPlaylist.sharedCoverName(p.id).matches("[0-9a-f]{20}\\.jpg"));
+            p.coverFile().getParentFile().mkdirs();
+            java.nio.file.Files.write(p.coverFile().toPath(), new byte[]{1, 2, 3});
+            java.io.ByteArrayOutputStream zip = new java.io.ByteArrayOutputStream();
+            Backup.write(m, java.util.Collections.emptyList(), zip);
+            java.util.List<String> names = new java.util.ArrayList<>();
+            String shared = "";
+            try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip.toByteArray()))) {
+                for (java.util.zip.ZipEntry e; (e = z.getNextEntry()) != null; ) {
+                    names.add(e.getName());
+                    if (e.getName().equals("shared.json")) shared = new String(z.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                }
+            }
+            assertTrue(names.toString(), names.contains("covers/" + UnifiedPlaylist.sharedCoverName(p.id)));
+            assertTrue(shared, new org.json.JSONArray(shared).getJSONObject(0).getLong("coverAt") > 0);
+
+            // another phone: the same playlist under its own id
+            assertTrue(p.coverFile().delete());
+            assertTrue(UnifiedPlaylist.delete(m, p.id));
+            UnifiedPlaylist.Playlist other = UnifiedPlaylist.create(m, "cover", "");
+            Backup.restore(m, java.util.Collections.emptyList(), new java.io.ByteArrayInputStream(zip.toByteArray()));
+            boolean found = other.coverFile().isFile();
+            for (UnifiedPlaylist.Playlist q : UnifiedPlaylist.list(m)) found |= q.id.equals(p.id) && q.coverFile().isFile();
+            assertTrue("the cover found its playlist", found);
+        } finally { wipe(m.getFilesDir()); forgetStores(); }
+    }
+
+    @Test public void b1d4_tvRemembersWholeSearches() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        RuntimeEnvironment.setQualifiers("w960dp-h540dp-land-television-xhdpi");
+        MainActivity.prefs(app).edit().putString("source", "local").remove("tv_searches").commit();
+        ActivityController<TvActivity> c = Robolectric.buildActivity(TvActivity.class).setup();
+        try {
+            TvPages.Search page = new TvPages.Search(c.get());
+            page.reload();
+            java.lang.reflect.Field f = TvPages.Search.class.getDeclaredField("field");
+            f.setAccessible(true);
+            ((android.widget.EditText) f.get(page)).setText("mu");
+            java.lang.reflect.Method typed = TvPages.Search.class.getDeclaredMethod("suggest");
+            typed.setAccessible(true);
+            typed.invoke(page);
+            assertEquals("half a word", "", MainActivity.prefs(app).getString("tv_searches", ""));
+            page.run("muse");
+            assertEquals("muse", MainActivity.prefs(app).getString("tv_searches", ""));
+        } finally {
+            MainActivity.prefs(app).edit().remove("tv_searches").remove("source").commit();
+            c.pause().stop().destroy();
+        }
+    }
+
+    @Test public void b1d4_tidalIsNotSpotify() throws Exception {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        try {
+            UnifiedPlaylist.Playlist p = UnifiedPlaylist.create(m, "T", "");
+            UnifiedPlaylist.addEntries(m, p.id, java.util.Arrays.asList(b1d2Entry("tidal:track:1", "One", "Muse", 1), b1d2Entry("spotify:track:a", "Two", "Muse", 1)));
+            UnifiedPlaylist.get(m, p.id).tracks.get(0).source = UnifiedPlaylist.SRC_TIDAL;
+            Pages.UnifiedPlaylistDetailPage page = new Pages.UnifiedPlaylistDetailPage(m, p.id);
+            java.lang.reflect.Method counts = Pages.UnifiedPlaylistDetailPage.class.getDeclaredMethod("serviceCounts", UnifiedPlaylist.Playlist.class);
+            counts.setAccessible(true);
+            assertEquals("Spotify 1 · TIDAL 1", counts.invoke(page, UnifiedPlaylist.get(m, p.id)));
         } finally { wipe(m.getFilesDir()); forgetStores(); }
     }
 

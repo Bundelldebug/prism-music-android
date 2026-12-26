@@ -469,7 +469,9 @@ namespace PrismPC
         {
             string imagePath = Json.Str(args, "path");
             if (!IsAuthorizedImagePath(imagePath)) throw new ApiException("Unauthorized image path");
-            return Library.SetCustomCover(Json.Str(args, "key"), imagePath);
+            string key = Json.Str(args, "key");
+            if (!Library.SetCustomCover(key, imagePath)) return false;
+            return Path.GetFileName(Library.CoverPath(key));
         }
 
         object LibClearCover(Dictionary<string, object> args)

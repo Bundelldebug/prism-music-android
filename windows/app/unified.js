@@ -45,11 +45,19 @@
     save();
   }
 
+  // a song keeps the address of its cover from when it was added: the library may have another one by now
+  window.Bridge.on('local.updated', refreshArt);
+  function refreshArt() {
+    var art = new Map(window.LocalMusic.tracks.map(function (t) { return [t.id, t.art]; }));
+    playlists.forEach(function (p) { p.tracks.forEach(function (t) { if (art.has(t.id)) t.art = art.get(t.id); }); });
+  }
+
   function load() {
     return window.Bridge.invoke('store.read', { name: 'unified_playlists', fallback: '[]' }).then(function (raw) {
       try {
         var list = JSON.parse(raw || '[]');
         if (Array.isArray(list)) playlists = list.filter(Boolean).map(withArt);
+        refreshArt();
         playlists.forEach(function (p) { if (p && Array.isArray(p.tracks)) p.tracks.forEach(identify); });
       } catch (_) { playlists = []; }
       window.Bridge.emit('unified.updated');
@@ -229,7 +237,9 @@
   function mergeBackup(data) {
     var list = Array.isArray(data) ? data : (data && data.playlists) || [];
     list.forEach(function (p) {
-      if (!p || !p.id || get(p.id)) return;
+      if (!p || !p.id) return;
+      var here = get(p.id);
+      if (here) { if (p.coverAt) here.coverAt = Date.now(); return; }   // its picture came with the backup
       playlists.push(withArt({
         coverAt: p.coverAt || undefined, id: p.id, name: p.name || '공용 플레이리스트', desc: p.desc || '', createdAt: p.createdAt || Date.now(),
         tracks: (Array.isArray(p.tracks) ? p.tracks : []).map(fromBackup).filter(Boolean)

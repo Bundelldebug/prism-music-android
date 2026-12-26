@@ -192,7 +192,7 @@ function readBackup(filePath, coverDir) {
     app: mainObj.app || '',
     prefs: mainObj.prefs || {},
     songs: Array.isArray(mainObj.songs) ? mainObj.songs : [],
-    recap, smart, shared, lyrics, covers,
+    recap, smart, shared, lyrics, covers, coverDir,
   };
 }
 

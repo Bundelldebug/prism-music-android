@@ -1982,13 +1982,27 @@
       view: 'album', kind: '앨범', phIcon: 'album', numbered: true,
       retry: function () { renderAlbumDetail(container, params); },
       load: function (onPage) {
-        if (params.source === 'local') return Promise.resolve(params.item || params.albumObj);
+        if (params.source === 'local') return Promise.resolve(localAlbum(params));
         if (params.source === 'spotify') return window.Spotify.getAlbum(rawId, onPage);
         if (params.source === 'tidal') return window.Tidal.getAlbum(rawId);
         return window.YouTubeMusic.getAlbumOrPlaylist(rawId, null, onPage);
       },
       subOf: function (album) { return (album.artist || '') + (album.year ? ', ' + album.year : ''); }
     });
+  }
+
+  /** The album as the library has it now: a scan or a new cover makes new album objects. */
+  function localAlbum(params) {
+    var known = params.item || params.albumObj;
+    return known && window.LocalMusic.albums.find(function (a) { return a.id === known.id; }) || known;
+  }
+
+  function coverEntries(params, repaint) {
+    var album = localAlbum(params);
+    if (!album || !album.coverKey) return [];
+    var entries = [{ icon: 'album', label: '커버 변경', onClick: function () { window.LocalMusic.setCustomAlbumCover(album).then(function (ok) { if (ok) repaint(); }); } }];
+    if (album.tracks[0].customCoverFile) entries.push({ icon: 'close', label: '원래 커버', onClick: function () { window.LocalMusic.clearAlbumCover(album); repaint(); } });
+    return entries;
   }
 
   function renderPlaylistDetail(container, params) {
@@ -2016,7 +2030,7 @@
 
   /** An album or playlist of any service: what the previous screen knew at once, the songs as they load. */
   function renderCollection(container, params, rawId, how) {
-    var known = params.item || params.albumObj || {};
+    var known = (params.source === 'local' && how.view === 'album' ? localAlbum(params) : params.item || params.albumObj) || {};
     var name = known.title || known.name || params.name || how.kind;
     var latest = known;
     var page = window.Detail.open(container, {
@@ -2026,7 +2040,8 @@
       onSub: how.view === 'album' ? function () { openArtistOf(latest, params.source); } : null,
       moreMenu: function () {
         var list = page.tracks || [];
-        return list.length ? [{ icon: 'share', label: '다른 서비스로 옮기기', onClick: function () { window.Transfer.start(page.spec.ctxLabel || name, list.slice()); } }] : [];
+        return list.length ? [{ icon: 'share', label: '다른 서비스로 옮기기', onClick: function () { window.Transfer.start(page.spec.ctxLabel || name, list.slice()); } }]
+          .concat(how.view === 'album' && params.source === 'local' ? coverEntries(params, function () { if (page.alive()) how.retry(); }) : []) : [];
       }
     });
     var show = function (data, finished) {
@@ -2141,7 +2156,7 @@
         row.innerHTML = (t.art ? '<img src="' + esc(t.art) + '">' : '<div class="m-art-ph" style="width:46px;height:46px;border-radius:8px">' + window.Icons.svg('music') + '</div>')
           + '<div class="ar-pop-meta"><div class="ar-pop-title">' + esc(t.title || t.name || '') + '</div>'
           + '<div class="ar-pop-sub">' + esc(t.artist || artist.name) + '</div></div>'
-          + '<button class="ar-pop-more" type="button" title="더 보기">' + window.Icons.svg('moreVert') + '</button>';
+          + '<button class="ar-pop-more" type="button" title="더 보기">' + window.Icons.svg('more') + '</button>';
         row.onclick = function () { window.Player.playQueue(artist.topTracks, i, artist.name); };
         row.querySelector('.ar-pop-more').onclick = function (ev) {
           ev.stopPropagation();
@@ -2449,7 +2464,7 @@
         return makeMediaCard(album, {
           kind: 'album', sub: (album.artist ? album.artist + ' · ' : '') + album.count + '회 재생',
           onOpen: function () {
-            if (!isYtm && !isSp && !isAll) window.App.pushView('album', { source: 'local', item: window.LocalMusic.albums.find(function (x) { return x.name === album.name; }) || album, name: album.name });
+            if (!isYtm && !isSp && !isAll) window.App.pushView('album', { source: 'local', item: window.LocalMusic.albums.find(function (x) { return x.title === album.name && x.artist === album.artist; }) || window.LocalMusic.albumOf({ album: album.name, artist: album.artist }) || album, name: album.name });
             else window.App.runSearch(album.name, false);
           }
         });
@@ -3818,7 +3833,7 @@
       dsp: prefs.dsp ? { replayGain: !!prefs.dsp.replayGain, crossfeed: !!prefs.dsp.crossfeed, mono: !!prefs.dsp.mono, balance: Number(prefs.dsp.balance || 0) } : {}
     };
     var songs = ((window.LocalMusic && window.LocalMusic.rawTracks) || []).map(function (t) {
-      return { id: t.id, uri: t.path || '', title: t.title, artist: t.artist, dur: t.duration || 0 };
+      return { id: t.id, uri: t.path || '', title: t.title, artist: t.artist, dur: t.duration || 0, cover: t.customCoverFile || undefined };
     });
     Promise.all([
       window.Bridge.invoke('store.read', { name: 'recap_history', fallback: '[]' }).catch(function () { return '[]'; }),
@@ -3913,8 +3928,11 @@
       }
       if (res.lyrics) jobs.push(window.Lyrics.mergeOwn(res.lyrics));
       if (res.shared) jobs.push(window.Unified.mergeBackup(parsed(res.shared)));
+      jobs.push(window.LocalMusic.restoreCovers(res.songs, res.covers ? res.coverDir : ''));
       Promise.all(jobs).then(function () {
-        if (window.LocalMusic && window.LocalMusic.rebuildIndexes) window.LocalMusic.rebuildIndexes();
+        window.Bridge.savePrefs();
+        window.LocalMusic.rebuildIndexes();
+        window.Bridge.emit('local.updated');
         var missing = 0;
         var lib = (window.LocalMusic && window.LocalMusic.rawTracks) || [];
         if (Array.isArray(res.songs)) {

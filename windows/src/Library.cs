@@ -770,7 +770,7 @@ namespace PrismPC
             long total = 0;
             try
             {
-                foreach (string folder in new[] { ArtDir, CustomCoverDir })
+                foreach (string folder in new[] { ArtDir })   // the user's own covers are no cache
                 {
                     if (!Directory.Exists(folder)) continue;
                     foreach (string file in Directory.GetFiles(folder)) total += new FileInfo(file).Length;

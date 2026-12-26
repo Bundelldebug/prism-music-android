@@ -452,11 +452,13 @@ final class SmartPlaylist {
         private List<Widgets.Item> items = new ArrayList<>();
 
         DetailPage(MainActivity m, String id) {
-            super(m, titleOf(m, id), true);
+            super(m, titleOf(m, id), false);
             this.id = id;
             back = true;
-            headerIcons = new int[]{Icons.MORE};
+            headerIcons = DetailPanel.HEADER_ICONS;
         }
+
+        @Override boolean largeTop() { return false; }
 
         private static String titleOf(MainActivity m, String id) {
             SmartPlaylist p = get(m, id);
@@ -471,27 +473,26 @@ final class SmartPlaylist {
             List<Player.Track> songs = p.evaluate(m);
             items = new ArrayList<>();
             for (Player.Track t : songs) items.add(LocalMusic.item(t));
-            content.addView(Widgets.caption(m, describeAll(m, p)));
+            detail = new DetailPanel(this, m.getString(R.string.smart_title), new DetailPanel.Host() {
+                @Override public void play(List<Widgets.Item> order, int index, boolean shuffle, boolean natural) {
+                    if (order.isEmpty()) { Player.toast(R.string.empty); return; }
+                    if (shuffle) Player.shuffle = true;
+                    m.playList(order, shuffle ? (int) (Math.random() * order.size()) : index, p.uri());
+                }
+                @Override public void menu(Widgets.Item it, int index, View anchor) { m.trackMenu(it, anchor); }
+                @Override public boolean numbered() { return false; }
+                @Override public String sortKey() { return "smart:" + id; }
+                @Override public void add(View anchor) { detail.addAllToShared(); }
+            });
+            String art = items.isEmpty() ? null : items.get(0).image;
+            detail.build(p.title(m), describeAll(m, p), art, art);
+            detail.wrapSubtitle();
             if (items.isEmpty()) {
-                content.addView(Widgets.messageCard(m, Icons.SPARKLE, m.getString(R.string.smart_empty),
+                detail.clearList().addView(Widgets.messageCard(m, Icons.SPARKLE, m.getString(R.string.smart_empty),
                         p.builtin ? null : m.getString(R.string.smart_edit), p.builtin ? null : v -> m.push(new EditPage(m, id))));
                 return;
             }
-            LinearLayout row = new LinearLayout(m);
-            row.setPadding(Ui.dp(16), Ui.dp(8), Ui.dp(16), Ui.dp(10));
-            row.addView(Pages.DetailPage.pillButton(m, Icons.PLAY_SMALL, m.getString(R.string.play), true,
-                    v -> m.playList(items, 0, p.uri())), new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
-            row.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(12), 1));
-            row.addView(Pages.DetailPage.pillButton(m, Icons.SHUFFLE, m.getString(R.string.shuffle), false, v -> {
-                Player.shuffle = true;
-                m.playList(items, (int) (Math.random() * items.size()), p.uri());
-            }), new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
-            content.addView(row, Widgets.MW);
-            window = new RowWindow(m, this, DetailPanel.SongRow.height());
-            content.addView(window, Widgets.MW);
-            final List<Widgets.Item> list = items;
-            window.show(list.size(), i -> new DetailPanel.SongRow(m, list.get(i), i + 1, Ui.text2(), null, list.get(i).track.duration,
-                    v -> m.playList(list, i, p.uri()), v -> m.trackMenu(list.get(i), v)));
+            detail.setTracks(items);
         }
 
         private static String describeAll(Context c, SmartPlaylist p) {

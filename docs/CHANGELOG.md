@@ -2,6 +2,21 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1D4
+
+- **Better smart playlist page** (Android): it now has a cover, search within the list, sorting and "Select songs", like other lists.
+- **Your own album covers** (PC): the More menu of an on-device album has "Change cover" and "Original cover" (Windows, Linux).
+- **Covers move between phone and PC**: covers you picked for albums and shared playlists now travel in the backup file (Android, Windows, Linux).
+- **Fixed**:
+  - "Go to album" did nothing for on-device songs (Windows, Linux).
+  - The cache size included covers you picked, so it never went down to zero after clearing (Windows, Linux).
+  - The More button on the artist page had no icon (Windows, Linux).
+  - Shared playlists counted TIDAL songs as Spotify songs (Android).
+  - 30 texts appeared in English when the app was set to Japanese (Android).
+  - Searching on-device music saved every half-typed word as a recent search (Android TV).
+
+**Not yet tried:** real phones and TVs, moving a backup between a real phone and a PC, and running the Linux build.
+
 ## 9.5 B1D3
 
 - **Choose several songs at once**: "Select songs" in the More menu of an album or playlist lets you mark songs and then play them next, add them to the queue or add them to a shared playlist. In a shared playlist you can also remove them together, and undo it. On the PC, Shift-click marks everything in between (Android, Windows, Linux).

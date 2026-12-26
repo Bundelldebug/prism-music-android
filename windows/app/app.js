@@ -535,8 +535,9 @@
   function openAlbumFromTrack(track) {
     if (!track) return;
     if (track.source === 'local') {
-      var alb = window.LocalMusic.albums.find(function (a) { return a.name === track.album; });
-      if (alb) pushView('album', { source: 'local', albumObj: alb, name: alb.name });
+      var alb = window.LocalMusic.albumOf(track);
+      if (alb) pushView('album', { source: 'local', item: alb, name: alb.title });
+      else window.Bridge.toast('이 PC에서 앨범을 찾지 못했어요');
     } else if (track.albumId) {
       pushView('album', { source: track.source, id: track.albumId, browseId: track.albumId, name: track.album, art: track.art });
     }

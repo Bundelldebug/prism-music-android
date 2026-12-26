@@ -72,10 +72,19 @@ final class Backup {
             put(zip, MAIN, main.toString());
             put(zip, RECAP, Recap.export(c).toString());
             put(zip, SMART, SmartPlaylist.export(c).toString());
-            put(zip, SHARED, UnifiedPlaylist.exportJson(c));
-            folder(zip, new File(c.getFilesDir(), Lyrics.LOCAL_DIR), "lyrics-own/", ".json");
-            folder(zip, new File(c.getFilesDir(), Lyrics.KEEP_DIR), "lyrics-saved/", ".json");
-            folder(zip, new File(c.getFilesDir(), "covers"), "covers/", ".jpg");
+            Map<String, String> listCovers = new HashMap<>();   // name here → name in the backup
+            JSONArray shared = new JSONArray(UnifiedPlaylist.exportJson(c));
+            for (int i = 0; i < shared.length(); i++) {
+                JSONObject p = shared.getJSONObject(i);
+                File cover = new File(new File(c.getFilesDir(), "covers"), UnifiedPlaylist.coverName(p.getString("id")));
+                if (!cover.isFile()) continue;
+                p.put("coverAt", cover.lastModified());
+                listCovers.put(cover.getName(), UnifiedPlaylist.sharedCoverName(p.getString("id")));
+            }
+            put(zip, SHARED, shared.toString());
+            folder(zip, new File(c.getFilesDir(), Lyrics.LOCAL_DIR), "lyrics-own/", ".json", null);
+            folder(zip, new File(c.getFilesDir(), Lyrics.KEEP_DIR), "lyrics-saved/", ".json", null);
+            folder(zip, new File(c.getFilesDir(), "covers"), "covers/", ".jpg", listCovers);
         }
     }
 
@@ -107,12 +116,12 @@ final class Backup {
         zip.closeEntry();
     }
 
-    private static void folder(ZipOutputStream zip, File dir, String under, String ending) throws IOException {
+    private static void folder(ZipOutputStream zip, File dir, String under, String ending, Map<String, String> renamed) throws IOException {
         File[] files = dir.listFiles((d, n) -> n.endsWith(ending));
         if (files == null) return;
         for (File f : files) {
             if (!f.isFile() || f.length() > MAX_FILE) continue;
-            zip.putNextEntry(new ZipEntry(under + f.getName()));
+            zip.putNextEntry(new ZipEntry(under + (renamed == null ? f.getName() : renamed.getOrDefault(f.getName(), f.getName()))));
             Files.copy(f.toPath(), zip);
             zip.closeEntry();
         }
@@ -182,14 +191,14 @@ final class Backup {
             if (history != null) Recap.merge(c, history, songs);
             if (smart != null) SmartPlaylist.merge(c, smart);
             if (texts.containsKey(SHARED)) UnifiedPlaylist.importJsonMerge(c, texts.get(SHARED));
+            Map<String, File> listCovers = listCovers(c, texts.get(SHARED));
             for (String name : files) {
                 File f = new File(work, name.replace('/', '!'));
                 String own = name.substring(name.indexOf('/') + 1);
                 if (name.startsWith("covers/")) {
                     String album = covers.get(own);
                     if (album != null) move(f, LocalMusic.coverFile(album));
-                    else for (UnifiedPlaylist.Playlist p : UnifiedPlaylist.list(c))
-                        if (p.coverFile().getName().equals(own)) { move(f, p.coverFile()); break; }
+                    else if (listCovers.containsKey(own)) move(f, listCovers.get(own));
                 } else if (name.startsWith("lyrics-own/")) Lyrics.restoreOwn(c, own, f, songs);
                 else Lyrics.restoreSaved(c, f, songs);
             }
@@ -223,6 +232,24 @@ final class Backup {
             }
         }
         return files;
+    }
+
+    /** Cover file name in the backup → where the playlist it belongs to keeps its cover here (merged by id or by name). */
+    private static Map<String, File> listCovers(Context c, String shared) throws JSONException {
+        Map<String, File> out = new HashMap<>();
+        if (shared == null || !shared.trim().startsWith("[")) return out;
+        JSONArray list = new JSONArray(shared);
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject o = list.optJSONObject(i);
+            String id = o == null ? "" : o.optString("id");
+            if (id.isEmpty()) continue;
+            UnifiedPlaylist.Playlist here = UnifiedPlaylist.get(c, id);
+            if (here == null) for (UnifiedPlaylist.Playlist p : UnifiedPlaylist.list(c)) if (p.name.equalsIgnoreCase(o.optString("name"))) { here = p; break; }
+            if (here == null) continue;
+            out.put(UnifiedPlaylist.sharedCoverName(id), here.coverFile());
+            out.put(UnifiedPlaylist.coverName(id), here.coverFile());   // backups made by B1D3
+        }
+        return out;
     }
 
     /** Finds the backup's songs here; returns cover file name → album on this phone. */

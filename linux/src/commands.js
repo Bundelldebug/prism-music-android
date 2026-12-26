@@ -118,7 +118,7 @@ function createCommands(app) {
     'lib.scan': (args) => library.scan(list(args, 'folders'), bool(args, 'rescan')),
     'lib.defaultFolder': () => library.musicFolder,
     'lib.format': (args) => library.formatOf(str(args, 'id')),
-    'lib.setCover': (args) => library.setCover(str(args, 'key'), imagePath(args)),
+    'lib.setCover': async (args) => (await library.setCover(str(args, 'key'), imagePath(args))) && path.basename(library.coverPath(str(args, 'key'))),
     'lib.clearCover': (args) => { library.clearCover(str(args, 'key')); return true; },
     'lib.jpegB64': (args) => library.smallJpeg(imagePath(args)),
     'lib.pickFolder': () => pick({ title: '음악 폴더 선택', properties: ['openDirectory'] }),

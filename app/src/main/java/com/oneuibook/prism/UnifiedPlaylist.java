@@ -179,10 +179,7 @@ final class UnifiedPlaylist {
         final List<Entry> tracks = new ArrayList<>();
 
         /** Where a cover the user picked is kept; ids can come from a file, so odd ones do not become a path. */
-        File coverFile() {
-            String name = id.matches("[0-9a-z_]{1,36}") ? id : "upl_x" + Integer.toHexString(id.hashCode());
-            return new File(new File(LocalMusic.app.getFilesDir(), "covers"), name + ".jpg");
-        }
+        File coverFile() { return new File(new File(LocalMusic.app.getFilesDir(), "covers"), coverName(id)); }
 
         /** The picked cover, else the first song's. */
         String coverArt() {
@@ -220,6 +217,21 @@ final class UnifiedPlaylist {
             }
             return p;
         }
+    }
+
+    static String coverName(String id) {
+        return (id.matches("[0-9a-z_]{1,36}") ? id : "upl_x" + Integer.toHexString(id.hashCode())) + ".jpg";
+    }
+
+    /** The file name the computers use for the same cover, and every backup since B1D4. */
+    static String sharedCoverName(String id) {
+        try {
+            byte[] h = java.security.MessageDigest.getInstance("SHA-1")
+                    .digest(("cover:unified:" + id).toLowerCase(java.util.Locale.ROOT).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder s = new StringBuilder();
+            for (int i = 0; i < 10; i++) s.append(String.format(java.util.Locale.ROOT, "%02x", h[i] & 0xFF));
+            return s + ".jpg";
+        } catch (java.security.NoSuchAlgorithmException never) { return coverName(id); }
     }
 
     static String sourceOf(Player.Track t) {

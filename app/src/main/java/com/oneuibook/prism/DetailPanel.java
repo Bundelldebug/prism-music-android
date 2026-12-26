@@ -211,6 +211,13 @@ final class DetailPanel {
         syncSubVisibility();
     }
 
+    /** For a longer text than an artist's name, such as the rules of a smart playlist. */
+    void wrapSubtitle() {
+        subView.setSingleLine(false);
+        subView.setMaxLines(4);
+        subView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f);
+    }
+
     void onSubtitleClick(View.OnClickListener click) { subView.setOnClickListener(click); }
 
     private void syncSubVisibility() { subView.setVisibility(subView.length() == 0 ? View.GONE : View.VISIBLE); }

@@ -184,7 +184,7 @@ class Library {
 
   cacheSize() {
     let total = 0;
-    for (const file of filesIn(this.artDir, this.coverDir)) {
+    for (const file of filesIn(this.artDir)) {   // the user's own covers are no cache
       try { total += fs.statSync(file).size; } catch {}
     }
     return total;

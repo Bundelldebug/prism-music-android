@@ -57,7 +57,7 @@
   }
 
   function coverUrlFor(track) {
-    if (track.customCover && track.customCoverFile) return 'https://covers.prism.local/' + encodeURIComponent(track.customCoverFile) + '?v=' + coverVer;
+    if (track.customCoverFile) return 'https://covers.prism.local/' + encodeURIComponent(track.customCoverFile) + '?v=' + track.customCoverAt;
     if (track.hasArt) return 'https://art.prism.local/' + encodeURIComponent(track.rawId || track.id.replace(/^local:/, '')) + '.jpg?v=' + coverVer;
     return '';
   }
@@ -168,6 +168,13 @@
     artists = Array.from(artistMap.values()).sort(function (a, b) { return a.name.localeCompare(b.name); });
   }
 
+  /** The album of the library a song is on, also for a song that was saved in a list long ago. */
+  function albumOf(track) {
+    var has = function (test) { return albums.find(function (a) { return a.tracks.some(test); }); };
+    return has(function (t) { return t.id === track.id; })
+      || has(function (t) { return t.album === track.album && t.artist === track.artist; }) || null;
+  }
+
   /** The song of this PC with this title, artist and (if known) length, or null. */
   function find(title, artist, ms) {
     var t = String(title || '').trim().toLowerCase(), a = String(artist || '').trim().toLowerCase();
@@ -175,6 +182,21 @@
       return x.title.trim().toLowerCase() === t && x.artist.trim().toLowerCase() === a
         && (!(ms > 0) || !(x.duration > 0) || Math.abs(x.duration - ms) <= 3000);
     }) || null;
+  }
+
+  /** B1D4: covers the user picked for albums: the album's coverKey → its file and when it was picked. */
+  function pickedCovers() {
+    var prefs = window.Bridge.prefs;
+    if (!prefs.albumCovers || typeof prefs.albumCovers !== 'object') prefs.albumCovers = {};
+    return prefs.albumCovers;
+  }
+
+  function applyPickedCover(album, track) {
+    var own = pickedCovers()[album.coverKey];
+    if (!own && !track.customCoverFile) return;
+    track.customCoverFile = own ? own.file : '';
+    track.customCoverAt = own ? own.at : 0;
+    track.art = coverUrlFor(track);
   }
 
   function indexAlbum(merge, albumMap, track) {
@@ -188,12 +210,13 @@
         artist: track.albumArtist,
         year: track.year || 0,
         added: track.added || 0,
-        art: track.art,
-        coverKey: 'album:' + albumTitle + '|' + track.albumArtist,
+        art: '',
+        coverKey: ('album:' + albumTitle + '|' + track.albumArtist).toLowerCase(),
         tracks: []
       });
     }
     var album = albumMap.get(aKey);
+    applyPickedCover(album, track);
     album.tracks.push(track);
     if (!album.art && track.art) album.art = track.art;
     if (track.year > album.year) album.year = track.year;
@@ -745,22 +768,43 @@
     if (audioEl) setGain(audioEl, 1);
   }
 
+  function coversChanged() {
+    window.Bridge.savePrefs();
+    rebuildIndexes();
+    window.Bridge.emit('local.updated');
+  }
+
   function setCustomAlbumCover(album) {
-    return window.Bridge.invoke('lib.pickImage').then(function (imgPath) {
-      if (!imgPath) return false;
-      return window.Bridge.invoke('lib.setCover', { key: album.coverKey, path: imgPath }).then(function (ok) {
-        if (ok) {
-          coverVer = Date.now();
-          var token = (window.Bridge.info && window.Bridge.info.token) ? ('&t=' + encodeURIComponent(window.Bridge.info.token)) : '';
-          var url = window.Bridge.mediaBase() + '/cover/' + encodeURIComponent(album.coverKey) + '?v=' + coverVer + token;
-          album.art = url;
-          album.tracks.forEach(function (t) { t.customCover = true; t.art = url; });
-          window.Bridge.emit('local.updated');
-          window.Bridge.toast('앨범 커버를 변경했어요');
-        }
-        return ok;
+    return window.Bridge.invoke('lib.pickImage').then(function (path) {
+      if (!path) return false;
+      return window.Bridge.invoke('lib.setCover', { key: album.coverKey, path: path }).then(function (file) {
+        if (!file) { window.Bridge.toast('이 그림은 쓸 수 없어요'); return false; }
+        pickedCovers()[album.coverKey] = { file: file, at: Date.now() };
+        coversChanged();
+        return true;
       });
+    }).catch(function () { window.Bridge.toast('커버를 바꾸지 못했어요'); return false; });
+  }
+
+  function clearAlbumCover(album) {
+    delete pickedCovers()[album.coverKey];
+    window.Bridge.invoke('lib.clearCover', { key: album.coverKey }).catch(function () {});
+    coversChanged();
+  }
+
+  /** The album covers of a backup, from a phone or a computer; its songs name the picture of their album. */
+  function restoreCovers(songs, folder) {
+    var jobs = [], done = {};
+    (Array.isArray(songs) ? songs : []).forEach(function (s) {
+      if (!s || !folder || !/^[0-9a-z_]{1,40}\.jpg$/.test(s.cover || '')) return;
+      var own = find(s.title, s.artist, s.dur), album = own && albumOf(own);
+      if (!album || done[album.coverKey]) return;
+      done[album.coverKey] = true;
+      var keep = function (file) { if (file) pickedCovers()[album.coverKey] = { file: file, at: Date.now() }; };
+      if (/^[0-9a-f]{20}\.jpg$/.test(s.cover)) keep(s.cover);   // a computer's: already under its own name
+      else jobs.push(window.Bridge.invoke('lib.setCover', { key: album.coverKey, path: folder + '/' + s.cover }).then(keep).catch(function () {}));
     });
+    return Promise.all(jobs);
   }
 
   function search(query) {
@@ -805,6 +849,9 @@
     get ready() { return readyPromise; },
     get tracks() { return tracks; },
     find: find,
+    albumOf: albumOf,
+    clearAlbumCover: clearAlbumCover,
+    restoreCovers: restoreCovers,
     albumOrder: albumOrder,
     get rawTracks() { return rawTracks; },
     get albums() { return albums; },

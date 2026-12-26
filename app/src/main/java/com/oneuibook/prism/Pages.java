@@ -2298,15 +2298,17 @@ final class Pages {
 
         /** How many songs come from each service, e.g. "Spotify 3 · YouTube Music 4". */
         private String serviceCounts(UnifiedPlaylist.Playlist playlist) {
-            int spotify = 0, ytm = 0, local = 0;
+            int spotify = 0, ytm = 0, tidal = 0, local = 0;
             for (UnifiedPlaylist.Entry e : playlist.tracks) {
                 if (UnifiedPlaylist.SRC_YTM.equals(e.source)) ytm++;
                 else if (UnifiedPlaylist.SRC_LOCAL.equals(e.source)) local++;
+                else if (UnifiedPlaylist.SRC_TIDAL.equals(e.source)) tidal++;
                 else spotify++;
             }
             List<String> parts = new ArrayList<>();
             if (spotify > 0) parts.add("Spotify " + spotify);
             if (ytm > 0) parts.add("YouTube Music " + ytm);
+            if (tidal > 0) parts.add("TIDAL " + tidal);
             if (local > 0) parts.add(main.getString(R.string.source_local) + " " + local);
             return android.text.TextUtils.join(" · ", parts);
         }

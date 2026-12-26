@@ -104,7 +104,8 @@ namespace PrismPC
                 { "smart", smart ?? "" },
                 { "shared", shared ?? "" },
                 { "lyrics", lyrics },
-                { "covers", coversRestored }
+                { "covers", coversRestored },
+                { "coverDir", Library.CustomCoverDir }
             };
         }
 
