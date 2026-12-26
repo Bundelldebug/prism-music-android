@@ -290,6 +290,7 @@ struct Meta {
     album_artist: String,
     genre: String,
     track_no: i32,
+    disc_no: i32,
     year: i32,
     duration_ms: i64,
     bits: i32,
@@ -315,6 +316,7 @@ impl Meta {
             "albumartist" | "album artist" => if self.album_artist.is_empty() { self.album_artist = val.to_string(); },
             "genre" => if self.genre.is_empty() { self.genre = val.to_string(); },
             "tracknumber" | "track" => if self.track_no == 0 { self.track_no = parse_first_int(val); },
+            "discnumber" | "disc" => if self.disc_no == 0 { self.disc_no = parse_first_int(val); },
             "date" | "year" | "originaldate" => if self.year == 0 { self.year = parse_year(val); },
             _ => parse_rg_db(&key, val, &mut self.rg_track, &mut self.rg_album),
         }
@@ -379,6 +381,7 @@ fn parse_id3v2(f: &mut File, art_path: &Path, m: &mut Meta) -> u64 {
             b"TALB" | b"TAL" => if m.album.is_empty() { m.album = decode_id3_text(frame); },
             b"TPE2" | b"TP2" => if m.album_artist.is_empty() { m.album_artist = decode_id3_text(frame); },
             b"TRCK" | b"TRK" => if m.track_no == 0 { m.track_no = parse_first_int(&decode_id3_text(frame)); },
+            b"TPOS" | b"TPA" => if m.disc_no == 0 { m.disc_no = parse_first_int(&decode_id3_text(frame)); },
             b"TYER" | b"TDRC" | b"TYE" => if m.year == 0 { m.year = parse_year(&decode_id3_text(frame)); },
             b"TCON" | b"TCO" => if m.genre.is_empty() { m.genre = decode_id3_text(frame); },
             b"TXXX" | b"TXX" => parse_id3_txxx(frame, m),
@@ -767,6 +770,11 @@ fn parse_mp4(f: &mut File, start: u64, end: u64, depth: usize, art_path: &Path, 
                         if d.len() >= 4 && m.track_no == 0 { m.track_no = be16(d, 2) as i32; }
                     }
                 }
+                b"disk" => {
+                    if let Some(d) = mp4_data_bytes(&b) {
+                        if d.len() >= 4 && m.disc_no == 0 { m.disc_no = be16(d, 2) as i32; }
+                    }
+                }
                 b"covr" => {
                     if !m.has_art {
                         if let Some(d) = mp4_data_bytes(&b) { m.save_art(art_path, d); }
@@ -937,7 +945,7 @@ fn scan_one_json(path_str: &str, art_dir: &Path) -> Option<String> {
     json_escape(&mut out, &m.album);
     out.push_str(",\"albumArtist\":");
     json_escape(&mut out, &m.album_artist);
-    let _ = write!(out, ",\"trackNo\":{},\"year\":{}", m.track_no, m.year);
+    let _ = write!(out, ",\"trackNo\":{},\"disc\":{},\"year\":{}", m.track_no, m.disc_no, m.year);
     out.push_str(",\"genre\":");
     json_escape(&mut out, &m.genre);
     let _ = write!(out, ",\"duration\":{},\"hasArt\":{}", m.duration_ms, m.has_art);
@@ -1161,8 +1169,8 @@ mod tests {
         // VORBIS_COMMENT (last)
         let mut vc = Vec::new();
         vc.extend_from_slice(&0u32.to_le_bytes()); // vendor len
-        vc.extend_from_slice(&3u32.to_le_bytes()); // 3 comments
-        for c in ["TITLE=Prism", "ARTIST=IU", "REPLAYGAIN_TRACK_GAIN=-5.25 dB"] {
+        vc.extend_from_slice(&4u32.to_le_bytes()); // 4 comments
+        for c in ["TITLE=Prism", "ARTIST=IU", "DISCNUMBER=2/3", "REPLAYGAIN_TRACK_GAIN=-5.25 dB"] {
             vc.extend_from_slice(&(c.len() as u32).to_le_bytes());
             vc.extend_from_slice(c.as_bytes());
         }
@@ -1183,6 +1191,7 @@ mod tests {
         assert!(json.contains("\"title\":\"Prism\""), "{}", json);
         assert!(json.contains("\"artist\":\"IU\""), "{}", json);
         assert!(json.contains("\"rgTrack\":-5.25"), "{}", json);
+        assert!(json.contains("\"disc\":2"), "{}", json);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1200,6 +1209,7 @@ mod tests {
         };
         add_txt(b"TIT2", "밤편지");
         add_txt(b"TPE1", "아이유");
+        add_txt(b"TPOS", "1/2");
         let mut txxx = vec![3u8];
         txxx.extend_from_slice(b"REPLAYGAIN_TRACK_GAIN\0-6.50 dB");
         frames.extend_from_slice(b"TXXX");
@@ -1226,6 +1236,7 @@ mod tests {
         assert!(json.contains("\"title\":\"밤편지\""), "{}", json);
         assert!(json.contains("\"artist\":\"아이유\""), "{}", json);
         assert!(json.contains("\"rgTrack\":-6.50"), "{}", json);
+        assert!(json.contains("\"disc\":1"), "{}", json);
         assert!(json.contains("\"sampleRate\":44100"), "{}", json);
         let _ = fs::remove_dir_all(&dir);
     }

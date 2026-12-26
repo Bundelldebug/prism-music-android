@@ -528,7 +528,8 @@ namespace PrismPC
             });
             if (string.IsNullOrEmpty(filePath)) return new Dictionary<string, object> { { "ok", false }, { "canceled", true } };
             Backup.Write(filePath, Json.Str(args, "prefs", "{}"), Json.Str(args, "recap", "{}"),
-                Json.Str(args, "smart", "[]"), Json.Str(args, "shared", "[]"), Json.Str(args, "songs", "[]"));
+                Json.Str(args, "smart", "[]"), Json.Str(args, "shared", "[]"), Json.Str(args, "songs", "[]"),
+                args.ContainsKey("lyrics") ? args["lyrics"] as System.Collections.IEnumerable : null);
             return new Dictionary<string, object> { { "ok", true }, { "path", filePath } };
         }
 

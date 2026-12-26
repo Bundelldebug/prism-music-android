@@ -35,22 +35,31 @@ final class CardMenu {
 
     static List<GlassMenu.Entry> entries(MainActivity m, Widgets.Item item) {
         List<GlassMenu.Entry> entries = new ArrayList<>();
-        entries.add(new GlassMenu.Entry(m.getString(R.string.play), Icons.PLAY_SMALL, false, () -> songs(m, item, d -> play(m, item, d, false))));
+        entries.add(new GlassMenu.Entry(m.getString(R.string.play), Icons.PLAY_SMALL, false, () -> start(m, item, false)));
         entries.add(new GlassMenu.Entry(m.getString(R.string.shuffle), Icons.SHUFFLE, false,
-                () -> songs(m, item, d -> play(m, item, d, true))));
+                () -> start(m, item, true)));
         if (TrackActions.canEnqueueAll()) {
             entries.add(new GlassMenu.Entry(m.getString(R.string.menu_play_next), Icons.PLAY_NEXT, false,
-                    () -> songs(m, item, d -> TrackActions.enqueue(MainActivity.songsOf(d.songs), d.title, true))));
+                    () -> songs(m, item, true, d -> TrackActions.enqueue(MainActivity.songsOf(d.songs), d.title, true))));
             if (Player.track != null) entries.add(new GlassMenu.Entry(m.getString(R.string.add_to_queue), Icons.ADD_QUEUE, false,
-                    () -> songs(m, item, d -> TrackActions.enqueue(MainActivity.songsOf(d.songs), d.title, false))));
+                    () -> songs(m, item, true, d -> TrackActions.enqueue(MainActivity.songsOf(d.songs), d.title, false))));
         }
         return entries;
+    }
+
+    /** Shuffling needs every song first; playing in order starts with the first page of a long list. */
+    static void start(MainActivity m, Widgets.Item item, boolean shuffle) {
+        songs(m, item, shuffle, d -> play(m, item, d, shuffle));
     }
 
     private static void play(MainActivity m, Widgets.Item item, TvCatalog.Detail d, boolean shuffle) {
         int from = shuffle ? (int) (Math.random() * d.songs.size()) : 0;
         boolean onDevice = item.type.startsWith("l") || "smart".equals(item.type);
-        if (!onDevice) { d.play(from, shuffle); return; }
+        if (!onDevice) {
+            if (shuffle) d.play(from, true);
+            else d.playAsItLoads();
+            return;
+        }
         Player.shuffle = shuffle;
         m.playList(d.songs, from, item.uri);
     }
@@ -61,7 +70,7 @@ final class CardMenu {
         GlassMenu.show(m, new RectF(x - half, y - half, x + half, y + half), entries(m, item));
     }
 
-    private static void songs(MainActivity m, Widgets.Item item, Consumer<TvCatalog.Detail> then) {
+    private static void songs(MainActivity m, Widgets.Item item, boolean whole, Consumer<TvCatalog.Detail> then) {
         boolean[] here = {false};
         Spotify.MAIN.postDelayed(() -> { if (!here[0]) Player.toast(R.string.loading); }, 500);
         Consumer<TvCatalog.Detail> got = d -> {
@@ -72,7 +81,7 @@ final class CardMenu {
             else then.accept(d);
         };
         SmartPlaylist smart = "smart".equals(item.type) ? SmartPlaylist.get(m, item.id) : null;
-        if (smart == null) { TvCatalog.detail(m, item, got); return; }
+        if (smart == null) { TvCatalog.detail(m, item, whole, got); return; }
         TvCatalog.Detail d = new TvCatalog.Detail();
         d.title = smart.title(m);
         for (Player.Track t : smart.evaluate(LocalMusic.songs, Recap.statsById(m), System.currentTimeMillis())) d.songs.add(LocalMusic.item(t));

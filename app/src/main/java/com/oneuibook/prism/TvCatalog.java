@@ -29,6 +29,24 @@ final class TvCatalog {
         /** A shared playlist plays through its own queue, which changes service from song to song. */
         UnifiedPlaylist.Playlist shared;
 
+        /** Hears of the further pages of a long list. */
+        Consumer<List<Widgets.Item>> more;
+
+        /** Plays from the top at once; the pages still loading join the queue, unless it has been changed by then. */
+        void playAsItLoads() {
+            play(0, false);
+            int[] expected = {songs.size()};
+            Player.Track first = songs.isEmpty() ? null : songs.get(0).track;
+            if (first == null || !YouTubeMusic.isYtm(first)) return;
+            more = page -> {
+                List<Player.Track> queue = YouTubeMusic.queue;
+                if (queue.size() != expected[0] || !first.id.equals(queue.get(0).id)) { more = null; return; }
+                List<Player.Track> added = MainActivity.songsOf(page);
+                YouTubeMusic.enqueue(added, false);
+                expected[0] += added.size();
+            };
+        }
+
         void play(int from, boolean shuffled) {
             if (songs.isEmpty()) return;
             if (shared != null) { UnifiedPlaylist.play(shared, from, shuffled); return; }
@@ -168,7 +186,10 @@ final class TvCatalog {
         return i.track == null && !"track".equals(i.type) && !"episode".equals(i.type);
     }
 
-    static void detail(Context c, Widgets.Item item, Consumer<Detail> cb) {
+    static void detail(Context c, Widgets.Item item, Consumer<Detail> cb) { detail(c, item, false, cb); }
+
+    /** {@code whole}: a long YouTube Music list is handed over once every page is in, not after the first. */
+    static void detail(Context c, Widgets.Item item, boolean whole, Consumer<Detail> cb) {
         String uri = item.uri == null ? "" : item.uri, type = item.type == null ? "" : item.type;
         Detail d = new Detail();
         d.title = Widgets.nonEmpty(item.title, "");
@@ -193,7 +214,11 @@ final class TvCatalog {
                 d.songs.addAll(y.tracks);
                 addShelves(c, y.shelves, d);
                 cb.accept(d);
-            }, more -> { if (more != null) d.songs.addAll(more); });
+            }, whole ? null : more -> {
+                if (more == null) return;
+                d.songs.addAll(more);
+                if (d.more != null) d.more.accept(more);
+            });
         } else if (type.startsWith("tidal_") || uri.startsWith("tidal:")) {
             Tidal.fetchDetail(type, item.id, t -> {
                 if (t == null) { cb.accept(null); return; }

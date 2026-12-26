@@ -46,10 +46,7 @@ final class LocalHome {
 
     /** Play / shuffle for a streaming album or playlist: its songs are fetched first, then played like on its page. */
     static Play streamPlay(Page page) {
-        return (album, shuffle) -> TvCatalog.detail(page.main, album, d -> {
-            if (d == null || d.songs.isEmpty()) { Player.toast(R.string.load_failed); return; }
-            d.play(shuffle ? (int) (Math.random() * d.songs.size()) : 0, shuffle);
-        });
+        return (album, shuffle) -> CardMenu.start(page.main, album, shuffle);
     }
 
     /** Albums and playlists (not songs, artists or videos) that can stand in the showcase. */

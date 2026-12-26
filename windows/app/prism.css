@@ -2974,3 +2974,7 @@ html.mini-window #mini-window {
 .history-day { margin-top: 26px; }
 .history-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 10px 6px; }
 .history-head span { font-size: 13px; color: var(--fg-2); }
+
+/* B1C9: disc headings in albums with several discs */
+.dt-disc { margin: 22px 10px 8px; font-size: 15px; font-weight: 700; color: var(--tone, var(--fg-2)); }
+.dt-disc:first-child { margin-top: 6px; }

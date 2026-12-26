@@ -198,7 +198,16 @@
     if (!this.built) this.list.innerHTML = '';
     var end = Math.min(this.shown.length, this.built + (this.built ? STEP_ROWS : FIRST_ROWS));
     var frag = document.createDocumentFragment();
-    for (; this.built < end; this.built++) frag.appendChild(this.row(this.built));
+    for (; this.built < end; this.built++) {
+      var heading = this.spec.headingOf && this.natural() ? this.spec.headingOf(this.shown, this.built) : '';
+      if (heading) {
+        var h = document.createElement('h3');
+        h.className = 'dt-disc';
+        h.textContent = heading;
+        frag.appendChild(h);
+      }
+      frag.appendChild(this.row(this.built));
+    }
     this.list.appendChild(frag);
     if (end >= this.shown.length) return;
     var page = this;

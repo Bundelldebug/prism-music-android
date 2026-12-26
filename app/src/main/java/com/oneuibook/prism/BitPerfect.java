@@ -31,7 +31,6 @@ final class BitPerfect {
     static final String PREF_FILTER = "bp_filter";           // sharp | slow | min
     static final String PREF_REPLAYGAIN = "bp_replaygain";
     static final String PREF_CROSSFEED = "bp_crossfeed";
-    static final String PREF_MONO = "bp_mono";
     static final String PREF_BALANCE = "bp_balance";         // -100..100 (0 = center)
 
     static final String[] OUTPUT_MODES = {"auto", "direct", "fixed", "float"};
@@ -64,7 +63,6 @@ final class BitPerfect {
     static String filter(Context c) { return MainActivity.prefs(c).getString(PREF_FILTER, "sharp"); }
     static boolean replayGain(Context c) { return MainActivity.prefs(c).getBoolean(PREF_REPLAYGAIN, false); }
     static boolean crossfeed(Context c) { return MainActivity.prefs(c).getBoolean(PREF_CROSSFEED, false); }
-    static boolean mono(Context c) { return MainActivity.prefs(c).getBoolean(PREF_MONO, false); }
     static int balance(Context c) { return Math.max(-100, Math.min(100, MainActivity.prefs(c).getInt(PREF_BALANCE, 0))); }
 
     /** Computes [left, right] MediaPlayer volume gains from channel balance (-100..+100). Volume leveling is per song: {@link ReplayGain}. */

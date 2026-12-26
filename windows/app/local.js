@@ -35,9 +35,24 @@
   var cancelLoudnessFlag = false;
   var measuredSaveTimer = 0;
 
+  var DISC_SUFFIX = /\s*[\(\[]?\s*(?:disc|disk|cd|디스크)\s*(\d+)\s*[\)\]]?$/i;
+
+  /** B1C9: the disc a song is on, from its tag or else from an album name like "Best (Disc 2)"; 0 = not known. */
+  function discOf(raw) {
+    var said = Number(raw.disc || 0);
+    if (said > 0) return said;
+    var named = DISC_SUFFIX.exec(String(raw.album || ''));
+    return named ? Number(named[1]) : 0;
+  }
+
+  /** Disc, then track number, then the songs without a number by title. */
+  function albumOrder(a, b) {
+    return (a.disc || 0) - (b.disc || 0) || (a.trackNo || 9999) - (b.trackNo || 9999) || a.title.localeCompare(b.title);
+  }
+
   function stripDiscSuffix(album) {
     return String(album || '')
-      .replace(/\s*[\(\[]?\s*(?:disc|disk|cd|디스크)\s*\d+\s*[\)\]]?$/i, '')
+      .replace(DISC_SUFFIX, '')
       .trim() || String(album || '알 수 없는 앨범');
   }
 
@@ -71,6 +86,7 @@
       album: raw.album || '알 수 없는 앨범',
       albumArtist: raw.albumArtist || raw.artist || '알 수 없는 아티스트',
       trackNo: Number(raw.trackNo || 0),
+      disc: discOf(raw),
       year: Number(raw.year || 0),
       genre: raw.genre || '',
       duration: Number(raw.duration || 0),
@@ -136,10 +152,7 @@
 
     albums = Array.from(albumMap.values());
     albums.forEach(function (album) {
-      album.tracks.sort(function (a, b) {
-        if (a.album !== b.album) return a.album.localeCompare(b.album);
-        return (a.trackNo || 999) - (b.trackNo || 999) || a.title.localeCompare(b.title);
-      });
+      album.tracks.sort(albumOrder);
       var artist = artistMap.get(album.artist.toLowerCase());
       if (artist) artist.albums.push(album);
     });
@@ -216,7 +229,7 @@
     for (var i = 0; i < len; i++) {
       var t = list[i];
       var m = Number(t.mtime || 0);
-      h = ((h * 31) + (m & 0x7FFFFFFF) + (t.id ? t.id.charCodeAt(0) : 0)) | 0;
+      h = ((h * 31) + (m & 0x7FFFFFFF) + Number(t.disc || 0) * 7 + (t.id ? t.id.charCodeAt(0) : 0)) | 0;
     }
     return len + ':' + h + ':' + (list[0].id || '') + ':' + (list[len - 1].id || '');
   }

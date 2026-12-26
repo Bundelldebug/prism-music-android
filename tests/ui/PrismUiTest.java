@@ -2177,9 +2177,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C8", MainActivity.version());
-        assertEquals("9.5 B1C9", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1C9", MainActivity.version()));
+        assertEquals("9.5 B1C9", MainActivity.version());
+        assertEquals("9.5 B1D1", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1D1", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2931,8 +2931,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1C8", MainActivity.version());
-        assertEquals("9.5 B1C8", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1C9", MainActivity.version());
+        assertEquals("9.5 B1C9", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3118,8 +3118,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C8", MainActivity.version());
-        assertEquals("9.5 B1C9", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1C9", MainActivity.version());
+        assertEquals("9.5 B1D1", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4101,7 +4101,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C8", MainActivity.version());
+        assertEquals("9.5 B1C9", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4176,7 +4176,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1C9", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1D1", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -7034,6 +7034,82 @@ public class PrismUiTest {
     private static void b1c8Pick(MainActivity m, Widgets.Item item, int title) {
         for (GlassMenu.Entry e : CardMenu.entries(m, item)) if (e.title.equals(m.getString(title))) { e.run.run(); idle(300); return; }
         fail("no such entry");
+    }
+
+    @Test public void b1c9_longListsGoOnLoading() {
+        b1c7Stop();
+        LocalMusic.app = RuntimeEnvironment.getApplication();
+        java.util.List<Player.Track> queue = YouTubeMusic.queue;
+        try {
+            TvCatalog.Detail d = b1c9List(0, 3);
+            d.playAsItLoads();
+            assertEquals(3, queue.size());
+            d.more.accept(b1c9List(3, 2).songs);
+            d.more.accept(b1c9List(5, 2).songs);
+            assertEquals(7, queue.size());
+            assertEquals("Tube 6", queue.get(6).name);
+            YouTubeMusic.enqueue(MainActivity.songsOf(b1c9List(50, 1).songs), true);
+            d.more.accept(b1c9List(7, 2).songs);
+            assertEquals("the user changed the queue meanwhile", 8, queue.size());
+            assertNull(d.more);
+        } finally { b1c7Stop(); queue.clear(); }
+    }
+
+    private static TvCatalog.Detail b1c9List(int from, int count) {
+        TvCatalog.Detail d = new TvCatalog.Detail();
+        for (int i = from; i < from + count; i++) {
+            Player.Track t = new Player.Track();
+            t.id = "ytm:video" + i; t.uri = "ytm:track:video" + i; t.name = "Tube " + i; t.artist = "A"; t.duration = 100_000L;
+            Widgets.Item it = new Widgets.Item();
+            it.type = "ytm_track"; it.id = t.id; it.uri = t.uri; it.title = t.name; it.track = t;
+            d.songs.add(it);
+        }
+        return d;
+    }
+
+    /** Lyrics written on a computer: files made exactly like Backup.cs and linux/src/backup.js name them. */
+    @Test public void b1c9_ownLyricsFromComputer() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        LocalMusic.app = c;
+        wipe(c.getFilesDir());
+        forgetStores();
+        try {
+            Player.Track here = qaSong(1);
+            here.name = "Starlight"; here.artist = "Muse"; here.duration = 240000L;
+            LocalMusic.songs.clear();
+            LocalMusic.songs.add(here);
+            String[][] parts = {
+                    {"prism-backup.json", "{\"format\":1,\"platform\":\"windows\",\"prefs\":{},\"songs\":[{\"id\":\"local:aa11\",\"uri\":\"C:/a.flac\",\"title\":\"Starlight\",\"artist\":\"Muse\",\"dur\":240000}]}"},
+                    {"lyrics-own/" + b1c9Sha("id:local:aa11") + ".json", "{\"raw\":\"[00:01.00]mine\",\"src\":\"x\",\"title\":\"Starlight\",\"artist\":\"Muse\",\"updatedAt\":5}"},
+                    {"lyrics-own/" + b1c9Sha("meta:아이유|밤편지") + ".json", "{\"raw\":\"[00:01.00]tube\",\"src\":\"x\",\"title\":\"밤편지 (Live)\",\"artist\":\"아이유, X\",\"updatedAt\":5}"}};
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(bos)) {
+                for (String[] part : parts) {
+                    zos.putNextEntry(new java.util.zip.ZipEntry(part[0]));
+                    zos.write(part[1].getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    zos.closeEntry();
+                }
+            }
+            Backup.restore(c, LocalMusic.songs, new java.io.ByteArrayInputStream(bos.toByteArray()));
+            assertTrue(new java.io.File(c.getFilesDir(), Lyrics.LOCAL_DIR + "/" + b1c9Sha("id:" + here.id) + ".json").isFile());
+            assertTrue(new java.io.File(c.getFilesDir(), Lyrics.LOCAL_DIR + "/" + b1c9Sha("meta:아이유|밤편지") + ".json").isFile());
+
+            // another artist's song of the same name is not the one in the file; an equal length is enough
+            String m3u = "#EXTM3U\n#EXTINF:-1,Other - Starlight\nD:/x/Other - Starlight.mp3\n#EXTINF:240,뮤즈 - 스타라이트\nD:/x/01 - Starlight.mp3\n";
+            M3uPlaylist.ImportResult r = M3uPlaylist.importToUnified(c, "a.m3u8", new java.io.ByteArrayInputStream(m3u.getBytes("UTF-8")));
+            assertEquals(1, r.matched);
+            assertEquals(1, r.missing);
+        } finally {
+            LocalMusic.songs.clear();
+            wipe(c.getFilesDir());
+            forgetStores();
+        }
+    }
+
+    private static String b1c9Sha(String s) throws Exception {
+        StringBuilder b = new StringBuilder();
+        for (byte x : java.security.MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8"))) b.append(String.format("%02x", x));
+        return b.toString();
     }
 
     @Test public void b1c8_cardsPlayWithoutOpening() throws Exception {

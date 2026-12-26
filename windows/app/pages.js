@@ -447,7 +447,7 @@
   }
 
   function playLocalAlbum(album) {
-    return Promise.resolve(album.tracks.slice().sort(function (a, b) { return (a.disc || 0) - (b.disc || 0) || (a.trackNo || 999) - (b.trackNo || 999); }));
+    return Promise.resolve(album.tracks.slice());   // already in album order
   }
 
   // ------------------------------------------------------------------ B1B8: the same home for Spotify, YouTube Music and TIDAL
@@ -1975,6 +1975,12 @@
     });
   }
 
+  /** "디스크 2" above the first song of each disc, when the album has more than one. */
+  function discHeading(list, i) {
+    if (list[0].disc === list[list.length - 1].disc || (i > 0 && list[i - 1].disc === list[i].disc)) return '';
+    return list[i].disc > 0 ? '디스크 ' + list[i].disc : '기타';
+  }
+
   /** An album or playlist of any service: what the previous screen knew at once, the songs as they load. */
   function renderCollection(container, params, rawId, how) {
     var known = params.item || params.albumObj || {};
@@ -1982,6 +1988,7 @@
     var latest = known;
     var page = window.Detail.open(container, {
       kind: how.kind, phIcon: how.phIcon, numbered: how.numbered, title: name, sub: how.subOf(known), art: known.art || params.art,
+      headingOf: how.view === 'album' && params.source === 'local' ? discHeading : null,
       ctxLabel: name, ctxNav: { view: how.view, params: Object.assign({}, params, { rawId: rawId }) },
       onSub: how.view === 'album' ? function () { openArtistOf(latest, params.source); } : null,
       moreMenu: function () {
@@ -3783,7 +3790,8 @@
     Promise.all([
       window.Bridge.invoke('store.read', { name: 'recap_history', fallback: '[]' }).catch(function () { return '[]'; }),
       window.Bridge.invoke('store.read', { name: 'smart_playlists', fallback: '[]' }).catch(function () { return '[]'; }),
-      window.Bridge.invoke('store.read', { name: 'unified_playlists', fallback: '[]' }).catch(function () { return '[]'; })
+      window.Bridge.invoke('store.read', { name: 'unified_playlists', fallback: '[]' }).catch(function () { return '[]'; }),
+      window.Lyrics.exportOwn()
     ]).then(function (arr) {
       var recapObj = { songs: [], plays: [], pcEvents: [] };
       try {
@@ -3792,7 +3800,7 @@
         else if (parsedRecap && typeof parsedRecap === 'object') recapObj = parsedRecap;
       } catch (_) {}
       return window.Bridge.invoke('backup.export', {
-        prefs: JSON.stringify(safePrefs), recap: JSON.stringify(recapObj), smart: arr[1], shared: arr[2], songs: JSON.stringify(songs)
+        prefs: JSON.stringify(safePrefs), recap: JSON.stringify(recapObj), smart: arr[1], shared: arr[2], songs: JSON.stringify(songs), lyrics: arr[3]
       });
     }).then(function (res) {
       if (res && res.ok) window.Bridge.toast('백업을 저장했어요');
@@ -3870,6 +3878,7 @@
           }
         }).catch(function () {}));
       }
+      if (res.lyrics) jobs.push(window.Lyrics.mergeOwn(res.lyrics));
       if (res.shared) jobs.push(window.Unified.mergeBackup(parsed(res.shared)));
       Promise.all(jobs).then(function () {
         if (window.LocalMusic && window.LocalMusic.rebuildIndexes) window.LocalMusic.rebuildIndexes();

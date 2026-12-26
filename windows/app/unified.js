@@ -285,6 +285,13 @@
     return decodeM3uPath(p).replace(/\\/g, '/').toLowerCase();
   }
 
+  /** The file name fits; without an equal length the artist must not say it is someone else's song of that name. */
+  function maybeSame(it, t, stem) {
+    if (it.duration > 0 && t.duration > 0) return Math.abs(t.duration - it.duration) <= 3000;
+    var want = it.artist.toLowerCase(), have = t.artist.toLowerCase();
+    return !want || !have || want.indexOf(have) >= 0 || have.indexOf(want) >= 0 || stem.indexOf(have) >= 0;
+  }
+
   function importM3u() {
     return window.Bridge.invoke('playlist.pickM3u').then(function (picked) {
       if (!picked || !picked.text) return null;
@@ -315,7 +322,7 @@
           var st = stemOf(it.path).toLowerCase();
           hit = allTracks.find(function (t) {
             var tn = t.title.toLowerCase();
-            return st && (tn === st || st.endsWith(' - ' + tn));
+            return st && (tn === st || st.endsWith(' - ' + tn)) && maybeSame(it, t, st);
           });
         }
         if (hit) matched.push(hit);

@@ -46,6 +46,7 @@
   var eqFilters = [];
   var shaper = null;
   var comp = null;
+  var stage = null;
   var panner = null;
   var limiter = null;
   var bypassActive = false;
@@ -109,6 +110,55 @@
     return f ? f.gain : null;
   }
 
+  /**
+   * Left and right on their way out. Crossfeed: each ear also hears the other side's low notes, a little later and
+   * quieter, while its own lows step back by as much. Mono: both sides carry the half of each.
+   */
+  function makeStage(input) {
+    var entry = ctx.createGain(), split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2);
+    entry.channelCount = 2;                    // a mono file has to reach both sides too
+    entry.channelCountMode = 'explicit';
+    input.connect(entry);
+    entry.connect(split);
+    stage = { out: merge, shelf: [], own: [], feed: [], other: [] };
+    [0, 1].forEach(function (side) {
+      var shelf = ctx.createBiquadFilter(), own = ctx.createGain();
+      shelf.type = 'lowshelf';
+      shelf.frequency.value = 700;
+      shelf.gain.value = 0;
+      split.connect(shelf, side);
+      shelf.connect(own);
+      own.connect(merge, 0, side);
+      var low = ctx.createBiquadFilter(), late = ctx.createDelay(0.01), feed = ctx.createGain(), other = ctx.createGain();
+      low.type = 'lowpass';
+      low.frequency.value = 700;
+      low.Q.value = -3;
+      late.delayTime.value = 0.0003;
+      feed.gain.value = 0;
+      split.connect(low, side);
+      low.connect(late);
+      late.connect(feed);
+      feed.connect(merge, 0, 1 - side);
+      other.gain.value = 0;
+      split.connect(other, side);
+      other.connect(merge, 0, 1 - side);
+      stage.shelf.push(shelf);
+      stage.own.push(own);
+      stage.feed.push(feed);
+      stage.other.push(other);
+    });
+    return merge;
+  }
+
+  function setStage(mono, crossfeed) {
+    var to = function (list, value) { list.forEach(function (n) { n.gain.setTargetAtTime(value, ctx.currentTime, 0.02); }); };
+    crossfeed = crossfeed && !mono;
+    to(stage.shelf, crossfeed ? -3.5 : 0);
+    to(stage.own, mono ? 0.5 : 1);
+    to(stage.feed, crossfeed ? 0.33 : 0);
+    to(stage.other, mono ? 0.5 : 0);
+  }
+
   function makeLimiter() {
     var brake = ctx.createDynamicsCompressor();
     brake.threshold.value = -0.8;
@@ -149,6 +199,8 @@
     comp = ctx.createDynamicsCompressor();
     chain.connect(comp);
     chain = comp;
+
+    chain = makeStage(chain);
 
     panner = ctx.createStereoPanner();
     chain.connect(panner);
@@ -257,9 +309,11 @@
     leveling = !bpBypass && !!dsp.replayGain;
     if (window.LocalMusic && window.LocalMusic.relevel) window.LocalMusic.relevel();
 
+    if (stage) setStage(!!dsp.mono && !bpBypass, !!dsp.crossfeed && !bpBypass);
+
     if (panner) {
       var bal = !bpBypass ? Math.max(-1, Math.min(1, Number(dsp.balance || 0) / 100)) : 0;
-      panner.pan.setTargetAtTime(dsp.mono && !bpBypass ? 0 : bal, ctx.currentTime, 0.02);
+      panner.pan.setTargetAtTime(bal, ctx.currentTime, 0.02);
     }
 
     if (limiter) {

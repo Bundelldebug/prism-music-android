@@ -434,8 +434,9 @@
     <string name="bpa_filter_slow">Slow Roll-off</string>
     <string name="bpa_filter_min">Minimum Phase</string>
     <string name="bpa_replaygain">Volume leveling (ReplayGain)</string>
-    <string name="bpa_crossfeed">Headphone crossfeed</string>
-    <string name="bpa_mono">Mono downmix</string>
+    <string name="bpa_crossfeed">Warmer headphone lows</string>
+    <string name="bpa_mono">Mono audio</string>
+    <string name="bpa_mono_sub">Turn it on in Android accessibility settings</string>
     <string name="bpa_balance">Channel balance (L / R)</string>
     <string name="bpa_balance_center">Center</string>
     <string name="bpa_dac_specs">DAC hardware</string>

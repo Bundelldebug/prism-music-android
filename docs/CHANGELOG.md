@@ -2,6 +2,21 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1C9
+
+- **Multi-disc albums are split by disc**: the PC app now reads disc numbers from your files, and shows and plays "disc 1", then "disc 2". It reads your music files again once after the update (Windows, Linux).
+- **Long YouTube Music lists play to the end**: the card menu and the play button on the home page used to take only the first page of songs. Playback still starts at once, and the other songs join the queue as they load (Android).
+- **Your own lyrics are part of PC backups**: you can move them to your phone, and lyrics from a phone backup arrive on the PC (Windows, Linux).
+- **Fixed** (PC): headphone crossfeed and mono downmix did not change the sound when turned on.
+- **Fixed** (Android):
+  - The "Mono downmix" switch did nothing. "Mono audio" now opens the Android accessibility settings, which have this feature.
+  - "Headphone crossfeed" only raised the lows a little, so it is now called "Warmer headphone lows". The sound is the same.
+- **Fixed** (all): importing an M3U file could pick another artist's song with the same title.
+
+**Good to know:** lyrics you wrote on the PC before this version for songs that are not files on that PC (such as streaming songs) need to be saved once more to be included in a backup.
+
+**Not yet tried:** real phones, long lists with a signed-in YouTube Music account, listening to crossfeed on real headphones, and running the Linux build.
+
 ## 9.5 B1C8
 
 - **Play albums and playlists without opening them**: press and hold a card (right-click on PC) for Play, Shuffle, Play next and Add to queue. It works on the large covers of the home page too (Android, Windows, Linux).

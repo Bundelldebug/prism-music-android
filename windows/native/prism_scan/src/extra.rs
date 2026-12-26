@@ -167,7 +167,8 @@ struct CachedObj<'a> {
     artist: String,
     album: String,
     mtime: i64,
-    has_rg_key: bool,
+    /// Read by a version that knew loudness values (B1B8) and disc numbers (B1C9).
+    complete: bool,
     raw: &'a str,
 }
 
@@ -201,7 +202,7 @@ fn parse_library_objects<'a>(json: &'a str) -> Vec<CachedObj<'a>> {
         let mut artist = String::new();
         let mut album = String::new();
         let mut mtime = 0i64;
-        let mut has_rg_key = false;
+        let (mut has_rg, mut has_disc) = (false, false);
         loop {
             skip_ws(b, &mut i);
             if i >= b.len() {
@@ -238,14 +239,18 @@ fn parse_library_objects<'a>(json: &'a str) -> Vec<CachedObj<'a>> {
                     }
                 }
                 "rgTrack" => {
-                    has_rg_key = true;
+                    has_rg = true;
+                    skip_json_value(b, &mut i);
+                }
+                "disc" => {
+                    has_disc = true;
                     skip_json_value(b, &mut i);
                 }
                 _ => skip_json_value(b, &mut i),
             }
         }
         let raw = &json[obj_start..i.min(json.len())];
-        out.push(CachedObj { id, path, title, artist, album, mtime, has_rg_key, raw });
+        out.push(CachedObj { id, path, title, artist, album, mtime, complete: has_rg && has_disc, raw });
     }
     out
 }
@@ -344,7 +349,7 @@ pub fn scan_incremental_raw(roots: &[&str], index_path: &Path, art_dir: &Path, r
                 let obj = &cached_objs[idx];
                 if let Ok(md) = fs::metadata(&f) {
                     let mt = md.modified().map(filetime_ticks).unwrap_or(DOTNET_UNIX_EPOCH_TICKS);
-                    if md.is_file() && md.len() >= 128 && obj.mtime == mt && obj.has_rg_key {
+                    if md.is_file() && md.len() >= 128 && obj.mtime == mt && obj.complete {
                         reused_raw.push(obj.raw);
                         if !obj.id.is_empty() {
                             id_path_map.push_str(&obj.id);
@@ -1671,6 +1676,13 @@ mod tests {
         let (j2, m2) = scan_incremental_raw(&[music.to_str().unwrap()], &idx, &art, false);
         assert!(j2.contains("\"count\":1"), "{}", j2);
         assert_eq!(m1, m2);
+
+        // an index from before B1C9 has no disc numbers: its songs are read again
+        let old = fs::read_to_string(&idx).unwrap().replace("\"disc\":0,", "").replace("\"title\":\"track1\"", "\"title\":\"stale\"");
+        assert!(old.contains("stale") && !old.contains("disc"), "{}", old);
+        fs::write(&idx, old).unwrap();
+        let (j3, _) = scan_incremental_raw(&[music.to_str().unwrap()], &idx, &art, false);
+        assert!(j3.contains("\"disc\":0") && !j3.contains("stale"), "{}", j3);
         let _ = fs::remove_dir_all(&dir);
     }
 

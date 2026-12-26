@@ -525,11 +525,63 @@
       m[ks[0]] = {
         raw: String(rawText || '').replace(/\r\n/g, '\n').trim(),
         src: sourceLabel || '로컬 가사',
+        title: track.title || '', artist: track.artist || '',
         updatedAt: Date.now()
       };
       memCache.set(trackKey(track), { res: parsed, at: Date.now() });
       lyricsGen++;
       return saveLocalMap().then(function () { return true; });
+    });
+  }
+
+  // ---------------------------------------------------------------- B1C9: own lyrics in the backup
+  /** The phone's name for a song that is not a file: Lyrics.localTrackKeys in the Android app. */
+  function phoneMetaKey(title, artist) {
+    var plain = function (s) { return s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); };
+    var name = String(title || '');
+    var clean = name.replace(/\s*[(\[](feat\.?|ft\.?|with|prod\.?|ver\.?|version|remaster|live|ost|from\s)[^)\]]*[)\]]/gi, '')
+      .replace(/\s+-\s+.*(remaster|version|edit|live|mix|mono|stereo|ver\.).*$/i, '').trim() || name;
+    var first = String(artist || '');
+    [',', '&'].forEach(function (cut) { var i = first.indexOf(cut); if (i > 0) first = first.slice(0, i); });
+    return plain(clean) ? 'meta:' + plain(first) + '|' + plain(clean) : '';
+  }
+
+  /** Every song's own lyrics as {key, data}; the host names the file after the key, like the phone does. */
+  function exportOwn() {
+    return loadLocalMap().then(function (m) {
+      var here = new Map(((window.LocalMusic && window.LocalMusic.rawTracks) || []).map(function (t) { return ['id:' + t.id, t]; }));
+      return Object.keys(m).map(function (k) {
+        var e = m[k], song = here.get(k);
+        if (!e || !e.raw) return null;
+        var title = (song && song.title) || e.title || '', artist = (song && song.artist) || e.artist || '';
+        var key = song ? k : phoneMetaKey(title, artist);
+        if (!key) return null;   // saved before B1C9 for a song that is not here: nothing says whose it is
+        var data = { raw: e.raw, src: e.src || '로컬 가사', title: title, artist: artist, updatedAt: e.updatedAt || 0 };
+        if (e.words) data.words = e.words;
+        return { key: key, data: JSON.stringify(data) };
+      }).filter(Boolean);
+    });
+  }
+
+  /** Adds a backup's own lyrics; the newer of two versions of a song stays. Returns how many were added. */
+  function mergeOwn(texts) {
+    return loadLocalMap().then(function (m) {
+      var added = 0;
+      (texts || []).forEach(function (text) {
+        var o = null;
+        try { o = JSON.parse(text); } catch (_) {}
+        if (!o || typeof o.raw !== 'string' || !o.raw.trim() || !o.title) return;
+        var song = window.LocalMusic && window.LocalMusic.find(o.title, o.artist);
+        var key = localKeys(song || { title: String(o.title), artist: String(o.artist || '') })[0];
+        if (!key || (m[key] && (m[key].updatedAt || 0) >= (Number(o.updatedAt) || 0))) return;
+        m[key] = { raw: o.raw, src: String(o.src || '로컬 가사'), title: String(o.title), artist: String(o.artist || ''), updatedAt: Number(o.updatedAt) || 0 };
+        if (Array.isArray(o.words)) m[key].words = o.words;
+        added++;
+      });
+      if (!added) return 0;
+      memCache.clear();
+      lyricsGen++;
+      return saveLocalMap().then(function () { return added; });
     });
   }
 
@@ -873,6 +925,8 @@
   window.Lyrics = {
     fetch: fetchLyrics,
     loadLocalMap: loadLocalMap,
+    exportOwn: exportOwn,
+    mergeOwn: mergeOwn,
     hasLocal: hasLocal,
     getLocalRaw: getLocalRaw,
     saveLocal: saveLocal,

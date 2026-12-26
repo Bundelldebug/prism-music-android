@@ -1445,7 +1445,6 @@ final class Settings {
             int activeCount = 0;
             if (BitPerfect.replayGain(c)) activeCount++;
             if (BitPerfect.crossfeed(c)) activeCount++;
-            if (BitPerfect.mono(c)) activeCount++;
             if (BitPerfect.balance(c) != 0) activeCount++;
             if (!"off".equals(BitPerfect.dither(c))) activeCount++;
             return activeCount == 0 ? c.getString(R.string.glass_default) : c.getString(R.string.bpa_active_count, activeCount);
@@ -1670,7 +1669,11 @@ final class Settings {
                 });
             });
             toggleRow(dspG, Icons.HEADPHONES, m.getString(R.string.bpa_crossfeed), BitPerfect.PREF_CROSSFEED, false, () -> NpuAudio.apply(m, true));
-            toggleRow(dspG, Icons.VOLUME, m.getString(R.string.bpa_mono), BitPerfect.PREF_MONO, false, () -> NpuAudio.apply(m, true));
+            // a phone app cannot mix two channels of its own player; Android does it for every app
+            dspG.row(Icons.VOLUME, Ui.ACCENT, m.getString(R.string.bpa_mono), m.getString(R.string.bpa_mono_sub), true, v -> {
+                try { m.startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+                catch (android.content.ActivityNotFoundException e) { Player.toast(R.string.action_failed); }
+            });
             int curBal = BitPerfect.balance(m);
             View balRow = dspG.row(Icons.SLIDERS, Ui.ACCENT, m.getString(R.string.bpa_balance), BitPerfectAssistPage.formatBalance(m, curBal), false, null);
             Widgets.GlassSlider balSl = new Widgets.GlassSlider(m, (curBal + 100) / 200f, 20);

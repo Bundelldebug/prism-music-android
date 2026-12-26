@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const { createHash } = require('node:crypto');
 
 const FORMAT = 1;
 const MAIN_ENTRY = 'prism-backup.json';
@@ -120,7 +121,7 @@ function readZip(buf) {
   return out;
 }
 
-function writeBackup(filePath, { version, prefs, recap, smart, shared, songs, coverDir }) {
+function writeBackup(filePath, { version, prefs, recap, smart, shared, songs, lyrics, coverDir }) {
   const entries = [
     {
       name: MAIN_ENTRY,
@@ -137,6 +138,13 @@ function writeBackup(filePath, { version, prefs, recap, smart, shared, songs, co
     { name: SMART_ENTRY, data: typeof smart === 'string' ? (smart || '[]') : JSON.stringify(smart || []) },
     { name: SHARED_ENTRY, data: typeof shared === 'string' ? (shared || '[]') : JSON.stringify(shared || []) },
   ];
+  // the user's own lyrics, named like on the phone: SHA-256 of the song's key
+  const written = new Set();
+  for (const { key, data } of Array.isArray(lyrics) ? lyrics : []) {
+    if (!key || written.has(key)) continue;
+    written.add(key);
+    entries.push({ name: `lyrics-own/${createHash('sha256').update(String(key)).digest('hex')}.json`, data: String(data) });
+  }
   if (coverDir && fs.existsSync(coverDir)) {
     for (const file of fs.readdirSync(coverDir)) {
       const lower = file.toLowerCase();
@@ -158,11 +166,13 @@ function readBackup(filePath, coverDir) {
   const buf = fs.readFileSync(filePath);
   const entries = readZip(buf);
   let main = '', recap = '', smart = '', shared = '', covers = 0;
+  const lyrics = [];
   for (const e of entries) {
     if (e.name === MAIN_ENTRY) main = e.data.toString('utf8');
     else if (e.name === RECAP_ENTRY) recap = e.data.toString('utf8');
     else if (e.name === SMART_ENTRY) smart = e.data.toString('utf8');
     else if (e.name === SHARED_ENTRY) shared = e.data.toString('utf8');
+    else if (e.name.startsWith('lyrics-own/')) lyrics.push(e.data.toString('utf8'));
     else if (e.name.startsWith('covers/') && coverDir) {
       const base = path.basename(e.name);
       if (/^[0-9a-z_]{1,40}\.jpg$/.test(base)) {
@@ -182,7 +192,7 @@ function readBackup(filePath, coverDir) {
     app: mainObj.app || '',
     prefs: mainObj.prefs || {},
     songs: Array.isArray(mainObj.songs) ? mainObj.songs : [],
-    recap, smart, shared, covers,
+    recap, smart, shared, lyrics, covers,
   };
 }
 

@@ -171,6 +171,7 @@ function createCommands(app) {
         smart: str(args, 'smart', '[]'),
         shared: str(args, 'shared', '[]'),
         songs: str(args, 'songs', '[]'),
+        lyrics: args.lyrics,
         coverDir: library.coverDir,
       });
       return { ok: true, path: filePath };

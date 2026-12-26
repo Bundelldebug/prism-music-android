@@ -226,7 +226,7 @@ namespace PrismPC
                             try
                             {
                                 FileInfo fi = new FileInfo(file);
-                                if (fi.Exists && fi.Length >= 128 && Json.Long(cached, "mtime") == fi.LastWriteTimeUtc.Ticks)
+                                if (fi.Exists && fi.Length >= 128 && Json.Long(cached, "mtime") == fi.LastWriteTimeUtc.Ticks && cached.ContainsKey("disc"))
                                 {
                                     string cid = Json.Str(cached, "id");
                                     if (string.IsNullOrEmpty(cid)) cid = IdOf(file);
@@ -369,7 +369,7 @@ namespace PrismPC
         sealed class TrackTags
         {
             public string Title, Artist = "", Album = "", AlbumArtist = "", Genre = "";
-            public int TrackNo, Year, Bitrate;
+            public int TrackNo, Disc, Year, Bitrate;
             public long DurationMs;
             public bool HasArt;
         }
@@ -385,7 +385,7 @@ namespace PrismPC
                 lock (PathLock) { Paths[id] = file; }
 
                 Dictionary<string, object> cached;
-                if (!force && cache.TryGetValue(file, out cached) && Json.Long(cached, "mtime") == modified)
+                if (!force && cache.TryGetValue(file, out cached) && Json.Long(cached, "mtime") == modified && cached.ContainsKey("disc"))
                 {
                     // library files written before 9.5 B1B8 do not have the loudness values yet
                     if (!cached.ContainsKey("rgTrack")) AddGains(cached, file);
@@ -413,6 +413,7 @@ namespace PrismPC
             if (!string.IsNullOrWhiteSpace(music.AlbumArtist)) tags.AlbumArtist = music.AlbumArtist.Trim();
             tags.TrackNo = (int)music.TrackNumber;
             tags.Year = (int)music.Year;
+            tags.Disc = ReadDisc(music);
             if (music.Genre != null && music.Genre.Count > 0) tags.Genre = (music.Genre[0] ?? "").Trim();
             tags.DurationMs = (long)music.Duration.TotalMilliseconds;
             tags.Bitrate = (int)(music.Bitrate / 1000);
@@ -422,6 +423,19 @@ namespace PrismPC
             {
                 try { SaveThumbnail(storageFile, artFile, tags); } catch { }
             }
+        }
+
+        /// <summary>0 when the file does not say.</summary>
+        static int ReadDisc(MusicProperties music)
+        {
+            try
+            {
+                const string name = "System.Music.DiscNumber";
+                IDictionary<string, object> found = WaitWinRT(music.RetrievePropertiesAsync(new[] { name }));
+                object value;
+                return found != null && found.TryGetValue(name, out value) && value != null ? Convert.ToInt32(value) : 0;
+            }
+            catch { return 0; }
         }
 
         static void SaveThumbnail(StorageFile storageFile, string artFile, TrackTags tags)
@@ -468,6 +482,7 @@ namespace PrismPC
                 { "album", tags.Album },
                 { "albumArtist", string.IsNullOrEmpty(tags.AlbumArtist) ? tags.Artist : tags.AlbumArtist },
                 { "trackNo", tags.TrackNo },
+                { "disc", tags.Disc },
                 { "year", tags.Year },
                 { "genre", tags.Genre },
                 { "duration", tags.DurationMs },

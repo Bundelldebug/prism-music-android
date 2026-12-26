@@ -174,9 +174,16 @@ final class M3uPlaylist {
         }
         for (Player.Track t : LocalMusic.songs) {
             String n = t.name == null ? "" : t.name.toLowerCase(Locale.ROOT);
-            if (!wantStem.isEmpty() && (n.equals(wantStem) || wantStem.endsWith(" - " + n))) return t;
+            if (!wantStem.isEmpty() && (n.equals(wantStem) || wantStem.endsWith(" - " + n)) && maybeSame(it, t, wantStem)) return t;
         }
         return null;
+    }
+
+    /** The file name fits; without an equal length the artist must not say it is someone else's song of that name. */
+    private static boolean maybeSame(Item it, Player.Track t, String stem) {
+        if (it.durationMs > 0 && t.duration > 0) return Math.abs(t.duration - it.durationMs) <= 3000L;
+        String want = it.artist.toLowerCase(Locale.ROOT), have = t.artist == null ? "" : t.artist.toLowerCase(Locale.ROOT);
+        return want.isEmpty() || have.isEmpty() || want.contains(have) || have.contains(want) || stem.contains(have);
     }
 
     private static String audioPathOf(Context c, String uriStr) {

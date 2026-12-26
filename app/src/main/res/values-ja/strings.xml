@@ -434,8 +434,9 @@
     <string name="bpa_filter_slow">スローロールオフ</string>
     <string name="bpa_filter_min">ミニマムフェーズ</string>
     <string name="bpa_replaygain">音量均一化 (ReplayGain)</string>
-    <string name="bpa_crossfeed">ヘッドホン クロスフィード</string>
-    <string name="bpa_mono">モノラルダウンミックス</string>
+    <string name="bpa_crossfeed">ヘッドホンの低音補正</string>
+    <string name="bpa_mono">モノラル音声</string>
+    <string name="bpa_mono_sub">Android のユーザー補助設定でオンにします</string>
     <string name="bpa_balance">左右チャンネルバランス</string>
     <string name="bpa_balance_center">中央</string>
     <string name="bpa_dac_specs">DAC ハードウェア</string>

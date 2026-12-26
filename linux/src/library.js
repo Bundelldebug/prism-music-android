@@ -104,7 +104,7 @@ class Library {
     const id = idOf(file), modified = Math.round(info.mtimeMs);
     this.paths.set(id, file);
     // library files written before 9.5 B1B8 do not have the loudness values yet
-    if (known && known.mtime === modified && 'rgTrack' in known) return known;
+    if (known && known.mtime === modified && 'rgTrack' in known && 'disc' in known) return known;
 
     const tags = await readTags(file);
     const hasArt = await this.saveArt(file, this.artPath(id), tags.picture);
@@ -115,7 +115,7 @@ class Library {
       artist,
       album: tags.album || path.basename(path.dirname(file)) || '알 수 없는 앨범',
       albumArtist: tags.albumArtist || artist,
-      trackNo: tags.trackNo, year: tags.year, genre: tags.genre, duration: tags.duration,
+      trackNo: tags.trackNo, disc: tags.disc, year: tags.year, genre: tags.genre, duration: tags.duration,
       hasArt, rgTrack: tags.rgTrack, rgAlbum: tags.rgAlbum,
       ext: typeOf(file),
       ...await soundFormat(file, tags.bitrate),
@@ -311,7 +311,7 @@ function isUsableImage(file) {
 }
 
 async function readTags(file) {
-  const tags = { title: '', artist: '', album: '', albumArtist: '', trackNo: 0, year: 0, genre: '', duration: 0, bitrate: 0, picture: null, rgTrack: null, rgAlbum: null };
+  const tags = { title: '', artist: '', album: '', albumArtist: '', trackNo: 0, disc: 0, year: 0, genre: '', duration: 0, bitrate: 0, picture: null, rgTrack: null, rgAlbum: null };
   try {
     const { parseFile } = await import('music-metadata');
     let { common, format, native } = await parseFile(file, { duration: false });
@@ -320,7 +320,7 @@ async function readTags(file) {
     const picture = (common.picture || []).find((item) => /front/i.test(item.type || '')) || (common.picture || [])[0];
     Object.assign(tags, {
       title: text(common.title), artist: text(common.artist), album: text(common.album), albumArtist: text(common.albumartist),
-      trackNo: (common.track && common.track.no) || 0, year: common.year || 0, genre: text((common.genre || [])[0]),
+      trackNo: (common.track && common.track.no) || 0, disc: (common.disk && common.disk.no) || 0, year: common.year || 0, genre: text((common.genre || [])[0]),
       duration: Math.round((format.duration || 0) * 1000), bitrate: Math.round((format.bitrate || 0) / 1000),
       picture: picture ? Buffer.from(picture.data) : null,
       rgTrack: gainOf('track', common, native), rgAlbum: gainOf('album', common, native),

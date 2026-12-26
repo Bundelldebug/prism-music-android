@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -24,7 +25,7 @@ namespace PrismPC
 
         static readonly Regex AssetPattern = new Regex(@"^(lyrics-own|lyrics-saved)/[0-9a-f_]{1,80}\.json$|^covers/[0-9a-z_]{1,40}\.jpg$", RegexOptions.Compiled);
 
-        public static void Write(string outPath, string prefsJson, string recapJson, string smartJson, string sharedJson, string songsJson)
+        public static void Write(string outPath, string prefsJson, string recapJson, string smartJson, string sharedJson, string songsJson, IEnumerable lyrics)
         {
             string temp = outPath + ".tmp";
             if (File.Exists(temp)) File.Delete(temp);
@@ -42,6 +43,7 @@ namespace PrismPC
                 PutText(zip, RecapEntry, string.IsNullOrWhiteSpace(recapJson) ? "{}" : recapJson);
                 PutText(zip, SmartEntry, string.IsNullOrWhiteSpace(smartJson) ? "[]" : smartJson);
                 PutText(zip, SharedEntry, string.IsNullOrWhiteSpace(sharedJson) ? "[]" : sharedJson);
+                PutLyrics(zip, lyrics);
                 PutFolder(zip, Library.CustomCoverDir, "covers/", ".jpg");
             }
             if (File.Exists(outPath)) File.Delete(outPath);
@@ -51,6 +53,7 @@ namespace PrismPC
         public static Dictionary<string, object> Read(string zipPath)
         {
             string main = null, recap = null, smart = null, shared = null;
+            List<string> lyrics = new List<string>();
             int coversRestored = 0;
             long total = 0;
             int count = 0;
@@ -71,6 +74,7 @@ namespace PrismPC
                     else if (name == RecapEntry) recap = Encoding.UTF8.GetString(data);
                     else if (name == SmartEntry) smart = Encoding.UTF8.GetString(data);
                     else if (name == SharedEntry) shared = Encoding.UTF8.GetString(data);
+                    else if (name.StartsWith("lyrics-own/")) lyrics.Add(Encoding.UTF8.GetString(data));
                     else if (name.StartsWith("covers/"))
                     {
                         string fileName = Path.GetFileName(name);
@@ -99,8 +103,27 @@ namespace PrismPC
                 { "recap", recap ?? "" },
                 { "smart", smart ?? "" },
                 { "shared", shared ?? "" },
+                { "lyrics", lyrics },
                 { "covers", coversRestored }
             };
+        }
+
+        /// <summary>The user's own lyrics, one file per song, named like on the phone: SHA-256 of the song's key.</summary>
+        static void PutLyrics(ZipArchive zip, IEnumerable lyrics)
+        {
+            if (lyrics == null) return;
+            HashSet<string> written = new HashSet<string>();
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            {
+                foreach (object item in lyrics)
+                {
+                    Dictionary<string, object> one = item as Dictionary<string, object>;
+                    string key = one == null ? "" : Json.Str(one, "key", "");
+                    if (key.Length == 0 || !written.Add(key)) continue;
+                    string hash = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(key))).Replace("-", "").ToLowerInvariant();
+                    PutText(zip, "lyrics-own/" + hash + ".json", Json.Str(one, "data", "{}"));
+                }
+            }
         }
 
         static void PutText(ZipArchive zip, string name, string content)

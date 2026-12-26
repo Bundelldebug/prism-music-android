@@ -434,8 +434,9 @@
     <string name="bpa_filter_slow">슬로우 롤오프</string>
     <string name="bpa_filter_min">미니멈 페이즈</string>
     <string name="bpa_replaygain">음량 평준화 (ReplayGain)</string>
-    <string name="bpa_crossfeed">헤드폰 크로스피드</string>
-    <string name="bpa_mono">모노 다운믹스</string>
+    <string name="bpa_crossfeed">헤드폰 저음 보강</string>
+    <string name="bpa_mono">모노 오디오</string>
+    <string name="bpa_mono_sub">Android 접근성 설정에서 켜요</string>
     <string name="bpa_balance">좌/우 채널 밸런스</string>
     <string name="bpa_balance_center">중앙</string>
     <string name="bpa_dac_specs">DAC 하드웨어</string>
