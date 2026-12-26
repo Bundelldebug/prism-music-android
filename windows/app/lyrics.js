@@ -183,6 +183,21 @@
     }).catch(function () { return null; });
   }
 
+  /** A song without an artist: the same title and the same length. */
+  function fetchByLength(title, durSec) {
+    if (!title || !(durSec > 0)) return Promise.resolve(null);
+    var plain = function (s) { return cleanTitle(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); }, want = plain(title);
+    return netGet('https://lrclib.net/api/search?track_name=' + encodeURIComponent(title)).then(function (response) {
+      var list = response.status === 200 ? JSON.parse(response.body) : null;
+      if (!want || !Array.isArray(list)) return null;
+      list = list.filter(function (x) { return plain(x.trackName) === want && Math.abs(Number(x.duration || 0) - durSec) <= 2; });
+      var pick = list.find(function (x) { return x.syncedLyrics; }) || list.find(function (x) { return x.plainLyrics; });
+      if (!pick) return null;
+      if (!pick.syncedLyrics) return { provider: 'LRCLIB', synced: false, lines: toPlainLines(pick.plainLyrics) };
+      return parseLrcFast(pick.syncedLyrics).then(function (ls) { return { provider: 'LRCLIB', synced: true, lines: ls.some(function (x) { return x.interlude; }) ? ls : addInterludes(ls) }; });
+    }).catch(function () { return null; });
+  }
+
   // 2. NetEase Cloud Music (YRC word-sync + LRC + Korean translation)
   function fetchNetease(title, artist) {
     var url = 'https://music.163.com/api/search/get?s=' + encodeURIComponent(title + ' ' + artist) + '&type=1&limit=5';
@@ -672,8 +687,10 @@
     return p && p.defOff ? en[id] === true : en[id] !== false;
   }
   function runProvider(id, track) {
-    var title = cleanTitle(track.title), artist = primaryArtist(track.artist), album = track.album || '';
+    var title = cleanTitle(track.title), artist = primaryArtist(window.LocalMusic.knownArtist(track.artist)), album = track.album || '';
     var durMs = Number(track.duration || 0), S = window.LyricsSources;
+    // the title alone finds other people's songs: only a source that also tells the length may answer
+    if (!artist && id !== 'embedded') return id === 'lrclib' ? fetchByLength(title, durMs / 1000) : Promise.resolve(null);
     switch (id) {
       case 'embedded': return fetchEmbedded(track);
       case 'lrcred': return S.lrcRed(track.id, title, artist, durMs);

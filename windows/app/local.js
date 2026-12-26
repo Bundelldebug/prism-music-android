@@ -176,10 +176,16 @@
   }
 
   /** The song of this PC with this title, artist and (if known) length, or null. */
+  /** B1D6: files without an artist carry a placeholder in the language of the app: '' for it, the name otherwise. */
+  function knownArtist(name) {
+    var who = String(name || '').trim();
+    return /^(알 수 없는 아티스트|Unknown artist|不明なアーティスト|<unknown>)$/i.test(who) ? '' : who;
+  }
+
   function find(title, artist, ms) {
-    var t = String(title || '').trim().toLowerCase(), a = String(artist || '').trim().toLowerCase();
+    var t = String(title || '').trim().toLowerCase(), a = knownArtist(artist).toLowerCase();
     return rawTracks.find(function (x) {
-      return x.title.trim().toLowerCase() === t && x.artist.trim().toLowerCase() === a
+      return x.title.trim().toLowerCase() === t && knownArtist(x.artist).toLowerCase() === a
         && (!(ms > 0) || !(x.duration > 0) || Math.abs(x.duration - ms) <= 3000);
     }) || null;
   }
@@ -849,6 +855,7 @@
     get ready() { return readyPromise; },
     get tracks() { return tracks; },
     find: find,
+    knownArtist: knownArtist,
     albumOf: albumOf,
     clearAlbumCover: clearAlbumCover,
     restoreCovers: restoreCovers,

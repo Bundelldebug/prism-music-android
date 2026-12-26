@@ -96,7 +96,9 @@ final class SessionState {
         Spotify.MAIN.removeCallbacks(SAVE_TASK);
         Snapshot snap = captureSnapshot();
         if (snap == null) return;
-        persistSnapshot(file(c), snap);
+        // after the saves already waiting: an older one must not end up on top of this one
+        java.util.concurrent.Future<?> done = SERIAL_IO.submit(() -> persistSnapshot(file(c), snap));
+        try { done.get(2, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}
     }
 
     private static Snapshot captureSnapshot() {

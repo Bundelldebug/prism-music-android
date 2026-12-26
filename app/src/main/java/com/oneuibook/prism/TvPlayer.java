@@ -34,7 +34,7 @@ final class TvPlayer extends FrameLayout {
     private String shownTrack;
     private String shownArt = "";
     private long seekTo = -1;
-    private final Runnable hide = () -> { if (Player.playing && seekTo < 0) controls(false); };
+    private final Runnable hide = this::hideControls;
     private final Runnable commit = this::commitSeek;
     private final Runnable clock = new Runnable() {
         @Override public void run() {
@@ -192,6 +192,12 @@ final class TvPlayer extends FrameLayout {
         setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);
         requestFocus();
         setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
+    }
+
+    /** B1D6: not under an open menu: hiding the controls takes the focus, and the menu would lose it. */
+    private void hideControls() {
+        if (tv.menuOpen()) stay();
+        else if (Player.playing && seekTo < 0) controls(false);
     }
 
     private void stay() { removeCallbacks(hide); postDelayed(hide, HIDE_MS); }

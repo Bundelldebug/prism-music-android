@@ -73,13 +73,13 @@
   function songOf(t) {
     var ms = Number(t.duration || 0);
     if (t.source === 'ytm' && ms === 210000) ms = 0;
-    return { title: t.title || '', artist: t.artist || '', ms: ms, source: t.source || 'local', track: t };
+    return { title: t.title || '', artist: window.LocalMusic.knownArtist(t.artist), ms: ms, source: t.source || 'local', track: t };
   }
 
   function hitOf(t) {
     var ms = Number(t.duration || 0);
     if (t.source === 'ytm' && ms === 210000) ms = 0;
-    return { title: t.title || '', artist: t.artist || '', ms: ms, track: t };
+    return { title: t.title || '', artist: window.LocalMusic.knownArtist(t.artist), ms: ms, track: t };
   }
 
   // ------------------------------------------------------------------ targets

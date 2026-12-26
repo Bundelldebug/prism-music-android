@@ -49,7 +49,7 @@ final class PlaylistTransfer {
             }
             if (t != null) {
                 s.title = nz(t.name);
-                s.artist = nz(t.artist);
+                s.artist = LocalMusic.knownArtist(t.artist);
                 s.album = nz(t.album);
                 s.ms = t.duration;
                 s.source = UnifiedPlaylist.sourceOf(t);

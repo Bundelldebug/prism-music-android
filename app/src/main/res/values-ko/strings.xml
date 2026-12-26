@@ -1086,4 +1086,7 @@
     <string name="pick_all">전체</string>
     <string name="pick_none">먼저 곡을 골라 주세요</string>
     <string name="smart_to_shared">공용 플레이리스트로 저장</string>
+    <string name="lyrics_card">가사 이미지로 공유</string>
+    <string name="lyrics_card_pick">이미지에 넣을 가사를 %1$d줄까지 고르세요</string>
+    <string name="lyrics_card_full">%1$d줄까지만 고를 수 있어요</string>
 </resources>

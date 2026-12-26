@@ -7,6 +7,8 @@ const { dialog, powerSaveBlocker, shell, systemPreferences } = require('electron
 const { ApiError, isHostMatch, parseUrl, str, num, int, bool, list, object } = require('./util');
 const { friendlyName, computerName } = require('./device-names');
 const { currentDevice } = require('./audio-device');
+const texts = require('./texts');
+const { T } = texts;
 
 const VAULT_KEYS = new Set([
   'sp_token', 'sp_refresh', 'sp_exp', 'sp_pkce_verifier', 'sp_pkce_state', 'tidal_token', 'tidal_refresh', 'tidal_exp', 'tidal_pkce_verifier',
@@ -103,6 +105,7 @@ function createCommands(app) {
     'win.resizeEnd': () => { window().endMove(); return true; },
     'win.min': () => { window().window.minimize(); return true; },
     'win.max': () => { window().toggleMaximized(); return true; },
+    'win.lang': (args) => { texts.use(str(args, 'lang', 'ko')); window().nameTray(); return true; },
     'win.mini': (args) => { window().setMini(bool(args, 'on')); return true; },
     'win.hotkeys': (args) => window().setHotkeys(bool(args, 'on')),
     'win.close': () => { setImmediate(() => window().window.close()); return true; },
@@ -121,15 +124,15 @@ function createCommands(app) {
     'lib.setCover': async (args) => (await library.setCover(str(args, 'key'), imagePath(args))) && path.basename(library.coverPath(str(args, 'key'))),
     'lib.clearCover': (args) => { library.clearCover(str(args, 'key')); return true; },
     'lib.jpegB64': (args) => library.smallJpeg(imagePath(args)),
-    'lib.pickFolder': () => pick({ title: '음악 폴더 선택', properties: ['openDirectory'] }),
+    'lib.pickFolder': () => pick({ title: T('음악 폴더 선택'), properties: ['openDirectory'] }),
     'lib.pickImage': async () => {
-      const file = await pick({ title: '커버 이미지 선택', properties: ['openFile'], filters: [{ name: '이미지', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp'] }] });
+      const file = await pick({ title: T('커버 이미지 선택'), properties: ['openFile'], filters: [{ name: T('이미지'), extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp'] }] });
       if (file) pickedImages.add(path.resolve(file));
       return file;
     },
     'lib.paths': () => Object.fromEntries(library.paths.entries()),
     'playlist.pickM3u': async () => {
-      const file = await pick({ title: 'M3U / M3U8 플레이리스트 가져오기', properties: ['openFile'], filters: [{ name: '플레이리스트', extensions: ['m3u', 'm3u8'] }] });
+      const file = await pick({ title: T('M3U / M3U8 플레이리스트 가져오기'), properties: ['openFile'], filters: [{ name: T('플레이리스트'), extensions: ['m3u', 'm3u8'] }] });
       if (!file) return null;
       const stat = fs.statSync(file);
       if (stat.size > 4 * 1024 * 1024) throw new ApiError('플레이리스트 파일은 4MB 이하만 불러올 수 있어요');
@@ -139,17 +142,28 @@ function createCommands(app) {
     'playlist.saveM3u': async (args) => {
       const safe = str(args, 'name', 'playlist').replace(/[\\/:*?"<>|]/g, '_');
       const { canceled, filePath } = await dialog.showSaveDialog(window().window, {
-        title: 'M3U8 플레이리스트 내보내기',
+        title: T('M3U8 플레이리스트 내보내기'),
         defaultPath: safe + '.m3u8',
-        filters: [{ name: 'M3U8 플레이리스트', extensions: ['m3u8'] }],
+        filters: [{ name: T('M3U8 플레이리스트'), extensions: ['m3u8'] }],
       });
       if (canceled || !filePath) return { ok: false };
       fs.writeFileSync(filePath, str(args, 'text', '#EXTM3U\n'), 'utf8');
       return { ok: true, path: filePath };
     },
+    'image.save': async (args) => {
+      const png = Buffer.from(str(args, 'data'), 'base64');
+      if (png.length > 30 * 1024 * 1024 || png.toString('latin1', 1, 4) !== 'PNG') throw new ApiError('이미지를 저장하지 못했어요');
+      const safe = str(args, 'name', 'lyrics').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80);   // file names have at most 255 bytes
+      const { canceled, filePath } = await dialog.showSaveDialog(window().window, {
+        title: T('가사 이미지 저장'), defaultPath: safe + '.png', filters: [{ name: T('이미지'), extensions: ['png'] }],
+      });
+      if (canceled || !filePath) return { ok: false };
+      fs.writeFileSync(filePath, png);
+      return { ok: true, path: filePath };
+    },
     'lyrics.embedded': (args) => library.readEmbeddedLyrics(str(args, 'id')),
     'lyrics.pickFile': async () => {
-      const file = await pick({ title: '로컬 가사 파일 선택', properties: ['openFile'], filters: [{ name: '가사 파일', extensions: ['lrc', 'txt', 'srt'] }, { name: '모든 파일', extensions: ['*'] }] });
+      const file = await pick({ title: T('로컬 가사 파일 선택'), properties: ['openFile'], filters: [{ name: T('가사 파일'), extensions: ['lrc', 'txt', 'srt'] }, { name: T('모든 파일'), extensions: ['*'] }] });
       return file ? readLyrics(file) : null;
     },
     'cache.size': () => library.cacheSize(),
@@ -159,9 +173,9 @@ function createCommands(app) {
       const d = new Date();
       const stamp = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
       const { canceled, filePath } = await dialog.showSaveDialog(window().window, {
-        title: '백업 파일 저장',
+        title: T('백업 파일 저장'),
         defaultPath: `Prism_Backup_${stamp}.zip`,
-        filters: [{ name: '프리즘 백업', extensions: ['zip'] }],
+        filters: [{ name: T('프리즘 백업'), extensions: ['zip'] }],
       });
       if (canceled || !filePath) return { ok: false };
       backup.writeBackup(filePath, {
@@ -178,7 +192,7 @@ function createCommands(app) {
     },
     'backup.import': async () => {
       const backup = require('./backup');
-      const file = await pick({ title: '백업 파일에서 복원', properties: ['openFile'], filters: [{ name: '프리즘 백업', extensions: ['zip'] }] });
+      const file = await pick({ title: T('백업 파일에서 복원'), properties: ['openFile'], filters: [{ name: T('프리즘 백업'), extensions: ['zip'] }] });
       if (!file) return { ok: false, canceled: true };
       return backup.readBackup(file, library.coverDir);
     },

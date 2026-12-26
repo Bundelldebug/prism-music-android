@@ -3227,7 +3227,7 @@
     var head = document.createElement('div');
     head.className = 'sec-head';
     head.innerHTML = '<div><h2 class="sec-title" style="margin:0">' + esc(title) + '</h2><div class="set-caption" style="margin:4px 0 0">' + esc(path) + ' · ' + tracks.length + L('곡</div></div>')
-      + L('<div style="display:flex;gap:8px"><button class="pill-btn is-accent" id="fo-play">재생</button><button class="pill-btn" id="fo-shuffle">셔플</button></div>');
+      + L('<div style="display:flex;gap:8px"><button class="btn btn-primary" id="fo-play">재생</button><button class="btn btn-soft" id="fo-shuffle">셔플</button></div>');
     wrap.appendChild(head);
     var listEl = document.createElement('div');
     tracks.forEach(function (t, i) { listEl.appendChild(makeTrackRow(t, i, tracks, title, { showSource: false })); });
@@ -3475,8 +3475,8 @@
     ovKeyWrap.className = 'set-input-row';
     ovKeyWrap.innerHTML = L('<div class="oneui-row no-icon"><div class="oneui-row-left"><div class="oneui-row-title">오버라이드 보안 키</div><div class="oneui-row-sub" id="ov-key-state">확인 중…</div></div></div>')
       + L('<div class="set-input-box"><input id="ov-passkey" class="glass-input ov-passkey" type="password" maxlength="128" autocomplete="off" spellcheck="false" placeholder="6자 이상 (모든 기기에 같은 키)">')
-      + L('<button class="pill-btn" id="btn-ov-key-show">보기</button><button class="pill-btn" id="btn-ov-key-gen">자동 생성</button>')
-      + L('<button class="pill-btn" id="btn-ov-key-copy">복사</button><button class="pill-btn is-accent" id="btn-ov-key-save">저장</button></div>');
+      + L('<button class="btn btn-soft" id="btn-ov-key-show">보기</button><button class="btn btn-soft" id="btn-ov-key-gen">자동 생성</button>')
+      + L('<button class="btn btn-soft" id="btn-ov-key-copy">복사</button><button class="btn btn-primary" id="btn-ov-key-save">저장</button></div>');
     var ovKeyInput = ovKeyWrap.querySelector('#ov-passkey');
     var ovKeyState = ovKeyWrap.querySelector('#ov-key-state');
     var showOvKeyState = function (has) { ovKeyState.textContent = has ? L('설정됨') : L('미설정 — 키를 입력해야 동작합니다'); };
@@ -3538,7 +3538,7 @@
     ovHostsWrap.className = 'set-input-row';
     ovHostsWrap.innerHTML = L('<div class="oneui-row no-icon"><div class="oneui-row-left"><div class="oneui-row-title">직접 연결 / Tailscale / VPN IP</div><div class="oneui-row-sub">동일 망 외에도 Tailscale(100.x) · VPN IP를 자동/수동 탐색합니다</div></div></div>')
       + L('<div class="set-input-box"><input id="ov-custom-hosts" class="glass-input" type="text" placeholder="쉼표 구분 입력 (예: 100.64.0.12, 192.168.0.15)" value="') + esc(prefs.overrideCustomHosts || '') + '">'
-      + L('<button class="pill-btn is-accent" id="btn-ov-hosts-save">적용</button></div>');
+      + L('<button class="btn btn-primary" id="btn-ov-hosts-save">적용</button></div>');
     ovHostsWrap.querySelector('#btn-ov-hosts-save').onclick = function () {
       prefs.overrideCustomHosts = ovHostsWrap.querySelector('#ov-custom-hosts').value.trim();
       window.Bridge.savePrefs();
@@ -3557,7 +3557,7 @@
     ovOwnWrap.innerHTML = L('<div class="oneui-row no-icon"><div class="oneui-row-left"><div class="oneui-row-title">이 기기 이름 · 아이콘</div><div class="oneui-row-sub">다른 기기에 이렇게 보여요. 이름을 비워 두면 PC 이름을 써요</div></div></div>')
       + '<div class="set-input-box"><input id="ov-own-name" class="glass-input" type="text" maxlength="40" placeholder="' + esc((window.Bridge.info && window.Bridge.info.machine) || 'Prism PC') + '" value="' + esc(prefs.overrideDeviceName || '') + '">'
       + '<select id="ov-own-icon" class="glass-input" style="max-width:130px">' + ovIcons.map(function (o) { return '<option value="' + o[0] + '"' + ((prefs.overrideDeviceIcon || '') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>'
-      + L('<button class="pill-btn is-accent" id="btn-ov-own-save">적용</button></div>');
+      + L('<button class="btn btn-primary" id="btn-ov-own-save">적용</button></div>');
     ovOwnWrap.querySelector('#btn-ov-own-save').onclick = function () {
       prefs.overrideDeviceName = ovOwnWrap.querySelector('#ov-own-name').value.trim().slice(0, 40);
       prefs.overrideDeviceIcon = ovOwnWrap.querySelector('#ov-own-icon').value;

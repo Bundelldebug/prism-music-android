@@ -2,6 +2,14 @@
    A new text needs a line here; tests/pc_texts.js lists the ones that are missing.
    A value that starts with a space follows a number or a name. */
 window.PRISM_TEXTS = {
+  "가사 이미지로 공유": ["Share lyrics as a picture", "歌詞を画像で共有"],
+  "이미지에 넣을 가사를 5줄까지 고르세요": ["Choose up to 5 lines for the picture", "画像に入れる歌詞を5行まで選んでください"],
+  "5줄까지만 고를 수 있어요": ["You can choose up to 5 lines", "選べるのは5行までです"],
+  "이미지 저장": ["Save picture", "画像を保存"],
+  "이미지 복사": ["Copy picture", "画像をコピー"],
+  "이미지를 저장했어요": ["Picture saved", "画像を保存しました"],
+  "이미지를 복사했어요": ["Picture copied", "画像をコピーしました"],
+  "이미지를 저장하지 못했어요": ["Couldn’t save the picture", "画像を保存できませんでした"],
   "(으)로 옮겼어요.": [".", "へ移しました。"],
   "(으)로 옮기기": [": copy playlist", "へ移す"],
   ") — 확인 후 저장하세요": [") — check it, then save", ") — 確認してから保存してください"],

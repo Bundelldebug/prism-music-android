@@ -1066,10 +1066,10 @@
         var row = document.createElement('div');
         row.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;';
         var later = document.createElement('button');
-        later.type = 'button'; later.className = 'pill-btn'; later.textContent = L('나중에');
+        later.type = 'button'; later.className = 'btn btn-soft'; later.textContent = L('나중에');
         later.onclick = function () { close(); };
         var allow = document.createElement('button');
-        allow.type = 'button'; allow.className = 'pill-btn primary'; allow.textContent = L('허용');
+        allow.type = 'button'; allow.className = 'btn btn-primary'; allow.textContent = L('허용');
         allow.onclick = function () {
           prefs.overrideBgOpen = true;
           window.Bridge.savePrefs();

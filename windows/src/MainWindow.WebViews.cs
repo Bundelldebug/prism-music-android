@@ -57,7 +57,7 @@ namespace PrismPC
             }
             catch (Exception ex)
             {
-                MessageBox.Show("WebView2 초기화 실패: " + ex.Message, AppInfo.Title);
+                MessageBox.Show(Texts.T("WebView2 초기화 실패: ") + ex.Message, AppInfo.Title);
             }
         }
 
@@ -453,7 +453,7 @@ namespace PrismPC
             Panel topBar = new Panel { Dock = DockStyle.Top, Height = 44, BackColor = Color.FromArgb(24, 24, 28) };
             Button saveBtn = new Button
             {
-                Text = dialog.Mode == "webLogin" ? "로그인 완료" : "저장",
+                Text = Texts.T(dialog.Mode == "webLogin" ? "로그인 완료" : "저장"),
                 Dock = DockStyle.Right,
                 Width = 110,
                 FlatStyle = FlatStyle.Flat,
@@ -777,7 +777,7 @@ namespace PrismPC
         void OpenYtmLoginDialog()
         {
             Form dialog = new Form();
-            dialog.Text = "YouTube Music · Google 로그인";
+            dialog.Text = Texts.T("YouTube Music · Google 로그인");
             dialog.Size = new Size(480, 680);
             dialog.StartPosition = FormStartPosition.CenterParent;
             dialog.Icon = Icon;

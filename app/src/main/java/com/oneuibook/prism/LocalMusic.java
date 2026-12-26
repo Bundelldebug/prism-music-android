@@ -480,6 +480,13 @@ final class LocalMusic {
      * The song on this phone that an entry from another phone's playlist means: ids differ between phones, so the
      * id counts only together with the title or the exact length. Main thread; null when it isn't here.
      */
+    /** B1D6: files without an artist carry a placeholder in the language of the app: "" for it, the name otherwise. */
+    static String knownArtist(String name) {
+        String who = name == null ? "" : name.trim();
+        for (String none : new String[]{"알 수 없는 아티스트", "Unknown artist", "不明なアーティスト", "<unknown>"}) if (none.equalsIgnoreCase(who)) return "";
+        return who;
+    }
+
     static Player.Track findSong(String uri, String title, String artist, long durationMs) {
         ensureIndex();
         if (uri != null) {
@@ -496,7 +503,7 @@ final class LocalMusic {
             if (byTitle != null) {
                 for (Player.Track t : byTitle) {
                     boolean lengthFits = durationMs <= 0 || t.duration <= 0 || Math.abs(t.duration - durationMs) <= 3000L;
-                    if (lengthFits && sameText(title, t.name) && sameText(artist, t.artist)) return t;
+                    if (lengthFits && sameText(title, t.name) && sameText(knownArtist(artist), knownArtist(t.artist))) return t;
                 }
             }
         }

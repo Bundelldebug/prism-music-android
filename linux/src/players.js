@@ -5,6 +5,7 @@ const { ApiError, sleep, clamp, isHostMatch, parseUrl, str, num, int, bool } = r
 const { HiddenPage, lockDown, PARTITION } = require('./hidden-page');
 const { parseCookies, joinCookies, hasGoogleSignIn } = require('./web-api');
 const { computerName } = require('./device-names');
+const { T } = require('./texts');
 const scripts = require('./generated/page-scripts.json');
 
 const js = JSON.stringify;
@@ -252,7 +253,7 @@ class YtmPlayer {
   signIn(parent) {
     const trusted = ['google.com', 'youtube.com', 'youtu.be', 'gstatic.com', 'googleusercontent.com', 'googleapis.com', 'withgoogle.com', 'ytimg.com', 'ggpht.com'];
     const window = new BrowserWindow({
-      parent, modal: false, width: 480, height: 680, title: 'YouTube Music · Google 로그인', icon: ICON, autoHideMenuBar: true,
+      parent, modal: false, width: 480, height: 680, title: T('YouTube Music · Google 로그인'), icon: ICON, autoHideMenuBar: true,
       webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false },
     });
     window.removeMenu();
@@ -412,7 +413,7 @@ class TidalPlayer {
         event.preventDefault();
         if (event.url === 'https://prism.local/done') finish(mode === 'webSettings' ? String(await askPage(scripts.DETECT_TIDAL_QUALITY_JS) || '') : '');
       });
-      window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(barHtml(mode === 'webLogin' ? '로그인 완료' : '저장')));
+      window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(barHtml(T(mode === 'webLogin' ? '로그인 완료' : '저장'))));
     }
     webContents.on('did-finish-load', async () => {
       const current = webContents.getURL();

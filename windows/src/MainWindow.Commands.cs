@@ -205,6 +205,7 @@ namespace PrismPC
                 case "win.resizeEnd": return WinResizeEnd();
                 case "win.min": return WinMin();
                 case "win.max": return WinMax();
+                case "win.lang": Texts.Use(Json.Str(args, "lang", "ko")); Invoke((Action)NameTray); return true;
                 case "win.mini": return WinMini(Json.Bool(args, "on"));
                 case "win.hotkeys": return WinHotkeys(Json.Bool(args, "on"));
                 case "win.close": return WinClose();
@@ -432,6 +433,7 @@ namespace PrismPC
                 case "lib.pickImage": return LibPickImage();
                 case "lib.paths": return LibPaths();
                 case "playlist.pickM3u": return PlaylistPickM3u();
+                case "image.save": return ImageSave(args);
                 case "playlist.saveM3u": return PlaylistSaveM3u(args);
                 case "lyrics.pickFile": return LyricsPickFile();
                 case "lyrics.embedded": return EmbeddedLyrics.ReadByIdRaw(Json.Str(args, "id"));
@@ -494,7 +496,7 @@ namespace PrismPC
             {
                 using (FolderBrowserDialog dialog = new FolderBrowserDialog())
                 {
-                    dialog.Description = "음악 폴더 선택";
+                    dialog.Description = Texts.T("음악 폴더 선택");
                     return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null;
                 }
             });
@@ -506,8 +508,8 @@ namespace PrismPC
             {
                 using (OpenFileDialog dialog = new OpenFileDialog())
                 {
-                    dialog.Title = "커버 이미지 선택";
-                    dialog.Filter = "이미지|*.jpg;*.jpeg;*.png;*.webp;*.bmp|모든 파일|*.*";
+                    dialog.Title = Texts.T("커버 이미지 선택");
+                    dialog.Filter = Texts.T("이미지") + "|*.jpg;*.jpeg;*.png;*.webp;*.bmp" + "|" + Texts.T("모든 파일") + "|*.*";
                     if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(dialog.FileName)) return null;
                     try { lock (userPickedImages) { userPickedImages.Add(Path.GetFullPath(dialog.FileName)); } } catch { }
                     return dialog.FileName;
@@ -522,8 +524,8 @@ namespace PrismPC
             {
                 using (SaveFileDialog d = new SaveFileDialog())
                 {
-                    d.Title = "백업 파일 저장";
-                    d.Filter = "프리즘 백업|*.zip";
+                    d.Title = Texts.T("백업 파일 저장");
+                    d.Filter = Texts.T("프리즘 백업") + "|*.zip";
                     d.FileName = "Prism_Backup_" + stamp + ".zip";
                     return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null;
                 }
@@ -541,8 +543,8 @@ namespace PrismPC
             {
                 using (OpenFileDialog d = new OpenFileDialog())
                 {
-                    d.Title = "백업 파일에서 복원";
-                    d.Filter = "프리즘 백업|*.zip|모든 파일|*.*";
+                    d.Title = Texts.T("백업 파일에서 복원");
+                    d.Filter = Texts.T("프리즘 백업") + "|*.zip" + "|" + Texts.T("모든 파일") + "|*.*";
                     return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null;
                 }
             });
@@ -563,8 +565,8 @@ namespace PrismPC
             {
                 using (OpenFileDialog dialog = new OpenFileDialog())
                 {
-                    dialog.Title = "M3U / M3U8 플레이리스트 가져오기";
-                    dialog.Filter = "플레이리스트|*.m3u;*.m3u8|모든 파일|*.*";
+                    dialog.Title = Texts.T("M3U / M3U8 플레이리스트 가져오기");
+                    dialog.Filter = Texts.T("플레이리스트") + "|*.m3u;*.m3u8" + "|" + Texts.T("모든 파일") + "|*.*";
                     if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(dialog.FileName)) return null;
                     FileInfo file = new FileInfo(dialog.FileName);
                     if (!file.Exists || file.Length > 4 * 1024 * 1024) throw new ApiException("플레이리스트 파일은 4MB 이하만 불러올 수 있어요");
@@ -590,11 +592,35 @@ namespace PrismPC
             {
                 using (SaveFileDialog dialog = new SaveFileDialog())
                 {
-                    dialog.Title = "M3U8 플레이리스트 내보내기";
-                    dialog.Filter = "M3U8 플레이리스트|*.m3u8|M3U 플레이리스트|*.m3u";
+                    dialog.Title = Texts.T("M3U8 플레이리스트 내보내기");
+                    dialog.Filter = Texts.T("M3U8 플레이리스트") + "|*.m3u8" + "|" + Texts.T("M3U 플레이리스트") + "|*.m3u";
                     dialog.FileName = suggested + ".m3u8";
                     if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(dialog.FileName)) return new Dictionary<string, object> { { "ok", false } };
                     File.WriteAllText(dialog.FileName, text, new UTF8Encoding(false));
+                    return new Dictionary<string, object> { { "ok", true }, { "path", dialog.FileName } };
+                }
+            });
+        }
+
+        /// <summary>Saves a picture the page has drawn (PNG as base64) where the person chooses.</summary>
+        object ImageSave(Dictionary<string, object> args)
+        {
+            string data = Json.Str(args, "data", "");
+            if (data.Length == 0 || data.Length > 40 * 1024 * 1024) throw new ApiException("이미지를 저장하지 못했어요");
+            byte[] png = Convert.FromBase64String(data);
+            if (png.Length < 8 || png[0] != 0x89 || png[1] != 'P' || png[2] != 'N' || png[3] != 'G') throw new ApiException("이미지를 저장하지 못했어요");
+            string suggested = Json.Str(args, "name", "lyrics");
+            foreach (char ch in Path.GetInvalidFileNameChars()) suggested = suggested.Replace(ch, '_');
+            if (suggested.Length > 120) suggested = suggested.Substring(0, 120);
+            return Invoke((Func<object>)delegate
+            {
+                using (SaveFileDialog dialog = new SaveFileDialog())
+                {
+                    dialog.Title = Texts.T("가사 이미지 저장");
+                    dialog.Filter = Texts.T("이미지") + "|*.png";
+                    dialog.FileName = suggested + ".png";
+                    if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(dialog.FileName)) return new Dictionary<string, object> { { "ok", false } };
+                    File.WriteAllBytes(dialog.FileName, png);
                     return new Dictionary<string, object> { { "ok", true }, { "path", dialog.FileName } };
                 }
             });
@@ -606,8 +632,8 @@ namespace PrismPC
             {
                 using (OpenFileDialog dialog = new OpenFileDialog())
                 {
-                    dialog.Title = "로컬 가사 파일 선택";
-                    dialog.Filter = "가사 파일|*.lrc;*.txt;*.srt|모든 파일|*.*";
+                    dialog.Title = Texts.T("로컬 가사 파일 선택");
+                    dialog.Filter = Texts.T("가사 파일") + "|*.lrc;*.txt;*.srt" + "|" + Texts.T("모든 파일") + "|*.*";
                     if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(dialog.FileName)) return null;
                     FileInfo file = new FileInfo(dialog.FileName);
                     if (!file.Exists || file.Length > 2 * 1024 * 1024) throw new ApiException("가사 파일은 2MB 이하만 불러올 수 있어요");

@@ -26,7 +26,7 @@
       id: track.id,
       source: track.source || 'local',
       title: track.title,
-      artist: track.artist === L(NO_ARTIST) ? '' : track.artist || '',
+      artist: window.LocalMusic.knownArtist(track.artist),
       album: track.album || '',
       art: track.art || '',
       duration: Number(track.duration || 180000)
@@ -194,8 +194,6 @@
     return out;
   }
 
-  var NO_ARTIST = '알 수 없는 아티스트';   // older plays were kept with this name
-
   function countPlay(trackMap, artistMap, albumMap, play) {
     var tk = (play.title + '|' + play.artist).toLowerCase();
     if (!trackMap.has(tk)) {
@@ -203,11 +201,11 @@
     }
     trackMap.get(tk).count++;
 
-    var by = !play.artist || play.artist === NO_ARTIST ? L(NO_ARTIST) : play.artist, ak = by.toLowerCase();
-    if (!artistMap.has(ak)) {
-      artistMap.set(ak, { name: by, art: play.art || '', count: 0 });
+    var by = window.LocalMusic.knownArtist(play.artist), ak = by.toLowerCase();   // older plays were kept with the placeholder
+    if (by) {
+      if (!artistMap.has(ak)) artistMap.set(ak, { name: by, art: play.art || '', count: 0 });
+      artistMap.get(ak).count++;
     }
-    artistMap.get(ak).count++;
 
     if (play.album) {
       var alk = play.album.toLowerCase();
@@ -224,7 +222,7 @@
     var hours = new Array(24).fill(0), days = new Array(7).fill(0), daySet = {}, firstSeen = {};
     var inPeriod = playFilter(period, 'all'), wanted = playFilter(period, src);
     events.forEach(function (play) {
-      var ak = (play.artist || '').toLowerCase();
+      var ak = window.LocalMusic.knownArtist(play.artist).toLowerCase();
       if (ak && !(ak in firstSeen)) firstSeen[ak] = play.ts;
       if (!wanted(play)) return;
       var t = new Date(play.ts);

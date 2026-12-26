@@ -178,7 +178,7 @@ namespace PrismPC
             try { RunMainWindow(key); }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "프리즘 시작 오류");
+                MessageBox.Show(ex.Message, Texts.T("프리즘 시작 오류"));
             }
             finally
             {
@@ -674,6 +674,15 @@ namespace PrismPC
             catch { }
         }
 
+        /// <summary>The tray texts in the language of the app; again when the page changes it.</summary>
+        void NameTray()
+        {
+            if (trayIcon == null || trayIcon.ContextMenuStrip == null) return;
+            trayIcon.Text = Texts.T("프리즘 · 오버라이드 대기 중");
+            trayIcon.ContextMenuStrip.Items[0].Text = Texts.T("프리즘 열기");
+            trayIcon.ContextMenuStrip.Items[1].Text = Texts.T("끝내기");
+        }
+
         void EnsureTrayIcon()
         {
             if (trayIcon != null || Program.TestScript != null) return;
@@ -681,14 +690,14 @@ namespace PrismPC
             {
                 trayIcon = new NotifyIcon
                 {
-                    Text = "프리즘 · 오버라이드 대기 중",
                     Icon = Icon ?? SystemIcons.Application,
                     Visible = true
                 };
                 ContextMenuStrip menu = new ContextMenuStrip();
-                menu.Items.Add("프리즘 열기", null, delegate { BeginInvoke((Action)delegate { BringToFrontWindow(true); }); });
-                menu.Items.Add("끝내기", null, delegate { explicitExit = true; BeginInvoke((Action)delegate { Close(); }); });
+                menu.Items.Add("", null, delegate { BeginInvoke((Action)delegate { BringToFrontWindow(true); }); });
+                menu.Items.Add("", null, delegate { explicitExit = true; BeginInvoke((Action)delegate { Close(); }); });
                 trayIcon.ContextMenuStrip = menu;
+                NameTray();
                 trayIcon.DoubleClick += delegate { BeginInvoke((Action)delegate { BringToFrontWindow(true); }); };
             }
             catch { }

@@ -354,7 +354,7 @@ final class Recap {
     }
 
     private static void countArtist(Recap.Entry entry, Map<String, Recap.Entry> artists) {
-        if (entry.artist != null && !entry.artist.isEmpty()) {
+        if (!LocalMusic.knownArtist(entry.artist).isEmpty()) {
             Entry ar = artists.get(entry.artist);
             if (ar == null) {
                 ar = copy(entry);
@@ -774,7 +774,7 @@ final class Recap {
                 cal.setTimeInMillis(e.ts);
                 String y = String.valueOf(cal.get(java.util.Calendar.YEAR));
                 int cmp = y.compareTo(w.year);
-                if (cmp < 0) { if (e.artist != null && !e.artist.isEmpty()) before.add(e.artist); continue; }
+                if (cmp < 0) { if (!LocalMusic.knownArtist(e.artist).isEmpty()) before.add(e.artist); continue; }
                 if (cmp > 0) continue;
                 w.hasLog = true;
                 w.hours[cal.get(java.util.Calendar.HOUR_OF_DAY)]++;
@@ -782,7 +782,7 @@ final class Recap {
                 String d = dayFmt.format(new Date(e.ts));
                 Integer v = perDay.get(d);
                 perDay.put(d, (v == null ? 0 : v) + 1);
-                if (e.artist != null && !e.artist.isEmpty()) during.add(e.artist);
+                if (!LocalMusic.knownArtist(e.artist).isEmpty()) during.add(e.artist);
             }
         }
     }

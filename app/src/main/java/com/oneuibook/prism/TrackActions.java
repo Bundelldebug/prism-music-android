@@ -100,9 +100,32 @@ final class TrackActions {
     static void share(Context c, Player.Track t) {
         if (t == null) return;
         String link = linkOf(t);
-        String text = t.name + (t.artist == null || t.artist.isEmpty() ? "" : " - " + t.artist) + (link == null ? "" : "\n" + link);
+        String by = LocalMusic.knownArtist(t.artist);
+        String text = t.name + (by.isEmpty() ? "" : " - " + by) + (link == null ? "" : "\n" + link);
         Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
         try { c.startActivity(Intent.createChooser(i, c.getString(R.string.share)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        catch (Exception e) { Player.toast(R.string.action_failed); }
+    }
+
+    /** Keeps the picture in Pictures/Prism and offers it to other apps. */
+    static void shareImage(Context c, android.graphics.Bitmap b, String name) {
+        android.content.ContentResolver files = c.getContentResolver();
+        android.net.Uri uri = null;
+        try {
+            android.content.ContentValues v = new android.content.ContentValues();
+            v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name + "_" + System.currentTimeMillis() + ".png");
+            v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+            v.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Prism");
+            uri = files.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+            if (uri == null) { Player.toast(R.string.action_failed); return; }
+            try (java.io.OutputStream os = files.openOutputStream(uri)) { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, os); }
+        } catch (Exception e) {
+            if (uri != null) try { files.delete(uri, null, null); } catch (Exception ignored) {}   // no empty picture left behind
+            Player.toast(R.string.action_failed);
+            return;
+        }
+        Intent i = new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try { c.startActivity(Intent.createChooser(i, c.getString(R.string.share))); }
         catch (Exception e) { Player.toast(R.string.action_failed); }
     }
 

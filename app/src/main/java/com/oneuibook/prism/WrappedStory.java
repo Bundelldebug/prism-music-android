@@ -1,8 +1,6 @@
 package com.oneuibook.prism;
 
-import android.content.ContentValues;
 import android.content.Context;
-import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
@@ -12,9 +10,7 @@ import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.net.Uri;
 import android.os.SystemClock;
-import android.provider.MediaStore;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
@@ -24,7 +20,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
-import java.io.OutputStream;
 import java.text.DateFormatSymbols;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -587,19 +582,7 @@ final class WrappedStory extends View {
             float sc = W / (float) Math.max(1, getWidth());
             c.scale(sc, sc);
             drawSlide(c, POSTER, getWidth(), H / sc, 60_000L, SystemClock.uptimeMillis(), false);
-            ContentValues v = new ContentValues();
-            v.put(MediaStore.Images.Media.DISPLAY_NAME, "prism_recap_" + w.year + "_" + System.currentTimeMillis() + ".png");
-            v.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
-            v.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Prism");
-            Uri uri = getContext().getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
-            if (uri == null) { Player.toast(R.string.action_failed); return; }
-            try (OutputStream os = getContext().getContentResolver().openOutputStream(uri)) {
-                b.compress(Bitmap.CompressFormat.PNG, 100, os);
-            }
-            b.recycle();
-            Intent i = new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            getContext().startActivity(Intent.createChooser(i, getContext().getString(R.string.share)));
+            TrackActions.shareImage(getContext(), b, "prism_recap_" + w.year);
         } catch (Throwable t) {
             Player.toast(R.string.action_failed);
         }

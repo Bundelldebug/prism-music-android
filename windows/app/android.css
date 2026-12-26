@@ -96,13 +96,13 @@ html[data-e="1"] .prism-greeting {
 }
 
 /* ---------------------------------------------------------------- buttons and chips (shape morph) */
-html[data-e="1"] .btn, html[data-e="1"] .chip, html[data-e="1"] .pill-opt, html[data-e="1"] .pill-btn,
+html[data-e="1"] .btn, html[data-e="1"] .chip, html[data-e="1"] .pill-opt,
 html[data-e="1"] .glass-circle, html[data-e="1"] .glass-circle-sm, html[data-e="1"] .ab-full-btn {
   transition: border-radius 0.36s var(--spatial), transform 0.36s var(--spatial), background-color 0.18s ease;
 }
-html[data-e="1"] .btn:active, html[data-e="1"] .pill-btn:active, html[data-e="1"] .glass-circle:active,
+html[data-e="1"] .btn:active, html[data-e="1"] .glass-circle:active,
 html[data-e="1"] .glass-circle-sm:active, html[data-e="1"] .ab-full-btn:active { border-radius: 12px; }
-html[data-e="1"] .btn-primary, html[data-e="1"] .pill-btn.is-accent {
+html[data-e="1"] .btn-primary {
   background: radial-gradient(75% 80% at 60% 100%, rgba(220, 245, 255, 0.55), transparent 70%), var(--energy);
   color: var(--e-ink);
   box-shadow: 0 4px 18px rgba(var(--eb-rgb), 0.34);

@@ -172,7 +172,7 @@ namespace PrismPC
             string cleanName = CleanFriendlyName(rawName, kind);
             return new Dictionary<string, object>
             {
-                { "name", string.IsNullOrEmpty(cleanName) ? "이 PC" : cleanName },
+                { "name", string.IsNullOrEmpty(cleanName) ? Texts.T("이 PC") : cleanName },
                 { "rawName", rawName ?? "" },
                 { "kind", kind }
             };
@@ -182,7 +182,7 @@ namespace PrismPC
         {
             return new Dictionary<string, object>
             {
-                { "name", "이 PC" },
+                { "name", Texts.T("이 PC") },
                 { "rawName", "" },
                 { "kind", "speaker" }
             };
@@ -241,7 +241,7 @@ namespace PrismPC
 
         static string CleanFriendlyName(string raw, string kind)
         {
-            if (string.IsNullOrEmpty(raw)) return "이 PC";
+            if (string.IsNullOrEmpty(raw)) return Texts.T("이 PC");
             string name = raw.Trim();
             // e.g. "헤드폰 (AirPods Pro Stereo)" or "Headphones (Sony WH-1000XM5)" -> "AirPods Pro"
             Match match = Regex.Match(name, @"^(?<prefix>스피커|헤드폰|헤드셋|이어폰|Speakers|Headphones|Headset|Digital Audio|디지털 오디오)\s*\((?<inner>.+)\)$", RegexOptions.IgnoreCase);

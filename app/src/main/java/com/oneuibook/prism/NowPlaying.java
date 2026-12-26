@@ -4224,6 +4224,7 @@ final class NowPlaying extends FrameLayout {
 
         // Prism's own extras
         entries.add(new GlassMenu.Entry(c.getString(R.string.lyrics_local_edit), Icons.LYRICS, false, () -> showLocalLyricsEditor(t, false)).group());
+        entries.add(new GlassMenu.Entry(c.getString(R.string.lyrics_card), Icons.SHARE, false, () -> LyricsCard.open(c, t, lyrics.current)));
         if (Player.tidal()) {
             String tid = Tidal.trackIdOf(t.uri);
             if (!tid.isEmpty()) entries.add(new GlassMenu.Entry(c.getString(R.string.open_in_tidal), Icons.LINK, false, () -> {
@@ -7029,10 +7030,14 @@ final class NowPlaying extends FrameLayout {
                 case MotionEvent.ACTION_DOWN:
                     lastY = startY = e.getY();
                     dragAcc = 0f;
+                    held = false;
+                    if (res != null) postDelayed(hold, android.view.ViewConfiguration.getLongPressTimeout());
                     lyricActivity();
                     getParent().requestDisallowInterceptTouchEvent(true);
                     return true;
                 case MotionEvent.ACTION_MOVE: {
+                    if (held) return true;
+                    if (Math.abs(e.getY() - startY) >= Ui.dpf(8)) removeCallbacks(hold);
                     float d = lastY - e.getY();
                     manual += d;
                     lastY = e.getY();
@@ -7046,10 +7051,34 @@ final class NowPlaying extends FrameLayout {
                     return true;
                 }
                 case MotionEvent.ACTION_UP:
-                    if (Math.abs(e.getY() - startY) < Ui.dpf(8)) onTap(e.getY());
+                    removeCallbacks(hold);
+                    if (!held && Math.abs(e.getY() - startY) < Ui.dpf(8)) onTap(e.getY());
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    removeCallbacks(hold);
                     return true;
             }
             return true;
+        }
+
+        /** Holding a line opens the picture to share, with that line chosen. */
+        private boolean held;
+        private final Runnable hold = () -> {
+            int i = lineAt(startY);
+            if (i < 0) return;
+            held = true;
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            LyricsCard.open(getContext(), Player.track, i);
+        };
+
+        private int lineAt(float touchY) {
+            float y = -offset.value - manual + Ui.dpf(16);
+            for (int i = 0; i < layouts.size(); i++) {
+                float h = blockHeight(i);
+                if (touchY >= y && touchY <= y + h) return i;
+                y += h + gap;
+            }
+            return -1;
         }
 
         /** A tap jumps to the tapped line; without lyrics it opens the editor. */
@@ -7057,16 +7086,10 @@ final class NowPlaying extends FrameLayout {
             if (res == null) {
                 showLocalLyricsEditor(Player.track, true);
             } else if (res.synced) {
-                float y = -offset.value - manual + Ui.dpf(16);
-                for (int i = 0; i < layouts.size(); i++) {
-                    float h = blockHeight(i);
-                    if (tapY >= y && tapY <= y + h) {
-                        manualUntil = 0;
-                        Player.seek(res.lines.get(i).time);
-                        break;
-                    }
-                    y += h + gap;
-                }
+                int i = lineAt(tapY);
+                if (i < 0) return;
+                manualUntil = 0;
+                Player.seek(res.lines.get(i).time);
             }
         }
     }

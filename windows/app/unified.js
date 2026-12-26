@@ -341,7 +341,7 @@
         continue;
       }
       if (line.charAt(0) === '#') continue;
-      items.push({ path: line, artist: pendingArtist, title: pendingTitle || stemOf(line), duration: pendingDur });
+      items.push({ path: line, artist: window.LocalMusic.knownArtist(pendingArtist), title: pendingTitle || stemOf(line), duration: pendingDur });
       pendingArtist = ''; pendingTitle = ''; pendingDur = 0;
     }
     return items;
@@ -349,7 +349,7 @@
 
   function decodeM3uPath(p) {
     var s = String(p || '').trim();
-    if (/^file:\/\//i.test(s)) s = s.replace(/^file:\/\/\/?/i, function (m) { return m.length === 8 ? '' : '/'; });
+    if (/^file:\/\//i.test(s)) s = s.replace(/^file:\/\/(localhost(?=\/))?/i, '').replace(/^\/(?=[a-z]:)/i, '').replace(/^(?=[^\/])(?![a-z]:)/i, '//');   // file:///C:/…, file:///home/…, file://server/…
     if (s.indexOf('%') >= 0) {
       try { s = decodeURIComponent(s); } catch (_) {}
     }
@@ -376,7 +376,7 @@
   /** The file name fits; without an equal length the artist must not say it is someone else's song of that name. */
   function maybeSame(it, t, stem) {
     if (it.duration > 0 && t.duration > 0) return Math.abs(t.duration - it.duration) <= 3000;
-    var want = it.artist.toLowerCase(), have = t.artist.toLowerCase();
+    var want = it.artist.toLowerCase(), have = window.LocalMusic.knownArtist(t.artist).toLowerCase();
     return !want || !have || want.indexOf(have) >= 0 || have.indexOf(want) >= 0 || stem.indexOf(have) >= 0;
   }
 
@@ -395,7 +395,7 @@
         if (!hit && it.artist) {
           var la = it.artist.toLowerCase(), lt = it.title.toLowerCase();
           hit = allTracks.find(function (t) {
-            return t.title.toLowerCase() === lt && t.artist.toLowerCase() === la
+            return t.title.toLowerCase() === lt && window.LocalMusic.knownArtist(t.artist).toLowerCase() === la
               && (!it.duration || !t.duration || Math.abs(t.duration - it.duration) <= 3000);
           });
         }
@@ -437,7 +437,8 @@
       var lines = ['#EXTM3U', '#PLAYLIST:' + String(pl.name || '').replace(/[\r\n]/g, ' ')];
       pl.tracks.forEach(function (t) {
         var sec = t.duration > 0 ? Math.round(t.duration / 1000) : -1;
-        var label = (t.artist ? (t.artist + ' - ') : '') + (t.title || '');
+        var by = window.LocalMusic.knownArtist(t.artist);
+        var label = (by ? (by + ' - ') : '') + (t.title || '');
         lines.push('#EXTINF:' + sec + ',' + label.replace(/[\r\n]/g, ' '));
         var raw = t.rawId || String(t.id || '').replace(/^local:/, '');
         var target = (t.source === 'local' && paths && paths[raw]) ? paths[raw] : (t.path || t.uri || t.id);

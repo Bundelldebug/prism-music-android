@@ -1,7 +1,9 @@
 'use strict';
 const { execFile, spawn } = require('node:child_process');
 
-const FALLBACK = { name: '이 PC', rawName: '', kind: 'speaker' };
+const { T } = require('./texts');
+
+const FALLBACK = { get name() { return T('이 PC'); }, rawName: '', kind: 'speaker' };
 
 const run = (file, args) => new Promise((resolve) => {
   execFile(file, args, { timeout: 3000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C.UTF-8' } }, (error, output) => resolve(error ? '' : output));
@@ -34,7 +36,7 @@ function kindOf(sink, properties, port) {
 }
 
 function displayName(sink, properties, kind) {
-  const own = { headphones: '헤드폰', headset: '헤드셋' }[kind];
+  const own = { headphones: T('헤드폰'), headset: T('헤드셋') }[kind];
   const isExternal = ['bluetooth', 'usb'].includes((properties['device.bus'] || '').toLowerCase()) || (properties['device.api'] || '').startsWith('bluez');
   const description = (sink.description || '').replace(/\((R|TM|C)\)/gi, '').replace(/\s+(Analog|Digital)\s+Stereo.*$/i, '').trim();
   if (isExternal || !own) return description || FALLBACK.name;

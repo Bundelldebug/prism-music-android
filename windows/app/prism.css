@@ -3008,3 +3008,13 @@ html.mini-window #mini-window {
 .xfer-none { padding: 14px 12px; }
 .xfer-foot { display: flex; gap: 8px; justify-content: flex-end; }
 .xfer-foot .btn:disabled { opacity: 0.45; pointer-events: none; }
+
+/* B1D6: lyrics as a picture */
+.lc-preview { display: flex; justify-content: center; }
+.lc-preview canvas { max-width: 100%; max-height: 260px; border-radius: 16px; display: block; }
+.lc-hint { margin: 14px 4px 8px; font-size: 13px; color: var(--fg-2); }
+.lc-list { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.lc-line { flex: none; border: 0; background: none; text-align: left; padding: 10px 14px; border-radius: 12px; font-size: 15px; font-weight: 600; color: var(--fg-2); cursor: pointer; }
+.lc-line:hover { background: rgba(127, 127, 127, .12); }
+.lc-line.is-on { background: rgba(var(--accent-rgb), .18); color: var(--fg); }
+.lc-bar { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }

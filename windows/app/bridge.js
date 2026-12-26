@@ -191,6 +191,7 @@
         }
       } catch (_) {}
       if (window.I18n.choose(prefs.lang)) { location.reload(); return new Promise(function () {}); }
+      invoke('win.lang', { lang: window.I18n.lang }).catch(function () {});
       return prefs;
     }).catch(function () { return prefs; });
   }

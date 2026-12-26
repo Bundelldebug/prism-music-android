@@ -56,6 +56,9 @@ public class PrismUiTest {
         launched.clear();
     }
 
+    /** An open sidebar is remembered by the app, which would close it in the next test that presses its button. */
+    @org.junit.Before public void sidebarClosed() { MainActivity.resetSidebarStateForTest(); }
+
     private ActivityController<MainActivity> launch(String qualifiers) {
         RuntimeEnvironment.setQualifiers(qualifiers);
         ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().visible();
@@ -2177,9 +2180,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D5", MainActivity.version());
-        assertEquals("9.5 B1D6", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1D6", MainActivity.version()));
+        assertEquals("9.5 B1D6", MainActivity.version());
+        assertEquals("9.5 B1D7", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1D7", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2931,8 +2934,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1D5", MainActivity.version());
-        assertEquals("9.5 B1D5", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1D6", MainActivity.version());
+        assertEquals("9.5 B1D6", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3118,8 +3121,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D5", MainActivity.version());
-        assertEquals("9.5 B1D6", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1D6", MainActivity.version());
+        assertEquals("9.5 B1D7", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4101,7 +4104,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1D5", MainActivity.version());
+        assertEquals("9.5 B1D6", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4176,7 +4179,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1D6", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1D7", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -7392,6 +7395,99 @@ public class PrismUiTest {
             MainActivity.prefs(app).edit().remove("tv_searches").remove("source").commit();
             c.pause().stop().destroy();
         }
+    }
+
+    @Test public void b1d6_lyricsPicture() throws Exception {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        Player.Track t = b1c4Song(1);
+        java.lang.reflect.Field f = Lyrics.class.getDeclaredField("CACHE");
+        f.setAccessible(true);
+        @SuppressWarnings("unchecked") java.util.Map<String, Lyrics.Result> cache = (java.util.Map<String, Lyrics.Result>) f.get(null);
+        try {
+            Lyrics.Result r = new Lyrics.Result();
+            r.synced = true;
+            for (int i = 0; i < 9; i++) r.lines.add(new Lyrics.Line(i * 1000L, i == 1 ? "" : "Line number " + i));
+            LyricsCard card = b1d6Card(m, t);
+            assertTrue(card.take(r, 3));
+            assertEquals(java.util.Collections.singletonList("Line number 3"), card.words());
+            LyricsCard rest = b1d6Card(m, t);
+            assertTrue("a break between verses falls to the next line", rest.take(r, 1));
+            assertEquals("Line number 2", rest.words().get(0));
+            assertFalse(b1d6Card(m, t).take(new Lyrics.Result(), 0));
+
+            cache.put(t.id, r);
+            LyricsCard.open(m, t, 4); idle(500);
+            android.app.AlertDialog d = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestDialog();
+            assertNotNull(d);
+            b1d1Shot(d, "b1d6_picker");
+            for (int i : new int[]{5, 6, 7, 8, 0}) b1d6Line(d.getWindow().getDecorView(), "Line number " + i).performClick();
+            assertTrue(b1d6Line(d.getWindow().getDecorView(), "Line number 8").isSelected());
+            assertFalse("only five lines fit", b1d6Line(d.getWindow().getDecorView(), "Line number 0").isSelected());
+            d.dismiss();
+
+            Bitmap cover = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888);
+            cover.eraseColor(0xFF2F7FD6);
+            Bitmap b = LyricsCard.render(t, cover, java.util.Arrays.asList("밤하늘에 별이 하나둘 켜지면 나는 창문을 열어 두고 기다려요", "A short line", "短い一行"));
+            assertEquals(1080, b.getWidth());
+            assertTrue(b.getHeight() >= 1080);
+            OUT.mkdirs();
+            try (FileOutputStream o = new FileOutputStream(new File(OUT, "b1d6_card.png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+        } finally { cache.remove(t.id); }
+    }
+
+    private static LyricsCard b1d6Card(Context c, Player.Track t) throws Exception {
+        java.lang.reflect.Constructor<LyricsCard> k = LyricsCard.class.getDeclaredConstructor(Context.class, Player.Track.class);
+        k.setAccessible(true);
+        return k.newInstance(c, t);
+    }
+
+    private static android.widget.TextView b1d6Line(View v, String text) {
+        if (v instanceof android.widget.TextView && text.contentEquals(((android.widget.TextView) v).getText())) return (android.widget.TextView) v;
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) {
+            android.widget.TextView f = b1d6Line(((android.view.ViewGroup) v).getChildAt(i), text);
+            if (f != null) return f;
+        }
+        return null;
+    }
+
+    @Test public void b1d6_tvMenuKeepsFocus() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        RuntimeEnvironment.setQualifiers("w960dp-h540dp-land-television-xhdpi");
+        MainActivity.prefs(app).edit().putString("source", "local").putBoolean("tv_welcomed", true).commit();
+        ActivityController<TvActivity> c = Robolectric.buildActivity(TvActivity.class).setup();
+        TvActivity tv = c.get();
+        try {
+            Player.track = b1c4Song(1);
+            Player.playing = true;
+            c.pause().resume(); idle(300);
+            tv.started(); for (Runnable r : new java.util.ArrayList<>(Player.listeners)) r.run();
+            idle(800);
+            tv.sleepMenu(); idle(400);
+            java.lang.reflect.Field owner = TvActivity.class.getDeclaredField("player"), shown = TvPlayer.class.getDeclaredField("showControls");
+            owner.setAccessible(true);
+            shown.setAccessible(true);
+            assertTrue(shown.getBoolean(owner.get(tv)));
+            Player.playing = true;
+            idle(20_000);   // longer than the controls stay
+            assertTrue("hiding the controls would take the focus from the menu", shown.getBoolean(owner.get(tv)));
+            tv.closeOverlay();
+            Player.playing = true;
+            idle(20_000);
+            assertFalse("they hide again without a menu", shown.getBoolean(owner.get(tv)));
+        } finally {
+            Player.track = null;
+            Player.playing = false;
+            MainActivity.prefs(app).edit().remove("source").remove("tv_welcomed").commit();
+            c.pause().stop().destroy();
+            wipe(app.getFilesDir()); forgetStores();
+        }
+    }
+
+    @Test public void b1d6_songsWithoutArtist() throws Exception {
+        for (String none : new String[]{null, "", "알 수 없는 아티스트", "Unknown artist", "不明なアーティスト", "<unknown>"}) assertEquals("", LocalMusic.knownArtist(none));
+        assertEquals("IU", LocalMusic.knownArtist(" IU "));
+        assertEquals("", Lyrics.primaryArtist("Unknown artist"));
+        assertEquals("IU", Lyrics.primaryArtist("IU, Suga"));
     }
 
     @Test public void b1d5_tvSharedAndSleep() throws Exception {

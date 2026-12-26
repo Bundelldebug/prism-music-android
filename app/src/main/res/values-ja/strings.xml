@@ -1086,4 +1086,7 @@
     <string name="tidal_step_api_connect">5. TIDAL APIを接続</string>
     <string name="tidal_albums_love">おすすめのアルバム</string>
     <string name="tidal_playlists_love">おすすめのプレイリスト</string>
+    <string name="lyrics_card">歌詞を画像で共有</string>
+    <string name="lyrics_card_pick">画像に入れる歌詞を%1$d行まで選んでください</string>
+    <string name="lyrics_card_full">選べるのは%1$d行までです</string>
 </resources>

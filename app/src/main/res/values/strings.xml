@@ -1086,4 +1086,7 @@
     <string name="pick_all">All</string>
     <string name="pick_none">Choose songs first</string>
     <string name="smart_to_shared">Save as shared playlist</string>
+    <string name="lyrics_card">Share lyrics as a picture</string>
+    <string name="lyrics_card_pick">Choose up to %1$d lines</string>
+    <string name="lyrics_card_full">You can choose up to %1$d lines</string>
 </resources>

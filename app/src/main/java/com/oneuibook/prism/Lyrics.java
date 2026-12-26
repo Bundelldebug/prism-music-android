@@ -363,6 +363,7 @@ final class Lyrics {
     /** Asks the providers in the user's order; null when none has lyrics. */
     private static Result search(Context ctx, Player.Track track, String prio, boolean wantKoSub, boolean useNamu) {
         String namuArtist = primaryArtist(track.artist);
+        if (namuArtist.isEmpty() && !YouTubeMusic.isYtm(track)) return lookupByLength(ctx, track, wantKoSub);
         String namuTitle = track.name == null ? "" : track.name.trim();
         String namuClean = cleanTitle(namuTitle);
         Result result;
@@ -408,6 +409,7 @@ final class Lyrics {
     private static Result lookupOne(Context c, Player.Track track, String id, boolean wantKoSub) {
         String artist = primaryArtist(track.artist), name = track.name == null ? "" : track.name.trim(), clean = cleanTitle(name);
         Result result = null;
+        if (artist.isEmpty() && !SRC_EMBEDDED.equals(id) && !YouTubeMusic.isYtm(track)) return SRC_LRCLIB.equals(id) ? lookupByLength(c, track, wantKoSub) : null;
         try {
             switch (id) {
                 case SRC_EMBEDDED: return EmbeddedLyrics.read(c, track);
@@ -771,7 +773,7 @@ final class Lyrics {
     }
 
     static String primaryArtist(String a) {
-        if (a == null) return "";
+        a = LocalMusic.knownArtist(a);
         int i = a.indexOf(',');
         if (i > 0) a = a.substring(0, i);
         int j = a.indexOf('&');
@@ -828,6 +830,16 @@ final class Lyrics {
         return plain;
     }
 
+    /** B1D6: a song without an artist. The title alone finds other people's songs, so the length has to fit too. */
+    private static Result lookupByLength(Context c, Player.Track track, boolean wantKoSub) {
+        String clean = cleanTitle(track.name == null ? "" : track.name.trim());
+        if (clean.isEmpty() || track.duration <= 0 || !isProviderEnabled(c, SRC_LRCLIB)) return null;
+        Result r = prepared(searchLrclib("track_name=" + Spotify.enc(clean), "", clean, track.duration / 1000L), wantKoSub);
+        if (r == null) return null;
+        r.source = "LRCLIB";
+        return finish(r, track.duration, wantKoSub);
+    }
+
     private static Result searchLrclib(String query, String wantArtist, String wantTitle, long dur) {
         try {
             String body = getText(LRCLIB + "search?" + query, 5500);
@@ -842,6 +854,7 @@ final class Lyrics {
                 String cTitle = json.optString("trackName", "");
                 String cArtist = json.optString("artistName", "");
                 if (isVersionMismatch(wantTitle, cTitle)) continue;
+                if (nArtist.isEmpty() && !norm(cleanTitle(cTitle)).equals(nTitle)) continue;
                 long d = Math.abs((long) json.optDouble("duration", 0) - dur);
                 if (dur > 0 && d > 4) continue;
                 boolean inst = json.optBoolean("instrumental", false);

@@ -72,7 +72,7 @@ final class M3uPlaylist {
             if (line.startsWith("#")) continue;
             Item it = new Item();
             it.path = line;
-            it.artist = pendingArtist;
+            it.artist = LocalMusic.knownArtist(pendingArtist);
             it.title = pendingTitle.isEmpty() ? stemOf(line) : pendingTitle;
             it.durationMs = pendingDurMs;
             out.add(it);
@@ -93,7 +93,7 @@ final class M3uPlaylist {
             for (UnifiedPlaylist.Entry e : entries) {
                 if (e == null) continue;
                 long sec = e.durationMs > 0 ? Math.round(e.durationMs / 1000.0) : -1L;
-                String artist = e.artist == null ? "" : e.artist.replace('\n', ' ').trim();
+                String artist = LocalMusic.knownArtist(e.artist).replace('\n', ' ').trim();
                 String title = e.title == null ? "" : e.title.replace('\n', ' ').trim();
                 sb.append("#EXTINF:").append(sec).append(',');
                 if (!artist.isEmpty()) sb.append(artist).append(" - ");
@@ -202,7 +202,7 @@ final class M3uPlaylist {
             if (t.name != null && t.artist != null
                     && !it.artist.isEmpty()
                     && t.name.equalsIgnoreCase(it.title)
-                    && t.artist.equalsIgnoreCase(it.artist)
+                    && LocalMusic.knownArtist(t.artist).equalsIgnoreCase(it.artist)
                     && (it.durationMs <= 0 || t.duration <= 0 || Math.abs(t.duration - it.durationMs) <= 3000L)) {
                 return t;
             }
@@ -225,7 +225,7 @@ final class M3uPlaylist {
     /** The file name fits; without an equal length the artist must not say it is someone else's song of that name. */
     private static boolean maybeSame(Item it, Player.Track t, String stem) {
         if (it.durationMs > 0 && t.duration > 0) return Math.abs(t.duration - it.durationMs) <= 3000L;
-        String want = it.artist.toLowerCase(Locale.ROOT), have = t.artist == null ? "" : t.artist.toLowerCase(Locale.ROOT);
+        String want = it.artist.toLowerCase(Locale.ROOT), have = LocalMusic.knownArtist(t.artist).toLowerCase(Locale.ROOT);
         return want.isEmpty() || have.isEmpty() || want.contains(have) || have.contains(want) || stem.contains(have);
     }
 

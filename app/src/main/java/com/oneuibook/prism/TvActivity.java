@@ -488,6 +488,8 @@ public final class TvActivity extends Activity implements PlayerHost, TvUi.TabHo
         if (!v.requestFocus() && !rows.isEmpty()) rows.get(0).requestFocus();
     }
 
+    boolean menuOpen() { return overlay.getVisibility() == View.VISIBLE; }
+
     void closeOverlay() {
         if (overlay.getVisibility() != View.VISIBLE) return;
         if (link != null) { link.stop(); link = null; }

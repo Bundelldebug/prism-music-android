@@ -234,8 +234,8 @@ namespace PrismPC
         static void AnswerRequest(NetworkStream ns, MediaRequest request)
         {
             string path = request.Path;
-            if (path.Equals("/callback", StringComparison.OrdinalIgnoreCase)) HandleOAuthCallback(ns, request.Query, "Spotify 연결 완료");
-            else if (path.Equals("/tidal-callback", StringComparison.OrdinalIgnoreCase)) HandleOAuthCallback(ns, request.Query, "TIDAL 연결 완료");
+            if (path.Equals("/callback", StringComparison.OrdinalIgnoreCase)) HandleOAuthCallback(ns, request.Query, Texts.T("Spotify 연결 완료"));
+            else if (path.Equals("/tidal-callback", StringComparison.OrdinalIgnoreCase)) HandleOAuthCallback(ns, request.Query, Texts.T("TIDAL 연결 완료"));
             else if (path.StartsWith("/share-audio/", StringComparison.OrdinalIgnoreCase)) ServeMedia(ns, request, ServeSharedAudio);
             else if (path.StartsWith("/share-art/", StringComparison.OrdinalIgnoreCase)) ServeMedia(ns, request, ServeSharedArt);
             else if (path.StartsWith("/audio/", StringComparison.OrdinalIgnoreCase)) ServeMedia(ns, request, ServeLibraryAudio);
@@ -355,11 +355,11 @@ namespace PrismPC
                 authArmed = false;
                 expectedAuthState = "";
             }
-            string html = "<!doctype html><html><head><meta charset='utf-8'><title>프리즘</title>"
+            string html = "<!doctype html><html><head><meta charset='utf-8'><title>" + Texts.T("프리즘") + "</title>"
                 + "<style>body{font-family:'Segoe UI',sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#0b0b0e;color:#fff;text-align:center}"
                 + ".card{background:#18181d;border:1px solid rgba(255,255,255,.12);padding:32px 40px;border-radius:24px}"
                 + "h2{margin:0 0 8px}p{margin:0;color:rgba(255,255,255,.68);font-size:14px}</style></head>"
-                + "<body><div class='card'><h2>" + (string.IsNullOrEmpty(title) ? "연결 완료" : title) + "</h2><p>이 탭을 닫고 프리즘 앱으로 돌아가세요.</p></div>"
+                + "<body><div class='card'><h2>" + (string.IsNullOrEmpty(title) ? Texts.T("연결 완료") : title) + "</h2><p>" + Texts.T("이 탭을 닫고 프리즘 앱으로 돌아가세요.") + "</p></div>"
                 + "<script>setTimeout(function(){try{window.close();}catch(e){}},1200);</script></body></html>";
             byte[] data = Encoding.UTF8.GetBytes(html);
             WriteStatus(ns, 200, "OK", "text/html; charset=utf-8", data.Length,

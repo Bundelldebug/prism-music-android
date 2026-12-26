@@ -3013,6 +3013,7 @@
         + (showTrans && line.trans ? '<div class="lyr-trans">' + window.Bridge.escapeHtml(line.trans) + '</div>' : '');
     }
     if (line.t >= 0) div.addEventListener('click', function () { seek(line.t); });
+    if (!line.interlude) div.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopPropagation(); window.LyricsCard.open(currentTrack, line); });
     frag.appendChild(div);
   }
 
@@ -3750,7 +3751,8 @@
   }
   function shareTrack(track) {
     var link = trackLink(track);
-    var text = (track.title || '') + (track.artist ? ' - ' + track.artist : '') + (link ? '\n' + link : '');
+    var by = window.LocalMusic.knownArtist(track.artist);
+    var text = (track.title || '') + (by ? ' - ' + by : '') + (link ? '\n' + link : '');
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { window.Bridge.toast(link ? L('링크를 복사했어요') : L('곡 정보를 복사했어요')); })
       .catch(function () { window.Bridge.toast(L('복사하지 못했어요')); });
   }
@@ -3791,6 +3793,7 @@
       { icon: 'info', label: L('오디오 음질 정보'), onClick: openAudioInfoSheet },
       '-',
       { icon: 'lyrics', label: L('가사 보기'), onClick: function () { if (!currentTrack || currentTrack.id !== track.id) playQueue([track], 0, track.title); openNowPlaying('lyrics'); } },
+      { icon: 'share', label: L('가사 이미지로 공유'), onClick: function () { window.LyricsCard.open(track, currentTrack && currentTrack.id === track.id && lyricsData && lyricsData.synced && lyricsData.lines[activeLyricIdx]); } },
       { icon: 'edit', label: L('로컬 가사 편집 · 템플릿'), onClick: function () { openLocalLyricsSheet(track); } },
       { icon: 'clock', label: L('취침 타이머'), sub: sleepEndOfSong ? L('이 곡 끝') : (sleepOn ? (Math.ceil((sleepEndMs - Date.now()) / 60000) + L('분 남음')) : ''), onClick: openSleepTimerSheet },
       currentTrack && currentTrack.source === 'local' ? { icon: 'clock', label: L('재생 속도'), sub: window.LocalMusic.rate === 1 ? L('보통') : rateLabel(window.LocalMusic.rate), onClick: openRateSheet } : null,
@@ -3899,10 +3902,10 @@
     var btnRow = document.createElement('div');
     btnRow.className = 'lyr-ed-btns';
     editor.fetchBtn = document.createElement('button');
-    editor.fetchBtn.type = 'button'; editor.fetchBtn.className = 'pill-btn primary'; editor.fetchBtn.id = 'lyr-ed-fetch';
+    editor.fetchBtn.type = 'button'; editor.fetchBtn.className = 'btn btn-primary'; editor.fetchBtn.id = 'lyr-ed-fetch';
     editor.fetchBtn.textContent = L('템플릿 가져오기');
     editor.fileBtn = document.createElement('button');
-    editor.fileBtn.type = 'button'; editor.fileBtn.className = 'pill-btn'; editor.fileBtn.id = 'lyr-ed-file';
+    editor.fileBtn.type = 'button'; editor.fileBtn.className = 'btn btn-soft'; editor.fileBtn.id = 'lyr-ed-file';
     editor.fileBtn.textContent = L('파일(.lrc/.txt) 불러오기');
     btnRow.appendChild(editor.fetchBtn);
     btnRow.appendChild(editor.fileBtn);
@@ -3973,7 +3976,7 @@
     actRow.className = 'lyr-ed-actions';
     if (window.Lyrics.hasLocal(t)) {
       var delBtn = document.createElement('button');
-      delBtn.type = 'button'; delBtn.className = 'pill-btn';
+      delBtn.type = 'button'; delBtn.className = 'btn btn-soft';
       delBtn.textContent = L('로컬 가사 삭제');
       delBtn.onclick = function () {
         window.Lyrics.deleteLocal(t).then(function () {
@@ -3985,10 +3988,10 @@
       actRow.appendChild(delBtn);
     }
     var cancelBtn = document.createElement('button');
-    cancelBtn.type = 'button'; cancelBtn.className = 'pill-btn'; cancelBtn.textContent = L('닫기');
+    cancelBtn.type = 'button'; cancelBtn.className = 'btn btn-soft'; cancelBtn.textContent = L('닫기');
     cancelBtn.onclick = close;
     var saveBtn = document.createElement('button');
-    saveBtn.type = 'button'; saveBtn.className = 'pill-btn primary'; saveBtn.id = 'lyr-ed-save';
+    saveBtn.type = 'button'; saveBtn.className = 'btn btn-primary'; saveBtn.id = 'lyr-ed-save';
     saveBtn.textContent = L('이 곡에 저장');
     saveBtn.onclick = function () {
       saveEditedLyrics(t, close, editor);

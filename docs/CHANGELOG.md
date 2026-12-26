@@ -2,6 +2,20 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1D6
+
+- **Share lyrics as a picture**: hold a lyric line (Android) or right-click it (PC), choose up to five lines, and get one picture with the cover. It is also in the More menu, and the PC can save or copy the picture (Android, Windows, Linux).
+- **Notification area menu and file windows translated**: the menu of the notification area icon, the windows for choosing files and the page shown after signing in now follow the language you set. They used to stay in Korean (Windows, Linux).
+- **Fixed**:
+  - Files without an artist got the lyrics of another song with the same title. Lyrics now appear only when both title and length match (Android, Windows, Linux).
+  - "Unknown artist" was treated as a name when sharing a song, moving it to another service or exporting M3U, and it took a place among the top artists in Recap (Android, Windows, Linux).
+  - With the sleep timer or device menu open over the player, the remote lost the menu after about five seconds (Android TV).
+  - An older save could overwrite the playback position stored when the app closes (Android).
+  - Buttons in the lyrics editor, the following list and the Override settings showed as plain text (Windows, Linux).
+  - Songs were not found in M3U files with `file://` addresses (Linux, and network folders on Windows).
+
+**Not yet tried:** real phones and TVs, pasting a copied picture from the real clipboard and the save window, how the translated notification area menu looks, and running the Linux build.
+
 ## 9.5 B1D5
 
 - **English and Japanese on the PC**: Settings → General → Language now changes every menu, setting and message. Before, only a few texts changed. "System" follows the language of the computer, and YouTube Music sends its list names in the same language (Windows, Linux).

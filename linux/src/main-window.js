@@ -5,6 +5,7 @@ const path = require('node:path');
 const { BrowserWindow, Menu, Tray, globalShortcut, screen, session } = require('electron');
 const { clamp, parseObject, num, writeFileAtomic, fileExists } = require('./util');
 const { isJpeg } = require('./library');
+const { T } = require('./texts');
 
 const PAGE = 'https://prism.local/index.html';
 const LIGHT = '#f5f6fa';
@@ -236,12 +237,18 @@ class MainWindow {
     if (!keep && this.tray) { this.tray.destroy(); this.tray = null; }
     if (!keep || this.tray) return;
     this.tray = new Tray(ICON);
-    this.tray.setToolTip('프리즘 · 오버라이드 대기 중');
-    this.tray.setContextMenu(Menu.buildFromTemplate([
-      { label: '프리즘 열기', click: () => this.bringToFront() },
-      { label: '끝내기', click: () => this.quit() },
-    ]));
+    this.nameTray();
     this.tray.on('click', () => this.bringToFront());
+  }
+
+  /** The tray texts in the language of the app; again when the page changes it. */
+  nameTray() {
+    if (!this.tray) return;
+    this.tray.setToolTip(T('프리즘 · 오버라이드 대기 중'));
+    this.tray.setContextMenu(Menu.buildFromTemplate([
+      { label: T('프리즘 열기'), click: () => this.bringToFront() },
+      { label: T('끝내기'), click: () => this.quit() },
+    ]));
   }
 }
 

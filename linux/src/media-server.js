@@ -5,6 +5,7 @@ const { once } = require('node:events');
 const { pipeline } = require('node:stream/promises');
 const { randomHex, sameText, fileExists } = require('./util');
 const { audioMime } = require('./library');
+const { T } = require('./texts');
 
 const PAGE_ORIGIN = 'https://prism.local';
 const SHARED_BURST = 512 * 1024;
@@ -73,8 +74,8 @@ class MediaServer {
   async answer(request, response) {
     const address = new URL(request.url, 'http://127.0.0.1');
     const [, area, ...rest] = address.pathname.split('/');
-    if (area === 'callback') { this.finishSignIn(response, address.searchParams, 'Spotify 연결 완료'); return; }
-    if (area === 'tidal-callback') { this.finishSignIn(response, address.searchParams, 'TIDAL 연결 완료'); return; }
+    if (area === 'callback') { this.finishSignIn(response, address.searchParams, T('Spotify 연결 완료')); return; }
+    if (area === 'tidal-callback') { this.finishSignIn(response, address.searchParams, T('TIDAL 연결 완료')); return; }
     if (request.method === 'OPTIONS') { response.writeHead(204, commonHeaders()).end(); return; }
     const serve = { audio: this.serveSong, cover: this.serveCover, 'share-audio': this.serveSharedSong, 'share-art': this.serveSharedArt }[area];
     if (!serve) { refuse(response, 404, 'not found'); return; }
@@ -170,11 +171,11 @@ async function sendFile(request, response, file, mime) {
 }
 
 function donePage(title) {
-  return `<!doctype html><html><head><meta charset="utf-8"><title>프리즘</title><style>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${T('프리즘')}</title><style>
 body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#0b0b0e;color:#fff;text-align:center}
 .card{background:#18181d;border:1px solid rgba(255,255,255,.12);padding:32px 40px;border-radius:24px}
 h2{margin:0 0 8px}p{margin:0;color:rgba(255,255,255,.68);font-size:14px}</style></head>
-<body><div class="card"><h2>${title}</h2><p>이 탭을 닫고 프리즘 앱으로 돌아가세요.</p></div>
+<body><div class="card"><h2>${title}</h2><p>${T('이 탭을 닫고 프리즘 앱으로 돌아가세요.')}</p></div>
 <script>setTimeout(function(){try{window.close();}catch(e){}},1200);</script></body></html>`;
 }
 
