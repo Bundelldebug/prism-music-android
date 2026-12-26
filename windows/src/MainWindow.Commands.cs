@@ -206,6 +206,7 @@ namespace PrismPC
                 case "win.min": return WinMin();
                 case "win.max": return WinMax();
                 case "win.mini": return WinMini(Json.Bool(args, "on"));
+                case "win.hotkeys": return WinHotkeys(Json.Bool(args, "on"));
                 case "win.close": return WinClose();
                 case "win.theme": return WinTheme(args);
                 default: throw UnknownMethod(method);
@@ -347,6 +348,54 @@ namespace PrismPC
             if (lastNormalBounds.Width >= 400 && lastNormalBounds.Height >= 300) Bounds = lastNormalBounds;
             miniMode = false;
             if (miniWasMaximized) WindowState = FormWindowState.Maximized;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+        static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool UnregisterHotKey(IntPtr window, int id);
+
+        const uint MOD_ALT = 1, MOD_CONTROL = 2, MOD_NOREPEAT = 0x4000;
+        const int FIRST_HOTKEY = 0x5052;
+        /// <summary>Ctrl + Alt + these keys work while another app is in front. Volume keys may repeat, the others not.</summary>
+        static readonly Keys[] HotkeyKeys = { Keys.P, Keys.Right, Keys.Left, Keys.Up, Keys.Down, Keys.W };
+        static readonly string[] HotkeyNames = { "toggle", "next", "prev", "louder", "quieter", "mini" };
+        bool hotkeysOn;
+
+        /// <summary>Answers with the names of the keys another app already holds.</summary>
+        object WinHotkeys(bool on)
+        {
+            List<string> taken = new List<string>();
+            Invoke((Action)delegate
+            {
+                hotkeysOn = on;
+                if (on) taken = RegisterHotkeys(); else UnregisterHotkeys();
+            });
+            return taken;
+        }
+
+        List<string> RegisterHotkeys()
+        {
+            UnregisterHotkeys();
+            List<string> taken = new List<string>();
+            for (int i = 0; i < HotkeyKeys.Length; i++)
+            {
+                bool repeats = HotkeyKeys[i] == Keys.Up || HotkeyKeys[i] == Keys.Down;
+                uint modifiers = MOD_CONTROL | MOD_ALT | (repeats ? 0 : MOD_NOREPEAT);
+                if (!RegisterHotKey(Handle, FIRST_HOTKEY + i, modifiers, (uint)HotkeyKeys[i])) taken.Add(HotkeyNames[i]);
+            }
+            return taken;
+        }
+
+        void UnregisterHotkeys()
+        {
+            for (int i = 0; i < HotkeyKeys.Length; i++) UnregisterHotKey(Handle, FIRST_HOTKEY + i);
+        }
+
+        void SendHotkey(int id)
+        {
+            int i = id - FIRST_HOTKEY;
+            if (i >= 0 && i < HotkeyNames.Length) EmitEvent("hotkey", HotkeyNames[i]);
         }
 
         object WinClose()

@@ -381,6 +381,7 @@ namespace PrismPC
         const int SC_MINIMIZE = 0xF020;
         const int SC_MAXIMIZE = 0xF030;
         const int WM_APPCOMMAND = 0x0319;
+        const int WM_HOTKEY = 0x0312;
         const int HTLEFT = 10, HTRIGHT = 11, HTTOP = 12, HTTOPLEFT = 13, HTTOPRIGHT = 14, HTBOTTOM = 15, HTBOTTOMLEFT = 16, HTBOTTOMRIGHT = 17;
         const int APPCOMMAND_BROWSER_BACKWARD = 1;
         const int APPCOMMAND_BROWSER_FORWARD = 2;
@@ -580,6 +581,7 @@ namespace PrismPC
                 ApplyDwmCornerAndTheme(false);
             }
             catch { }
+            if (hotkeysOn) RegisterHotkeys();   // the keys belong to the window handle
         }
 
         protected override void WndProc(ref Message m)
@@ -591,6 +593,7 @@ namespace PrismPC
                 if (cmd == SC_MINIMIZE || cmd == SC_MAXIMIZE) RememberNormalBounds();
             }
             if (m.Msg == WM_EXITSIZEMOVE) RememberNormalBounds();
+            if (m.Msg == WM_HOTKEY) { SendHotkey(m.WParam.ToInt32()); return; }
             if (m.Msg == WM_NCHITTEST && !miniMode && WindowState == FormWindowState.Normal)
             {
                 base.WndProc(ref m);

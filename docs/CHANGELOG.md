@@ -2,6 +2,16 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1C6
+
+- **"Play next" and "Add to queue" in every song menu** (Android). Songs from a service other than the one playing now join the queue too. While Spotify is playing, only Spotify songs can be added.
+- **Press and hold a song to open its menu** (Android). Albums and folders on the device and smart playlists had no song menu before; now they do.
+- **Queue**: it shows how many songs and minutes are left, and opens at the song that is playing (Android, Windows, Linux). Android has a new button that clears the upcoming songs.
+- **Shortcuts that work while you use other apps** (PC, off by default): Ctrl + Alt with P (play), ← → (previous, next), ↑ ↓ (volume) or W (mini window). Switch them on in Settings → General. Keys already taken by another program are skipped, and Prism tells you which.
+- **Fixed** (Android): "Add to queue" in YouTube Music put the song next instead of last.
+
+**Not yet tried:** real phones, a queue mixing songs of signed-in services, pressing the shortcuts on a real keyboard, and running the Linux build.
+
 ## 9.5 B1C5
 
 - **Repeat a section** (music on the device): pick the start and then the end in the player's More menu, and only that part repeats. Press once more to switch it off. On PC the A key does the same (Android, Windows, Linux).

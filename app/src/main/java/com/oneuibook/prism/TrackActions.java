@@ -19,30 +19,56 @@ final class TrackActions {
     /** Puts {@code t} right after the playing song (next) or at the end of the queue, on whichever service plays. */
     static void enqueue(Player.Track track, boolean next) {
         if (track == null) return;
-        boolean mixed = UnifiedPlaylist.isActive();
-        if (mixed || Player.local() || Player.tidal()) {
-            if (mixed) UnifiedPlaylist.enqueue(track, next);
-            else if (Player.local()) LocalMusic.enqueue(track, next);
-            else Tidal.enqueue(track, next);
-            Player.toast(next ? R.string.queued_next : R.string.added_to_queue);
-            Player.notifyAll0();
+        if (Player.overrideRemote != null) { Player.toast(R.string.action_failed); return; }
+        if (Player.track == null) {
+            UnifiedPlaylist.restore(java.util.Collections.singletonList(track), 0, "", track.album == null ? "" : track.album);
+            UnifiedPlaylist.playRestored(0L);
             return;
         }
-        if (Player.ytm()) {
-            YouTubeMusic.enqueue(track, next);
-            Player.toast(next ? R.string.queued_next : R.string.added_to_queue);
-            Player.notifyAll0();
-            return;
+        boolean spotifyPlays = !UnifiedPlaylist.isActive() && !Player.local() && !Player.ytm() && !Player.tidal();
+        if (spotifyPlays) { enqueueOnSpotify(track); return; }
+        if (!UnifiedPlaylist.isActive() && !SessionState.sourceOf(track).equals(SessionState.sourceOf(Player.track))) {
+            if (Player.local()) UnifiedPlaylist.takeOver(LocalMusic.fullQueue(), LocalMusic.original, LocalMusic.index);
+            else if (Player.ytm()) UnifiedPlaylist.takeOver(YouTubeMusic.fullQueue(), YouTubeMusic.original, YouTubeMusic.index);
+            else UnifiedPlaylist.takeOver(Tidal.fullQueue(), Tidal.unshuffled, Tidal.index);
         }
-        if (track.uri != null && track.uri.startsWith("spotify:")) {
-            // Spotify's queue only appends; the next slot is the same as the end when nothing was queued by hand
-            Spotify.send("POST", "/me/player/queue?uri=" + Spotify.enc(track.uri), null, new Spotify.Cb() {
-                @Override public void ok(JSONObject o) { Player.toast(R.string.added_to_queue); }
-                @Override public void err(int c, String m) { Player.toast(R.string.action_failed); }
-            });
-            return;
-        }
-        Player.toast(R.string.action_failed);
+        if (UnifiedPlaylist.isActive()) UnifiedPlaylist.enqueue(track, next);
+        else if (Player.local()) LocalMusic.enqueue(track, next);
+        else if (Player.ytm()) YouTubeMusic.enqueue(track, next);
+        else Tidal.enqueue(track, next);
+        Player.toast(next ? R.string.queued_next : R.string.added_to_queue);
+        Player.notifyAll0();
+    }
+
+    /** Spotify keeps its own queue, which only takes Spotify songs and only at its end. */
+    private static void enqueueOnSpotify(Player.Track track) {
+        if (track.uri == null || !track.uri.startsWith("spotify:")) { Player.toast(R.string.queue_spotify_only); return; }
+        Spotify.send("POST", "/me/player/queue?uri=" + Spotify.enc(track.uri), null, new Spotify.Cb() {
+            @Override public void ok(JSONObject o) { Player.toast(R.string.added_to_queue); }
+            @Override public void err(int c, String m) { Player.toast(R.string.action_failed); }
+        });
+    }
+
+    /** Whether the queue on screen is one of Prism's own, which it can edit (Spotify's is not). */
+    static boolean ownQueue() {
+        return Player.overrideRemote == null && (UnifiedPlaylist.isActive() || Player.local() || Player.ytm() || Player.tidal());
+    }
+
+    static void clearUpcoming() {
+        if (!ownQueue()) return;
+        if (UnifiedPlaylist.isActive()) UnifiedPlaylist.clearUpcoming();
+        else if (Player.local()) LocalMusic.clearUpcoming();
+        else if (Player.ytm()) YouTubeMusic.clearUpcoming();
+        else Tidal.clearUpcoming();
+        Player.notifyAll0();
+    }
+
+    /** The songs after the playing one. */
+    static java.util.List<Player.Track> upcoming() {
+        java.util.List<Player.Track> all = Player.wholeQueue();
+        int at = UnifiedPlaylist.isActive() ? UnifiedPlaylist.currentIndex() : Player.local() ? LocalMusic.index
+                : Player.ytm() ? YouTubeMusic.index : Player.tidal() ? Tidal.index : all.size();
+        return at + 1 >= all.size() ? java.util.Collections.emptyList() : all.subList(Math.max(0, at + 1), all.size());
     }
 
     // ---------------------------------------------------------------- share / video

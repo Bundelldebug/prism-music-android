@@ -2849,6 +2849,9 @@
     wrap.appendChild(gLang);
     var gKeys = makeGroup('');
     gKeys.appendChild(makeNavRow('info', '키보드 단축키', 'F1', function () { window.App.openShortcutSheet(); }));
+    gKeys.appendChild(makeToggleRow('expand', '다른 앱을 쓰는 중에도 단축키 사용', 'Ctrl + Alt + P(재생) · ← →(이전·다음) · ↑ ↓(음량) · W(미니 창)', !!prefs.globalHotkeys, function (v) {
+      prefs.globalHotkeys = v; window.Bridge.savePrefs(); window.App.applyHotkeys(true);
+    }));
     wrap.appendChild(gKeys);
   }
 
@@ -3804,7 +3807,6 @@
     wrap.appendChild(gUpd);
     wrap.appendChild(makeCaption('새 버전이 있으면 앱 안에서 받아 확인한 뒤 바로 설치하고 다시 시작해요. 설정과 저장한 데이터는 그대로예요.'));
 
-    wrap.appendChild(makeCaption('PC 단축키: Space(재생/정지) · ←/→(이전/다음) · Shift+←/→(5초 탐색) · ↑/↓(음량) · M(음소거) · S(셔플) · R(반복) · P(플레이어) · L(가사) · Q(대기열) · Ctrl+F(검색) · Ctrl+B(사이드바)'));
     wrap.appendChild(makeCaption('프리즘은 독립 앱이며 Spotify와 제휴 관계가 없어요. Spotify는 Spotify AB의 상표예요.'));
   }
 

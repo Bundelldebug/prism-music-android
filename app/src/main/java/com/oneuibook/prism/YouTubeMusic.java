@@ -3414,6 +3414,11 @@ final class YouTubeMusic {
         if (app != null) SessionState.saveSoon(app);
     }
 
+    static void clearUpcoming() {
+        QueueOrder.clearAfter(original, queue, index);
+        if (app != null) SessionState.saveSoon(app);
+    }
+
     static void removeFromQueue(int at) {
         int n = queue.size();
         if (at < 0 || at >= n || at == index) return;

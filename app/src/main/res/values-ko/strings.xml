@@ -60,7 +60,7 @@
     <string name="go_artist">아티스트로 이동</string>
     <string name="like">좋아요 표시</string>
     <string name="unlike">좋아요 취소</string>
-    <string name="add_to_queue">재생목록에 추가</string>
+    <string name="add_to_queue">대기열에 추가</string>
     <string name="added_to_queue">재생목록에 추가했어요</string>
     <string name="choose_device">재생 기기 선택</string>
     <string name="up_next">다음 재생</string>
@@ -1041,4 +1041,8 @@
     <string name="ab_sub_on">%1$s~%2$s 반복 중 · 누르면 끄기</string>
     <string name="ab_too_short">구간은 1초보다 길어야 해요</string>
     <string name="ab_off">구간 반복을 껐어요</string>
+    <string name="queue_left">%1$d곡 남음</string>
+    <string name="queue_clear">다음 곡 모두 지우기</string>
+    <string name="queue_cleared">다음 곡을 모두 지웠어요</string>
+    <string name="queue_spotify_only">Spotify 재생 중에는 Spotify 곡만 추가할 수 있어요</string>
 </resources>

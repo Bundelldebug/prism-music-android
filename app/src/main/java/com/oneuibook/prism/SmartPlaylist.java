@@ -441,7 +441,7 @@ final class SmartPlaylist {
             content.addView(window, Widgets.MW);
             final List<Widgets.Item> list = items;
             window.show(list.size(), i -> new DetailPanel.SongRow(m, list.get(i), i + 1, Ui.text2(), null, list.get(i).track.duration,
-                    v -> m.playList(list, i, p.uri()), null));
+                    v -> m.playList(list, i, p.uri()), v -> m.trackMenu(list.get(i), v)));
         }
 
         private static String describeAll(Context c, SmartPlaylist p) {

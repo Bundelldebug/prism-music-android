@@ -537,6 +537,11 @@ final class UnifiedPlaylist {
         if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
     }
 
+    static void clearUpcoming() {
+        QueueOrder.clearAfter(original, queue, index);
+        if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
+    }
+
     static void removeFromQueue(int at) {
         if (!isActive()) return;
         int n = queue.size();
@@ -650,6 +655,17 @@ final class UnifiedPlaylist {
         index = Math.max(0, Math.min(at, queue.size() - 1));
     }
 
+    /**
+     * B1C6: a song of another service was added while one engine plays its own queue. That queue goes on as a mixed
+     * list, which sends every song to its own service; the playing song is not touched.
+     */
+    static void takeOver(List<Player.Track> list, List<Player.Track> plain, int at) {
+        restore(list, at, "", Player.playingSourceTitle == null ? "" : Player.playingSourceTitle);
+        original.clear();
+        original.addAll(plain);
+        LocalMusic.loopChanged();   // the next song is no longer prepared by the local player
+    }
+
     static void playRestored(long posMs) {
         LocalMusic.failedInARow = 0;
         playCurrent(posMs);
@@ -663,7 +679,7 @@ final class UnifiedPlaylist {
         Player.Track track = queue.get(index);
         if (missing.contains(track)) { Player.toast(R.string.playback_failed); return; }
         String src = sourceOf(track);
-        String srcUri = "upl:" + activePlaylistId;
+        String srcUri = activePlaylistId.isEmpty() ? "" : "upl:" + activePlaylistId;
         String srcTitle = activePlaylistName;
         dispatching = true;
         try {

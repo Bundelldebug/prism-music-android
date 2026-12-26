@@ -1674,7 +1674,7 @@ html[data-style="g"] .np-ctl-play svg { width: 30px; height: 30px; }
 /* Active Queue Row — WHITE BORDER + Animated 4-bar Equalizer Waveform! */
 .q-item {
   content-visibility: auto;
-  contain-intrinsic-size: auto 58px;
+  contain-intrinsic-size: auto 44px; /* the cover: the height every row really has */
   display: flex; align-items: center; gap: 12px;
   padding: 9px 12px; border-radius: 14px;
   border: 1.5px solid transparent;

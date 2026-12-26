@@ -104,6 +104,7 @@
     overrideBgOpen: false,
     overrideBgPrompted: false,
     autoUpdate: true,
+    globalHotkeys: false,
 
     // Spotify, TIDAL & Search
     spotifyClientId: '',

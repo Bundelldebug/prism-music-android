@@ -198,7 +198,7 @@ final class Pages {
             window = new RowWindow(main, this, DetailPanel.SongRow.height());
             content.addView(window, Widgets.MW);
             window.show(l.size(), i -> new DetailPanel.SongRow(main, l.get(i), 0, Ui.text2(), null, tracks.get(i).duration,
-                    v -> main.playList(l, i, group.uri), null));
+                    v -> main.playList(l, i, group.uri), v -> main.trackMenu(l.get(i), v)));
         }
 
         private View playRow(List<Widgets.Item> songs) {
@@ -223,8 +223,7 @@ final class Pages {
                     if (shuffle) playShuffled(order);
                     else main.playList(order, index, group.uri);
                 }
-                @Override public void menu(Widgets.Item it, int index, View anchor) {}
-                @Override public boolean hasMenu() { return false; }
+                @Override public void menu(Widgets.Item it, int index, View anchor) { main.trackMenu(it, anchor); }
                 @Override public boolean numbered() { return "track".equals(sort()); }
                 @Override public int number(Widgets.Item it, int index) { return it.track.trackNo > 0 ? it.track.trackNo : index + 1; }
                 @Override public String heading(int index) { return discHeading(tracks, index); }

@@ -11,6 +11,11 @@ final class QueueOrder {
 
     static void removed(List<Player.Track> plain, Player.Track gone) { plain.remove(gone); }
 
+    /** Drops everything after the playing song. */
+    static void clearAfter(List<Player.Track> plain, List<Player.Track> queue, int playing) {
+        while (queue.size() > playing + 1) removed(plain, queue.remove(queue.size() - 1));
+    }
+
     /** Puts a song right after the playing one, or at the end. */
     static void insert(List<Player.Track> plain, List<Player.Track> queue, int playing, Player.Track track, boolean next) {
         queue.add(next ? Math.max(0, Math.min(queue.size(), playing + 1)) : queue.size(), track);

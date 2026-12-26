@@ -567,10 +567,16 @@ final class Widgets {
             Icons.IconView m = new Icons.IconView(c, Icons.MORE, 18, Ui.text2());
             row.addView(m, new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(40)));
             m.setOnClickListener(more);
+            holdForMenu(row, m);
         } else {
             row.setPadding(hPad, vPad, hPad, vPad);
         }
         return label;
+    }
+
+    /** Holding a song anywhere opens the menu its three dots open, growing out of those dots. */
+    static void holdForMenu(View row, View button) {
+        row.setOnLongClickListener(v -> button.performClick());
     }
 
     /** Ranked track row (used in Recap): rank badge + album artwork thumbnail + title/artist + menu. */
@@ -605,6 +611,7 @@ final class Widgets {
             Icons.IconView m = new Icons.IconView(c, Icons.MORE, 18, Ui.text2());
             row.addView(m, new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(40)));
             m.setOnClickListener(more);
+            holdForMenu(row, m);
         } else {
             row.setPadding(hPad, vPad, hPad, vPad);
         }

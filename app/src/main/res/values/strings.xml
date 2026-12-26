@@ -1041,4 +1041,8 @@
     <string name="ab_sub_on">Repeating %1$s – %2$s · tap to stop</string>
     <string name="ab_too_short">The section has to be at least 1 second long</string>
     <string name="ab_off">Section repeat is off</string>
+    <string name="queue_left">%1$d left</string>
+    <string name="queue_clear">Clear upcoming songs</string>
+    <string name="queue_cleared">Upcoming songs cleared</string>
+    <string name="queue_spotify_only">While Spotify plays, only Spotify songs can be added</string>
 </resources>

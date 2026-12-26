@@ -141,6 +141,8 @@ final class NowPlaying extends FrameLayout {
     private LyricsTranslate.OnDemand odRoman, odTrans;
     private String odKey;
     private ScrollView queueScroll;
+    private View queuePlayingRow;
+    private boolean showPlayingRow;   // the next layout of the queue brings the playing song into view
     private LinearLayout queueList;
 
     private long lastElapsedSec = -1L, lastRemainSec = -1L;
@@ -361,6 +363,15 @@ final class NowPlaying extends FrameLayout {
                 }
                 return super.dispatchTouchEvent(e);
             }
+
+            @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed, l, t, r, b);
+                View row = queuePlayingRow;
+                if (!showPlayingRow || row == null || row.getHeight() == 0 || getHeight() == 0) return;
+                showPlayingRow = false;
+                boolean seen = row.getTop() >= getScrollY() && row.getBottom() + Ui.dp(24) <= getScrollY() + getHeight();
+                if (!seen) scrollTo(0, row.getTop() - row.getHeight());   // with the song before it above
+            }
         };
         queueScroll.setVerticalScrollBarEnabled(false);
         queueScroll.setVerticalFadingEdgeEnabled(true);
@@ -528,6 +539,7 @@ final class NowPlaying extends FrameLayout {
             panel = rememberedPanel;
             mode = 1f;
             if (panel == 1) loadLyrics();
+            showPlayingRow = true;
             if (panel == 2) loadQueue();
             updatePanelVisibility();
             syncActionButtons(false);
@@ -2170,6 +2182,7 @@ final class NowPlaying extends FrameLayout {
         artUrl = u;
         swapCover(u, t, prevUrl);
         if (panel == 1) loadLyrics();
+        if (!immOn) showPlayingRow = true;   // not while the list is being read
         if (panel == 2) loadQueue();
         loadStrip();
     }
@@ -2742,14 +2755,17 @@ final class NowPlaying extends FrameLayout {
     }
 
     // ---------------------------------------------------------------- panels
-    private void setPanel(int p) {
+    void setPanel(int p) {
         int old = panel;
         panel = p;
         lyricActivity();
         if (p == 0 || p != old) setImmersive(false);
         syncActionButtons(getVisibility() == VISIBLE && openP > 0.5f);
         if (p == 1) loadLyrics();
-        if (p == 2) loadQueue();
+        if (p == 2) {
+            showPlayingRow = true;
+            loadQueue();
+        }
         if (p != 0) updatePanelVisibility();
         if (slideWidePanel(old, p)) return;
         float to = p == 0 ? 0f : 1f;
@@ -3475,6 +3491,7 @@ final class NowPlaying extends FrameLayout {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(10), Ui.dp(8));
         row.setTag(absIdx);
+        if (isCurrent) queuePlayingRow = row;
         Img.ArtView a = new Img.ArtView(c, 7);
         a.setUrl(art);
         row.addView(a, new LinearLayout.LayoutParams(Img.thumbW(art, Ui.dp(44)), Ui.dp(44)));
@@ -3726,6 +3743,7 @@ final class NowPlaying extends FrameLayout {
 
     private void loadQueue() {
         Context c = getContext();
+        queuePlayingRow = null;
         queueList.removeAllViews();
         // row of wide translucent toggle capsules (shuffle / repeat / autoplay) queue view
         addQueueToggles(c);
@@ -3845,9 +3863,12 @@ final class NowPlaying extends FrameLayout {
                 : (current != null && current.album != null ? current.album : "");
         if (!subLabel.isEmpty())
             head.addView(Ui.text(c, subLabel, 13, Ui.regular, 0x99FFFFFF), Widgets.MW);
+        String left = queueLeft(c);
+        if (!left.isEmpty()) head.addView(Ui.text(c, left, 13, Ui.regular, 0x99FFFFFF), Widgets.MW);
         headRow.addView(head, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         addSaveQueueButton(c, headRow);
+        addClearQueueButton(c, headRow);
         addOpenSourceButton(current, c, headRow);
         queueList.addView(headRow, Widgets.MW);
         return current;
@@ -3856,12 +3877,7 @@ final class NowPlaying extends FrameLayout {
     /** B1C4: everything lined up goes into a new or existing shared playlist. */
     private void addSaveQueueButton(Context c, LinearLayout headRow) {
         if (Player.wholeQueue().size() < 2) return;
-        View b = new Icons.IconView(c, Icons.PLUS, 15, 0xFFFFFFFF);
-        b.setContentDescription(c.getString(R.string.queue_save));
-        android.graphics.drawable.GradientDrawable bg = Ui.round(0x2EFFFFFF, 100);
-        bg.setStroke(Math.max(1, Ui.dp(0.75f)), 0x44FFFFFF);
-        b.setBackground(bg);
-        b.setOnClickListener(v -> {
+        addQueueHeadButton(c, headRow, Icons.PLUS, R.string.queue_save, () -> {
             List<UnifiedPlaylist.Entry> all = new ArrayList<>();
             for (Player.Track t : Player.wholeQueue()) {
                 UnifiedPlaylist.Entry e = UnifiedPlaylist.Entry.fromTrack(t);
@@ -3870,6 +3886,37 @@ final class NowPlaying extends FrameLayout {
             if (all.isEmpty()) Player.toast(R.string.action_failed);
             else main.addToUnifiedPlaylistDialog(all);
         });
+    }
+
+    /** B1C6: drops the songs still to come; the playing one goes on. */
+    private void addClearQueueButton(Context c, LinearLayout headRow) {
+        if (!TrackActions.ownQueue() || TrackActions.upcoming().isEmpty()) return;
+        addQueueHeadButton(c, headRow, Icons.TRASH, R.string.queue_clear, () -> {
+            TrackActions.clearUpcoming();
+            Player.toast(R.string.queue_cleared);
+            loadQueue();
+        });
+    }
+
+    /** "12 songs left · 43 min", or nothing for Spotify's own queue, whose end is not known. */
+    static String queueLeft(Context c) {
+        List<Player.Track> next = TrackActions.ownQueue() ? TrackActions.upcoming() : java.util.Collections.emptyList();
+        if (next.isEmpty()) return "";
+        long ms = 0;
+        for (Player.Track t : next) ms += Math.max(0, t.duration);
+        int minutes = Math.round(ms / 60_000f);
+        String songs = c.getString(R.string.queue_left, next.size());
+        if (minutes < 1) return songs;
+        return songs + " · " + (minutes < 60 ? c.getString(R.string.n_minutes, minutes) : c.getString(R.string.n_hours_minutes, minutes / 60, minutes % 60));
+    }
+
+    private void addQueueHeadButton(Context c, LinearLayout headRow, int icon, int label, Runnable onClick) {
+        View b = new Icons.IconView(c, icon, 15, 0xFFFFFFFF);
+        b.setContentDescription(c.getString(label));
+        android.graphics.drawable.GradientDrawable bg = Ui.round(0x2EFFFFFF, 100);
+        bg.setStroke(Math.max(1, Ui.dp(0.75f)), 0x44FFFFFF);
+        b.setBackground(bg);
+        b.setOnClickListener(v -> onClick.run());
         Ui.press(b, 0.9f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(32), Ui.dp(32));
         lp.rightMargin = Ui.dp(8);

@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { BrowserWindow, Menu, Tray, screen, session } = require('electron');
+const { BrowserWindow, Menu, Tray, globalShortcut, screen, session } = require('electron');
 const { clamp, parseObject, num, writeFileAtomic, fileExists } = require('./util');
 const { isJpeg } = require('./library');
 
@@ -13,6 +13,7 @@ const MIN_WIDTH = 620;
 const MIN_HEIGHT = 480;
 const APP_DIR = path.join(__dirname, '..', 'app');
 const ICON = path.join(APP_DIR, 'assets', 'icon.png');
+const HOTKEYS = { toggle: 'P', next: 'Right', prev: 'Left', louder: 'Up', quieter: 'Down', mini: 'W' };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon', '.svg': 'image/svg+xml', '.json': 'application/json' };
 
 /** The visible window: the same page as on Windows, in a window without a frame. */
@@ -191,6 +192,13 @@ class MainWindow {
       window.setBounds(bounds);
       if (maximized) window.maximize();
     }
+  }
+
+  /** Ctrl + Alt keys that work while another app is in front; answers with those another app already holds. */
+  setHotkeys(on) {
+    globalShortcut.unregisterAll();
+    if (!on) return [];
+    return Object.keys(HOTKEYS).filter((name) => !globalShortcut.register(`Control+Alt+${HOTKEYS[name]}`, () => this.emit('hotkey', name)));
   }
 
   toggleMaximized() {

@@ -37,11 +37,10 @@ final class DetailPanel {
     interface Host {
         /** Plays {@code order} from {@code index}; {@code natural} = it is the list exactly as the service has it. */
         void play(List<Widgets.Item> order, int index, boolean shuffle, boolean natural);
-        /** The song's ⋮ menu; {@code index} is its place in the service's own order. Null host menu = no ⋮ button. */
+        /** The song's ⋮ menu; {@code index} is its place in the service's own order. */
         void menu(Widgets.Item it, int index, View anchor);
         /** Numbers instead of covers, as on an album. */
         boolean numbered();
-        default boolean hasMenu() { return true; }
         default int addIcon() { return Icons.PLUS; }
         default void add(View anchor) {}
         /** A small mark before the time (the service a shared playlist's song comes from), or null. */
@@ -396,7 +395,7 @@ final class DetailPanel {
         Widgets.Item it = shown.get(position);
         int found = natural() ? position : tracks.indexOf(it);
         int index = found < 0 ? position : found;
-        View.OnClickListener more = host.hasMenu() ? v -> host.menu(it, index, v) : null;
+        View.OnClickListener more = v -> host.menu(it, index, v);
         return new SongRow(main, it, host.numbered() ? host.number(it, index) : 0, accent, host.badge(it), durationOf(it),
                 v -> host.play(shown, position, false, natural()), more);
     }
@@ -571,7 +570,11 @@ final class DetailPanel {
             addView(text, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             if (badge != null) addView(badge, new LayoutParams(Ui.dp(22), Ui.dp(22)));
             if (durationMs > 0) addView(length(c, durationMs, accent));
-            if (more != null) addView(moreButton(c, accent, more), new LayoutParams(Ui.dp(38), Ui.dp(44)));
+            if (more != null) {
+                View button = moreButton(c, accent, more);
+                addView(button, new LayoutParams(Ui.dp(38), Ui.dp(44)));
+                Widgets.holdForMenu(this, button);
+            }
             Widgets.bindPlayingIndicator(this, item, title, index, waveHolder, wave);
             setOnClickListener(click);
         }

@@ -629,6 +629,7 @@
     if ($('np-q-clear')) $('np-q-clear').addEventListener('click', function () {
       if (currentTrack) { queue = [currentTrack]; queueIdx = 0; } else { queue = []; queueIdx = -1; }
       renderQueuePanel();
+      saveSessionSoon();
       window.Bridge.toast('대기열을 비웠어요');
     });
 
@@ -1740,6 +1741,7 @@
       window.Spotify.setShuffle(!!window.Bridge.prefs.shuffle);
     }
     syncTransportUI();
+    if ($('np-queue-left')) $('np-queue-left').textContent = queueLeftText();
     window.Bridge.toast(window.Bridge.prefs.shuffle ? '셔플 켜짐' : '셔플 꺼짐');
   }
 
@@ -2772,9 +2774,33 @@
     pushOverrideSnapshot();
   }
 
+  /** B1C6: how much is still to come, e.g. "12곡 · 43분 남음". Shuffled, the songs not heard yet count. */
+  function queueLeftText() {
+    var left = queue.filter(function (t, i) { return i !== queueIdx && (window.Bridge.prefs.shuffle ? !heard.has(t) : i > queueIdx); });
+    if (!left.length) return '';
+    var minutes = Math.round(left.reduce(function (sum, t) { return sum + (Number(t.duration) || 0); }, 0) / 60000);
+    var time = minutes < 1 ? '' : minutes < 60 ? ' · ' + minutes + '분' : ' · ' + Math.floor(minutes / 60) + '시간' + (minutes % 60 ? ' ' + minutes % 60 + '분' : '');
+    return left.length + '곡' + time + ' 남음';
+  }
+
+  var queueShownFor = null; // the playing song the queue was last scrolled to
+
+  // Opening the queue or a new song brings the playing row into view, with the song before it above.
+  function showPlayingRow(opened) {
+    var panel = $('np-queue-panel'), song = queue[queueIdx];
+    if (!panel || !song || !panel.clientHeight || (!opened && queueShownFor === song.id)) return;
+    var row = panel.querySelector('.q-item.is-current');
+    if (!row) return;
+    queueShownFor = song.id;
+    var top = row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    if (top < 0 || top + row.offsetHeight > panel.clientHeight) panel.scrollTop += top - row.offsetHeight;
+  }
+
   function renderQueuePanel() {
     var panel = $('np-queue-panel');
     if (!panel) return;
+    requestAnimationFrame(function () { showPlayingRow(false); });
+    if ($('np-queue-left')) $('np-queue-left').textContent = queueLeftText();
     if ($('np-q-save')) $('np-q-save').classList.toggle('is-hidden', !queue.length);
     if ($('np-q-clear')) $('np-q-clear').classList.toggle('is-hidden', !queue.length);
     if (!queue.length) {
@@ -3155,6 +3181,7 @@
     updateTrackVisuals();
     if (!already && !held) runSheetTransition(true);
     if (!already) lyricActivity();
+    requestAnimationFrame(function () { showPlayingRow(true); });
     syncLoops();
   }
 
@@ -3223,6 +3250,7 @@
     if ($('np-queue-head')) $('np-queue-head').classList.toggle('is-hidden', npPane !== 'queue');
     if ($('np-right-caps')) $('np-right-caps').classList.toggle('is-hidden', npPane !== 'queue');
     if ($('np-lyrics-tools')) $('np-lyrics-tools').classList.toggle('is-hidden', npPane !== 'lyrics');
+    if (npPane === 'queue') showPlayingRow(true);
     if (npPane === 'lyrics') {
       if (currentTrack && !lyricsData) loadLyrics(false);
       else renderLyricsPanel();

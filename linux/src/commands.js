@@ -104,6 +104,7 @@ function createCommands(app) {
     'win.min': () => { window().window.minimize(); return true; },
     'win.max': () => { window().toggleMaximized(); return true; },
     'win.mini': (args) => { window().setMini(bool(args, 'on')); return true; },
+    'win.hotkeys': (args) => window().setHotkeys(bool(args, 'on')),
     'win.close': () => { setImmediate(() => window().window.close()); return true; },
     'win.theme': (args) => { window().setDark(bool(args, 'dark')); return true; },
 

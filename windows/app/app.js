@@ -941,8 +941,33 @@
     ['재생', [['재생 · 일시정지', 'Space'], ['다음 곡 · 이전 곡', 'Ctrl + → · ←'], ['5초 뒤로 · 앞으로', '← · →'],
       ['음량 올리기 · 내리기', 'Ctrl + ↑ · ↓'], ['음소거', 'M'], ['가사 열기', 'L'], ['대기열 열기', 'Q'], ['재생 화면 열기 · 닫기', 'P'], ['셔플', 'S'], ['반복', 'R'], ['구간 반복 (기기 음악)', 'A'], ['기기로 넘기기 (재생 화면)', 'Ctrl + Shift + O']]],
     ['화면', [['검색', 'Ctrl + F'], ['뒤로 · 앞으로', 'Alt + ← · →'], ['사이드바 접기', 'Ctrl + B'], ['항상 위 미니 창', 'Ctrl + Shift + M'], ['새로 고침', 'F5'],
-      ['재생 화면 닫기 · 뒤로', 'Esc'], ['단축키 보기', 'F1']]]
+      ['재생 화면 닫기 · 뒤로', 'Esc'], ['단축키 보기', 'F1']]],
+    ['다른 앱을 쓰는 중 (설정 → 일반에서 켜기)', [['재생 · 일시정지', 'Ctrl + Alt + P'], ['다음 곡 · 이전 곡', 'Ctrl + Alt + → · ←'], ['음량 올리기 · 내리기', 'Ctrl + Alt + ↑ · ↓'], ['항상 위 미니 창', 'Ctrl + Alt + W']]]
   ];
+
+  function nudgeVolume(by) {
+    var volume = Number(window.Bridge.prefs.volume);
+    window.Player.setVolume((isFinite(volume) ? volume : 0.85) + by);
+  }
+
+  // B1C6: keys that also work while another app is in front
+  var HOTKEYS = {
+    toggle: function () { window.Player.togglePlay(); },
+    next: function () { window.Player.next(); },
+    prev: function () { window.Player.prev(); },
+    louder: function () { nudgeVolume(0.05); },
+    quieter: function () { nudgeVolume(-0.05); },
+    mini: function () { window.MiniWindow.toggle(); }
+  };
+  var HOTKEY_LABELS = { toggle: 'P', next: '→', prev: '←', louder: '↑', quieter: '↓', mini: 'W' };
+
+  function applyHotkeys(tell) {
+    return window.Bridge.invoke('win.hotkeys', { on: !!window.Bridge.prefs.globalHotkeys }).then(function (taken) {
+      if (tell && taken && taken.length) {
+        window.Bridge.toast('다른 앱이 이미 쓰는 키는 빠졌어요: Ctrl + Alt + ' + taken.map(function (k) { return HOTKEY_LABELS[k]; }).join(', '));
+      }
+    }).catch(function () { if (tell) window.Bridge.toast('단축키를 등록하지 못했어요'); });
+  }
 
   function openShortcutSheet() {
     if (document.querySelector('.shortcut-list')) return;
@@ -1000,8 +1025,7 @@
       else if (e.key === 'ArrowLeft' && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); window.Player.seek(Math.max(0, window.Player.posMs - 5000)); }
       else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        var volume = Number(window.Bridge.prefs.volume);
-        window.Player.setVolume((isFinite(volume) ? volume : 0.85) + (e.key === 'ArrowUp' ? 0.05 : -0.05));
+        nudgeVolume(e.key === 'ArrowUp' ? 0.05 : -0.05);
       }
       else if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat && /^Key[MLQPSRA]$/.test(e.code)) {
         // the physical key, so that they also work while the Korean keyboard is on
@@ -1066,6 +1090,8 @@
       initChromeIcons();
       bindChromeEvents();
       window.Player.init();
+      window.Bridge.on('hotkey', function (name) { if (HOTKEYS[name]) HOTKEYS[name](); });
+      if (window.Bridge.prefs.globalHotkeys) applyHotkeys(false);
       window.Bridge.invoke('override.setBgPolicy', { enabled: !!window.Bridge.prefs.overrideBgOpen }).catch(function () {});
 
       // Render shell and active tab immediately without blocking on secondary JSON stores
@@ -1159,6 +1185,7 @@
   }
 
   window.App = {
+    applyHotkeys: applyHotkeys,
     openShortcutSheet: openShortcutSheet,
     navigate: navigate, pushView: pushView, popView: popView, goBack: goBack, goForward: goForward,
     refreshCurrentView: refreshCurrentView,

@@ -2208,6 +2208,11 @@ final class Tidal {
         if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
     }
 
+    static void clearUpcoming() {
+        QueueOrder.clearAfter(unshuffled, queue, index);
+        if (LocalMusic.app != null) SessionState.saveSoon(LocalMusic.app);
+    }
+
     static void removeFromQueue(int at) {
         int n = queue.size();
         if (at < 0 || at >= n || at == index) return;

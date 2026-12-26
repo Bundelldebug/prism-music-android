@@ -2376,24 +2376,26 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (addYtmTrackEntries(isYtm, item, entries, a)) return;
         if (addTidalTrackEntries(isTidal, item, entries, a)) return;
         if (addLocalTrackEntries(isLoc, item, entries, a)) return;
-        entries.add(new GlassMenu.Entry(getString(R.string.add_to_queue), Icons.LIST, false, () ->
-                Spotify.send("POST", "/me/player/queue?uri=" + Spotify.enc(item.uri), null, new Spotify.Cb() {
-                    @Override public void ok(JSONObject o2) { Player.toast(R.string.added_to_queue); }
-                    @Override public void err(int c, String m) { Player.toast(R.string.action_failed); }
-                })));
+        UnifiedPlaylist.Entry song = UnifiedPlaylist.Entry.fromItem(item);
+        if (song != null) addQueueEntries(song.toTrack(), entries);
         addSpotifyTrackEntries(item, entries);
         entries.add(new GlassMenu.Entry(getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(item.uri)));
         GlassMenu.show(this, a, entries);
+    }
+
+    /** B1C6: every song can go into the playing queue, whichever service it comes from. */
+    private void addQueueEntries(Player.Track track, List<GlassMenu.Entry> entries) {
+        if (Player.track == null || TrackActions.ownQueue())
+            entries.add(new GlassMenu.Entry(getString(R.string.menu_play_next), Icons.PLAY_NEXT, false, () -> TrackActions.enqueue(track, true)));
+        if (Player.track != null)
+            entries.add(new GlassMenu.Entry(getString(R.string.add_to_queue), Icons.ADD_QUEUE, false, () -> TrackActions.enqueue(track, false)));
     }
 
     private boolean addYtmTrackEntries(boolean isYtm, Widgets.Item item, List<GlassMenu.Entry> entries, RectF a) {
         if (isYtm) {
             Player.Track tr = item.track;
             if (tr != null) {
-                entries.add(new GlassMenu.Entry(getString(R.string.add_to_queue), Icons.LIST, false, () -> {
-                    YouTubeMusic.enqueueNext(tr);
-                    Player.toast(R.string.added_to_queue);
-                }));
+                addQueueEntries(tr, entries);
                 entries.add(new GlassMenu.Entry(getString(R.string.upl_add_track), Icons.QUEUE, false, () -> addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromTrack(tr))));
                 if (tr.albumUri != null && tr.albumUri.startsWith("ytm:browse:")) {
                     entries.add(new GlassMenu.Entry(getString(R.string.go_album), Icons.ALBUM, false, () -> openUri(tr.albumUri, tr.album)));
@@ -2420,6 +2422,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (isTidal) {
             Player.Track tr = item.track;
             if (tr != null) {
+                addQueueEntries(tr, entries);
                 entries.add(new GlassMenu.Entry(getString(R.string.upl_add_track), Icons.QUEUE, false, () -> addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromTrack(tr))));
                 if (tr.albumUri != null && tr.albumUri.startsWith("tidal:album:")) {
                     entries.add(new GlassMenu.Entry(getString(R.string.go_album), Icons.ALBUM, false, () -> openUri(tr.albumUri, tr.album)));
@@ -2444,6 +2447,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (isLoc) {
             Player.Track tr = item.track;
             if (tr != null) {
+                addQueueEntries(tr, entries);
                 entries.add(new GlassMenu.Entry(getString(R.string.upl_add_track), Icons.QUEUE, false, () -> addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromTrack(tr))));
             }
             if (tr != null && tr.albumUri != null && !tr.albumUri.isEmpty()) {

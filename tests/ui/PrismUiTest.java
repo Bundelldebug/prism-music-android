@@ -48,9 +48,18 @@ import static org.junit.Assert.assertSame;
 public class PrismUiTest {
     static final File OUT = new File(System.getProperty("prism.output"));
 
+    private final java.util.List<ActivityController<MainActivity>> launched = new java.util.ArrayList<>();
+
+    /** Two living activities of different widths would keep laying each other out for ever. */
+    @org.junit.After public void closeLeftOpen() {
+        for (ActivityController<MainActivity> c : launched) if (!c.get().isDestroyed()) c.pause().stop().destroy();
+        launched.clear();
+    }
+
     private ActivityController<MainActivity> launch(String qualifiers) {
         RuntimeEnvironment.setQualifiers(qualifiers);
         ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().visible();
+        launched.add(c);
         idle(600);
         return c;
     }
@@ -2168,9 +2177,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C5", MainActivity.version());
-        assertEquals("9.5 B1C6", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1C6", MainActivity.version()));
+        assertEquals("9.5 B1C6", MainActivity.version());
+        assertEquals("9.5 B1C7", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1C7", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2922,8 +2931,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1C5", MainActivity.version());
-        assertEquals("9.5 B1C5", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1C6", MainActivity.version());
+        assertEquals("9.5 B1C6", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3109,8 +3118,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C5", MainActivity.version());
-        assertEquals("9.5 B1C6", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1C6", MainActivity.version());
+        assertEquals("9.5 B1C7", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4092,7 +4101,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1C5", MainActivity.version());
+        assertEquals("9.5 B1C6", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4167,7 +4176,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1C6", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1C7", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -6762,5 +6771,104 @@ public class PrismUiTest {
             UnifiedPlaylist.clearActive();
             b1c1Cleanup(c);
         }
+    }
+
+    // ------------------------------------------------------------------ B1C6 tests
+
+    /** Opening the queue far into a list shows the playing song, not the songs already played. */
+    @Test public void b1c6_queueOpensAtThePlayingSong() throws Exception {
+        ActivityController<MainActivity> c = launch("w412dp-h915dp-xxhdpi");
+        try {
+            LocalMusic.queue.clear(); LocalMusic.original.clear();
+            for (int i = 0; i < 30; i++) LocalMusic.queue.add(b1c4Song(i));
+            LocalMusic.original.addAll(LocalMusic.queue);
+            LocalMusic.index = 12;
+            Player.track = LocalMusic.queue.get(12);
+            Player.playing = true;
+            Player.stamp = android.os.SystemClock.elapsedRealtime();
+            c.get().np.open(); idle(1200);
+            c.get().np.setPanel(2); idle(1200);
+            shot(c.get(), "b1c6_queue_at_song");
+            View row = c.get().np.findViewWithTag(12);
+            assertNotNull("the playing row", row);
+            android.graphics.Rect seen = new android.graphics.Rect();
+            assertTrue("visible", row.getGlobalVisibleRect(seen) && seen.height() == row.getHeight());
+        } finally {
+            LocalMusic.queue.clear(); LocalMusic.original.clear();
+            Player.playing = false;
+            Player.track = null;
+            c.pause().stop().destroy();
+        }
+    }
+
+    /** Every kind of song row opens its menu from the three dots and from a long press; a row without a menu ignores it. */
+    @Test public void b1c6_holdingASongOpensItsMenu() throws Exception {
+        android.app.Activity a = launch("w412dp-h915dp-xxhdpi").get();
+        Widgets.Item it = LocalMusic.item(b1c4Song(1));
+        int[] opened = {0};
+        View[] rows = {
+                new DetailPanel.SongRow(a, it, 1, Ui.text2(), null, 1000L, v -> fail("played"), v -> opened[0]++),
+                Widgets.trackRow(a, it, 0, v -> fail("played"), v -> opened[0]++),
+                Widgets.rankedTrackRow(a, it, 1, v -> fail("played"), v -> opened[0]++)};
+        for (int i = 0; i < rows.length; i++) {
+            assertTrue(rows[i].performLongClick());
+            assertEquals(i + 1, opened[0]);
+        }
+        android.widget.FrameLayout box = new android.widget.FrameLayout(a);
+        View plain = new DetailPanel.SongRow(a, it, 1, Ui.text2(), null, 1000L, v -> { }, null);
+        box.addView(plain);
+        assertFalse(plain.performLongClick());
+    }
+
+    /** A song of another service joins the playing queue, which then sends each song to its own service. */
+    @Test public void b1c6_queueAcrossServices() throws Exception {
+        ActivityController<MainActivity> c = launch("w412dp-h915dp-xxhdpi");
+        try {
+            LocalMusic.queue.clear(); LocalMusic.original.clear();
+            Player.Track[] t = {b1c4Song(1), b1c4Song(2), b1c4Song(3)};
+            java.util.Collections.addAll(LocalMusic.queue, t);
+            java.util.Collections.addAll(LocalMusic.original, t);
+            LocalMusic.index = 0;
+            Player.track = t[0];
+            Player.playing = true;
+            Player.stamp = android.os.SystemClock.elapsedRealtime();
+            TrackActions.enqueue(b1c4Song(4), false);
+            assertFalse("same service: no mixed list", UnifiedPlaylist.isActive());
+            assertEquals(4, LocalMusic.queue.size());
+            Player.Track y = new Player.Track();
+            y.id = "abcdefghijk"; y.uri = "ytm:track:abcdefghijk"; y.name = "Tube"; y.artist = "X"; y.album = ""; y.duration = 60000L;
+            TrackActions.enqueue(y, true);
+            assertTrue(UnifiedPlaylist.isActive());
+            assertEquals(5, UnifiedPlaylist.fullQueue().size());
+            assertEquals(y, UnifiedPlaylist.fullQueue().get(1));
+            assertEquals("the playing song goes on", t[0], Player.track);
+            assertEquals(4, TrackActions.upcoming().size());
+            c.get().np.open();
+            idle(900);
+            c.get().np.setPanel(2);
+            idle(900);
+            shot(c.get(), "b1c6_queue_header");
+            TrackActions.clearUpcoming();
+            assertEquals(1, UnifiedPlaylist.fullQueue().size());
+            assertEquals("", NowPlaying.queueLeft(c.get()));
+        } finally {
+            UnifiedPlaylist.clearActive();
+            LocalMusic.queue.clear(); LocalMusic.original.clear();
+            Player.playing = false;
+            Player.track = null;
+            c.pause().stop().destroy();
+        }
+    }
+
+    /** With Spotify playing its own queue, a song of another service is refused and nothing changes. */
+    @Test public void b1c6_spotifyQueueTakesOnlySpotify() throws Exception {
+        try {
+            Player.Track s = new Player.Track(); s.id = "sp1"; s.uri = "spotify:track:sp1"; s.name = "S"; s.artist = "Y"; s.album = "";
+            Player.track = s;
+            assertFalse(TrackActions.ownQueue());
+            TrackActions.enqueue(b1c4Song(1), true);
+            assertFalse(UnifiedPlaylist.isActive());
+            assertEquals(s, Player.track);
+        } finally { Player.track = null; }
     }
 }

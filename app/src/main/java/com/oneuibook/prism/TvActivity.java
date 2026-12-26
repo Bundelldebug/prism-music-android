@@ -571,10 +571,10 @@ public final class TvActivity extends Activity implements PlayerHost, TvUi.TabHo
         List<Choice> l = new ArrayList<>();
         l.add(new Choice(Icons.PLAY, getString(R.string.play), null, "", () -> play(java.util.Collections.singletonList(i), 0, null)));
         Player.Track t = i.track != null ? i.track : i.raw != null ? Player.Track.from(i.raw) : null;
-        if (YouTubeMusic.isYtm(t)) l.add(new Choice(Icons.ADD_QUEUE, getString(R.string.add_to_queue), null, "", () -> {
-            YouTubeMusic.enqueueNext(t);
-            Player.toast(R.string.added_to_queue);
-        }));
+        if (t != null && Player.track != null) {
+            if (TrackActions.ownQueue()) l.add(new Choice(Icons.PLAY_NEXT, getString(R.string.menu_play_next), null, "", () -> TrackActions.enqueue(t, true)));
+            l.add(new Choice(Icons.ADD_QUEUE, getString(R.string.add_to_queue), null, "", () -> TrackActions.enqueue(t, false)));
+        }
         if (t != null && t.albumUri != null && !t.albumUri.isEmpty())
             l.add(new Choice(Icons.ALBUM, getString(R.string.go_album), t.album, "", () -> openUri(t.albumUri, t.album, "album")));
         if (t != null && t.artistUri != null && !t.artistUri.isEmpty())

@@ -1011,4 +1011,8 @@
     <string name="ab_sub_on">%1$s〜%2$s をリピート中 · タップで解除</string>
     <string name="ab_too_short">区間は1秒以上必要です</string>
     <string name="ab_off">区間リピートを解除しました</string>
+    <string name="queue_left">残り%1$d曲</string>
+    <string name="queue_clear">次の曲をすべて削除</string>
+    <string name="queue_cleared">次の曲をすべて削除しました</string>
+    <string name="queue_spotify_only">Spotifyの再生中はSpotifyの曲だけ追加できます</string>
 </resources>
