@@ -902,7 +902,7 @@
     window.Bridge.on('drop.tracks', function (rawTracks) {
       if (!rawTracks || !rawTracks.length) return;
       var norm = rawTracks.map(window.LocalMusic.normalizeTrack);
-      window.Player.playQueue(norm, 0, L('드롭된 음악 (') + Ln(norm.length, L('곡)')));
+      window.Player.playQueue(norm, 0, norm.length === 1 ? norm[0].title : L('파일에서 연 음악'));
       window.Bridge.toast(Ln(norm.length, L('곡 바로 재생합니다')));
     });
   }
@@ -1141,7 +1141,7 @@
   /** Something deleted is back: pages that list it are drawn again, others stay as they are. */
   function renderAfterUndo() {
     var current = currentView();
-    if (current ? current.view === 'smart' : (currentTab === 'home' || currentTab === 'playlists')) renderCurrent();
+    if (current ? current.view === 'smart' : (currentTab === 'home' || currentTab === 'playlists' || currentTab === 'history')) renderCurrent();
   }
 
   function showCollapsedSidebar() {

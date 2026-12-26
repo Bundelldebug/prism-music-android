@@ -2187,9 +2187,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E6", MainActivity.version());
-        assertEquals("9.5 B1E7", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1E7", MainActivity.version()));
+        assertEquals("9.5 B1E7", MainActivity.version());
+        assertEquals("9.5 B1E8", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E8", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2941,8 +2941,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1E6", MainActivity.version());
-        assertEquals("9.5 B1E6", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1E7", MainActivity.version());
+        assertEquals("9.5 B1E7", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3128,8 +3128,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E6", MainActivity.version());
-        assertEquals("9.5 B1E7", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1E7", MainActivity.version());
+        assertEquals("9.5 B1E8", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4111,7 +4111,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E6", MainActivity.version());
+        assertEquals("9.5 B1E7", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4186,7 +4186,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1E7", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E8", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -8690,5 +8690,90 @@ public class PrismUiTest {
         java.lang.reflect.Field f = o.getClass().getDeclaredField(name);
         f.setAccessible(true);
         return f.get(o);
+    }
+
+    // ------------------------------------------------------------------ 9.5 B1E7
+    @Test public void b1e7_forgetPlays() throws Exception {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        Player.Track a = b1e6Song("fa", "Forget me", "Ann", "Jazz"), b = b1e6Song("fb", "Keep me", "Ben", "Jazz");
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < 3; i++) Recap.seedEventForTest(m, a, now - 5000 - i * 1000);
+        Recap.seedEventForTest(m, b, now - 1000);
+        String ym = new java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).format(new java.util.Date(now));
+        Recap.seedEntryForTest(m, a, ym, 3);
+        Recap.seedEntryForTest(m, b, ym, 1);
+        int all = Recap.history(m).size();
+        Runnable undo = Recap.forget(m, "fa", now - 6000);
+        assertEquals(2, Recap.playsOf(m, "fa"));
+        assertEquals(all - 1, Recap.history(m).size());
+        undo.run();
+        assertEquals(3, Recap.playsOf(m, "fa"));
+        assertEquals(all, Recap.history(m).size());
+        undo = Recap.forget(m, "fa", 0);
+        assertEquals(0, Recap.playsOf(m, "fa"));
+        assertEquals(1, Recap.playsOf(m, "fb"));
+        assertEquals(all - 3, Recap.history(m).size());
+        undo.run();
+        assertEquals(3, Recap.playsOf(m, "fa"));
+        long[] order = new long[2];
+        for (Recap.Play p : Recap.history(m)) { assertTrue(order[0] == 0 || p.ts <= order[0]); order[0] = p.ts; }
+        HistoryPage page = new HistoryPage(m);
+        m.push(page);
+        idle(900);
+        Recap.Play first = null;
+        for (Recap.Play p : Recap.history(m)) if (p.song.id.equals("fa")) { first = p; break; }
+        shot(m, "b1e7_history");
+        page.forget(first, true);
+        idle(400);
+        assertEquals(0, Recap.playsOf(m, "fa"));
+        shot(m, "b1e7_history_forgotten");
+    }
+
+    @Test public void b1e7_ownSleepTime() {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        MainActivity.prefs(m).edit().putInt("sleep_custom", 135).apply();
+        TrackActions.askSleepTime(m);
+        idle(300);
+        android.app.AlertDialog d = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestDialog();
+        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        idle(300);
+        assertTrue(TrackActions.sleepTimed());
+        assertTrue(TrackActions.sleepLabel(m), TrackActions.sleepLabel(m).contains("135"));
+        TrackActions.cancelSleep();
+    }
+
+    @Test public void b1e7_loudnessOfWiderSound() {
+        int n = 48000 * 2;
+        java.nio.ByteBuffer narrow = java.nio.ByteBuffer.allocate(n * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        java.nio.ByteBuffer packed = java.nio.ByteBuffer.allocate(n * 3).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        java.nio.ByteBuffer real = java.nio.ByteBuffer.allocate(n * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < n; i++) {
+            short s = (short) (9000 * Math.sin(2 * Math.PI * 997 * i / 48000));
+            narrow.putShort(s);
+            packed.put((byte) 0).putShort(s);
+            real.putFloat(s / 32768f);
+        }
+        float[] level = new float[3];
+        java.nio.ByteBuffer[] all = {narrow, packed, real};
+        int[] kinds = {android.media.AudioFormat.ENCODING_PCM_16BIT, android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED, android.media.AudioFormat.ENCODING_PCM_FLOAT};
+        for (int k = 0; k < 3; k++) {
+            ReplayGain.LoudnessMeter meter = new ReplayGain.LoudnessMeter(48000, 1);
+            meter.feedBytesLE(all[k].array(), all[k].capacity(), kinds[k]);
+            level[k] = meter.finishLufs();
+        }
+        assertTrue("" + level[0], level[0] < -5 && level[0] > -30);
+        assertEquals(level[0], level[1], 0.05f);
+        assertEquals(level[0], level[2], 0.05f);
+    }
+
+    @Test public void b1e7_tidalPagesAndSourceNames() throws Exception {
+        assertNull(Tidal.nextPage(null));
+        assertNull(Tidal.nextPage(new org.json.JSONObject("{\"links\":{\"next\":null}}")));
+        assertEquals("/playlists/1/relationships/items?page=2&include=items",
+                Tidal.nextPage(new org.json.JSONObject("{\"links\":{\"next\":\"/playlists/1/relationships/items?page=2\"}}")));
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        assertEquals("Local lyrics · LRCLIB", Lyrics.shownSource(m, "로컬 가사 · LRCLIB"));
+        assertEquals("Lyrics in the file", Lyrics.shownSource(m, "파일 내장 가사"));
+        assertTrue(Pages.ExplorePage.GENRE_QUERY[0].endsWith("-" + java.time.Year.now().getValue()));
     }
 }

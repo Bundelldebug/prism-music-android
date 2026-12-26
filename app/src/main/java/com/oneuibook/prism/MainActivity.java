@@ -2382,6 +2382,20 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         playList(l, 0, null);
     }
 
+    /** What the page that opened the menu adds at its end. */
+    private List<GlassMenu.Entry> menuTail;
+
+    void trackMenu(Widgets.Item item, View anchor, List<GlassMenu.Entry> tail) {
+        menuTail = tail;
+        trackMenu(item, anchor);
+        menuTail = null;
+    }
+
+    private void showTrackMenu(RectF from, List<GlassMenu.Entry> entries) {
+        if (menuTail != null) entries.addAll(menuTail);
+        GlassMenu.show(this, from, entries);
+    }
+
     void trackMenu(Widgets.Item item, View anchor) {
         if (item == null || anchor == null) return;
         float[] o = Glass.abs(anchor);
@@ -2403,7 +2417,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         addSpotifyTrackEntries(item, entries);
         entries.add(new GlassMenu.Entry(getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(item.uri)));
         addInfoEntry(song == null ? null : song.toTrack(), entries);
-        GlassMenu.show(this, a, entries);
+        showTrackMenu(a, entries);
     }
 
     private void addInfoEntry(Player.Track track, List<GlassMenu.Entry> entries) {
@@ -2459,7 +2473,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 }
             }
             addInfoEntry(item.track, entries);
-            GlassMenu.show(this, a, entries);
+            showTrackMenu(a, entries);
             return true;
         }
         return false;
@@ -2485,7 +2499,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 }
             }
             addInfoEntry(item.track, entries);
-            GlassMenu.show(this, a, entries);
+            showTrackMenu(a, entries);
             return true;
         }
         return false;
@@ -2506,7 +2520,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 entries.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openUri(tr.artistUri, tr.artist)));
             }
             addInfoEntry(item.track, entries);
-            GlassMenu.show(this, a, entries);
+            showTrackMenu(a, entries);
             return true;
         }
         return false;

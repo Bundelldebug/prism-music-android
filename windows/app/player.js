@@ -3625,7 +3625,32 @@
         };
         body.appendChild(r);
       });
+      body.appendChild(ownSleepTime(close));
     });
+  }
+
+  /** B1E7: hours and minutes of the user's own; starts with what was chosen last time. */
+  function ownSleepTime(close) {
+    var last = Number(window.Bridge.prefs.sleepCustom) || 120;
+    var row = document.createElement('div');
+    row.className = 'oneui-row no-icon sleep-own';
+    row.innerHTML = '<div class="oneui-row-left"><div class="oneui-row-title">' + L('시간 직접 정하기') + '</div></div><div class="oneui-row-right">'
+      + '<input class="glass-input" type="number" min="0" max="12" value="' + Math.floor(last / 60) + '"><span>' + L('시간') + '</span>'
+      + '<input class="glass-input" type="number" min="0" max="59" value="' + last % 60 + '"><span>' + L('분') + '</span>'
+      + '<button class="btn btn-primary">' + L('시작') + '</button></div>';
+    var fields = row.querySelectorAll('input');
+    function start() {
+      var minutes = Math.min(720, Math.round(Math.max(0, Number(fields[0].value) || 0) * 60 + Math.max(0, Number(fields[1].value) || 0)));
+      if (!minutes) { fields[1].focus(); return; }
+      window.Bridge.prefs.sleepCustom = minutes;
+      window.Bridge.savePrefs();
+      sleepAfter(minutes * 60000);
+      window.Bridge.toast(minutes + L('분 후 재생이 멈춰요'));
+      close();
+    }
+    row.querySelector('button').onclick = start;
+    row.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') start(); });
+    return row;
   }
 
   function canLoop() { return !!currentTrack && currentTrack.source === 'local' && !overrideRemote; }
@@ -3952,7 +3977,8 @@
     });
   }
 
-  function openTrackMenu(anchor, trackOpt) {
+  /** @param tail more entries at the end, from the page the song is on */
+  function openTrackMenu(anchor, trackOpt, tail) {
     var track = trackOpt || currentTrack;
     if (!track) return;
     var liked = likedIds.has(track.id);
@@ -3986,7 +4012,7 @@
         if (np) np.classList.toggle('is-fs-cover', !!window.Bridge.prefs.fullscreenCover);
       } },
       { icon: 'sliders', label: L('비트퍼펙트 어시스트'), onClick: function () { closeNowPlaying(); window.App.openBitPerfect(); } }
-    ].filter(Boolean), { tiles: [
+    ].concat(tail || []).filter(Boolean), { tiles: [
       { icon: liked ? 'heartFill' : 'heart', label: liked ? L('좋아요 취소') : L('좋아요'), active: liked, onClick: function () { toggleLikeTrack(track); } },
       { icon: 'share', label: L('공유'), onClick: function () { shareTrack(track); } }
     ], width: 320 });

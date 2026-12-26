@@ -221,6 +221,7 @@ namespace PrismPC
                 case "win.lang": Texts.Use(Json.Str(args, "lang", "ko")); Invoke((Action)NameTray); return true;
                 case "win.mini": return WinMini(Json.Bool(args, "on"));
                 case "win.hotkeys": return WinHotkeys(Json.Bool(args, "on"));
+                case "win.defaultApps": Process.Start(new ProcessStartInfo("ms-settings:defaultapps?registeredAppUser=OneUIBookPrism") { UseShellExecute = true }); return true;
                 case "win.close": return WinClose();
                 case "win.theme": return WinTheme(args);
                 default: throw UnknownMethod(method);

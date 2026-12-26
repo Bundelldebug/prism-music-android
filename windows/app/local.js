@@ -626,7 +626,7 @@
           var y2 = s2.b0 * y1 + z1b[ch];
           z1b[ch] = s2.b1 * y1 - s2.a1 * y2 + z2b[ch];
           z2b[ch] = s2.b2 * y1 - s2.a2 * y2;
-          var wt = (chCount >= 5 && (ch === 3 || ch === 4)) ? 1.41 : 1.0;
+          var wt = chCount === 6 && ch === 3 ? 0 : ch >= 3 && (chCount === 5 || chCount === 6) ? 1.41 : 1.0;   // the bass channel does not count
           fe += wt * y2 * y2;
         }
         sum += fe;

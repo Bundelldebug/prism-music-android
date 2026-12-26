@@ -36,7 +36,7 @@
     });
     if (events.length > MAX_EVENTS) events = events.slice(events.length - MAX_EVENTS);
     // B1E1: written before the kept plays are read, this one would replace them all
-    (loaded || load()).then(function () { return window.Bridge.invoke('store.write', { name: 'recap_history', data: JSON.stringify(events) }); }).catch(function () {});
+    (loaded || load()).then(save);
   }
 
   /**
@@ -72,7 +72,7 @@
     var seen = {}, key = function (e) { return e.ts + '|' + e.title; };
     events = events.filter(isPlay).concat(fromBackup(data)).filter(function (e) { return !seen[key(e)] && (seen[key(e)] = true); })
       .sort(function (a, b) { return a.ts - b.ts; }).slice(-MAX_EVENTS);
-    return window.Bridge.invoke('store.write', { name: 'recap_history', data: JSON.stringify(events) });
+    return save();
   }
 
   function quarterKeyOfTs(time) {
@@ -183,6 +183,25 @@
     return window.LocalMusic.tracks.find(function (t) { return t.id === play.id; })
       || window.LocalMusic.find(play.title, play.artist, play.duration) || song;
   }
+
+  function sameSong(a, b) {
+    return a.id === b.id || (a.title === b.title && window.LocalMusic.knownArtist(a.artist) === window.LocalMusic.knownArtist(b.artist) && (a.source || 'local') === (b.source || 'local'));
+  }
+
+  function playsOfSong(play) { return events.filter(function (e) { return e && sameSong(e, play); }); }
+
+  /** B1E7: takes this play (or every play of the song) out of the history and the recap; the returned function puts it back. */
+  function forget(play, wholeSong) {
+    var gone = wholeSong ? playsOfSong(play) : events.filter(function (e) { return e === play; });
+    events = events.filter(function (e) { return gone.indexOf(e) < 0; });
+    save();
+    return function () {
+      events = events.concat(gone).sort(function (a, b) { return a.ts - b.ts; });
+      save();
+    };
+  }
+
+  function save() { return window.Bridge.invoke('store.write', { name: 'recap_history', data: JSON.stringify(events) }).catch(function () {}); }
 
   /** Newest first, one entry per day: {start, plays}. */
   function days(wanted) {
@@ -320,6 +339,8 @@
     mergeBackup: mergeBackup,
     songOf: songOf,
     days: days,
+    forget: forget,
+    playsOfSong: playsOfSong,
     aggregate: aggregate,
     listQuarters: listQuarters,
     listYears: listYears,

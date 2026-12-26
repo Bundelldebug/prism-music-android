@@ -7,15 +7,17 @@ const { app, components, ipcMain, safeStorage, session } = require('electron');
 const { version } = require('./generated/version.json');
 
 const PEER_ID = /^[A-Za-z0-9._:-]{1,64}$/;
+const AUDIO = /\.(mp3|m4a|aac|flac|wav|ogg|opus|wma)$/i;
 const options = readArguments(process.argv.slice(1));
 
 function readArguments(args) {
   const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
-  const found = { dataDir: process.env.ONEUI_PRISM_DATA || path.join(config, 'prism-music'), pull: '' };
+  const found = { dataDir: process.env.ONEUI_PRISM_DATA || path.join(config, 'prism-music'), pull: '', files: [] };
   for (let i = 0; i < args.length; i++) {
     const next = args[i + 1];
     if (args[i] === '--data-dir' && next) found.dataDir = path.resolve(args[++i]);
     else if (args[i] === '--override-pull' && PEER_ID.test((next || '').trim())) found.pull = args[++i].trim();
+    else if (args[i] !== '.' && !args[i].startsWith('-') && AUDIO.test(args[i])) found.files.push(path.resolve(args[i]));
   }
   return found;
 }
@@ -30,7 +32,7 @@ fs.mkdirSync(options.dataDir, { recursive: true, mode: 0o700 });
 app.setPath('userData', options.dataDir);
 app.setPath('sessionData', path.join(options.dataDir, 'browser'));
 
-if (!app.requestSingleInstanceLock({ pull: options.pull })) app.exit(0);
+if (!app.requestSingleInstanceLock({ pull: options.pull, files: options.files })) app.exit(0);
 else app.whenReady().then(start).catch((error) => { console.error(error); app.exit(1); });
 
 async function start() {
@@ -102,9 +104,14 @@ async function start() {
   });
   ipcMain.on('page-drop', async (event, paths) => {
     if (!mainWindow.isPage(event.sender, event.senderFrame)) return;
-    const tracks = await library.importPaths(paths);
-    if (tracks.length) emit('drop.tracks', tracks);
+    playFiles(paths);
   });
+  async function playFiles(paths) {
+    if (!paths || !paths.length) return;
+    const tracks = await library.importPaths(paths);
+    await mainWindow.ready;
+    if (tracks.length) emit('drop.tracks', tracks);
+  }
 
   function onOverride(event, data) {
     if (event === 'override.incoming' && mainWindow && mainWindow.keepInTray) mainWindow.bringToFront();
@@ -114,8 +121,9 @@ async function start() {
   }
 
   const pullFrom = async (peerId) => { if (PEER_ID.test(peerId || '')) { await mainWindow.ready; emit('override.pullById', peerId); } };
-  app.on('second-instance', (event, argv, folder, data) => { mainWindow.bringToFront(); pullFrom(data && data.pull); });
+  app.on('second-instance', (event, argv, folder, data) => { mainWindow.bringToFront(); pullFrom(data && data.pull); playFiles(data && data.files); });
   if (options.pull) pullFrom(options.pull);
+  playFiles(options.files);
   const stopWatching = watchDevice((device) => emit('audio.deviceChanged', device));
   mainWindow.ready.then(() => ytmCookies());
   // Spotify and TIDAL need the Widevine module, which the program fetches from Google on its first start

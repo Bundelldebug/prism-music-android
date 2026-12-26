@@ -141,6 +141,16 @@
   function writeDisk(k, v) {
     try { localStorage.setItem('prism_sp_' + k, JSON.stringify({ t: Date.now(), v: v })); } catch (_) {}
   }
+  /** Signing out: nothing of this account stays for the next one. */
+  function forgetAccount() {
+    getCache.clear();
+    followCache.clear();
+    try {
+      Object.keys(localStorage).forEach(function (k) {
+        if (k.indexOf('prism_sp_') === 0 && k !== 'prism_sp_loc_ver') localStorage.removeItem(k);
+      });
+    } catch (_) {}
+  }
   function clearLocaleDiskCache() {
     getCache.clear();
     try { localStorage.removeItem('prism_sp_home'); localStorage.removeItem('prism_sp_library'); } catch (_) {}
@@ -308,7 +318,7 @@
     tokenExp = 0;
     profile = null;
     sdkReady = false;
-    getCache.clear();
+    forgetAccount();
     return Promise.all([
       window.Bridge.invoke('vault.set', { key: 'sp_token', val: '' }),
       window.Bridge.invoke('vault.set', { key: 'sp_refresh', val: '' }),
@@ -343,9 +353,9 @@
         window.Bridge.invoke('spotify.sdkToken', { token: token || '' }).catch(function () {});
       });
     } else if (msg.type === 'ready') {
+      if (!activeDeviceId || activeDeviceId === sdkDeviceId) activeDeviceId = msg.deviceId || '';   // a reconnected player has a new id
       sdkDeviceId = msg.deviceId || '';
       sdkReady = true;
-      if (!activeDeviceId) activeDeviceId = sdkDeviceId;
       var savedVol = Number(window.Bridge.prefs.volume);
       if (isFinite(savedVol) && savedVol >= 0) setVolume(savedVol);
       window.Bridge.emit('spotify.sdkReady', sdkDeviceId);
@@ -454,6 +464,10 @@
         acceptLanguage: acceptLanguage()
       });
     }).then(function (response) {
+      if (response.status === 401 && attempt === 0) {   // ended early by Spotify: renew it once
+        if (tokenExp && token) tokenExp = 0;
+        return sendOnce(1);
+      }
       if (response.status === 429) {
         return handleRateLimit(isPlay, staleHit, sendOnce, attempt, response);
       }
@@ -624,19 +638,21 @@
 
   // Spotify 2026 Dev Mode blocks /browse/new-releases & /browse/categories (403).
   // Mirror Android Pages.java Explore: personalized artist albums + /search?limit=10 by genre!
+  var THIS_YEAR = new Date().getFullYear();
+  var RECENT = 'year:' + (THIS_YEAR - 1) + '-' + THIS_YEAR, LATELY = 'year:' + (THIS_YEAR - 2) + '-' + THIS_YEAR;
   var EXPLORE_GENRES = [
     { id: 'foryou', label: L('추천'), q: '' },
-    { id: 'new', label: L('최신 음악'), q: 'year:2025-2026' },
-    { id: 'kpop', label: 'K-Pop', q: 'genre:"k-pop" year:2024-2026' },
-    { id: 'jpop', label: 'J-Pop', q: 'genre:"j-pop" year:2024-2026' },
-    { id: 'pop', label: 'Pop', q: 'genre:pop year:2024-2026' },
-    { id: 'hiphop', label: L('힙합'), q: 'genre:"hip hop" year:2024-2026' },
-    { id: 'rnb', label: 'R&B', q: 'genre:r&b year:2024-2026' },
-    { id: 'rock', label: L('록'), q: 'genre:rock year:2024-2026' },
-    { id: 'indie', label: L('인디'), q: 'genre:indie year:2024-2026' },
+    { id: 'new', label: L('최신 음악'), q: RECENT },
+    { id: 'kpop', label: 'K-Pop', q: 'genre:"k-pop" ' + LATELY },
+    { id: 'jpop', label: 'J-Pop', q: 'genre:"j-pop" ' + LATELY },
+    { id: 'pop', label: 'Pop', q: 'genre:pop ' + LATELY },
+    { id: 'hiphop', label: L('힙합'), q: 'genre:"hip hop" ' + LATELY },
+    { id: 'rnb', label: 'R&B', q: 'genre:r&b ' + LATELY },
+    { id: 'rock', label: L('록'), q: 'genre:rock ' + LATELY },
+    { id: 'indie', label: L('인디'), q: 'genre:indie ' + LATELY },
     { id: 'jazz', label: L('재즈'), q: 'genre:jazz' },
     { id: 'classical', label: L('클래식'), q: 'genre:classical' },
-    { id: 'edm', label: 'EDM', q: 'genre:edm year:2024-2026' }
+    { id: 'edm', label: 'EDM', q: 'genre:edm ' + LATELY }
   ];
 
   function extractAlbumsFromTracks(tracks) {
@@ -655,7 +671,7 @@
     if (g.id === 'foryou') {
       return Promise.all([
         api('GET', '/me/top/artists?time_range=short_term&limit=6').catch(function () { return null; }),
-        api('GET', '/search?type=track&limit=10&q=' + encodeURIComponent('year:2025-2026')).catch(function () { return null; })
+        api('GET', '/search?type=track&limit=10&q=' + encodeURIComponent(RECENT)).catch(function () { return null; })
       ]).then(function (r) {
         return forYouAnswer(r);
       });
@@ -734,7 +750,7 @@
       var box = (pg.artists && typeof pg.artists === 'object') ? pg.artists : pg;
       var n = box.next;
       if (!n || n === 'null') return '';
-      return String(n).replace('limit=100', 'limit=50');
+      return String(n).replace('https://api.spotify.com/v1', '').replace('limit=100', 'limit=50');   // the short form, so that edits clear it from the cache
     }
     collect(firstPage);
     function step(pg, pageIdx) {
@@ -761,12 +777,13 @@
       api('GET', '/me/following?type=artist&limit=50').then(function (p) { return fetchAllPages(p, normArtist, 500, 10); }).catch(function () { return null; })
     ]).then(function (r) {
       var myId = profile && profile.id;
-      var liked = r[0] || [];
-      var albums = r[1] || [];
-      var playlists = (r[2] || []).filter(function (p) {
+      var old = diskLib || {};   // a part that could not be read keeps what was there
+      var liked = r[0] || old.liked || [];
+      var albums = r[1] || old.albums || [];
+      var playlists = (r[2] || old.playlists || []).filter(function (p) {
         return p && (!myId || p.ownerId === myId || p.collaborative);
       });
-      var artists = r[3] || [];
+      var artists = r[3] || old.artists || [];
       if (!r[0] && !r[1] && !r[2] && !r[3] && diskLib) return diskLib;
       var out = { liked: liked, albums: albums, playlists: playlists, artists: artists };
       if (liked.length || albums.length || playlists.length || artists.length) writeDisk('library', out);
@@ -972,7 +989,7 @@
         return api('POST', '/playlists/' + encodeURIComponent(raw) + '/items', { uris: part }, { noCache: true })
           .catch(function () { return api('POST', '/playlists/' + encodeURIComponent(raw) + '/tracks', { uris: part }, { noCache: true }); });
       });
-    }, Promise.resolve()).then(function () { invalidateCachePrefix('/me/playlists'); return true; });
+    }, Promise.resolve()).then(function () { invalidateCachePrefix('/me/playlists', '/playlists/' + encodeURIComponent(raw)); return true; });
   }
 
   function isYearEndWrappedName(nm) {
@@ -1234,12 +1251,18 @@
     }
   }
 
+  var volumeTimer = 0;
+
+  /** This PC's player, or the Connect device chosen here; never a device Spotify happens to be playing on by itself. */
   function setVolume(v) {
-    if (sdkReady && (!activeDeviceId || activeDeviceId === sdkDeviceId)) {
-      window.Bridge.invoke('spotify.sdkCmd', { cmd: 'vol', arg: v }).catch(function () {});
-    } else {
-      api('PUT', '/me/player/volume?volume_percent=' + Math.round(v * 100), null, { play: true }).catch(function () {});
+    if (!activeDeviceId || activeDeviceId === sdkDeviceId) {
+      if (sdkReady) window.Bridge.invoke('spotify.sdkCmd', { cmd: 'vol', arg: v }).catch(function () {});
+      return;
     }
+    clearTimeout(volumeTimer);
+    volumeTimer = setTimeout(function () {   // one request per pause of the slider
+      api('PUT', '/me/player/volume?volume_percent=' + Math.round(v * 100) + '&device_id=' + encodeURIComponent(activeDeviceId), null, { play: true }).catch(function () {});
+    }, 180);
   }
 
   function toggleSaveTrack(rawId, save) {

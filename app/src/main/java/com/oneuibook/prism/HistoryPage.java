@@ -156,7 +156,24 @@ final class HistoryPage extends Page {
         String time = android.text.format.DateFormat.getTimeFormat(main).format(new Date(line.play.ts));
         shown.subtitle = song.subtitle == null || song.subtitle.isEmpty() ? time : time + " · " + song.subtitle;
         return new DetailPanel.SongRow(main, shown, 0, Ui.text2(), null, song.track.duration,
-                v -> playFrom(line), v -> main.trackMenu(song, v));
+                v -> playFrom(line), v -> main.trackMenu(song, v, forgetEntries(line.play)));
+    }
+
+    /** B1E7: what the song's menu offers here: forgetting this play, or all of the song's when there are more. */
+    private List<GlassMenu.Entry> forgetEntries(Recap.Play play) {
+        List<GlassMenu.Entry> entries = new ArrayList<>();
+        entries.add(new GlassMenu.Entry(main.getString(R.string.history_forget), Icons.TRASH, false, () -> forget(play, false)).group());
+        int times = 0;
+        for (Recap.Play p : all) if (p.song.id.equals(play.song.id)) times++;
+        if (times > 1) entries.add(new GlassMenu.Entry(main.getString(R.string.history_forget_song, times), Icons.TRASH, false, () -> forget(play, true)));
+        return entries;
+    }
+
+    void forget(Recap.Play play, boolean wholeSong) {
+        Runnable undo = Recap.forget(main, play.song.id, wholeSong ? 0 : play.ts);
+        all.removeIf(p -> p == play || (wholeSong && p.song.id.equals(play.song.id)));
+        if (all.isEmpty()) rebuild(); else fill();
+        UndoPill.offer(main, R.string.history_forgotten, () -> { undo.run(); return true; });
     }
 
     private void playFrom(Line line) {

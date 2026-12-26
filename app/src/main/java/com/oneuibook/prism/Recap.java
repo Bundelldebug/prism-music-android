@@ -728,6 +728,60 @@ final class Recap {
         return out;
     }
 
+    /**
+     * B1E7: takes one play out of the history and the recap, or with {@code ts} 0 every play of that song.
+     * The returned action puts it back; plays recorded in between stay.
+     */
+    static Runnable forget(Context c, String id, long ts) {
+        List<Event> plays = new ArrayList<>();
+        Map<String, Entry> before = new LinkedHashMap<>();
+        synchronized (LOCK) {
+            List<Event> log = eventsLocked(c);
+            for (Event e : log) if (id.equals(e.id) && (ts == 0 || e.ts == ts)) plays.add(e);
+            if (ts != 0 && plays.size() > 1) plays.subList(1, plays.size()).clear();
+            log.removeAll(plays);
+            SimpleDateFormat month = new SimpleDateFormat("yyyy-MM", Locale.US);
+            String ym = month.format(new Date(ts));
+            for (Entry e : new ArrayList<>(loadLocked(c))) {
+                if (!id.equals(e.id) || (ts != 0 && (plays.isEmpty() || !ym.equals(e.ym)))) continue;
+                before.put(e.ym, copy(e));
+                if (ts == 0 || e.plays <= 1) { cache.remove(e); continue; }
+                e.plays--;
+                e.listenedMs = Math.max(0, e.listenedMs - plays.get(0).ms);
+                if (e.lastPlayedAt == ts) e.lastPlayedAt = lastPlay(log, id, ym, month);
+            }
+            splitMonth = null;   // it may have been an earlier month
+            saveLocked(c);
+            saveEventsLocked(c);
+        }
+        return () -> remember(c, id, ts != 0, plays, before);
+    }
+
+    private static long lastPlay(List<Event> log, String id, String ym, SimpleDateFormat month) {
+        long last = 0;
+        for (Event e : log) if (id.equals(e.id) && e.ts > last && ym.equals(month.format(new Date(e.ts)))) last = e.ts;
+        return last;
+    }
+
+    private static void remember(Context c, String id, boolean onePlay, List<Event> plays, Map<String, Entry> before) {
+        synchronized (LOCK) {
+            List<Event> log = eventsLocked(c);
+            log.addAll(plays);
+            log.sort((a, b) -> Long.compare(a.ts, b.ts));
+            for (Entry old : before.values()) {
+                Entry now = null;
+                for (Entry e : loadLocked(c)) if (id.equals(e.id) && old.ym.equals(e.ym)) now = e;
+                if (now == null) { cache.add(copy(old)); continue; }
+                now.plays += onePlay ? 1 : old.plays;
+                now.listenedMs += onePlay ? plays.get(0).ms : old.listenedMs;
+                now.lastPlayedAt = Math.max(now.lastPlayedAt, old.lastPlayedAt);
+            }
+            splitMonth = null;
+            saveLocked(c);
+            saveEventsLocked(c);
+        }
+    }
+
     private static UnifiedPlaylist.Entry song(Entry e) {
         UnifiedPlaylist.Entry s = new UnifiedPlaylist.Entry();
         s.source = sourceOf(e.id, e.uri);

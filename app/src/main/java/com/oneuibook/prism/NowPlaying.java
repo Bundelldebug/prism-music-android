@@ -4382,6 +4382,7 @@ final class NowPlaying extends FrameLayout {
         for (int m : new int[]{5, 10, 15, 30, 45, 60, 90}) {
             entries.add(new GlassMenu.Entry(c.getString(R.string.sleep_minutes, m), Icons.SLEEP, false, () -> TrackActions.setSleep(m)));
         }
+        entries.add(new GlassMenu.Entry(c.getString(R.string.sleep_custom), Icons.CLOCK, false, () -> TrackActions.askSleepTime(c)));
         entries.add(new GlassMenu.Entry(c.getString(R.string.sleep_end_of_song), Icons.NOTE, false, TrackActions::setSleepEndOfSong));
         if (TrackActions.sleepOn()) entries.add(new GlassMenu.Entry(c.getString(R.string.sleep_off), Icons.CLOSE, false, () -> {
             TrackActions.cancelSleep();
@@ -4421,7 +4422,7 @@ final class NowPlaying extends FrameLayout {
     void spotifyTo(String devId, String showName, int dIcon) {
         Player.clearOverrideRemote();
         Player.transfer(devId);
-        if (!SpotifyWeb.deviceId.equals(devId)) startOverrideSuckAnim(showName, dIcon, new RectF(art), getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56));
+        if (!devId.equals(SpotifyWeb.deviceId)) startOverrideSuckAnim(showName, dIcon, new RectF(art), getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56));
     }
 
     private void deviceMenuLegacy(View v) {
@@ -4504,7 +4505,7 @@ final class NowPlaying extends FrameLayout {
                         () -> {
                             Player.clearOverrideRemote();
                             Player.transfer(devId);
-                            if (!SpotifyWeb.deviceId.equals(devId)) {
+                            if (!devId.equals(SpotifyWeb.deviceId)) {
                                 startOverrideSuckAnim(showName, dIcon, new RectF(art), getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56));
                             }
                         });
@@ -4587,7 +4588,7 @@ final class NowPlaying extends FrameLayout {
                     () -> {
                         Player.clearOverrideRemote();
                         Player.transfer(devId);
-                        if (!SpotifyWeb.deviceId.equals(devId)) {
+                        if (!devId.equals(SpotifyWeb.deviceId)) {
                             startOverrideSuckAnim(showName, dIcon, new RectF(art), getWidth() * 0.5f, Ui.statusInset + Ui.dpf(56));
                         }
                     });
@@ -6573,7 +6574,7 @@ final class NowPlaying extends FrameLayout {
             if (srcK > 0.01f) {
                 String label = getContext().getString(R.string.lyrics_collapse);
                 if (res != null && res.source != null && !res.source.isEmpty()) {
-                    label = label + " · " + res.source;
+                    label = label + " · " + Lyrics.shownSource(getContext(), res.source);
                 }
                 tp.setColor(Ui.alpha(ink, 0.78f * srcK));
                 Paint.FontMetrics fm = tp.getFontMetrics();
@@ -6625,7 +6626,7 @@ final class NowPlaying extends FrameLayout {
                         : (Lyrics.isWordSynced(r) ? c.getString(R.string.lyrics_kind_word)
                         : (r.synced ? c.getString(R.string.lyrics_kind_line) : c.getString(R.string.lyrics_kind_plain)));
                 boolean on = id.equals(picked) || (picked == null && cur != null && cur.startsWith(name));
-                es.add(new GlassMenu.Entry(name + "  ·  " + kind, Icons.LYRICS, on, () -> pickSource(t, id)));
+                es.add(new GlassMenu.Entry(Lyrics.shownSource(c, name) + "  ·  " + kind, Icons.LYRICS, on, () -> pickSource(t, id)));
             }
             if (es.size() == 1) Player.toast(R.string.lyrics_source_none_found);
             GlassMenu.sheet(main, anchorOf(src), c.getString(R.string.lyrics_source_pick), es, src);

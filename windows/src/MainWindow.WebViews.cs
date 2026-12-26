@@ -111,6 +111,7 @@ namespace PrismPC
         /// <summary>Hands the page what arrived before it was ready: a pull asked for on the command line, an incoming Override.</summary>
         void DeliverPendingEvents()
         {
+            PlayOpenedFiles();
             string cliAct, cliPid;
             if (!string.IsNullOrEmpty(queuedCliPullPeerId))
             {

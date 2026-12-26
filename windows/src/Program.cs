@@ -52,6 +52,7 @@ namespace PrismPC
 #endif
         public static string PendingCliAction = "";
         public static string PendingCliPeerId = "";
+        static readonly List<string> FilesToOpen = new List<string>();
         static Mutex mutex;
 
         public static bool IsValidPeerId(string id)
@@ -158,9 +159,10 @@ namespace PrismPC
             DisableEcoQos();
             ReadArguments(args);
             try { SetCurrentProcessExplicitAppUserModelID("OneUIBook.Prism"); } catch { }
-            System.Threading.Tasks.Task.Run(delegate { Smtc.RegisterAppIdentity("OneUIBook.Prism", "프리즘"); });
+            System.Threading.Tasks.Task.Run(delegate { Smtc.RegisterAppIdentity("OneUIBook.Prism", "프리즘"); OpenedFiles.Register("프리즘"); });
             Directory.CreateDirectory(DataDir);
 
+            OpenedFiles.Leave(FilesToOpen);
             string key = InstanceKey();
             bool created;
             mutex = new Mutex(true, "Local\\OneUIBookPrism_" + key, out created);
@@ -214,6 +216,7 @@ namespace PrismPC
                     if (IsValidPeerId(peerId)) { PendingCliAction = "pull"; PendingCliPeerId = peerId; }
                 }
                 else if (args[i] == "--override-open") PendingCliAction = "open";
+                else if (!args[i].StartsWith("--") && OpenedFiles.IsMusic(args[i])) FilesToOpen.Add(Path.GetFullPath(args[i]));
             }
         }
 
@@ -550,6 +553,25 @@ namespace PrismPC
             };
         }
 
+        System.Windows.Forms.Timer openedFilesTimer;
+
+        /// <summary>Waits a moment for the other files of the same selection, which arrive one by one.</summary>
+        void PlayOpenedFiles()
+        {
+            if (openedFilesTimer == null)
+            {
+                openedFilesTimer = new System.Windows.Forms.Timer { Interval = 450 };
+                openedFilesTimer.Tick += delegate
+                {
+                    openedFilesTimer.Stop();
+                    string[] files = OpenedFiles.Collect();
+                    if (files.Length > 0) PlayDropped(files);
+                };
+            }
+            openedFilesTimer.Stop();
+            openedFilesTimer.Start();
+        }
+
         void PlayDropped(string[] paths)
         {
             Task.Run(delegate
@@ -741,6 +763,7 @@ namespace PrismPC
         public void HandleExternalActivation()
         {
             BringToFrontWindow(true);
+            if (uiReady) PlayOpenedFiles();
             string action, peerId;
             if (Program.ConsumeCliCommand(out action, out peerId) && action == "pull" && Program.IsValidPeerId(peerId))
             {

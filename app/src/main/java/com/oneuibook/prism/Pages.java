@@ -1684,9 +1684,11 @@ final class Pages {
         interface GenreResult { void onDone(List<Widgets.Item> albums, List<Widgets.Item> tracks, Exception err); }
 
         /** Search filters per chip: fresh tracks in the genre (albums are always readable, unlike others' playlists). */
-        static final String[] GENRE_QUERY = {"year:2025-2026", "genre:\"k-pop\" year:2024-2026", "genre:pop year:2024-2026",
-                "genre:\"hip hop\" year:2024-2026", "genre:r&b year:2024-2026", "genre:\"j-pop\" year:2024-2026", "genre:rock year:2024-2026",
-                "genre:indie year:2024-2026", "genre:jazz", "genre:classical", "genre:\"k-ballad\"", "genre:edm year:2024-2026"};
+        private static final int THIS_YEAR = java.time.Year.now().getValue();
+        private static final String RECENT = "year:" + (THIS_YEAR - 1) + "-" + THIS_YEAR, LATELY = "year:" + (THIS_YEAR - 2) + "-" + THIS_YEAR;
+        static final String[] GENRE_QUERY = {RECENT, "genre:\"k-pop\" " + LATELY, "genre:pop " + LATELY,
+                "genre:\"hip hop\" " + LATELY, "genre:r&b " + LATELY, "genre:\"j-pop\" " + LATELY, "genre:rock " + LATELY,
+                "genre:indie " + LATELY, "genre:jazz", "genre:classical", "genre:\"k-ballad\"", "genre:edm " + LATELY};
 
         /** Dynamic genre exploration: 2 cached pages fetched IN PARALLEL for fast 1-RTT display. */
         private void fetchAlbumsAndTracks(String q, int salt, GenreResult cb) {

@@ -95,6 +95,14 @@ final class Lyrics {
         return v;
     }
 
+    /** A stored source name as shown: the few that are Korean words are translated. */
+    static String shownSource(Context c, String source) {
+        return source.replace("파일 내장 가사", c.getString(R.string.lyrics_src_embedded))
+                .replace("로컬 가사", c.getString(R.string.lyrics_local_saved_badge))
+                .replace("나무위키", c.getString(R.string.lyrics_src_namu))
+                .replace("(일부)", c.getString(R.string.lyrics_src_partial));
+    }
+
     static String providerName(String id) {
         for (int i = 0; i < PROVIDER_IDS.length; i++) if (PROVIDER_IDS[i].equals(id)) return PROVIDER_NAMES[i];
         return id;

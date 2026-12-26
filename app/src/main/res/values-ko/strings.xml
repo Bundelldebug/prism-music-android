@@ -1151,4 +1151,13 @@
     <string name="upl_fit">어울리는 곡</string>
     <string name="upl_fit_note">이 플레이리스트의 아티스트와 장르로 골랐어요</string>
     <string name="upl_fit_more">다른 곡 보기</string>
+    <string name="history_forget">재생 기록에서 지우기</string>
+    <string name="history_forget_song">이 곡의 기록 %1$d개 모두 지우기</string>
+    <string name="history_forgotten">재생 기록에서 지웠어요</string>
+    <string name="sleep_custom">시간 직접 정하기</string>
+    <string name="unit_hours">%1$d시간</string>
+    <string name="unit_minutes">%1$d분</string>
+    <string name="lyrics_src_embedded">파일 내장 가사</string>
+    <string name="lyrics_src_namu">나무위키</string>
+    <string name="lyrics_src_partial">(일부)</string>
 </resources>

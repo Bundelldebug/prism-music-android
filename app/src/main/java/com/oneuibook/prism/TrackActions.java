@@ -191,6 +191,42 @@ final class TrackActions {
         Player.toast(R.string.sleep_set);
     }
 
+    static final int SLEEP_LONGEST_HOURS = 12, SLEEP_STEP = 5;
+
+    /** B1E7: hours and minutes of the user's own; opens with what was chosen last time. */
+    static void askSleepTime(Context c) {
+        android.content.SharedPreferences prefs = MainActivity.prefs(c);
+        int last = prefs.getInt("sleep_custom", 120);
+        android.widget.NumberPicker hours = wheel(c, SLEEP_LONGEST_HOURS, 1, R.string.unit_hours);
+        android.widget.NumberPicker minutes = wheel(c, 60 / SLEEP_STEP - 1, SLEEP_STEP, R.string.unit_minutes);
+        hours.setValue(last / 60);
+        minutes.setValue(last % 60 / SLEEP_STEP);
+        android.widget.LinearLayout row = new android.widget.LinearLayout(c);
+        row.setGravity(android.view.Gravity.CENTER);
+        row.addView(hours);
+        row.addView(minutes);
+        new android.app.AlertDialog.Builder(c)
+                .setTitle(R.string.menu_sleep)
+                .setView(row)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    int chosen = Math.max(SLEEP_STEP, hours.getValue() * 60 + minutes.getValue() * SLEEP_STEP);
+                    prefs.edit().putInt("sleep_custom", chosen).apply();
+                    setSleep(chosen);
+                }).show();
+    }
+
+    private static android.widget.NumberPicker wheel(Context c, int max, int step, int unit) {
+        String[] names = new String[max + 1];
+        for (int i = 0; i <= max; i++) names[i] = c.getString(unit, i * step);
+        android.widget.NumberPicker p = new android.widget.NumberPicker(c);
+        p.setMinValue(0);
+        p.setMaxValue(max);
+        p.setDisplayedValues(names);
+        p.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);   // turned, not typed into
+        return p;
+    }
+
     static void extendSleep(int minutes) {
         long left = Math.max(0, sleepAt - SystemClock.elapsedRealtime());
         cancelSleep();

@@ -1151,4 +1151,13 @@
     <string name="upl_fit">合いそうな曲</string>
     <string name="upl_fit_note">このプレイリストのアーティストとジャンルから選びました</string>
     <string name="upl_fit_more">ほかの曲を表示</string>
+    <string name="history_forget">再生履歴から削除</string>
+    <string name="history_forget_song">この曲の記録%1$d件をすべて削除</string>
+    <string name="history_forgotten">再生履歴から削除しました</string>
+    <string name="sleep_custom">時間を指定</string>
+    <string name="unit_hours">%1$d時間</string>
+    <string name="unit_minutes">%1$d分</string>
+    <string name="lyrics_src_embedded">ファイル内の歌詞</string>
+    <string name="lyrics_src_namu">ナムウィキ</string>
+    <string name="lyrics_src_partial">（一部）</string>
 </resources>

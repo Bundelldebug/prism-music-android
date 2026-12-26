@@ -346,7 +346,8 @@ final class ReplayGain {
         }
 
         private double channelWeight(int ch) {
-            if (channels >= 5 && (ch == 3 || ch == 4)) return 1.41; // surround
+            if (channels == 6) return ch == 3 ? 0.0 : ch > 3 ? 1.41 : 1.0;   // the bass channel does not count
+            if (channels == 5 && ch >= 3) return 1.41; // surround
             return 1.0;
         }
 
@@ -370,9 +371,26 @@ final class ReplayGain {
         }
 
         void feedBytesLE(byte[] buf, int len) {
+            feedBytesLE(buf, len, android.media.AudioFormat.ENCODING_PCM_16BIT);
+        }
+
+        /** Decoded audio as the decoder gives it: 24-bit and 32-bit files may come out wider than 16 bits. */
+        void feedBytesLE(byte[] buf, int len, int encoding) {
+            ByteBuffer in = ByteBuffer.wrap(buf, 0, len).order(ByteOrder.LITTLE_ENDIAN);
+            if (encoding != android.media.AudioFormat.ENCODING_PCM_16BIT) {
+                boolean packed = encoding == android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED, real = encoding == android.media.AudioFormat.ENCODING_PCM_FLOAT;
+                int size = packed ? 3 : 4;
+                short[] narrow = new short[len / size];
+                for (int i = 0; i < narrow.length; i++) {
+                    narrow[i] = real ? (short) Math.max(-32768, Math.min(32767, Math.round(in.getFloat(i * size) * 32768f)))
+                            : in.getShort(i * size + size - 2);
+                }
+                feedPcm16(narrow, narrow.length);
+                return;
+            }
             int samples = len / 2;
             short[] pcm = new short[samples];
-            ByteBuffer.wrap(buf, 0, samples * 2).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm);
+            in.asShortBuffer().get(pcm);
             feedPcm16(pcm, samples);
         }
 
@@ -429,6 +447,7 @@ final class ReplayGain {
             long windowUs = durUs > 45_000_000L ? 15_000_000L : 600_000_000L;
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             byte[] scratch = new byte[16384];
+            int encoding = android.media.AudioFormat.ENCODING_PCM_16BIT;
 
             for (long startUs : startsUs) {
                 if (startUs > 0L) {
@@ -464,12 +483,13 @@ final class ReplayGain {
                             outBuf.limit(info.offset + info.size);
                             if (scratch.length < info.size) scratch = new byte[info.size];
                             outBuf.get(scratch, 0, info.size);
-                            meter.feedBytesLE(scratch, info.size);
+                            meter.feedBytesLE(scratch, info.size, encoding);
                         }
                         codec.releaseOutputBuffer(outIdx, false);
                         if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outDone = true;
                     } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         MediaFormat of = codec.getOutputFormat();
+                        if (of.containsKey(MediaFormat.KEY_PCM_ENCODING)) encoding = of.getInteger(MediaFormat.KEY_PCM_ENCODING);
                         int newSr = of.containsKey(MediaFormat.KEY_SAMPLE_RATE) ? of.getInteger(MediaFormat.KEY_SAMPLE_RATE) : sr;
                         int newCh = of.containsKey(MediaFormat.KEY_CHANNEL_COUNT) ? of.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : ch;
                         if (newSr != sr || newCh != ch) {
@@ -488,8 +508,8 @@ final class ReplayGain {
         } catch (Throwable ignored) {
             return Float.NaN;
         } finally {
-            try { if (codec != null) { codec.stop(); codec.release(); } } catch (Throwable ignored) {}
-            try { ex.release(); } catch (Throwable ignored) {}
+            if (codec != null) codec.release();   // also when it failed, where stop() would throw
+            ex.release();
         }
     }
 

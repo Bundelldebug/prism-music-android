@@ -2684,19 +2684,36 @@
   function daySection(day) {
     var name = dayName(day.start), songs = [], placeOf = {};
     var section = document.createElement('section'); section.className = 'history-day';
-    section.innerHTML = '<div class="history-head"><h2 class="sec-title">' + name + '</h2><span>' + day.plays.length + L('곡</span></div>');
+    section.innerHTML = '<div class="history-head"><h2 class="sec-title">' + name + '</h2><span>' + Ln(day.plays.length, L('곡')) + '</span></div>';
     var list = document.createElement('div'); list.className = 'dt-list';
     day.plays.forEach(function (play) {   // a song played several times is once in the queue
       if (!(play.id in placeOf)) placeOf[play.id] = songs.push(window.Recap.songOf(play)) - 1;
     });
     day.plays.forEach(function (play) {
       var at = placeOf[play.id], t = new Date(play.ts);
-      list.appendChild(makeTrackRow(songs[at], at, songs, name, {
-        showSource: true, hideDur: true, time: t.toLocaleTimeString(window.I18n.locale, { hour: 'numeric', minute: '2-digit' })
-      }));
+      var row = makeTrackRow(songs[at], at, songs, name, {
+        showSource: true, hideDur: true, time: t.toLocaleTimeString(window.I18n.locale, { hour: 'numeric', minute: '2-digit' }),
+        onMore: function (anchor, track) { window.Player.openTrackMenu(anchor, track, forgetEntries(play)); }
+      });
+      row._play = play;
+      list.appendChild(row);
     });
     section.appendChild(list);
     return section;
+  }
+
+  /** B1E7: forgetting this play, or all of the song's when there are more. */
+  function forgetEntries(play) {
+    var times = window.Recap.playsOfSong(play).length;
+    return ['-', { icon: 'trash', label: L('재생 기록에서 지우기'), danger: true, onClick: function () { forgetPlay(play, false); } },
+      times > 1 ? { icon: 'trash', label: L('이 곡의 기록 모두 지우기'), sub: Ln(times, L('번 재생')), danger: true, onClick: function () { forgetPlay(play, true); } } : null];
+  }
+
+  function forgetPlay(play, wholeSong) {
+    var undo = window.Recap.forget(play, wholeSong), stage = document.getElementById('stage');
+    var redraw = function () { var y = stage.scrollTop; window.App.renderAfterUndo(); stage.scrollTop = y; };
+    redraw();
+    window.Bridge.toast(L('재생 기록에서 지웠어요'), 0, { label: L('되돌리기'), onClick: function () { undo(); redraw(); } });
   }
 
   function renderRecap(container) {
@@ -3200,6 +3217,9 @@
     gKeys.appendChild(makeToggleRow('expand', L('다른 앱을 쓰는 중에도 단축키 사용'), L('Ctrl + Alt + P(재생) · ← →(이전·다음) · ↑ ↓(음량) · W(미니 창)'), !!prefs.globalHotkeys, function (v) {
       prefs.globalHotkeys = v; window.Bridge.savePrefs(); window.App.applyHotkeys(true);
     }));
+    if (window.Bridge.info && window.Bridge.info.platform !== 'linux') {
+      gKeys.appendChild(makeNavRow('music', L('음악 파일을 프리즘으로 열기'), L('Windows 설정에서 기본 앱으로 고를 수 있어요'), function () { window.Bridge.invoke('win.defaultApps'); }));
+    }
     wrap.appendChild(gKeys);
   }
 

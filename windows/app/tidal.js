@@ -669,6 +669,33 @@
     return ids.map(function (id) { return 'filter[id]=' + encodeURIComponent(id); }).join('&');
   }
 
+  var MOST_SONGS = 300;
+
+  function nextPage(part) {
+    var next = String((part && part.links && part.links.next) || '');
+    if (!next) return '';
+    if (next.indexOf('include=') < 0) next += (next.indexOf('?') < 0 ? '?' : '&') + 'include=items';
+    return next.indexOf('http') === 0 || next.charAt(0) === '/' ? next : '/' + next;
+  }
+
+  /** B1E7: an album, playlist or collection answers with its first songs only; the rest follow page by page. */
+  function readMoreSongs(data, songs) {
+    var seen = new Set();
+    function step(path) {
+      if (!path || songs.length >= MOST_SONGS || seen.has(path)) return Promise.resolve(songs);
+      seen.add(path);
+      return api('GET', path).then(function (page) {
+        var included = indexIncluded(page);
+        (page.data || []).forEach(function (ref) {
+          var song = ref && parseTrack(included[ref.type + ':' + ref.id], included);
+          if (song) songs.push(song);
+        });
+        return step(nextPage(page));
+      }).catch(function () { return songs; });
+    }
+    return step(nextPage(data && data.relationships && data.relationships.items));
+  }
+
   function hydrateTracks(list) {
     var items = (list || []).slice();
     if (!items.length) return Promise.resolve(items);
@@ -689,7 +716,7 @@
       var hasAlbum = !!track.albumRawId;
       var hasArtist = track.artist && track.artist !== 'TIDAL';
       if (hasAlbum && hasArtist) return;
-      if (track.rawId && needTracks.indexOf(track.rawId) < 0 && needTracks.length < 60) needTracks.push(track.rawId);
+      if (track.rawId && needTracks.indexOf(track.rawId) < 0 && needTracks.length < MOST_SONGS) needTracks.push(track.rawId);
     });
 
     var p1 = Promise.resolve();
@@ -719,7 +746,7 @@
     var needAlbums = [];
     items.forEach(function (t) {
       if (!t || t.art || !t.albumRawId) return;
-      if (needAlbums.indexOf(t.albumRawId) < 0 && needAlbums.length < 60) needAlbums.push(t.albumRawId);
+      if (needAlbums.indexOf(t.albumRawId) < 0 && needAlbums.length < MOST_SONGS) needAlbums.push(t.albumRawId);
     });
     if (!needAlbums.length) return items;
     var artMap = Object.create(null);
@@ -918,7 +945,8 @@
         if (item) list.push(item);
       });
     }
-    return list.length ? list : tryCandidates(i + 1);
+    if (!list.length) return tryCandidates(i + 1);
+    return kind === 'tracks' ? readMoreSongs(doc.data, list) : list;
   }
 
   function getLibrary() {
@@ -1153,7 +1181,10 @@
         if (t && !t.art) t.art = album.art;
         return t;
       }).filter(Boolean);
-      return hydrateTracks(tracks).then(function (ht) {
+      return readMoreSongs(doc.data, tracks).then(function () {
+        tracks.forEach(function (t) { if (!t.art) t.art = album.art; });
+        return hydrateTracks(tracks);
+      }).then(function (ht) {
         album.tracks = ht;
         return album;
       });
@@ -1201,7 +1232,7 @@
       var included = indexIncluded(doc);
       var playlist = parsePlaylist(doc.data, included) || { id: 'tidal:' + raw, rawId: raw, source: 'tidal', name: 'Playlist', art: '' };
       var tracks = related(doc.data, 'items', included).map(function (x) { return parseTrack(x, included); }).filter(Boolean);
-      return hydrateTracks(tracks).then(function (ht) {
+      return readMoreSongs(doc.data, tracks).then(hydrateTracks).then(function (ht) {
         playlist.tracks = ht;
         return playlist;
       });

@@ -368,6 +368,11 @@ final class OutputSheet extends FrameLayout {
             dismiss();
             return;
         }
+        if (!Player.onThisPhone() && SpotifyWeb.ready()) {   // Spotify plays on another speaker: bring it back
+            Player.transfer(SpotifyWeb.deviceId);
+            dismiss();
+            return;
+        }
         if (routable()) {
             routeNow(device);
             Player.toast(R.string.output_switched);
@@ -435,7 +440,7 @@ final class OutputSheet extends FrameLayout {
                         if (d == null) continue;
                         final String devId = d.optString("id");
                         final String raw = d.optString("name");
-                        if (DeviceNames.isPrismConnectName(raw) || SpotifyWeb.deviceId.equals(devId)) continue;
+                        if (DeviceNames.isPrismConnectName(raw) || devId.equals(SpotifyWeb.deviceId)) continue;
                         final String dn = DeviceNames.resolve(c, raw, "");
                         final String show = dn.isEmpty() ? raw : dn;
                         final int ic = AudioInfo.connectDeviceIcon(show, d.optString("type"), "");

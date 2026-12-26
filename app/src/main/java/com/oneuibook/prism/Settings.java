@@ -2040,7 +2040,7 @@ final class Settings {
             Widgets.Group pg = new Widgets.Group(m, m.getString(R.string.lyrics_providers));
             for (int i = 0; i < Lyrics.PROVIDER_IDS.length; i++) {
                 String id = Lyrics.PROVIDER_IDS[i];
-                String label = Lyrics.PROVIDER_NAMES[i];
+                String label = Lyrics.shownSource(m, Lyrics.PROVIDER_NAMES[i]);
                 boolean def = Lyrics.isProviderEnabled(m, id);   // Namuwiki: off unless it was on in 9.5.30
                 toggleRow(pg, Lyrics.SRC_NAMU.equals(id) ? Icons.LINK : Icons.NOTE, label, Lyrics.providerPrefKey(id), def, () -> { Lyrics.clearCache(m); rebuild(); });
             }
@@ -2120,7 +2120,7 @@ final class Settings {
             ids.add(Lyrics.PRIORITY_AUTO); names.add(m.getString(R.string.lyrics_priority_auto));
             for (int i = 0; i < Lyrics.PROVIDER_IDS.length; i++) {
                 if (!Lyrics.isProviderEnabled(m, Lyrics.PROVIDER_IDS[i])) continue;   // only providers that are switched on
-                ids.add(Lyrics.PROVIDER_IDS[i]); names.add(Lyrics.PROVIDER_NAMES[i]);
+                ids.add(Lyrics.PROVIDER_IDS[i]); names.add(Lyrics.shownSource(m, Lyrics.PROVIDER_NAMES[i]));
             }
             int cur = Math.max(0, ids.indexOf(Lyrics.priority(m)));
             new AlertDialog.Builder(m)

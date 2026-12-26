@@ -1229,7 +1229,7 @@ final class Tidal {
             if (it.track == null || it.track.albumUri == null || !it.track.albumUri.startsWith("tidal:album:")) continue;
             String alId = it.track.albumUri.substring("tidal:album:".length());
             if (!alId.isEmpty() && !missingAlbumIds.contains(alId)) missingAlbumIds.add(alId);
-            if (missingAlbumIds.size() >= 60) break;
+            if (missingAlbumIds.size() >= MOST_SONGS) break;
         }
         if (missingAlbumIds.isEmpty()) return;
         Map<String, String> albumArt = new HashMap<>();
@@ -1249,7 +1249,7 @@ final class Tidal {
             if (hasAlbum && hasArtist) continue;
             String raw = trackIdOf(item.uri != null ? item.uri : item.id);
             if (!raw.isEmpty() && !missingTrackIds.contains(raw)) missingTrackIds.add(raw);
-            if (missingTrackIds.size() >= 60) break;
+            if (missingTrackIds.size() >= MOST_SONGS) break;
         }
     }
 
@@ -1752,6 +1752,7 @@ final class Tidal {
                         if (it != null) list.add(it);
                     }
                 }
+                if ("tracks".equals(kind)) readMoreSongs(data, list);
                 if (!list.isEmpty()) break;
             } catch (Throwable ignored) {}
         }
@@ -1851,6 +1852,7 @@ final class Tidal {
                         Widgets.Item ti = parseTrackItem(tr, included);
                         if (ti != null) detail.tracks.add(ti);
                     }
+                    readMoreSongs(data, detail.tracks);
                 }
                 hydrateTrackArtworkSync(detail.tracks);
             } else if ("tidal_artist".equals(type)) {
@@ -1886,7 +1888,43 @@ final class Tidal {
         JSONObject data = res.optJSONObject("data");
         readAlbumData(data, inc, d);
         readAlbumItems(d, rawId);
+        readMoreSongs(data, d.tracks);
+        for (Widgets.Item it : d.tracks) {
+            if (it.image != null && !it.image.isEmpty()) continue;
+            it.image = d.image;
+            if (it.track != null) it.track.art = it.track.artSmall = d.image;
+        }
         hydrateTrackArtworkSync(d.tracks);
+    }
+
+    private static final int MOST_SONGS = 300;
+
+    /** B1E7: an album, playlist or collection answers with its first songs only; the rest follow page by page. */
+    private static void readMoreSongs(JSONObject data, List<Widgets.Item> songs) {
+        JSONObject rels = data == null ? null : data.optJSONObject("relationships");
+        String next = nextPage(rels == null ? null : rels.optJSONObject("items"));
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        while (next != null && songs.size() < MOST_SONGS && seen.add(next)) {
+            try {
+                JSONObject page = apiSync("GET", next, null);
+                Map<String, JSONObject> included = indexIncluded(page);
+                JSONArray refs = page.optJSONArray("data");
+                for (int i = 0; refs != null && i < refs.length(); i++) {
+                    JSONObject ref = refs.optJSONObject(i);
+                    Widgets.Item it = ref == null ? null : parseTrackItem(included.get(ref.optString("type") + ":" + ref.optString("id")), included);
+                    if (it != null) songs.add(it);
+                }
+                next = nextPage(page);
+            } catch (Throwable t) { return; }
+        }
+    }
+
+    static String nextPage(JSONObject part) {
+        JSONObject links = part == null ? null : part.optJSONObject("links");
+        String next = links == null || links.isNull("next") ? "" : links.optString("next", "");
+        if (next.isEmpty()) return null;
+        if (!next.contains("include=")) next += (next.contains("?") ? "&" : "?") + "include=items";
+        return next.startsWith("http") || next.startsWith("/") ? next : "/" + next;
     }
 
     private static void readAlbumData(JSONObject data, Map<String, JSONObject> included, Tidal.DetailData detail) {

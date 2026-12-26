@@ -22,6 +22,8 @@ namespace PrismPC
     /// </summary>
     public static class Library
     {
+        public static IEnumerable<string> AudioExtensions { get { return Exts; } }
+        public static bool IsAudioFile(string path) { return Exts.Contains(Path.GetExtension(path).ToLowerInvariant()); }
         static readonly string[] Exts = { ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".wma" };
         public static readonly Dictionary<string, string> Paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         static readonly object PathLock = new object();

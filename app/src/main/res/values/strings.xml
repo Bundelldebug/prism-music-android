@@ -1151,4 +1151,13 @@
     <string name="upl_fit">Songs that fit</string>
     <string name="upl_fit_note">Picked by the artists and genres of this playlist</string>
     <string name="upl_fit_more">Show others</string>
+    <string name="history_forget">Remove from history</string>
+    <string name="history_forget_song">Remove all %1$d plays of this song</string>
+    <string name="history_forgotten">Removed from play history</string>
+    <string name="sleep_custom">Choose a time</string>
+    <string name="unit_hours">%1$d h</string>
+    <string name="unit_minutes">%1$d min</string>
+    <string name="lyrics_src_embedded">Lyrics in the file</string>
+    <string name="lyrics_src_namu">NamuWiki</string>
+    <string name="lyrics_src_partial">(partial)</string>
 </resources>

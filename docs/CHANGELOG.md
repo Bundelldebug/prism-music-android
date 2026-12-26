@@ -2,6 +2,23 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1E7
+
+- **Remove from play history**: the menu of a song in the play history can remove that one play, or every play of the song. It leaves the recap as well, and can be undone right away (Android, Windows, Linux).
+- **Your own sleep timer length**: choose hours and minutes, up to 12 hours. Prism remembers the last choice (Android, Windows, Linux).
+- **Open music files with Prism on a PC**: Prism is on the "Open with" list, and plays several files or a folder in order. It never makes itself the default app; Settings → General opens the Windows default app settings (Windows, Linux).
+- **Fixed in a full debugging pass**:
+  - TIDAL albums, playlists and liked songs could show only their first part. Up to 300 songs are now loaded.
+  - Opening the audio output sheet before the Spotify player was ready could close the app (Android).
+  - With Spotify playing on another speaker, choosing this phone in the audio output sheet did not bring it back (Android).
+  - Changing the volume on the PC could also change Spotify's volume on another device (Windows, Linux).
+  - After adding a song to a Spotify playlist of more than 100 songs, its later part stayed old for a while (Windows, Linux).
+  - The home and library of the previous Spotify account stayed after disconnecting (Windows, Linux).
+  - The loudness of 24-bit, 32-bit and 5.1 files could be measured wrongly.
+  - The years for new music in Spotify's Explore were fixed, and lyric source names were in Korean on English and Japanese screens.
+
+**Not yet tried:** a real phone or tablet, running the Linux build, long lists on a signed-in TIDAL account, bringing Spotify back from another speaker, and opening files from Explorer itself.
+
 ## 9.5 B1E6
 
 - **Fullscreen album cover on wide screens**: with fullscreen album cover mode on, the cover now reaches the edges on tablets, unfolded foldables and PC windows too, and fades out towards the lyrics and the title (Android, Windows, Linux).
