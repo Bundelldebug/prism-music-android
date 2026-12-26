@@ -2,6 +2,17 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1D7
+
+- **Play similar songs** (music on the device): choose it in a song's More menu to go on with up to 25 songs by the same artist or in the same genre. If that song is already playing, it continues without a break and only what follows changes (Android, Windows, Linux).
+- **Better autoplay** (music on the device): when the queue ends, songs similar to the last one follow, instead of the whole library shuffled. The PC adds new songs instead of going back to the start of the queue, and remembers whether autoplay is on after a restart (Android, Windows, Linux).
+- **Find songs by their lyrics**: type a phrase into search and songs with that line appear under "Found in lyrics". It searches only lyrics saved on the device and ones you added yourself (Android, Windows, Linux).
+- **Listening history in Song info**: it now shows when you first and last played the song, plus genre, year, and folder or file location. The PC also shows the play count. On Android you can open it from a song's menu in lists too (Android, Windows, Linux).
+
+**Good to know:** genre and year come from the file's tags. If nothing similar is found, autoplay continues with other songs in random order.
+
+**Not yet tried:** real phones, finding and playing a signed-in service's song by its lyrics, and running the Linux build.
+
 ## 9.5 B1D6
 
 - **Share lyrics as a picture**: hold a lyric line (Android) or right-click it (PC), choose up to five lines, and get one picture with the cover. It is also in the More menu, and the PC can save or copy the picture (Android, Windows, Linux).

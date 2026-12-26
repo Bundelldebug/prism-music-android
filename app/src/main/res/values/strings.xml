@@ -703,6 +703,13 @@
     <string name="info_lyrics">Lyrics</string>
     <string name="info_synced">synced</string>
     <string name="info_plays">Your plays</string>
+    <string name="similar_play">Play similar songs</string>
+    <string name="similar_none">No similar songs on this device</string>
+    <string name="similar_ready">Playing %d similar songs next</string>
+    <string name="similar_of">Similar to %s</string>
+    <string name="search_in_lyrics">Found in lyrics</string>
+    <string name="info_first">First played</string>
+    <string name="info_last">Last played</string>
     <string name="src_local">On this device</string>
     <string name="wr_open">Watch the story</string>
     <string name="wr_open_sub">Your year in music, one slide at a time</string>

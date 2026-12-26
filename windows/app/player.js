@@ -32,7 +32,8 @@
   var adShowing = false;
   var adRemainSec = 0;
   var adSkippable = false;
-  var autoplayOn = true;
+  /** ∞ in the queue: when it has run out, music of this device goes on with similar songs. */
+  function autoplayOn() { return window.Bridge.prefs.autoplay !== false; }
   var likedIds = new Set();
   var likedTracksMap = Object.create(null);
   var unlikedSessionIds = new Set();
@@ -250,7 +251,7 @@
         if (sleepEndOfSong || !currentTrack || currentTrack.source !== 'local' || overrideRemote) return null;
         var repeatMode = Number(window.Bridge.prefs.repeat || 0);
         if (repeatMode === 2) return null;
-        if (!window.Bridge.prefs.shuffle && queueIdx + 1 >= queue.length && repeatMode !== 1) return null;
+        if (repeatMode !== 1 && queueRanOut()) return null;
         return neighbour(true);
       },
       onAdvance: function () {
@@ -589,10 +590,12 @@
     $('np-repeat').addEventListener('click', cycleRepeat);
     if ($('np-cap-shuf')) $('np-cap-shuf').addEventListener('click', toggleShuffle);
     if ($('np-cap-rep')) $('np-cap-rep').addEventListener('click', cycleRepeat);
+    if ($('np-cap-auto')) $('np-cap-auto').classList.toggle('is-on', autoplayOn());
     if ($('np-cap-auto')) $('np-cap-auto').addEventListener('click', function () {
-      autoplayOn = !autoplayOn;
-      $('np-cap-auto').classList.toggle('is-on', autoplayOn);
-      window.Bridge.toast(autoplayOn ? L('자동 재생 켜짐') : L('자동 재생 꺼짐'));
+      window.Bridge.prefs.autoplay = !autoplayOn();
+      window.Bridge.savePrefs();
+      $('np-cap-auto').classList.toggle('is-on', autoplayOn());
+      window.Bridge.toast(autoplayOn() ? L('자동 재생 켜짐') : L('자동 재생 꺼짐'));
     });
 
     if ($('np-top-vol-mute')) $('np-top-vol-mute').addEventListener('click', toggleMute);
@@ -1583,6 +1586,11 @@
     window.Bridge.emit('player.track', currentTrack);
   }
 
+  /** Every song of the queue was heard: nothing follows the playing one on its own. */
+  function queueRanOut() {
+    return window.Bridge.prefs.shuffle ? queue.every(function (t) { return heard.has(t); }) : queueIdx + 1 >= queue.length;
+  }
+
   function handleTrackEnded() {
     if (sleepEndOfSong) {
       sleepEndOfSong = false;
@@ -1601,7 +1609,10 @@
       if (queueIdx >= 0) { playAt(queueIdx); return; }
       if (currentTrack) { seek(0); resume(); return; }
     }
-    if (autoplayOn || repeatMode === 1 || queueIdx + 1 < queue.length
+    if (autoplayOn() && repeatMode === 0 && currentTrack && currentTrack.source === 'local' && queueRanOut()) {
+      queue = queue.concat(window.LocalMusic.songsAfter(currentTrack, queue).map(function (t) { return Object.assign({}, t); }));
+    }
+    if (autoplayOn() || repeatMode === 1 || queueIdx + 1 < queue.length
       || (window.Bridge.prefs.shuffle && queue.some(function (t) { return !heard.has(t); }))) next(true);
     else { playing = false; syncTransportUI(); if (currentTrack && currentTrack.source === 'ytm') window.YouTubeMusic.stop(); }
   }
@@ -3757,11 +3768,47 @@
       .catch(function () { window.Bridge.toast(L('복사하지 못했어요')); });
   }
   function fmtMs(ms) { ms = Math.max(0, Math.round(Number(ms || 0) / 1000)); return Math.floor(ms / 60) + ':' + String(ms % 60).padStart(2, '0'); }
+  /** B1D7: the song goes on with others like it; when it plays already, only what follows changes. */
+  function playSimilar(track) {
+    var next = window.LocalMusic.similar(track, [], 25).map(function (t) { return Object.assign({}, t); });
+    if (!next.length) { window.Bridge.toast(L('이 PC에 비슷한 곡이 없어요')); return; }
+    var name = track.title + L(' — 비슷한 곡');
+    if (currentTrack && currentTrack.id === track.id && playing && !overrideRemote) {
+      queue = [currentTrack].concat(next);
+      queueIdx = 0;
+      heard = new Set([currentTrack]);
+      trail = []; asked = []; shufflePicked = null;
+      contextName = name;
+      contextNav = null;
+      updateTrackVisuals();
+      renderQueuePanel();
+      saveSessionSoon();
+      pushOverrideSnapshot();
+    } else playQueue([track].concat(next), 0, name);
+    window.Bridge.toast(L('비슷한 곡 ') + next.length + L('곡을 이어서 재생해요'));
+  }
+
+  /** How often and when this song was played: {plays, first, last}. */
+  function playsOf(track) {
+    var out = { plays: 0, first: 0, last: 0 };
+    ((window.Recap && window.Recap.events) || []).forEach(function (e) {
+      if (!e || e.id !== track.id || !(e.ts > 0)) return;
+      out.plays++;
+      if (!out.first || e.ts < out.first) out.first = e.ts;
+      if (e.ts > out.last) out.last = e.ts;
+    });
+    return out;
+  }
+
   function openSongInfo(track) {
+    var heardAt = playsOf(track);
+    var day = function (ts) { return ts ? new Date(ts).toLocaleDateString(window.I18n.locale, { year: 'numeric', month: 'long', day: 'numeric' }) : ''; };
     window.Glass.sheet(L('노래 정보'), function (body) {
       var rows = [[L('제목'), track.title], [L('아티스트'), track.artist], [L('앨범'), track.album], [L('길이'), track.duration ? fmtMs(track.duration) : ''],
         [L('출처'), ({ spotify: 'Spotify', ytm: 'YouTube Music', local: L('이 PC'), tidal: 'TIDAL' })[track.source] || track.source],
-        [L('가사'), lyricsData && currentTrack && currentTrack.id === track.id ? lyricsData.provider : ''], [L('링크'), trackLink(track)]];
+        [L('가사'), lyricsData && currentTrack && currentTrack.id === track.id ? lyricsData.provider : ''], [L('링크'), trackLink(track)],
+        [L('장르'), track.genre], [L('연도'), track.year || ''], [L('파일 위치'), track.source === 'local' ? track.path : ''],
+        [L('재생 횟수'), heardAt.plays ? heardAt.plays + L('번') : ''], [L('처음 들은 날'), day(heardAt.first)], [L('마지막으로 들은 날'), day(heardAt.last)]];
       var box = document.createElement('div');
       box.className = 'song-info';
       rows.forEach(function (r) {
@@ -3785,6 +3832,7 @@
       { icon: 'play', label: L('바로 재생'), onClick: function () { playQueue([track], 0, track.album || track.title); } },
       { icon: 'queue', label: L('다음에 재생'), sub: L('지금 곡이 끝나면 이어서'), onClick: function () { playNext(track); } },
       { icon: 'list', label: L('대기열 끝에 추가'), onClick: function () { addToQueue(track); } },
+      track.source === 'local' ? { icon: 'infinity', label: L('비슷한 곡 이어 듣기'), sub: L('아티스트와 장르가 같은 곡'), onClick: function () { playSimilar(track); } } : null,
       { icon: 'unified', label: L('공용 플레이리스트에 추가'), onClick: function () { window.Unified.openAddSheet(track); } },
       '-',
       { icon: 'album', label: L('앨범으로 이동'), sub: track.album || '', onClick: function () { closeNowPlaying(); window.App.openAlbumFromTrack(track); } },

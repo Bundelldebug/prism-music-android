@@ -1068,5 +1068,15 @@ window.PRISM_TEXTS = {
   "휴대폰": ["Phone", "スマートフォン"],
   "휴대폰 프리즘에서 QR을 찍거나 연결 코드를 입력하세요.": ["Scan the QR code with Prism on the phone, or enter the code there.", "スマートフォンのPrismでQRを読み取るか、接続コードを入力してください。"],
   "휴대폰에서 설정을 가져왔어요": ["Settings brought over from the phone", "スマートフォンから設定を取り込みました"],
-  "힙합": ["Hip-hop", "ヒップホップ"]
+  "힙합": ["Hip-hop", "ヒップホップ"],
+  "비슷한 곡 이어 듣기": ["Play similar songs", "似た曲を続けて聴く"],
+  "아티스트와 장르가 같은 곡": ["Same artist or genre", "同じアーティストやジャンルの曲"],
+  "이 PC에 비슷한 곡이 없어요": ["No similar songs on this PC", "このPCに似た曲がありません"],
+  "— 비슷한 곡": [" — similar songs", " — 似た曲"],
+  "비슷한 곡": ["Playing ", "似た曲を"],
+  "곡을 이어서 재생해요": [" similar songs next", "曲続けて再生します"],
+  "가사에서 찾은 곡": ["Found in lyrics", "歌詞で見つかった曲"],
+  "처음 들은 날": ["First played", "初めて聴いた日"],
+  "마지막으로 들은 날": ["Last played", "最後に聴いた日"],
+  "파일 위치": ["File", "ファイルの場所"]
 };

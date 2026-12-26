@@ -4181,8 +4181,9 @@ final class NowPlaying extends FrameLayout {
                 () -> main.addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromTrack(t))), !(sp && t.uri != null && t.uri.startsWith("spotify:track:"))));
 
         if (ytm) entries.add(new GlassMenu.Entry(c.getString(R.string.menu_radio), Icons.RADIO, false, () -> YouTubeMusic.startRadio(t, null)).group());
+        if (LocalMusic.isLocal(t)) entries.add(new GlassMenu.Entry(c.getString(R.string.similar_play), Icons.RADIO, false, () -> SimilarSongs.play(t)).group());
         GlassMenu.Entry pn = new GlassMenu.Entry(c.getString(R.string.menu_play_next), Icons.PLAY_NEXT, false, () -> TrackActions.enqueue(t, true));
-        entries.add(ytm ? pn : pn.group());
+        entries.add(ytm || LocalMusic.isLocal(t) ? pn : pn.group());
         entries.add(new GlassMenu.Entry(c.getString(R.string.add_to_queue), Icons.ADD_QUEUE, false, () -> TrackActions.enqueue(t, false)));
         if (ytm) {
             boolean dl = TrackActions.downloaded(t);
@@ -4284,19 +4285,7 @@ final class NowPlaying extends FrameLayout {
         GlassMenu.sheet(main, anchorOf(v), c.getString(R.string.menu_sleep), entries, null);
     }
 
-    private void showSongInfo(Player.Track track) {
-        Context c = getContext();
-        String text = TrackActions.songInfo(c, track, lyrics.res);
-        new android.app.AlertDialog.Builder(c)
-                .setTitle(R.string.menu_song_info)
-                .setMessage(text)
-                .setPositiveButton(android.R.string.ok, null)
-                .setNeutralButton(R.string.copy, (d, w) -> {
-                    android.content.ClipboardManager cm = (android.content.ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("song", text));
-                })
-                .show();
-    }
+    private void showSongInfo(Player.Track track) { TrackActions.showInfo(getContext(), track, lyrics.res); }
 
     private void goArtist() {
         Player.Track t = Player.track;

@@ -674,6 +674,28 @@ final class Recap {
         return n;
     }
 
+    /** B1D7: every song that was played, by its latest names. */
+    static List<UnifiedPlaylist.Entry> songs(Context c) {
+        Map<String, UnifiedPlaylist.Entry> out = new LinkedHashMap<>();
+        synchronized (LOCK) { for (Entry e : loadLocked(c)) if (e.id != null && e.name != null && !e.name.isEmpty()) out.put(e.id, song(e)); }
+        return new ArrayList<>(out.values());
+    }
+
+    /** {first, last} time this song was played as far as it is known; 0 when it is not. */
+    static long[] heard(Context c, String id) {
+        long[] at = new long[2];
+        if (id == null) return at;
+        synchronized (LOCK) {
+            for (Entry e : loadLocked(c)) if (id.equals(e.id)) at[1] = Math.max(at[1], e.lastPlayedAt);
+            for (Event e : eventsLocked(c)) {
+                if (!id.equals(e.id) || e.ts <= 0) continue;
+                at[0] = at[0] == 0 ? e.ts : Math.min(at[0], e.ts);
+                at[1] = Math.max(at[1], e.ts);
+            }
+        }
+        return at;
+    }
+
     /** B1C8: one play of the log, with the song's names from the monthly lists. */
     static final class Play {
         long ts;

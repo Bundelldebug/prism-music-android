@@ -673,6 +673,13 @@
     <string name="info_lyrics">歌詞</string>
     <string name="info_synced">同期</string>
     <string name="info_plays">自分の再生回数</string>
+    <string name="similar_play">似た曲を続けて聴く</string>
+    <string name="similar_none">このデバイスに似た曲がありません</string>
+    <string name="similar_ready">似た曲を%d曲続けて再生します</string>
+    <string name="similar_of">%sに似た曲</string>
+    <string name="search_in_lyrics">歌詞で見つかった曲</string>
+    <string name="info_first">初めて聴いた日</string>
+    <string name="info_last">最後に聴いた日</string>
     <string name="src_local">このデバイス</string>
     <string name="wr_open">ストーリーで見る</string>
     <string name="wr_open_sub">一年の音楽を一枚ずつ振り返ります</string>

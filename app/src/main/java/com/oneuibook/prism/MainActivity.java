@@ -2386,7 +2386,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (song != null) addQueueEntries(song.toTrack(), entries);
         addSpotifyTrackEntries(item, entries);
         entries.add(new GlassMenu.Entry(getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(item.uri)));
+        addInfoEntry(song == null ? null : song.toTrack(), entries);
         GlassMenu.show(this, a, entries);
+    }
+
+    private void addInfoEntry(Player.Track track, List<GlassMenu.Entry> entries) {
+        if (track != null) entries.add(new GlassMenu.Entry(getString(R.string.menu_song_info), Icons.INFO, false, () -> TrackActions.showInfo(this, track, null)));
     }
 
     /** B1C6: every song can go into the playing queue, whichever service it comes from. */
@@ -2437,6 +2442,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                     }));
                 }
             }
+            addInfoEntry(item.track, entries);
             GlassMenu.show(this, a, entries);
             return true;
         }
@@ -2462,6 +2468,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                     }));
                 }
             }
+            addInfoEntry(item.track, entries);
             GlassMenu.show(this, a, entries);
             return true;
         }
@@ -2473,6 +2480,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             Player.Track tr = item.track;
             if (tr != null) {
                 addQueueEntries(tr, entries);
+                entries.add(new GlassMenu.Entry(getString(R.string.similar_play), Icons.RADIO, false, () -> SimilarSongs.play(tr)));
                 entries.add(new GlassMenu.Entry(getString(R.string.upl_add_track), Icons.QUEUE, false, () -> addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromTrack(tr))));
             }
             if (tr != null && tr.albumUri != null && !tr.albumUri.isEmpty()) {
@@ -2481,6 +2489,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             if (tr != null && tr.artistUri != null && !tr.artistUri.isEmpty()) {
                 entries.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openUri(tr.artistUri, tr.artist)));
             }
+            addInfoEntry(item.track, entries);
             GlassMenu.show(this, a, entries);
             return true;
         }

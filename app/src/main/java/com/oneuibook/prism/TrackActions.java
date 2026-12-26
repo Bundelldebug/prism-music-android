@@ -289,6 +289,19 @@ final class TrackActions {
     }
 
     // ---------------------------------------------------------------- song info
+    static void showInfo(Context c, Player.Track track, Lyrics.Result lyr) {
+        String text = songInfo(c, track, lyr);
+        new android.app.AlertDialog.Builder(c)
+                .setTitle(R.string.menu_song_info)
+                .setMessage(text)
+                .setPositiveButton(android.R.string.ok, null)
+                .setNeutralButton(R.string.copy, (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("song", text));
+                })
+                .show();
+    }
+
     static String songInfo(Context c, Player.Track t, Lyrics.Result lyr) {
         StringBuilder b = new StringBuilder();
         line(b, c.getString(R.string.info_title), t.name);
@@ -310,6 +323,10 @@ final class TrackActions {
                 if (stream.viewCount != null && !stream.viewCount.isEmpty()) line(b, c.getString(R.string.info_views), stream.viewCount);
             }
             line(b, "Video ID", vid);
+        } else if (LocalMusic.isLocal(t)) {
+            line(b, c.getString(R.string.smart_f_genre), t.genre);
+            if (t.year > 0) line(b, c.getString(R.string.smart_f_year), String.valueOf(t.year));
+            line(b, c.getString(R.string.smart_f_folder), t.folder);
         } else if (t.uri != null) {
             line(b, "URI", t.uri);
         }
@@ -317,6 +334,10 @@ final class TrackActions {
             line(b, c.getString(R.string.info_lyrics), lyr.source + (lyr.synced ? " · " + c.getString(R.string.info_synced) : ""));
         int plays = Recap.playsOf(c, t.id);
         if (plays > 0) line(b, c.getString(R.string.info_plays), String.valueOf(plays));
+        long[] heard = Recap.heard(c, t.id);
+        java.text.DateFormat day = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, c.getResources().getConfiguration().getLocales().get(0));
+        if (heard[0] > 0) line(b, c.getString(R.string.info_first), day.format(new java.util.Date(heard[0])));
+        if (heard[1] > 0) line(b, c.getString(R.string.info_last), day.format(new java.util.Date(heard[1])));
         return b.toString().trim();
     }
 

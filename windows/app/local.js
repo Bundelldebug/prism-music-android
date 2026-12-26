@@ -774,6 +774,52 @@
     if (audioEl) setGain(audioEl, 1);
   }
 
+  /**
+   * B1D7: songs that go with a song: the same artist or genre, better still from the same years. At most six songs of
+   * one artist while there are others. Same rules as SimilarSongs on Android.
+   */
+  function similar(seed, skip, count) {
+    var used = new Set([seed.id].concat((skip || []).map(function (t) { return t.id; })));
+    var found = [];
+    tracks.forEach(function (t) {
+      var s = used.has(t.id) ? 0 : likeness(seed, t);
+      if (s > 0) found.push({ t: t, s: s + Math.random() * 2 });
+    });
+    found.sort(function (a, b) { return b.s - a.s; });
+    var out = [], rest = [], perArtist = {};
+    found.forEach(function (f) {
+      var who = 'a:' + firstArtist(f.t).toLowerCase();
+      perArtist[who] = (perArtist[who] || 0) + 1;
+      (perArtist[who] <= 6 && out.length < count ? out : rest).push(f.t);
+    });
+    return out.concat(rest.slice(0, count - out.length));
+  }
+
+  function firstArtist(t) { return knownArtist(t.artist).split(/[,&]/)[0].trim(); }
+  function genresOf(t) {
+    return String(t.genre || '').toLowerCase().split(/[;,/|]/).map(function (g) { return g.trim(); })
+      .filter(function (g) { return g && !/^(other|unknown|기타|その他)$/.test(g); });
+  }
+
+  /** 0 when neither artist nor genre fits: the year alone says little. */
+  function likeness(a, b) {
+    var who = firstArtist(a).toLowerCase(), other = genresOf(b);
+    var s = (who && who === firstArtist(b).toLowerCase() ? 3 : 0) + (genresOf(a).some(function (g) { return other.indexOf(g) >= 0; }) ? 3 : 0);
+    if (s > 0 && a.year > 0 && b.year > 0) s += Math.max(0, 1.5 - Math.abs(a.year - b.year) / 5);
+    return s;
+  }
+
+  /** What follows when the queue has run out: similar songs, or any others when there are none. */
+  function songsAfter(last, queue) {
+    var next = similar(last, queue, 25);
+    if (next.length) return next;
+    var heard = new Set([last.id].concat(queue.map(function (t) { return t.id; })));
+    next = tracks.filter(function (t) { return !heard.has(t.id); });
+    if (!next.length) next = tracks.filter(function (t) { return t.id !== last.id; });
+    next = next.map(function (t) { return { t: t, s: Math.random() }; }).sort(function (a, b) { return a.s - b.s; });
+    return next.slice(0, 25).map(function (x) { return x.t; });
+  }
+
   function coversChanged() {
     window.Bridge.savePrefs();
     rebuildIndexes();
@@ -855,6 +901,8 @@
     get ready() { return readyPromise; },
     get tracks() { return tracks; },
     find: find,
+    similar: similar,
+    songsAfter: songsAfter,
     knownArtist: knownArtist,
     albumOf: albumOf,
     clearAlbumCover: clearAlbumCover,

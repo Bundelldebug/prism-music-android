@@ -703,6 +703,13 @@
     <string name="info_lyrics">가사</string>
     <string name="info_synced">싱크</string>
     <string name="info_plays">내 재생 횟수</string>
+    <string name="similar_play">비슷한 곡 이어 듣기</string>
+    <string name="similar_none">이 기기에 비슷한 곡이 없어요</string>
+    <string name="similar_ready">비슷한 곡 %d곡을 이어서 재생해요</string>
+    <string name="similar_of">%s와(과) 비슷한 곡</string>
+    <string name="search_in_lyrics">가사에서 찾은 곡</string>
+    <string name="info_first">처음 들은 날</string>
+    <string name="info_last">마지막으로 들은 날</string>
     <string name="src_local">이 기기</string>
     <string name="wr_open">스토리로 보기</string>
     <string name="wr_open_sub">한 해의 음악을 한 장씩 돌아봐요</string>

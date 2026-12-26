@@ -939,7 +939,44 @@
     return m[k];
   }
 
+  // ---------------------------------------------------------------- B1D7: songs by words of their lyrics
+  /** Lower case, one space between words, without punctuation: "Don't stop," is found by "dont stop". */
+  function plainWords(s) { return String(s || '').toLowerCase().replace(/[\p{P}\p{S}]+/gu, '').replace(/\s+/g, ' ').trim(); }
+
+  /** Among the lyrics kept here (shown before, or the listener's own): [{track, line}]. */
+  function searchKept(query) {
+    var want = plainWords(query);
+    if (want.length < 2) return Promise.resolve([]);
+    return loadLocalMap().then(function (own) {
+      var songs = new Map(), byId = new Map();
+      ((window.Recap && window.Recap.events) || []).forEach(function (e) {
+        if (e && e.title && e.source && e.source !== 'local') songs.set(trackKey(e), e);
+      });
+      window.LocalMusic.tracks.forEach(function (t) { songs.set(trackKey(t), t); byId.set('id:' + t.id, t); });
+      var out = [], shown = new Set();
+      function add(song, lines) {
+        if (!song || out.length >= 20) return;
+        var line = lines.find(function (l) { return plainWords(l).indexOf(want) >= 0; });
+        if (line) out.push({ track: song.ts ? window.Recap.songOf(song) : song, line: line.trim() });
+      }
+      Object.keys(own).forEach(function (k) {
+        var e = own[k], song = e && e.raw && (byId.get(k) || songs.get(trackKey(e)));
+        if (!song) return;
+        shown.add(trackKey(song));   // the kept lyrics of a service are not what this song shows
+        add(song, e.raw.replace(/[\[<][0-9:.]+[\]>]/g, '').split('\n'));
+      });
+      var kept = keepOn() ? loadSaved() : {};
+      Object.keys(kept).forEach(function (k) {
+        var lines = kept[k] && kept[k].res && kept[k].res.lines;
+        if (!lines || shown.has(k)) return;
+        add(songs.get(k), lines.reduce(function (all, l) { return all.concat(l.text || '', l.trans || ''); }, []));
+      });
+      return out;
+    });
+  }
+
   window.Lyrics = {
+    search: searchKept,
     fetch: fetchLyrics,
     loadLocalMap: loadLocalMap,
     exportOwn: exportOwn,

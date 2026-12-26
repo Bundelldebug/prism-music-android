@@ -4718,9 +4718,10 @@ final class Pages {
     static final class SearchPage extends Page {
         private static final String PREF_HISTORY = "search_history_v1";
         private LinearLayout suggestSlot;
-        private LinearLayout results;
+        private LinearLayout results, byLyrics;
         private String pending = "";
-        private int req, sugReq;
+        private volatile int req;
+        private int sugReq;
         private final Runnable run = this::doSearch;
         private final Runnable runSug = this::doSuggestions;
 
@@ -4732,6 +4733,7 @@ final class Pages {
         @Override void build() {
             suggestSlot = slot();
             results = slot();
+            byLyrics = slot();
             showBrowse();
         }
 
@@ -4761,6 +4763,7 @@ final class Pages {
             MainActivity m = main;
             suggestSlot.removeAllViews();
             results.removeAllViews();
+            byLyrics.removeAllViews();
             List<String> hist = getHistory();
             if (!hist.isEmpty()) {
                 addRecentSearches(m, hist);
@@ -4934,6 +4937,7 @@ final class Pages {
             final String query = pending;
             MainActivity m = main;
             results.removeAllViews();
+            searchLyrics(m, query, requestId);
             if (m.isLocalSource()) {
                 List<Widgets.Item> tr = localSearch(query);
                 if (tr.isEmpty()) { results.addView(Widgets.caption(m, m.getString(R.string.no_results))); return; }
@@ -4953,6 +4957,27 @@ final class Pages {
                 return;
             }
             searchSpotify(m, query, requestId);
+        }
+
+        /** B1D7: below the other results, whatever service is chosen. */
+        private void searchLyrics(MainActivity m, String query, int requestId) {
+            byLyrics.removeAllViews();
+            List<Player.Track> library = new ArrayList<>(LocalMusic.songs);
+            Spotify.IO.execute(() -> {
+                List<LyricsSearch.Hit> hits = LyricsSearch.find(m, query, library, () -> requestId != req);
+                if (!hits.isEmpty()) post(() -> { if (requestId == req) showLyricHits(m, hits); });
+            });
+        }
+
+        private void showLyricHits(MainActivity m, List<LyricsSearch.Hit> hits) {
+            if (m.isLocalSource() && localSearch(pending).isEmpty()) results.removeAllViews();   // "no results" would not be true
+            byLyrics.addView(Widgets.section(m, m.getString(R.string.search_in_lyrics)));
+            List<Widgets.Item> songs = new ArrayList<>();
+            for (LyricsSearch.Hit h : hits) songs.add(h.item);
+            for (int i = 0; i < songs.size(); i++) {
+                final int idx = i;
+                byLyrics.addView(Widgets.trackRow(m, songs.get(i), 0, v -> m.playList(songs, idx, null), v -> m.trackMenu(songs.get(idx), v)), Widgets.MW);
+            }
         }
 
         private void searchYtm(MainActivity m, String q, int my) {

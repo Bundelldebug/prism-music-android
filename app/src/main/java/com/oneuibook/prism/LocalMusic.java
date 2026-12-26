@@ -582,6 +582,25 @@ final class LocalMusic {
         start(Math.max(0L, seekMs));
     }
 
+    /** B1D7: {@code seed} with {@code next} after it; when it plays already it goes on, and only what follows changes. */
+    static void playWith(Player.Track seed, List<Player.Track> next, String title) {
+        List<Player.Track> list = new ArrayList<>(next);
+        Player.Track now = current();
+        boolean playsNow = Player.local() && !UnifiedPlaylist.isActive() && Player.overrideRemote == null && mp != null && now != null && seed.id.equals(now.id);
+        list.add(0, playsNow ? now : seed);
+        if (!playsNow) { play(list, 0, null, title); return; }
+        Player.playingSourceUri = null;
+        Player.playingSourceTitle = title;
+        queue.clear();
+        queue.addAll(list);
+        original.clear();
+        original.addAll(list);
+        index = 0;
+        loopChanged();
+        if (app != null) SessionState.saveSoon(app);
+        Player.notifyAll0();
+    }
+
     private static void shuffleRest() {
         Player.Track cur = queue.get(index);
         List<Player.Track> rest = new ArrayList<>(queue);
@@ -804,10 +823,10 @@ final class LocalMusic {
         if (index + 1 < queue.size()) { index++; start(0); }
         else if ("context".equals(Player.repeat)) { index = 0; start(0); }
         else if (Spotify.prefs.getBoolean("autoplay", true) && songs.size() > 1) {
-            // autoplay: keep going with the rest of the library instead of stopping
-            List<Player.Track> rest = new ArrayList<>(songs);
-            Collections.shuffle(rest, new Random());
-            queue.addAll(rest);
+            // autoplay: keep going with songs like the last one instead of stopping
+            List<Player.Track> next = SimilarSongs.after(current(), songs, queue);
+            queue.addAll(next);
+            original.addAll(next);
             index++;
             start(0);
         }

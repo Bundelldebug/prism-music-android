@@ -275,7 +275,7 @@
       + (opts.noArt ? '' : '<div class="t-art' + window.Motion.wideCls(track.art) + '">' + (track.art ? '<img loading="lazy" decoding="async" src="' + esc(track.art) + '">' : '<div class="m-art-ph">' + window.Icons.svg('music') + '</div>')
       + (opts.numbered ? '' : '<span class="t-art-eq" aria-hidden="true">' + eqHtml + '</span>') + '</div>')
       + '<div class="t-meta"><div class="t-title">' + esc(track.title) + '</div>'
-      + '<div class="t-sub">' + esc(track.artist) + '</div></div>'
+      + '<div class="t-sub">' + esc(opts.sub || track.artist) + '</div></div>'
       + '<div class="t-right">' + badge
       + (opts.time ? '<span class="t-dur">' + esc(opts.time) + '</span>' : '')
       + ((opts.hideDur || !(track.duration > 0)) ? '' : '<span class="t-dur">' + window.Bridge.fmtTime(track.duration) + '</span>')
@@ -1732,12 +1732,14 @@
     wrap.appendChild(sugBox);
 
     var body = document.createElement('div'); wrap.appendChild(body); container.appendChild(wrap);
+    var byLyrics = document.createElement('div'); wrap.appendChild(byLyrics);
 
     if (!q) {
       return showSearchStart(container, body);
     }
 
     rememberSearch(q);
+    window.Lyrics.search(q).then(function (hits) { if (reqId === searchReqSeq) showLyricHits(byLyrics, body, q, hits); });
 
     // Instant live search suggestions (Local matches + YouTube Music InnerTube suggestions!)
     var localRes = window.LocalMusic.search(q);
@@ -1756,6 +1758,17 @@
 
     paint(null, src === 'local');
     showRemoteResults(spP, tdP, ytP, paint);
+  }
+
+  /** B1D7: songs whose kept lyrics have these words, below the other results. */
+  function showLyricHits(box, body, query, hits) {
+    if (!hits.length) return;
+    var s = document.createElement('section'); s.className = 'sec-block by-lyrics';
+    s.innerHTML = L('<div class="sec-head"><h2 class="sec-title">가사에서 찾은 곡</h2></div>');
+    var songs = hits.map(function (h) { return h.track; });
+    hits.forEach(function (h, i) { s.appendChild(makeTrackRow(h.track, i, songs, query, { showSource: true, sub: '“' + h.line + '” · ' + h.track.artist })); });
+    box.appendChild(s);
+    box.previousSibling.classList.toggle('has-lyric-hits', true);
   }
 
   function showSearchStart(container, body) {

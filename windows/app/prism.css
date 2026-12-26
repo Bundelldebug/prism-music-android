@@ -3018,3 +3018,6 @@ html.mini-window #mini-window {
 .lc-line:hover { background: rgba(127, 127, 127, .12); }
 .lc-line.is-on { background: rgba(var(--accent-rgb), .18); color: var(--fg); }
 .lc-bar { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+/* B1D7: "no results" is not true when the words are in a song's lyrics */
+.has-lyric-hits .empty-card { display: none; }
