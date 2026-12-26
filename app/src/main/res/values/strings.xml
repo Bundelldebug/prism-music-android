@@ -230,6 +230,8 @@
     <string name="home_recent">Recently played</string>
     <string name="home_order">Home order</string>
     <string name="home_order_reset">Reset to default order</string>
+    <string name="haptics">Vibrate on playback buttons</string>
+    <string name="queue_remove">Remove from queue</string>
     <string name="show_total">Show full length instead of time left</string>
     <string name="player_style">Style</string>
     <string name="player_style_prism">A style (glass)</string>

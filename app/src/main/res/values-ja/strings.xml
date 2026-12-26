@@ -230,6 +230,8 @@
     <string name="home_recent">最近再生した項目</string>
     <string name="home_order">ホームの表示順</string>
     <string name="home_order_reset">デフォルトの順に戻す</string>
+    <string name="haptics">再生ボタンを押すと振動</string>
+    <string name="queue_remove">再生待ちから外す</string>
     <string name="show_total">残り時間の代わりに曲の長さを表示</string>
     <string name="player_style">スタイル</string>
     <string name="player_style_prism">A スタイル（グラス）</string>

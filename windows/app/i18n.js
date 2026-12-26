@@ -163,6 +163,11 @@
     return known[text];
   };
 
+  /** A number and its unit: Ln(1, L('곡')) is "1곡", "1 song" or "1曲". English writes one without the s. */
+  window.Ln = function (n, unit) {
+    return n + (lang === 'en' && Number(n) === 1 ? unit.replace(/^( [a-z]+)s\b/, '$1') : unit);
+  };
+
   function translatePage() {
     if (lang === 'ko') return;
     document.title = window.L(document.title);

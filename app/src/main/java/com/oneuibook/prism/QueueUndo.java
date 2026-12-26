@@ -56,22 +56,22 @@ final class QueueUndo {
         return playing;
     }
 
-    private static List<Player.Track> liveQueue() {
+    static List<Player.Track> liveQueue() {
         return UnifiedPlaylist.isActive() ? UnifiedPlaylist.queue : Player.local() ? LocalMusic.queue
                 : Player.ytm() ? YouTubeMusic.queue : Tidal.queue;
     }
 
-    private static List<Player.Track> livePlain() {
+    static List<Player.Track> livePlain() {
         return UnifiedPlaylist.isActive() ? UnifiedPlaylist.original : Player.local() ? LocalMusic.original
                 : Player.ytm() ? YouTubeMusic.original : Tidal.unshuffled;
     }
 
-    private static int liveIndex() {
+    static int liveIndex() {
         return UnifiedPlaylist.isActive() ? UnifiedPlaylist.index : Player.local() ? LocalMusic.index
                 : Player.ytm() ? YouTubeMusic.index : Tidal.index;
     }
 
-    private static void setIndex(int at) {
+    static void setIndex(int at) {
         if (UnifiedPlaylist.isActive()) UnifiedPlaylist.index = at;
         else if (Player.local()) {
             LocalMusic.index = at;

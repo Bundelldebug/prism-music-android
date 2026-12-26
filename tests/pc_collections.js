@@ -17,6 +17,17 @@
     if (!right) out.bad.push([src, view, kind, 'rows ' + rows, 'error ' + error].join(' '));
     svc[name] = real;
   }
+  // a YouTube Music playlist that counts more songs than it sent says so; one that sent them all does not
+  const real = window.YouTubeMusic.getAlbumOrPlaylist;
+  for (const [told, got] of [[50, 0], [100, 2], [0, 2]]) {
+    window.YouTubeMusic.getAlbumOrPlaylist = () => Promise.resolve(Object.assign(list('ytm'), { tracks: list('ytm').tracks.slice(0, got), hidden: told ? { told, got } : null }));
+    A.navigate('home'); await wait(150);
+    A.pushView('playlist', { source: 'ytm', rawId: 'x1', id: 'x1', name: 'Made up' }); await wait(450);
+    const note = stage.querySelector('.dt-hidden');
+    out.checked++;
+    if (told ? !(note && note.textContent.includes(told) && note.textContent.includes(got)) : note) out.bad.push('hidden songs note ' + told + '/' + got);
+  }
+  window.YouTubeMusic.getAlbumOrPlaylist = real;
   A.setSource('local'); A.navigate('albums'); await wait(400);
   const card = stage.querySelector('.m-card');
   if (card) { card.click(); await wait(700); out.checked++; if (!stage.querySelector('.t-row') || stage.querySelector('.empty-title')) out.bad.push('local album'); }

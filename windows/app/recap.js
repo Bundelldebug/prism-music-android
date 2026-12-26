@@ -285,8 +285,8 @@
   function storySlides(label, d, esc, DAYS, hourTxt, topAr, topTr) {
     var slides = [
       { k: L('이번 리캡'), big: esc(label || L('나의 리캡')), sub: L('프리즘이 들려 준 당신의 음악 이야기') },
-      { k: L('들은 시간'), big: (d.totalMinutes || 0).toLocaleString() + L('분'), sub: L('총 ') + d.playCount + L('번 재생 · ') + d.uniqueTracks + L('곡') },
-      topAr ? { k: L('가장 많이 들은 아티스트'), big: esc(topAr.name), sub: topAr.count + L('번 재생'), img: topAr.art, round: true } : null,
+      { k: L('들은 시간'), big: (d.totalMinutes || 0).toLocaleString() + L('분'), sub: L('총 ') + Ln(d.playCount, L('번 재생 · ')) + Ln(d.uniqueTracks, L('곡')) },
+      topAr ? { k: L('가장 많이 들은 아티스트'), big: esc(topAr.name), sub: Ln(topAr.count, L('번 재생')), img: topAr.art, round: true } : null,
       topTr ? { k: L('가장 많이 들은 노래'), big: esc(topTr.title), sub: esc(topTr.artist || '') + ' · ' + d.topTracks[0].count + L('번'), img: topTr.art } : null,
       { k: L('당신의 음악 시간'), big: hourTxt(d.peakHour) + ' ' + d.peakHour + L('시'), sub: DAYS[d.peakDay] + L('에 가장 많이 들었어요') },
       { k: L('꾸준함'), big: d.bestStreak + L('일 연속'), sub: d.activeDays + L('일 동안 음악을 들었어요') + (d.newArtists ? L(' · 새 아티스트 ') + d.newArtists + L('명') : '') },
@@ -305,7 +305,7 @@
     var cp = card.querySelector('.rcp-st-copy');
     if (cp) cp.onclick = function (e) {
       e.stopPropagation();
-      var text = L('프리즘 리캡 · ') + (label || '') + '\n' + d.totalMinutes + L('분 · ') + d.playCount + L('번 재생\n') + d.topTracks.slice(0, 5).map(function (x, i) { return (i + 1) + '. ' + x.track.title + ' - ' + (x.track.artist || ''); }).join('\n');
+      var text = L('프리즘 리캡 · ') + (label || '') + '\n' + d.totalMinutes + L('분 · ') + Ln(d.playCount, L('번 재생\n')) + d.topTracks.slice(0, 5).map(function (x, i) { return (i + 1) + '. ' + x.track.title + ' - ' + (x.track.artist || ''); }).join('\n');
       navigator.clipboard.writeText(text).then(function () { window.Bridge.toast(L('리캡을 복사했어요')); });
     };
   }

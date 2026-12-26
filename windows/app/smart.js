@@ -169,7 +169,7 @@
   // ------------------------------------------------------------------ words
   function fieldName(f) { var x = FIELDS.find(function (a) { return a[0] === f; }); return x ? x[1] : f; }
   function sortName(s) { var x = SORTS.find(function (a) { return a[0] === s; }); return x ? x[1] : s; }
-  function limitName(l) { return l > 0 ? l + L('곡') : L('제한 없음'); }
+  function limitName(l) { return l > 0 ? Ln(l, L('곡')) : L('제한 없음'); }
 
   function ops(f) {
     if (f === 'added') return ['within', 'before'];
@@ -231,7 +231,7 @@
       card.className = 'smart-card';
       card.innerHTML = '<div class="smart-art">' + (songs[0] && songs[0].art ? '<img src="' + esc(songs[0].art) + '" alt="">' : window.Icons.svg(p.icon || 'music')) + '</div>'
         + '<div class="smart-name">' + esc(p.name) + '</div>'
-        + '<div class="smart-sub">' + songs.length + L('곡 · ') + (p.builtin ? L('기본 제공') : L('규칙 ') + (p.rules || []).length + L('개')) + '</div>';
+        + '<div class="smart-sub">' + Ln(songs.length, L('곡 · ')) + (p.builtin ? L('기본 제공') : L('규칙 ') + (p.rules || []).length + L('개')) + '</div>';
       window.Pages.attachCardMenu(card, cardItem(p, songs));
       card.onclick = function () { window.App.pushView('smart', { id: p.id, name: p.name }); };
       grid.appendChild(card);
@@ -296,7 +296,7 @@
         body.appendChild(selectRow(L('곡 수'), LIMITS.map(function (l) { return [String(l), limitName(l)]; }), String(d.limit || 0), function (v) { d.limit = Number(v); paint(); }));
         var count = document.createElement('div');
         count.className = 'smart-count';
-        count.textContent = L('지금 ') + evaluate(d).length + L('곡이 맞아요');
+        count.textContent = L('지금 ') + Ln(evaluate(d).length, L('곡이 맞아요'));
         body.appendChild(count);
         var row = document.createElement('div');
         row.className = 'smart-actions';

@@ -180,7 +180,7 @@
 
   Page.prototype.syncMeta = function () {
     var total = this.tracks.reduce(function (sum, track) { return sum + Number(track.duration || 0); }, 0);
-    var parts = [this.spec.kind, this.tracks.length ? this.tracks.length + L('곡') : '', lengthText(total)];
+    var parts = [this.spec.kind, this.tracks.length ? Ln(this.tracks.length, L('곡')) : '', lengthText(total)];
     this.root.querySelector('.dt-meta').textContent = parts.filter(Boolean).join(' · ');
   };
 
@@ -204,6 +204,19 @@
     }
     if (longer) { this.shown = this.tracks; this.fill(++this.run); }
     else this.arrange();
+  };
+
+  /** Says so when the service sent fewer songs than it counts ({told, got}). */
+  Page.prototype.tellHidden = function (hidden) {
+    var old = this.root.querySelector('.dt-hidden');
+    if (old) old.remove();
+    if (!hidden) return;
+    if (!this.tracks.length) this.list.innerHTML = '';
+    var note = document.createElement('div');
+    note.className = 'dt-empty dt-hidden';
+    note.textContent = L('YouTube Music이 {0}곡 중 {1}곡만 보냈어요. 지금 계정이나 지역에서 재생할 수 없는 곡은 YouTube Music이 숨겨요.')
+      .replace('{0}', hidden.told).replace('{1}', hidden.got);
+    this.list.parentNode.insertBefore(note, this.list);
   };
 
   Page.prototype.natural = function () { return this.sort === 'none' && !this.reversed && !this.filter; };
@@ -292,7 +305,7 @@
 
   Page.prototype.syncPicked = function () {
     var page = this;
-    this.pickBar.querySelector('span').textContent = this.picked.size + L('곡');
+    this.pickBar.querySelector('span').textContent = Ln(this.picked.size, L('곡'));
     this.list.querySelectorAll('.t-row').forEach(function (r) { r.classList.toggle('is-picked', page.picked.has(page.shown[r.pickIndex])); });
   };
 

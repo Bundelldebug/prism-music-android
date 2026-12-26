@@ -1476,7 +1476,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             if (up) {
                 taps[button].fire();
                 if (button == B_PREV || button == B_NEXT) trackDir = button == B_PREV ? -1 : 1;
-                try { performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP); } catch (Throwable ignored) {}
+                Ui.tick(this);
             }
         }
         finishTabTouch(t, up, x, y);

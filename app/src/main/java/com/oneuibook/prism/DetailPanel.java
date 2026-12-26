@@ -482,8 +482,7 @@ final class DetailPanel {
     // ---------------------------------------------------------------- B1D3: several songs at once
     private boolean picking;
     private final java.util.Set<Widgets.Item> picked = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-    private LinearLayout pickBar;
-    private TextView pickCount;
+    private PickBar pickBar;
 
     void addPickEntry(List<GlassMenu.Entry> menu) {
         if (!tracks.isEmpty() && !picking) menu.add(new GlassMenu.Entry(main.getString(R.string.pick_songs), Icons.CHECK, false, this::startPicking));
@@ -495,13 +494,8 @@ final class DetailPanel {
         if (picking || rows == null) return;
         picking = true;
         UndoPill.drop();
-        pickBar = buildPickBar();
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(52), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        lp.bottomMargin = main.bottomPadding();
-        page.addView(pickBar, lp);
-        pickBar.setAlpha(0f);
-        pickBar.setTranslationY(Ui.dpf(16));
-        pickBar.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(Ui.FLUID_OUT).start();
+        pickBar = new PickBar(main, this::endPicking, this::pickAll, this::pickMenu);
+        pickBar.enter(page, main.bottomPadding());
         syncPickBar();
         showRows();
     }
@@ -523,38 +517,7 @@ final class DetailPanel {
         });
     }
 
-    private LinearLayout buildPickBar() {
-        LinearLayout bar = new LinearLayout(main);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(Ui.dp(6), 0, Ui.dp(6), 0);
-        bar.setBackground(Ui.round(0xF02A2A30, 100));
-        bar.setElevation(Ui.dpf(6));
-        bar.setClickable(true);   // a tap beside a button must not reach the song below
-        bar.addView(pickButton(Icons.CLOSE, R.string.cancel, v -> endPicking()), new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
-        pickCount = Ui.text(main, "", 14, Ui.semibold, 0xFFFFFFFF);
-        pickCount.setPadding(Ui.dp(4), 0, Ui.dp(14), 0);
-        bar.addView(pickCount);
-        TextView all = Ui.text(main, main.getString(R.string.pick_all), 13.5f, Ui.bold, 0xFFFFFFFF);
-        all.setGravity(Gravity.CENTER);
-        all.setPadding(Ui.dp(14), 0, Ui.dp(14), 0);
-        all.setBackground(Ui.round(0x33FFFFFF, 100));
-        all.setOnClickListener(v -> pickAll());
-        Ui.press(all, 0.94f);
-        bar.addView(all, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(36)));
-        bar.addView(pickButton(Icons.MORE, R.string.more, this::pickMenu), new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
-        return bar;
-    }
-
-    private View pickButton(int icon, int description, View.OnClickListener click) {
-        FrameLayout b = new FrameLayout(main);
-        b.addView(new Icons.IconView(main, icon, 19, 0xFFFFFFFF), new FrameLayout.LayoutParams(Ui.dp(24), Ui.dp(24), Gravity.CENTER));
-        b.setContentDescription(main.getString(description));
-        b.setOnClickListener(click);
-        Ui.press(b, 0.9f);
-        return b;
-    }
-
-    private void syncPickBar() { if (pickBar != null) pickCount.setText(Ui.songs(main, picked.size())); }
+    private void syncPickBar() { if (pickBar != null) pickBar.show(picked.size()); }
 
     /** Every song on screen (what a search found); once more lets go of them. */
     void pickAll() {
@@ -565,16 +528,11 @@ final class DetailPanel {
     }
 
     private View pickRow(Widgets.Item it, int index) {
-        FrameLayout mark = new FrameLayout(main);
-        Icons.IconView check = new Icons.IconView(main, Icons.CHECK, 14, 0xFFFFFFFF);
-        mark.addView(check, new FrameLayout.LayoutParams(Ui.dp(16), Ui.dp(16), Gravity.CENTER));
+        PickBar.Mark mark = new PickBar.Mark(main, Ui.alpha(accent, 0.6f));
         SongRow row = new SongRow(main, it, host.numbered() ? host.number(it, index) : 0, accent, host.badge(it), durationOf(it), null, null);
         Runnable sync = () -> {
             boolean on = picked.contains(it);
-            android.graphics.drawable.GradientDrawable disc = Ui.round(on ? Ui.ACCENT : 0, 100);
-            if (!on) disc.setStroke(Ui.dp(1.6f), Ui.alpha(accent, 0.6f));
-            mark.setBackground(disc);
-            check.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+            mark.set(on);
             row.setSelected(on);
         };
         sync.run();

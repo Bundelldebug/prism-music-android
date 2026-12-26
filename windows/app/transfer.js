@@ -236,7 +236,7 @@
     if (!missing.length) { make(job); return; }
     var failed = missing.filter(function (i) { return job.results[i].failed; });
     body.innerHTML = '';
-    body.appendChild(el('div', 'xfer-label', job.songs.length + L('곡 중 ') + found + L('곡을 찾았어요. 못 찾은 곡은 눌러서 직접 고를 수 있어요.')));
+    body.appendChild(el('div', 'xfer-label', Ln(job.songs.length, L('곡 중 ')) + Ln(found, L('곡을 찾았어요. 못 찾은 곡은 눌러서 직접 고를 수 있어요.'))));
     var list = el('div', 'xfer-list');
     missing.forEach(function (i) {
       var s = job.songs[i];
@@ -245,7 +245,7 @@
     body.appendChild(list);
     var foot = el('div', 'xfer-foot');
     if (failed.length) foot.appendChild(button('btn-soft', L('다시 찾기 (') + failed.length + ')', function () { look(job, failed); }));
-    var go = button('btn-primary', found ? found + L('곡으로 만들기') : L('찾은 곡 없음'), function () { make(job); });
+    var go = button('btn-primary', found ? Ln(found, L('곡으로 만들기')) : L('찾은 곡 없음'), function () { make(job); });
     go.disabled = !found;
     foot.appendChild(go);
     body.appendChild(foot);
@@ -304,7 +304,7 @@
     body.innerHTML = '';
     body.appendChild(el('div', 'xfer-label', L('플레이리스트 만드는 중…')));
     create(job.name, job.target, found).then(function () {
-      report(body, job.close, job.songs.length + L('곡 중 ') + found.length + L('곡을 ') + where + L('(으)로 옮겼어요.'), missing);
+      report(body, job.close, Ln(job.songs.length, L('곡 중 ')) + Ln(found.length, L('곡을 ')) + where + L('(으)로 옮겼어요.'), missing);
     }).catch(function () {
       report(body, job.close, L('곡은 찾았지만 ') + where + L('에서 플레이리스트를 만들지 못했어요.'), missing);
     });

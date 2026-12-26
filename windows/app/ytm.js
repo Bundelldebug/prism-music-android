@@ -798,14 +798,23 @@
     var art = bestThumb(header && header.thumbnail) || fbArt;
     var tracks = [];
     var seenIds = new Set();
+    var told = songCount(textOf(header && header.secondSubtitle)) || songCount(sub) || songCount(fallbackMeta && fallbackMeta.desc);
     var addRows = function (rootNode) {
       findAllKey(rootNode, 'musicResponsiveListItemRenderer').forEach(function (r) {
         var t = parseListItem(r, title, art, albumArtist);
+        if (t && t.kind === 'track') parsed.rows++;
         if (t && t.kind === 'track' && !seenIds.has(t.id)) { seenIds.add(t.id); tracks.push(t); }
       });
     };
+    var parsed = { rows: 0, told: told, hdr: header, title: title, sub: sub, desc: textOf(header && header.description), art: art, tracks: tracks, addRows: addRows, j: j };
     addRows(j);
-    return { hdr: header, title: title, sub: sub, desc: textOf(header && header.description), art: art, tracks: tracks, addRows: addRows, j: j };
+    return parsed;
+  }
+
+  /** The number in "… • 50곡", "트랙 61개", "61 songs" or "50 曲"; 0 when there is none. */
+  function songCount(text) {
+    var hit = /(?:트랙\s*)([\d,]+)\s*개|([\d,]+)\s*(?:곡|曲|songs?\b|tracks?\b)/i.exec(String(text || ''));
+    return hit ? Number((hit[1] || hit[2]).replace(/,/g, '')) || 0 : 0;
   }
 
   function followPages(onPage, parsed, firstDoc, cachePrefix, describe) {
@@ -834,6 +843,8 @@
       artist: parsed.sub,
       desc: parsed.desc,
       art: parsed.art || (parsed.tracks[0] && parsed.tracks[0].art) || '',
+      // YouTube Music leaves out songs it will not play for this account or country, but still counts them
+      hidden: browseId.indexOf('VL') === 0 && parsed.told > parsed.rows ? { told: parsed.told, got: parsed.rows } : null,
       tracks: parsed.tracks
     };
   }

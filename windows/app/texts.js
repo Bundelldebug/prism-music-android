@@ -3,6 +3,8 @@
    A value that starts with a space follows a number or a name. */
 window.PRISM_TEXTS = {
   "가사 이미지로 공유": ["Share lyrics as a picture", "歌詞を画像で共有"],
+  "선택": ["Select", "選択"],
+  "여러 곡 선택": ["Select several songs", "複数の曲を選択"],
   "이미지에 넣을 가사를 5줄까지 고르세요": ["Choose up to 5 lines for the picture", "画像に入れる歌詞を5行まで選んでください"],
   "5줄까지만 고를 수 있어요": ["You can choose up to 5 lines", "選べるのは5行までです"],
   "이미지 저장": ["Save picture", "画像を保存"],
@@ -1014,6 +1016,7 @@ window.PRISM_TEXTS = {
   "폴더블": ["Foldable", "フォルダブル"],
   "폴더에서 찾기": ["Find in folders", "フォルダから検索"],
   "표시할 Spotify 청취 기록이 아직 없어요.": ["No Spotify listening history to show yet.", "表示できるSpotifyの再生記録がまだありません。"],
+  "YouTube Music이 {0}곡 중 {1}곡만 보냈어요. 지금 계정이나 지역에서 재생할 수 없는 곡은 YouTube Music이 숨겨요.": ["YouTube Music sent {1} of {0} songs. It hides songs that can't be played with this account or in this region.", "YouTube Musicから届いたのは{0}曲中{1}曲です。このアカウントや地域で再生できない曲はYouTube Musicが非表示にします。"],
   "표시할 곡이 없어요.": ["No songs to show.", "表示する曲がありません。"],
   "표시할 음악 폴더가 없어요.": ["No music folders to show.", "表示する音楽フォルダがありません。"],
   "표준 (45 ms)": ["Standard (45 ms)", "標準 (45 ms)"],

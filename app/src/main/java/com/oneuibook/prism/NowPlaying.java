@@ -143,6 +143,9 @@ final class NowPlaying extends FrameLayout {
     private ScrollView queueScroll;
     private View queuePlayingRow;
     private View undoPill;
+    /** B1E4: songs being chosen in the queue; null while none are. */
+    private QueuePicks queuePicks;
+    private PickBar queuePickBar;
     private boolean showPlayingRow;   // the next layout of the queue brings the playing song into view
     private LinearLayout queueList;
 
@@ -253,7 +256,7 @@ final class NowPlaying extends FrameLayout {
     }
 
     private void addTopButtons(MainActivity m) {
-        star = icon(Icons.HEART, 25, 0xFFFFFFFF, v -> Player.toggleLike());
+        star = icon(Icons.HEART, 25, 0xFFFFFFFF, v -> { Ui.tick(v); Player.toggleLike(); });
         more = icon(Icons.MORE, 24, 0xFFFFFFFF, v -> moreMenu(v));
         aodBtn = icon(Icons.AOD, 22, 0xE6FFFFFF, v -> main.openAod());
         aodBtn.setVisibility(GONE);
@@ -292,9 +295,9 @@ final class NowPlaying extends FrameLayout {
 
     private void addTransportButtons(MainActivity m) {
 
-        prev = icon(Icons.PREV, 40, 0xFFFFFFFF, v -> Player.prev());
-        play = icon(Icons.PAUSE, 46, 0xFFFFFFFF, v -> Player.toggle());
-        next = icon(Icons.NEXT, 40, 0xFFFFFFFF, v -> Player.next());
+        prev = icon(Icons.PREV, 40, 0xFFFFFFFF, v -> { Ui.tick(v); Player.prev(); });
+        play = icon(Icons.PAUSE, 46, 0xFFFFFFFF, v -> { Ui.tick(v); Player.toggle(); });
+        next = icon(Icons.NEXT, 40, 0xFFFFFFFF, v -> { Ui.tick(v); Player.next(); });
         actionPill = new GlassChip(m);
         actionPill.isActionPill = true;
         actionPill.setClickable(false);
@@ -311,11 +314,13 @@ final class NowPlaying extends FrameLayout {
         shuffleBtn = icon(Icons.SHUFFLE, 23, 0xCCFFFFFF, v -> {
             if (railed || (!oneui && !wide)) actionPill.pulseAt(v);
             popButton(v);
+            Ui.tick(v);
             Player.toggleShuffle();
         });
         repeatBtn = icon(Icons.REPEAT, 23, 0xCCFFFFFF, v -> {
             if (railed || (!oneui && !wide)) actionPill.pulseAt(v);
             popButton(v);
+            Ui.tick(v);
             Player.cycleRepeat();
             Player.toast("track".equals(Player.repeat) ? R.string.repeat_one : ("context".equals(Player.repeat) ? R.string.repeat_all : R.string.repeat_off));
         });
@@ -2760,6 +2765,7 @@ final class NowPlaying extends FrameLayout {
     void setPanel(int p) {
         int old = panel;
         panel = p;
+        if (p != 2) dropQueuePicks();
         lyricActivity();
         if (p == 0 || p != old) setImmersive(false);
         syncActionButtons(getVisibility() == VISIBLE && openP > 0.5f);
@@ -3505,8 +3511,16 @@ final class NowPlaying extends FrameLayout {
         col.addView(Ui.text(c, name, 15, isCurrent ? Ui.bold : Ui.medium, isCurrent && el ? GFx.deep() : (el ? 0xFF1F1F1F : 0xFFFFFFFF)), Widgets.MW);
         col.addView(Ui.text(c, artist, 13, isCurrent ? Ui.medium : Ui.regular, el ? (isCurrent ? 0xCC1F1F1F : 0xFF5E6166) : (isCurrent ? 0xDDFFFFFF : 0x99FFFFFF)), Widgets.MW);
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        boolean choosing = queuePicks != null;
+        if (choosing && !isCurrent && absIdx >= 0) {
+            PickBar.Mark mark = new PickBar.Mark(c, el ? 0x991F1F1F : 0xAAFFFFFF);
+            mark.setId(R.id.queue_mark);
+            LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24));
+            ml.setMargins(Ui.dp(8), 0, Ui.dp(4), 0);
+            row.addView(mark, ml);
+        }
         // Item 2: quick add-to-playlist button on every queue row
-        if (track != null && main != null) {
+        if (!choosing && track != null && main != null) {
             Icons.IconView addPl = new Icons.IconView(c, Icons.PLAYLIST_ADD, 18, el ? 0x991F1F1F : 0xAAFFFFFF);
             addPl.setPadding(Ui.dp(4), Ui.dp(4), Ui.dp(4), Ui.dp(4));
             addPl.setContentDescription(c.getString(R.string.add_to_playlist_short));
@@ -3520,7 +3534,7 @@ final class NowPlaying extends FrameLayout {
             QueueWaveView wave = new QueueWaveView(c);
             activeQueueWave = wave;
             row.addView(wave, new LinearLayout.LayoutParams(Ui.dp(26), Ui.dp(26)));
-        } else {
+        } else if (!choosing) {
             if (onRemove != null && absIdx >= 0) {
                 Icons.IconView rm = new Icons.IconView(c, Icons.CLOSE, 16, el ? 0x881F1F1F : 0x88FFFFFF);
                 rm.setPadding(Ui.dp(4), Ui.dp(4), Ui.dp(4), Ui.dp(4));
@@ -3561,6 +3575,7 @@ final class NowPlaying extends FrameLayout {
                     if (!swiping[0]) {
                         if (Math.abs(dx) > swipeSlop && Math.abs(dx) > Math.abs(dy) * 1.4f) {
                             swiping[0] = true;
+                            row.cancelLongPress();
                             if (queueScroll != null) queueScroll.requestDisallowInterceptTouchEvent(true);
                         } else {
                             return false;
@@ -3747,13 +3762,87 @@ final class NowPlaying extends FrameLayout {
     }
 
     /** Queue rows are tappable: a soft highlight while pressed, then that song plays (preserving active selection border). */
-    private static void tapToPlay(View row, boolean isCurrent, Runnable play) {
+    private void tapToPlay(View row, boolean isCurrent, Runnable play) {
         if (!isCurrent) {
             row.setBackground(new android.graphics.drawable.RippleDrawable(
                     android.content.res.ColorStateList.valueOf(0x33FFFFFF), null, Ui.round(0xFFFFFFFF, 14)));
         }
         row.setClickable(true);
+        int at = row.getTag() instanceof Integer ? (Integer) row.getTag() : -1;
+        boolean own = !isCurrent && at >= 0;   // Spotify's queue has no places Prism could change
+        if (queuePicks != null) {
+            if (own) markPicked(row, at);
+            row.setOnClickListener(v -> { if (own) { queuePicks.toggle(at); markPicked(row, at); queuePickBar.show(queuePicks.size()); } });
+            return;
+        }
         row.setOnClickListener(v -> play.run());
+        if (own) row.setOnLongClickListener(v -> { startQueuePicks(at); return true; });
+    }
+
+    // ---------------------------------------------------------------- B1E4: several songs of the queue at once
+    private void markPicked(View row, int at) {
+        boolean on = queuePicks.has(at);
+        row.setSelected(on);
+        PickBar.Mark mark = row.findViewById(R.id.queue_mark);
+        if (mark != null) mark.set(on);
+    }
+
+    /** Holding a song starts it, with that song chosen. */
+    void startQueuePicks(int at) {
+        if (queuePicks != null || !TrackActions.ownQueue()) return;
+        dropUndo();
+        queuePicks = new QueuePicks();
+        queuePicks.toggle(at);
+        setImmersive(true);   // room for the list: the bar lies over its end
+        queuePickBar = new PickBar(getContext(), this::endQueuePicks, () -> { queuePicks.toggleUpcoming(); loadQueue(); }, this::queuePickMenu);
+        queuePickBar.enter(panelHost, Ui.dp(10));
+        queueList.setPadding(0, 0, 0, Ui.dp(PickBar.HEIGHT_DP + 20));
+        loadQueue();
+    }
+
+    boolean isPickingQueue() { return queuePicks != null; }
+
+    void endQueuePicks() {
+        if (dropQueuePicks() && panel == 2) loadQueue();
+    }
+
+    private boolean dropQueuePicks() {
+        if (queuePicks == null) return false;
+        queuePicks = null;
+        panelHost.removeView(queuePickBar);
+        queuePickBar = null;
+        queueList.setPadding(0, 0, 0, 0);
+        return true;
+    }
+
+    private void queuePickMenu(View anchor) {
+        QueuePicks picks = queuePicks;
+        if (picks == null) return;
+        picks.refresh();
+        if (picks.size() == 0) { Player.toast(R.string.pick_none); return; }
+        List<GlassMenu.Entry> e = new ArrayList<>();
+        e.add(new GlassMenu.Entry(main.getString(R.string.menu_play_next), Icons.PLAY_NEXT, false, () -> { picks.playNext(); endQueuePicks(); }));
+        e.add(new GlassMenu.Entry(main.getString(R.string.upl_add_track), Icons.PLUS, false, () -> {
+            List<UnifiedPlaylist.Entry> songs = sharedEntries(picks.songs());
+            endQueuePicks();
+            if (songs.isEmpty()) Player.toast(R.string.action_failed);
+            else main.addToUnifiedPlaylistDialog(songs);
+        }));
+        e.add(new GlassMenu.Entry(main.getString(R.string.queue_remove), Icons.CLOSE, false, () -> {
+            picks.remove();
+            endQueuePicks();
+            offerUndo(R.string.queue_removed);
+        }));
+        GlassMenu.show(main, anchorOf(anchor), e);
+    }
+
+    private static List<UnifiedPlaylist.Entry> sharedEntries(List<Player.Track> songs) {
+        List<UnifiedPlaylist.Entry> all = new ArrayList<>();
+        for (Player.Track t : songs) {
+            UnifiedPlaylist.Entry e = UnifiedPlaylist.Entry.fromTrack(t);
+            if (e != null && !e.uri.isEmpty()) all.add(e);
+        }
+        return all;
     }
 
     private static boolean sameTrack(Player.Track a, Player.Track b) {
@@ -3765,6 +3854,8 @@ final class NowPlaying extends FrameLayout {
 
     private void loadQueue() {
         Context c = getContext();
+        if (queuePicks != null && !queuePicks.refresh()) dropQueuePicks();
+        if (queuePickBar != null) queuePickBar.show(queuePicks.size());
         queuePlayingRow = null;
         queueList.removeAllViews();
         // row of wide translucent toggle capsules (shuffle / repeat / autoplay) queue view
@@ -3857,6 +3948,7 @@ final class NowPlaying extends FrameLayout {
             Icons.IconView b = new Icons.IconView(c, spec[i][0], 20, spec[i][1] == 1 ? 0xFF1C1C1E : 0xFFFFFFFF);
             b.setBackground(Ui.round(spec[i][1] == 1 ? 0xE6FFFFFF : 0x29FFFFFF, 100));
             b.setOnClickListener(v -> {
+                Ui.tick(v);
                 if (which == 0) Player.toggleShuffle();
                 else if (which == 1) Player.cycleRepeat();
                 else MainActivity.prefs(c).edit().putBoolean("autoplay", !Settings.pref(c, "autoplay", true)).apply();
@@ -3889,9 +3981,11 @@ final class NowPlaying extends FrameLayout {
         if (!left.isEmpty()) head.addView(Ui.text(c, left, 13, Ui.regular, 0x99FFFFFF), Widgets.MW);
         headRow.addView(head, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        addSaveQueueButton(c, headRow);
-        addClearQueueButton(c, headRow);
-        addOpenSourceButton(current, c, headRow);
+        if (queuePicks == null) {
+            addSaveQueueButton(c, headRow);
+            addClearQueueButton(c, headRow);
+            addOpenSourceButton(current, c, headRow);
+        }
         queueList.addView(headRow, Widgets.MW);
         return current;
     }
@@ -3900,11 +3994,7 @@ final class NowPlaying extends FrameLayout {
     private void addSaveQueueButton(Context c, LinearLayout headRow) {
         if (Player.wholeQueue().size() < 2) return;
         addQueueHeadButton(c, headRow, Icons.PLUS, R.string.queue_save, () -> {
-            List<UnifiedPlaylist.Entry> all = new ArrayList<>();
-            for (Player.Track t : Player.wholeQueue()) {
-                UnifiedPlaylist.Entry e = UnifiedPlaylist.Entry.fromTrack(t);
-                if (e != null && !e.uri.isEmpty()) all.add(e);
-            }
+            List<UnifiedPlaylist.Entry> all = sharedEntries(Player.wholeQueue());
             if (all.isEmpty()) Player.toast(R.string.action_failed);
             else main.addToUnifiedPlaylistDialog(all);
         });
@@ -5449,7 +5539,7 @@ final class NowPlaying extends FrameLayout {
         nudge.to(0f);
         if (!up || Math.abs(skipPull) < Ui.dpf(72) || Player.track == null) { skipBack(); return; }
         final boolean next = skipPull < 0;
-        try { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
+        Ui.tick(this);
         if (skipTo == null) {
             skipBack();
             if (next) Player.next(); else Player.prev();

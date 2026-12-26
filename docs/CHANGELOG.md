@@ -2,6 +2,17 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1E4
+
+- **Choose several songs in the queue**: long-press a song in the queue on a phone, or press "Select" in the queue on PC. Play the chosen songs next, add them to a shared playlist, or remove them from the queue, all at once. On PC, Shift+click chooses everything in between (Android, Windows, Linux).
+- **Vibration on playback buttons**: play, previous, next, shuffle, repeat and like give a short tick. You can turn it off in the player settings (Android).
+- **Hidden songs are explained**: when YouTube Music sends fewer songs than a playlist says it has, Prism shows how many of them arrived. Before, it only said there were no songs to show (Windows, Linux).
+- **Fixes**:
+  - The one-line lyrics stayed on "Loading..." for songs without lyrics (Windows, Linux).
+  - One song was written as "1 songs" in English (Windows, Linux).
+
+**Not yet tried:** a real phone (how the vibration and the long press feel), a signed-in TIDAL account, and running the Linux build.
+
 ## 9.5 B1E3
 
 - **Search, sort and switch views for albums and artists**: find on-device albums and artists by name, sort them by title, artist, recently added or most songs, and show them as a list or as covers. Your choice is remembered, and only the rows on screen are built, so large libraries open right away (Android). The library on PC gained "Most songs" and "Show as list", and remembers its order (Windows, Linux).

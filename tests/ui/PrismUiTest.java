@@ -2187,9 +2187,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E3", MainActivity.version());
-        assertEquals("9.5 B1E4", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1E4", MainActivity.version()));
+        assertEquals("9.5 B1E4", MainActivity.version());
+        assertEquals("9.5 B1E5", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E5", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2941,8 +2941,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1E3", MainActivity.version());
-        assertEquals("9.5 B1E3", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1E4", MainActivity.version());
+        assertEquals("9.5 B1E4", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3128,8 +3128,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E3", MainActivity.version());
-        assertEquals("9.5 B1E4", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1E4", MainActivity.version());
+        assertEquals("9.5 B1E5", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4111,7 +4111,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E3", MainActivity.version());
+        assertEquals("9.5 B1E4", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4186,7 +4186,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1E4", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E5", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -8418,5 +8418,102 @@ public class PrismUiTest {
             LocalMusic.songs.clear(); LocalMusic.songs.addAll(before); LocalMusic.songsStamp++; LocalMusic.loaded = loaded;
             Player.track = null; Player.playing = false; Player.hasDevice = false;
         }
+    }
+
+    /** B1E4: several songs of the queue move or go together, also when the same song is in it twice. */
+    @Test public void b1e4_queuePicks() throws Exception {
+        launch("w412dp-h915dp-xxhdpi");
+        try {
+            b1c7Play(7, 2);
+            List<Player.Track> q = new java.util.ArrayList<>(LocalMusic.queue);
+            QueuePicks p = new QueuePicks();
+            p.toggle(0); p.toggle(2); p.toggle(5); p.toggle(4);
+            assertEquals("the playing song cannot be chosen", 3, p.size());
+            p.playNext();
+            assertEquals(java.util.Arrays.asList(q.get(1), q.get(2), q.get(0), q.get(4), q.get(5), q.get(3), q.get(6)), LocalMusic.queue);
+            assertEquals(1, LocalMusic.index);
+            assertEquals(LocalMusic.queue, LocalMusic.original);
+
+            b1c7Play(5, 1);
+            q = new java.util.ArrayList<>(LocalMusic.queue);
+            LocalMusic.queue.add(q.get(3)); LocalMusic.original.add(q.get(3));
+            q = new java.util.ArrayList<>(LocalMusic.queue);
+            p = new QueuePicks();
+            p.toggle(0); p.toggle(5);
+            p.remove();
+            assertEquals("only the chosen place of a song that is in the queue twice", q.subList(1, 5), LocalMusic.queue);
+            assertEquals(0, LocalMusic.index);
+            assertTrue(QueueUndo.undo());
+            assertEquals(q, LocalMusic.queue);
+            assertEquals(1, LocalMusic.index);
+
+            p.toggleUpcoming();
+            assertEquals(4, p.size());
+            LocalMusic.index = 3;
+            LocalMusic.queue.remove(5);
+            assertTrue(p.refresh());
+            assertEquals("the song that plays now and the one that is gone are let go", 2, p.size());
+            p.toggleUpcoming();
+            assertEquals(0, p.size());
+
+            b1c7Play(5, 0);
+            Player.shuffle = true;
+            java.util.Collections.reverse(LocalMusic.queue);
+            List<Player.Track> plain = new java.util.ArrayList<>(LocalMusic.original);
+            p = new QueuePicks();
+            p.toggle(4);
+            p.playNext();
+            assertEquals("moving a shuffled song leaves the album's order", plain, LocalMusic.original);
+            Player.track = null; Player.playing = false;
+        } finally { b1c7Stop(); }
+    }
+
+    @Test public void b1e4_choosingInTheQueue() throws Exception {
+        b1e4Choose("w412dp-h915dp-xxhdpi", "phone");
+    }
+
+    @Test public void b1e4_choosingInTheQueueWide() throws Exception {
+        b1e4Choose("w840dp-h700dp-xhdpi", "wide");
+    }
+
+    private void b1e4Choose(String screen, String name) throws Exception {
+        MainActivity m = launch(screen).get();
+        try {
+            b1c7Play(9, 1);
+            Player.notifyAll0();
+            m.np.open(); idle(1200);
+            m.np.setPanel(2); idle(900);
+            shot(m, "b1e4_queue_" + name);
+            View row = (View) findText(m.np, "Song 4").getParent().getParent();
+            assertTrue(row.performLongClick()); idle(500);
+            assertTrue(m.np.isPickingQueue());
+            assertNotNull(findText(m.np, Ui.songs(m, 1)));
+            ((View) findText(m.np, "Song 6").getParent().getParent()).performClick(); idle(300);
+            assertNotNull(findText(m.np, Ui.songs(m, 2)));
+            assertEquals("a tap chooses, it does not play", 1, LocalMusic.index);
+            shot(m, "b1e4_picking_" + name);
+            m.onBackPressed(); idle(500);
+            assertFalse(m.np.isPickingQueue());
+            assertTrue("back ends choosing first", m.np.isOpen());
+            m.np.startQueuePicks(3); idle(300);
+            m.np.setPanel(0); idle(700);
+            assertFalse("leaving the queue ends choosing", m.np.isPickingQueue());
+        } finally { b1c7Stop(); }
+    }
+
+    @Test public void b1e4_playbackTick() throws Exception {
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        try {
+            View v = new View(m);
+            m.root.addView(v);
+            Ui.tick(v);
+            assertEquals(android.view.HapticFeedbackConstants.KEYBOARD_TAP, org.robolectric.Shadows.shadowOf(v).lastHapticFeedbackPerformed());
+            MainActivity.prefs(m).edit().putBoolean(Ui.PREF_HAPTICS, false).commit();
+            View w = new View(m);
+            m.root.addView(w);
+            Ui.tick(w);
+            assertEquals(-1, org.robolectric.Shadows.shadowOf(w).lastHapticFeedbackPerformed());
+            assertEquals('B', Backup.typeOf(Ui.PREF_HAPTICS));
+        } finally { MainActivity.prefs(m).edit().remove(Ui.PREF_HAPTICS).commit(); }
     }
 }

@@ -1164,6 +1164,7 @@ final class Settings {
                 if (m.np != null) m.np.applyStyle();
             });
             toggleRow(fx, Icons.CLOCK, m.getString(R.string.show_total), "show_total", false, Player::notifyAll0);
+            toggleRow(fx, Icons.PLAY_SMALL, m.getString(R.string.haptics), Ui.PREF_HAPTICS, true, null);
             toggleRow(fx, Icons.DEVICE_PHONE, m.getString(R.string.player_screen_on), "player_screen_on", false, Player::notifyAll0);
             toggleRow(fx, Icons.EARBUDS, m.getString(R.string.resume_headphones), HeadphoneResume.PREF, false, null);
             if (android.os.Build.VERSION.SDK_INT >= 33) fx.row(Icons.PLUS, Ui.ACCENT, m.getString(R.string.tile_add), null, false, v -> QuickTile.offer(m));

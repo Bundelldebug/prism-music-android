@@ -364,6 +364,14 @@ final class Ui {
     }
 
     /** Press feedback: in G style uses linear press (100ms) and cubic spring release (350ms). */
+    static final String PREF_HAPTICS = "haptics";
+
+    /** B1E4: the short tick of a playback control. Android's own touch feedback setting still decides as well. */
+    static void tick(View v) {
+        if (!Settings.pref(v.getContext(), PREF_HAPTICS, true)) return;
+        try { v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP); } catch (Throwable ignored) {}
+    }
+
     static void press(View v, float scale) {
         v.setOnTouchListener((view, e) -> {
             switch (e.getActionMasked()) {

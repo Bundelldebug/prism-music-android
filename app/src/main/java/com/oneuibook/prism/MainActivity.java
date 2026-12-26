@@ -2057,7 +2057,10 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (GlassMenu.dismissAny(root)) return;
         if (WrappedStory.dismissAny(root)) return;
         if (np.isRadialOverrideOpen()) { np.closeRadialOverride(); return; }
-        if (np.getVisibility() == View.VISIBLE && playerP > 0.5f) { np.close(); return; }
+        if (np.getVisibility() == View.VISIBLE && playerP > 0.5f) {
+            if (np.isPickingQueue()) np.endQueuePicks(); else np.close();
+            return;
+        }
         if (searching) { onExitSearch(); return; }
         DetailPanel openDetail = currentPage().detail;
         if (openDetail != null && openDetail.isPicking()) { openDetail.endPicking(); return; }

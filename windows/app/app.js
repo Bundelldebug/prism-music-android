@@ -125,7 +125,7 @@
       img = (ytmAccountCache && ytmAccountCache.avatar) || '';
     } else {
       var count = window.LocalMusic && window.LocalMusic.tracks ? window.LocalMusic.tracks.length : 0;
-      subTxt = count ? (L('내 기기 음악 · ') + count + L('곡')) : L('소스 연결 및 환경설정');
+      subTxt = count ? (L('내 기기 음악 · ') + Ln(count, L('곡'))) : L('소스 연결 및 환경설정');
     }
     return { name: name, sub: subTxt, img: img };
   }
@@ -902,8 +902,8 @@
     window.Bridge.on('drop.tracks', function (rawTracks) {
       if (!rawTracks || !rawTracks.length) return;
       var norm = rawTracks.map(window.LocalMusic.normalizeTrack);
-      window.Player.playQueue(norm, 0, L('드롭된 음악 (') + norm.length + L('곡)'));
-      window.Bridge.toast(norm.length + L('곡 바로 재생합니다'));
+      window.Player.playQueue(norm, 0, L('드롭된 음악 (') + Ln(norm.length, L('곡)')));
+      window.Bridge.toast(Ln(norm.length, L('곡 바로 재생합니다')));
     });
   }
 

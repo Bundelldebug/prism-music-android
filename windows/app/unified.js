@@ -130,7 +130,7 @@
       playlist.tracks.push.apply(playlist.tracks, fresh.map(toEntry));
       save();
     }
-    if (!quiet) window.Bridge.toast(fresh.length ? '"' + playlist.name + L('"에 ') + fresh.length + L('곡을 추가했어요') : L('이미 플레이리스트에 있는 곡이에요'));
+    if (!quiet) window.Bridge.toast(fresh.length ? '"' + playlist.name + L('"에 ') + Ln(fresh.length, L('곡을 추가했어요')) : L('이미 플레이리스트에 있는 곡이에요'));
     return fresh.length;
   }
 
@@ -432,9 +432,9 @@
       var missing = lost.length;
       var pl = create(picked.name || 'M3U', '');
       if (matched.length) addTracks(pl.id, matched, true);
-      if (!missing) window.Bridge.toast(matched.length + L('곡을 가져왔어요'));
+      if (!missing) window.Bridge.toast(Ln(matched.length, L('곡을 가져왔어요')));
       else window.Glass.sheet(L('M3U/M3U8 가져오기'), function (body, close) {   // B1D9: which songs are not here
-        window.Transfer.report(body, close, matched.length + L('곡을 가져왔어요'), lost);
+        window.Transfer.report(body, close, Ln(matched.length, L('곡을 가져왔어요')), lost);
       });
       return { playlist: pl, matched: matched.length, missing: missing };
     }).catch(function (e) {
