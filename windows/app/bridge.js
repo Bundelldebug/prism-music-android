@@ -83,6 +83,8 @@
     homeRecap: true,
     homeArtists: true,
     localHome: 'showcase',
+    localHomeRows: '',
+    listenbrainzUser: '',
     mergeDiscs: true,
     localMinDurSec: 0,
     localExcludedFolders: [],

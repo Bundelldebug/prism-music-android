@@ -2,6 +2,15 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1E2
+
+- **Send your listening history to ListenBrainz**: enter your ListenBrainz user token in Settings, Playback, and the songs you hear on any service are added to your account. A song counts after you have actually heard half of it or four minutes. Without a connection, up to 1,000 songs wait and are sent later. Nothing is sent until you enter a token; the token is stored encrypted and left out of backups (Android, Windows, Linux).
+- **Reorder and hide rows on the on-device music home**: move or hide continue listening, smart playlists, shared playlists, recently played, most played and artists in Settings, Content. This home on Android now also has a shared playlists row (Android, Windows, Linux).
+- **Resume when earphones are back**: a song that stopped because your earphones were unplugged or disconnected goes on when you connect them again within 30 minutes, unless you picked another song meanwhile. Off by default (Android).
+- **Keep the screen on in the player**: the screen stays on while the player is open and playing. Off by default (Android).
+
+**Not yet tried:** listens arriving in a real ListenBrainz account (checked only against a test server), reconnecting earphones and keeping the screen on with a real phone, and running the Linux build.
+
 ## 9.5 B1E1
 
 - **Continue listening on Home** (music on the device): long tracks you left unfinished are collected on Home, most recent first, with the time left and a progress bar. Select one to go on where you stopped. Press and hold, or right-click on PC, to play it from the start or remove it from the list (Android, Android TV, Windows, Linux). On TV you can only view and play them.

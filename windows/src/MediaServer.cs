@@ -808,6 +808,26 @@ namespace PrismPC
             return ExecuteResponse(req);
         }
 
+        public static Dictionary<string, object> ListenBrainz(string method, string path, string body, string token)
+        {
+            if (string.IsNullOrEmpty(token) || HasCrLf(token)) throw new ApiException("Invalid ListenBrainz token");
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://api.listenbrainz.org" + path);
+            req.Method = method;
+            req.AllowAutoRedirect = false;
+            req.Timeout = 12000;
+            req.ReadWriteTimeout = 15000;
+            req.UserAgent = "PrismPC/" + AppInfo.Version.Replace(' ', '-');
+            req.Headers["Authorization"] = "Token " + token;
+            if (body != null)
+            {
+                req.ContentType = "application/json";
+                byte[] data = Encoding.UTF8.GetBytes(body);
+                req.ContentLength = data.Length;
+                using (Stream os = req.GetRequestStream()) os.Write(data, 0, data.Length);
+            }
+            return ExecuteResponse(req);
+        }
+
         static Dictionary<string, object> ExecuteResponse(HttpWebRequest req)
         {
             try

@@ -238,6 +238,7 @@ final class Recap {
         if (t == null || t.id == null || t.name == null || t.name.isEmpty()) return;
         Context ctx = c != null ? c : Img.appContext;
         if (ctx == null) return;
+        Listens.started(ctx, t);
         final String ym = currentYm();
         final long now = System.currentTimeMillis();
         final long dur = t.duration > 10_000L ? t.duration : 195_000L;

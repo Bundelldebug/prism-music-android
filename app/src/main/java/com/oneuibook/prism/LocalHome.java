@@ -92,13 +92,39 @@ final class LocalHome {
         Map<String, long[]> stats = Recap.statsById(m);
         List<Widgets.Item> albums = showcaseAlbums(stats);
         if (!albums.isEmpty()) c.addView(new Showcase(page, albums, null), Widgets.MW);
-        addUnfinishedRow(m, c);
-        addSmartRow(m, c, stats);
-        if (Settings.pref(m, "home_recap", true)) c.addView(Pages.recapBanner(m, 2), Widgets.MW);
-        addSongRow(m, c, R.string.home_recent, recentlyPlayed(stats));
-        addSongRow(m, c, R.string.home_most_played, mostPlayed(stats));
-        addArtistRow(m, c, stats);
+        String[] rows = rows(m);
+        for (int i = 0; i < rows.length; i++) {
+            addRow(m, c, rows[i], stats);
+            if (i == 1 && Settings.pref(m, "home_recap", true)) c.addView(Pages.recapBanner(m, 2), Widgets.MW);
+        }
         addLibraryLinks(m, c);
+    }
+
+    // ------------------------------------------------------------------ B1E2: the listener's order of the rows
+    static final String PREF_ROWS = "local_home_rows";
+    static final String[] ROWS = {"continue", "smart", "shared", "recent", "most", "artists"};
+    static final int[] ROW_TITLES = {R.string.home_continue, R.string.smart_title, R.string.upl_title, R.string.home_recent, R.string.home_most_played, R.string.lib_artists};
+
+    /** All rows in the chosen order; a hidden one starts with "-". The PC keeps the same text in prefs.localHomeRows. */
+    static String[] rows(Context c) { return rows(MainActivity.prefs(c).getString(PREF_ROWS, "")); }
+
+    static String[] rows(String saved) {
+        List<String> known = new ArrayList<>(java.util.Arrays.asList(ROWS)), out = new ArrayList<>();
+        for (String r : saved.split(",")) if (known.remove(r.startsWith("-") ? r.substring(1) : r)) out.add(r);
+        out.addAll(known);   // rows of a newer version
+        return out.toArray(new String[0]);
+    }
+
+    private static void addRow(MainActivity m, LinearLayout c, String row, Map<String, long[]> stats) {
+        switch (row) {
+            case "continue": addUnfinishedRow(m, c); break;
+            case "smart": addSmartRow(m, c, stats); break;
+            case "shared": Pages.addSharedPlaylists(UnifiedPlaylist.list(m), c, m); break;
+            case "recent": addSongRow(m, c, R.string.home_recent, recentlyPlayed(stats)); break;
+            case "most": addSongRow(m, c, R.string.home_most_played, mostPlayed(stats)); break;
+            case "artists": addArtistRow(m, c, stats); break;
+            default: break;   // hidden
+        }
     }
 
     // ------------------------------------------------------------------ what goes where (pure)

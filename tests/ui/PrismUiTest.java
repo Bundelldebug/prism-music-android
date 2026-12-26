@@ -2180,9 +2180,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E1", MainActivity.version());
-        assertEquals("9.5 B1E2", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1E2", MainActivity.version()));
+        assertEquals("9.5 B1E2", MainActivity.version());
+        assertEquals("9.5 B1E3", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E3", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2934,8 +2934,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1E1", MainActivity.version());
-        assertEquals("9.5 B1E1", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1E2", MainActivity.version());
+        assertEquals("9.5 B1E2", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3121,8 +3121,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E1", MainActivity.version());
-        assertEquals("9.5 B1E2", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1E2", MainActivity.version());
+        assertEquals("9.5 B1E3", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4104,7 +4104,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E1", MainActivity.version());
+        assertEquals("9.5 B1E2", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4179,7 +4179,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1E2", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E3", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -8172,5 +8172,152 @@ public class PrismUiTest {
         java.util.List<Integer> n = new java.util.ArrayList<>();
         for (Recap.Entry e : new java.util.LinkedHashSet<>(albums.values())) n.add(e.plays);
         assertEquals(java.util.Arrays.asList(2, 1, 2), n);
+    }
+
+    @Test public void b1e2_listenBrainz() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        LocalMusic.app = app;
+        List<String> got = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        int[] answer = {200};
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", x -> {
+            byte[] in = x.getRequestBody().readAllBytes();
+            boolean good = "Token good".equals(x.getRequestHeaders().getFirst("Authorization"));
+            boolean check = x.getRequestURI().getPath().equals("/1/validate-token");
+            if (!check) got.add(new String(in, "UTF-8"));
+            byte[] out = (check ? "{\"valid\":" + good + ",\"user_name\":\"tester\"}" : "{}").getBytes("UTF-8");
+            x.sendResponseHeaders(check ? 200 : answer[0], out.length);
+            x.getResponseBody().write(out);
+            x.close();
+        });
+        server.start();
+        String base = Listens.base;
+        Player.Track t = b1c4Song(1), unknown = b1c4Song(2);
+        unknown.artist = "<unknown>";
+        try {
+            Listens.base = "http://127.0.0.1:" + server.getAddress().getPort();
+            assertEquals("tester", Listens.nameOf("good"));
+            assertEquals("", Listens.nameOf("bad"));
+            assertEquals("", Listens.nameOf("line\nbreak"));
+            assertEquals(90_000, Listens.needed(180_000));
+            assertEquals(240_000, Listens.needed(3_600_000));
+
+            Player.track = t; Player.playing = true;
+            Listens.started(app, t); idle(120_000);
+            assertTrue("nothing leaves the device without a token", got.isEmpty());
+
+            Listens.connect(app, "good", "tester");
+            assertTrue(SecureVault.isEncryptedValue(MainActivity.prefs(app).getString(Listens.TOKEN, "")));
+            Listens.started(app, t); idle(80_000);
+            Player.playing = false; for (Runnable r : new java.util.ArrayList<>(Player.listeners)) r.run();
+            idle(60_000);
+            assertEquals("a pause does not count", 0, Listens.waiting(app));
+            answer[0] = 503;
+            Player.playing = true; for (Runnable r : new java.util.ArrayList<>(Player.listeners)) r.run();
+            idle(11_000);
+            b1e2Wait(() -> got.size() >= 2);
+            Thread.sleep(200);
+            assertEquals("kept while the server is down", 1, Listens.waiting(app));
+            org.json.JSONObject now = new org.json.JSONObject(got.get(0)), heard = new org.json.JSONObject(got.get(1));
+            assertEquals("playing_now", now.getString("listen_type"));
+            assertFalse(now.getJSONArray("payload").getJSONObject(0).has("listened_at"));
+            assertEquals("single", heard.getString("listen_type"));
+            org.json.JSONObject song = heard.getJSONArray("payload").getJSONObject(0);
+            assertTrue(song.getLong("listened_at") > 1_600_000_000L);
+            assertEquals("Song 1", song.getJSONObject("track_metadata").getString("track_name"));
+
+            answer[0] = 200;
+            Listens.send(app);
+            assertEquals(0, Listens.waiting(app));
+            int before = got.size();
+            Player.track = unknown;
+            Listens.started(app, unknown); idle(100_000);
+            assertEquals("no artist, no listen", before, got.size());
+            Listens.disconnect(app);
+            assertFalse(Listens.on(app));
+        } finally {
+            Listens.base = base; server.stop(0);
+            Player.track = null; Player.playing = false;
+            Listens.disconnect(app);
+        }
+    }
+
+    private static void b1e2Wait(java.util.function.BooleanSupplier done) throws Exception {
+        for (int i = 0; i < 50 && !done.getAsBoolean(); i++) Thread.sleep(50);
+        assertTrue(done.getAsBoolean());
+    }
+
+    @Test public void b1e2_earphonesBack() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        LocalMusic.app = app;
+        Player.Track a = b1c4Song(1), b = b1c4Song(2);
+        try {
+            Player.track = a; Player.playing = false;
+            HeadphoneResume.stopped(app, a);
+            HeadphoneResume.back();
+            assertFalse("off unless asked for", Player.playing);
+            MainActivity.prefs(app).edit().putBoolean(HeadphoneResume.PREF, true).commit();
+            HeadphoneResume.stopped(app, a);
+            Player.track = b;
+            HeadphoneResume.back();
+            assertFalse("another song was chosen meanwhile", Player.playing);
+            Player.track = a;
+            HeadphoneResume.stopped(app, a);
+            android.os.SystemClock.sleep(HeadphoneResume.WITHIN_MS + 1000);
+            HeadphoneResume.back();
+            assertFalse("too long ago", Player.playing);
+            b1c7Stop();
+            org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider(s -> new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(180_000, 0));
+            LocalMusic.play(new java.util.ArrayList<>(java.util.Arrays.asList(a)), 0, null, null); idle(300);
+            assertTrue(Player.playing);
+            LocalMusic.onOutputGone();
+            assertFalse(Player.playing);
+            HeadphoneResume.back(); idle(200);
+            assertTrue("goes on", Player.playing);
+            assertTrue(HeadphoneResume.isWorn(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP));
+            assertFalse(HeadphoneResume.isWorn(android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER));
+        } finally {
+            LocalMusic.stopForOther(); b1c7Stop();
+            MainActivity.prefs(app).edit().remove(HeadphoneResume.PREF).commit();
+            Player.track = null; Player.playing = false;
+        }
+    }
+
+    @Test public void b1e2_homeRows() throws Exception {
+        assertEquals("[continue, smart, shared, recent, most, artists]", java.util.Arrays.toString(LocalHome.rows("")));
+        assertEquals("[artists, -smart, continue, shared, recent, most]", java.util.Arrays.toString(LocalHome.rows("artists,-smart,gone,artists")));
+        Context app = RuntimeEnvironment.getApplication();
+        org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(LocalMusic.permission());
+        MainActivity.prefs(app).edit().putString("source", "local").putString(LocalHome.PREF_ROWS, "artists,-smart").commit();
+        List<Player.Track> before = new java.util.ArrayList<>(LocalMusic.songs);
+        boolean loaded = LocalMusic.loaded;
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        try {
+            for (int i = 0; i < 6; i++) { Thread.sleep(100); idle(200); }
+            LocalMusic.songs.clear(); LocalMusic.songs.addAll(java.util.Arrays.asList(b1c4Song(1), b1c4Song(2)));
+            LocalMusic.songsStamp++; LocalMusic.loaded = true;
+            m.reloadAll(); idle(400);
+            assertNotNull(findText(m.currentPage(), m.getString(R.string.lib_artists)));
+            assertNull("hidden", findText(m.currentPage(), m.getString(R.string.smart_title)));
+            Settings.ContentPage page = new Settings.ContentPage(m);
+            m.push(page); idle(900);
+            View title = findText(page, m.getString(R.string.local_rows));
+            assertNotNull(title);
+            int[] at = new int[2], top = new int[2];
+            title.getLocationInWindow(at); page.scroll.getLocationInWindow(top);
+            page.scroll.scrollTo(0, at[1] - top[1] - Ui.dp(120)); idle(300);
+            shot(m, "b1e2_rows");
+            Settings.PlaybackPage play = new Settings.PlaybackPage(m);
+            m.push(play); idle(900);
+            title = findText(play, m.getString(R.string.listens_title));
+            assertNotNull(title);
+            title.getLocationInWindow(at); play.scroll.getLocationInWindow(top);
+            play.scroll.scrollTo(0, at[1] - top[1] - Ui.dp(300)); idle(300);
+            shot(m, "b1e2_listens");
+        } finally {
+            LocalMusic.songs.clear(); LocalMusic.songs.addAll(before); LocalMusic.songsStamp++; LocalMusic.loaded = loaded;
+            MainActivity.prefs(app).edit().remove("source").remove(LocalHome.PREF_ROWS).commit();
+            wipe(m.getFilesDir()); forgetStores();
+        }
     }
 }

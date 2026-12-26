@@ -91,6 +91,14 @@ function createCommands(app) {
       return true;
     },
     'net.get': (args) => web.get(str(args, 'url'), str(args, 'referer'), int(args, 'timeout', 7000)),
+    // B1E2: the ListenBrainz token stays here; the page never gets it back
+    'listens.send': (args) => web.listenBrainz('POST', '/1/submit-listens', str(args, 'body'), vault.get('lb_token')),
+    'listens.connect': async (args) => {
+      const answer = await web.listenBrainz('GET', '/1/validate-token', null, str(args, 'token'));
+      if (answer.status === 200 && JSON.parse(answer.body).valid) vault.set('lb_token', str(args, 'token'));
+      return answer;
+    },
+    'listens.forget': () => { vault.set('lb_token', ''); return true; },
     'device.resolveName': (args) => friendlyName(str(args, 'name')),
     'link.start': (args) => deviceLink.start(str(args, 'name')),
     'link.agree': () => { deviceLink.agree(); return true; },

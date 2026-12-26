@@ -598,7 +598,7 @@ final class Pages {
         YouTubeMusic.fetchHomeSteps(feed::add, feed::finish);
     }
 
-    private static void addSharedPlaylists(List<UnifiedPlaylist.Playlist> upls, LinearLayout c, MainActivity m) {
+    static void addSharedPlaylists(List<UnifiedPlaylist.Playlist> upls, LinearLayout c, MainActivity m) {
         if (!upls.isEmpty()) {
             c.addView(Widgets.section(m, m.getString(R.string.upl_title)));
             LinearLayout uRow = Widgets.rail(c, 8);

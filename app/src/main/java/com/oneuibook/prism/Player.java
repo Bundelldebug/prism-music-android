@@ -172,7 +172,7 @@ final class Player {
         if (playing && track != null && !local() && !ytm() && !tidal() && overrideRemote == null && ctx != null) {
             String spKey = track.id != null && !track.id.isEmpty() ? track.id : (track.name == null ? "" : track.name);
             long nowMs = SystemClock.elapsedRealtime();
-            if (!spKey.isEmpty() && (!spKey.equals(lastRecapSpKey) || nowMs - lastRecapSpMs > 180_000L)) {
+            if (!spKey.isEmpty() && (!spKey.equals(lastRecapSpKey) || nowMs - lastRecapSpMs > 60_000L && position() < 15_000L)) {   // B1E2: only a new start is another play
                 lastRecapSpKey = spKey;
                 lastRecapSpMs = nowMs;
                 Recap.recordPlay(ctx, track);

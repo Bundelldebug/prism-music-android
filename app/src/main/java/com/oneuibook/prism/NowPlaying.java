@@ -2546,6 +2546,7 @@ final class NowPlaying extends FrameLayout {
     }
 
     private void onPlayer() {
+        setKeepScreenOn(Player.playing && Settings.pref(getContext(), "player_screen_on", false));   // counts only while the player is on screen
         applyStyle();
         play.set(Player.playing ? Icons.PAUSE : Icons.PLAY, getVisibility() == VISIBLE);
         if (play.getBackground() instanceof AiStyle.BlobDrawable) ((AiStyle.BlobDrawable) play.getBackground()).setPlaying(Player.playing);

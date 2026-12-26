@@ -148,6 +148,13 @@ class WebApi {
     return this.call('TIDAL', 'https://openapi.tidal.com/v2', { method, path, body, token }, { Accept: type }, type);
   }
 
+  async listenBrainz(method, path, body, token) {
+    if (!token || hasLineBreak(token)) throw new ApiError('Invalid ListenBrainz token');
+    const headers = { 'User-Agent': this.agent, Authorization: 'Token ' + token };
+    if (body !== null) headers['Content-Type'] = 'application/json';
+    return describe(await request('https://api.listenbrainz.org' + path, { method, headers, body, timeout: 15000 }));
+  }
+
   async call(service, base, { method, path, body, token }, headers, contentType) {
     if (hasLineBreak(token)) throw new ApiError(`Invalid ${service} API header`);
     const verb = (method || 'GET').trim().toUpperCase();

@@ -893,7 +893,10 @@ final class LocalMusic {
     static void onOutputGone() {
         resumeOnFocus = false;
         if (!Player.playing || Player.overrideRemote != null) return;
-        if (isLocal(Player.track) || YouTubeMusic.isYtm(Player.track) || Tidal.isTidal(Player.track) || PlaybackService.inApp()) Player.toggle();
+        if (isLocal(Player.track) || YouTubeMusic.isYtm(Player.track) || Tidal.isTidal(Player.track) || PlaybackService.inApp()) {
+            Player.toggle();
+            HeadphoneResume.stopped(app != null ? app : Img.appContext, Player.track);
+        }
     }
 
     /** Copies MediaPlayer state into the shared Player fields and refreshes UI + notification. */

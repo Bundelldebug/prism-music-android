@@ -23,6 +23,7 @@
 
   function recordPlay(track) {
     if (!track || !track.title) return;
+    window.Listens.started(track);
     events.push({
       ts: Date.now(),
       id: track.id,

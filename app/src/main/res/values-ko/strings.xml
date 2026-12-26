@@ -1111,4 +1111,19 @@
     <string name="time_left">%1$s 남음</string>
     <string name="play_from_start">처음부터 재생</string>
     <string name="long_forget">이어 듣기에서 지우기</string>
+    <string name="local_rows">기기 음악 홈의 줄</string>
+    <string name="player_screen_on">재생 화면에서 화면 켜 두기</string>
+    <string name="resume_headphones">이어폰을 다시 연결하면 이어서 재생</string>
+    <string name="resume_headphones_note">이어폰이 빠지거나 연결이 끊겨 멈춘 곡을, 30분 안에 다시 연결하면 이어서 재생합니다.</string>
+    <string name="listens_title">재생 기록 보내기</string>
+    <string name="listens_off">연결 안 됨</string>
+    <string name="listens_refused">토큰이 더 이상 맞지 않음</string>
+    <string name="listens_note">들은 곡의 제목, 아티스트, 앨범, 시각을 내 ListenBrainz 계정으로 보냅니다. ListenBrainz의 재생 기록은 누구나 볼 수 있습니다. 절반이나 4분을 들으면 한 번으로 셉니다.</string>
+    <string name="listens_waiting">보내지 못한 곡 %1$d개가 기다리고 있습니다.</string>
+    <string name="listens_token">사용자 토큰</string>
+    <string name="listens_help">listenbrainz.org/settings에 있는 사용자 토큰을 붙여 넣으세요. 이 기기에 암호화해 저장하고 ListenBrainz에만 보냅니다.</string>
+    <string name="listens_connect">연결</string>
+    <string name="listens_disconnect">연결 해제</string>
+    <string name="listens_unreachable">ListenBrainz에 연결하지 못했어요</string>
+    <string name="listens_wrong">토큰이 맞지 않아요</string>
 </resources>

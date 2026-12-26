@@ -1042,6 +1042,8 @@ final class Settings {
             content.addView(Widgets.caption(m, m.getString(R.string.dup_note)));
             content.addView(Widgets.caption(m, m.getString(R.string.merge_discs_note)));
 
+            if (LocalHome.showcaseOn(m)) addLocalRows(m);
+
             // home order: each section with up / down buttons
             Widgets.Group og = new Widgets.Group(m, m.getString(R.string.home_order));
             String[] order = Pages.homeOrder(m);
@@ -1061,6 +1063,39 @@ final class Settings {
             });
             content.addView(rg, Widgets.MW);
         }
+
+        /** B1E2: the rows of the home of on-device music: order, and shown or not. */
+        private void addLocalRows(MainActivity m) {
+            Widgets.Group g = new Widgets.Group(m, m.getString(R.string.local_rows));
+            String[] rows = LocalHome.rows(m);
+            for (int i = 0; i < rows.length; i++) {
+                final int at = i;
+                boolean shown = !rows[i].startsWith("-");
+                String key = shown ? rows[i] : rows[i].substring(1);
+                int title = LocalHome.ROW_TITLES[java.util.Arrays.asList(LocalHome.ROWS).indexOf(key)];
+                LinearLayout row = (LinearLayout) g.row(0, 0, m.getString(title), null, false, null);
+                row.addView(moveButton(m, true, at > 0, () -> { swap(rows, at, at - 1); saveRows(m, rows); }));
+                row.addView(moveButton(m, false, at < rows.length - 1, () -> { swap(rows, at, at + 1); saveRows(m, rows); }));
+                Widgets.Toggle t = new Widgets.Toggle(m, shown);
+                t.setContentDescription(m.getString(title));
+                t.change = on -> {
+                    rows[at] = on ? key : "-" + key;
+                    MainActivity.prefs(m).edit().putString(LocalHome.PREF_ROWS, String.join(",", rows)).apply();
+                    m.reloadContent();
+                };
+                row.addView(t);
+            }
+            g.row(Icons.REPEAT, Ui.ACCENT, m.getString(R.string.home_order_reset), null, false, v -> saveRows(m, new String[0]));
+            content.addView(g, Widgets.MW);
+        }
+
+        private void saveRows(MainActivity m, String[] rows) {
+            MainActivity.prefs(m).edit().putString(LocalHome.PREF_ROWS, String.join(",", rows)).apply();
+            m.reloadContent();
+            rebuild();
+        }
+
+        private static void swap(String[] a, int i, int j) { String t = a[i]; a[i] = a[j]; a[j] = t; }
 
         private void moveHome(String[] order, int i, int d) {
             int j = i + d;
@@ -1096,6 +1131,7 @@ final class Settings {
             loadAccount(sp, g, m);
             addPlayerRows(m);
             addTransitionGroup(m);
+            addListensGroup(m);
             addOverrideGroup(m);
             addAodGroup(m);
             addAudioGroups(m);
@@ -1128,11 +1164,54 @@ final class Settings {
                 if (m.np != null) m.np.applyStyle();
             });
             toggleRow(fx, Icons.CLOCK, m.getString(R.string.show_total), "show_total", false, Player::notifyAll0);
+            toggleRow(fx, Icons.DEVICE_PHONE, m.getString(R.string.player_screen_on), "player_screen_on", false, Player::notifyAll0);
+            toggleRow(fx, Icons.EARBUDS, m.getString(R.string.resume_headphones), HeadphoneResume.PREF, false, null);
             toggleRow(fx, Icons.NOTE, m.getString(R.string.media_notif_source_icon), LocalMusic.PlaybackService.PREF_NOTIF_SOURCE_ICON, false,
                     () -> LocalMusic.PlaybackService.update(m));
             fx.row(Icons.WAVE, Ui.ACCENT, m.getString(R.string.eq_title), m.getString(Eq.on(m) ? R.string.eq_state_on : R.string.eq_state_off), true, v -> m.push(new EqPage(m)));
             content.addView(fx, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.media_notif_source_icon_note)));
+            content.addView(Widgets.caption(m, m.getString(R.string.resume_headphones_note)));
+        }
+
+        /** B1E2: the listener's own ListenBrainz account. */
+        private void addListensGroup(MainActivity m) {
+            Widgets.Group g = new Widgets.Group(m, m.getString(R.string.listens_title));
+            String user = Listens.on(m) ? MainActivity.prefs(m).getString(Listens.USER, "") : m.getString(R.string.listens_off);
+            g.row(Icons.RECAP, Ui.ACCENT, "ListenBrainz", Listens.refused(m) ? m.getString(R.string.listens_refused) : user, true, v -> editListens(m));
+            content.addView(g, Widgets.MW);
+            int waiting = Listens.waiting(m);
+            content.addView(Widgets.caption(m, m.getString(R.string.listens_note) + (waiting > 0 ? "\n" + m.getString(R.string.listens_waiting, waiting) : "")));
+        }
+
+        private void editListens(MainActivity m) {
+            android.widget.EditText field = new android.widget.EditText(m);
+            field.setSingleLine(true);
+            field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            field.setHint(R.string.listens_token);
+            FrameLayout frame = new FrameLayout(m);
+            frame.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
+            frame.addView(field);
+            android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(m).setTitle("ListenBrainz").setMessage(R.string.listens_help).setView(frame)
+                    .setPositiveButton(R.string.listens_connect, (d, w) -> connectListens(m, field.getText().toString().trim()))
+                    .setNegativeButton(R.string.cancel, null);
+            if (Listens.on(m)) b.setNeutralButton(R.string.listens_disconnect, (d, w) -> { Listens.disconnect(m); rebuild(); });
+            b.show();
+        }
+
+        private void connectListens(MainActivity m, String token) {
+            if (token.isEmpty()) return;
+            Spotify.IO.execute(() -> {
+                String name = null;
+                try { name = Listens.nameOf(token); } catch (Exception offline) { /* told below */ }
+                String user = name;
+                Spotify.MAIN.post(() -> {
+                    if (user == null) { Player.toast(R.string.listens_unreachable); return; }
+                    if (user.isEmpty()) { Player.toast(R.string.listens_wrong); return; }
+                    Listens.connect(m, token, user);
+                    if (isAttachedToWindow()) rebuild();
+                });
+            });
         }
 
         /** B1B4: gapless playback and crossfade for music on this device. */

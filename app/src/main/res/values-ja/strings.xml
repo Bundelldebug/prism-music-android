@@ -1111,4 +1111,19 @@
     <string name="time_left">残り %1$s</string>
     <string name="play_from_start">最初から再生</string>
     <string name="long_forget">「続きを聴く」から削除</string>
+    <string name="local_rows">デバイス内の曲のホームの並び</string>
+    <string name="player_screen_on">再生画面で画面をオンのままにする</string>
+    <string name="resume_headphones">イヤホンの再接続時に再生を続ける</string>
+    <string name="resume_headphones_note">イヤホンが抜けたり切断されたりして止まった曲は、30分以内に再接続すると続きから再生します。</string>
+    <string name="listens_title">再生履歴の送信</string>
+    <string name="listens_off">未接続</string>
+    <string name="listens_refused">トークンが無効になりました</string>
+    <string name="listens_note">聴いた曲のタイトル、アーティスト、アルバム、時刻を自分のListenBrainzアカウントに送信します。ListenBrainzの再生履歴は誰でも見られます。半分または4分聴くと1回と数えます。</string>
+    <string name="listens_waiting">未送信の曲が%1$d曲あります。</string>
+    <string name="listens_token">ユーザートークン</string>
+    <string name="listens_help">listenbrainz.org/settingsのユーザートークンを貼り付けてください。このデバイスに暗号化して保存し、ListenBrainzにのみ送信します。</string>
+    <string name="listens_connect">接続</string>
+    <string name="listens_disconnect">接続を解除</string>
+    <string name="listens_unreachable">ListenBrainzに接続できませんでした</string>
+    <string name="listens_wrong">トークンが正しくありません</string>
 </resources>

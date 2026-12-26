@@ -25,6 +25,7 @@ namespace PrismPC
                 case "sys":
                 case "device":
                 case "net":
+                case "listens":
                 case "link":
                 case "rust":
                     return DispatchSystem(method, args);
@@ -79,6 +80,18 @@ namespace PrismPC
                 case "sys.openExternal": return SysOpenExternal(args);
                 case "net.get":
                     return MediaServer.NetGet(Json.Str(args, "url"), Json.Str(args, "referer"), Json.Int(args, "timeout", 7000));
+                // B1E2: the ListenBrainz token stays here; the page never gets it back
+                case "listens.send":
+                    return MediaServer.ListenBrainz("POST", "/1/submit-listens", Json.Str(args, "body"), Vault.GetSecret("lb_token"));
+                case "listens.connect":
+                    {
+                        Dictionary<string, object> answer = MediaServer.ListenBrainz("GET", "/1/validate-token", null, Json.Str(args, "token"));
+                        if (Json.Int(answer, "status") == 200 && Json.Bool(Json.Parse(Json.Str(answer, "body")), "valid")) Vault.SetSecret("lb_token", Json.Str(args, "token"));
+                        return answer;
+                    }
+                case "listens.forget":
+                    Vault.SetSecret("lb_token", "");
+                    return true;
                 case "device.resolveName":
                     return DeviceNames.ResolveFriendlyName(Json.Str(args, "name"));
                 case "link.start":

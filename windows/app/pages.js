@@ -368,6 +368,7 @@
 
     var order = Array.isArray(prefs.homeOrder) && prefs.homeOrder.length ? prefs.homeOrder : ['posters', 'foryou', 'unified', 'artists'];
     var descs = [];
+    addUnfinishedShelf(descs);
     order.forEach(function (secKey) {
       if (secKey === 'posters' && albums.length) {
         addPosters(albums, descs);
@@ -384,7 +385,6 @@
         addArtistShelf(artists, descs);
       }
     });
-    addUnfinishedShelf(descs);
     appendAdaptiveShelves(body, descs);
   }
 
@@ -407,32 +407,52 @@
     var st = localStats();
     var albums = showcaseAlbums(st);
     if (albums.length) body.appendChild(makeShowcase(albums, playLocalAlbum));
-    var descs = [];
-    addUnfinishedShelf(descs);
-    addSmartShelf(descs, st);
-    if (window.Unified.list.length) addUnifiedShelf(descs);
-    var tracks = window.LocalMusic.tracks;
-    var recent = tracks.filter(function (t) { return st[t.id] && st[t.id].last; })
-      .sort(function (a, b) { return st[b.id].last - st[a.id].last; }).slice(0, 12);
-    if (recent.length) descs.push({ title: L('최근 재생'), count: recent.length, canPair: false, makeNodes: function () { return makeGroupedTrackColumns(recent, L('최근 재생')); } });
-    var most = tracks.filter(function (t) { return st[t.id] && st[t.id].plays; })
-      .sort(function (a, b) { return (st[b.id].plays - st[a.id].plays) || (st[b.id].last - st[a.id].last); }).slice(0, 12);
-    if (most.length) descs.push({ title: L('많이 들은 곡'), count: most.length, canPair: false, makeNodes: function () { return makeGroupedTrackColumns(most, L('많이 들은 곡')); } });
-    if (!recent.length && !most.length) {
-      descs.push({ title: L('최근 추가한 곡'), count: Math.min(12, tracks.length), canPair: false, makeNodes: function () {
-        return makeGroupedTrackColumns(tracks.slice().sort(function (a, b) { return (b.added || 0) - (a.added || 0); }).slice(0, 12), L('최근 추가한 곡'));
-      } });
-    }
-    var playsOfArtist = function (ar) { return ar.tracks.reduce(function (n, t) { return n + (st[t.id] ? st[t.id].plays : 0); }, 0); };
-    var artists = window.LocalMusic.artists.slice().sort(function (a, b) { return (playsOfArtist(b) - playsOfArtist(a)) || (b.tracks.length - a.tracks.length); });
-    if (window.Bridge.prefs.homeArtists !== false && artists.length) addArtistShelf(artists, descs);
+    var descs = [], add = showcaseRowMakers(st);
+    localRows().forEach(function (row) { if (add[row]) add[row](descs); });   // "-smart" has no maker: hidden
     appendAdaptiveShelves(body, descs);
+  }
+
+  // B1E2: the listener's order of the rows. All rows in the chosen order; a hidden one starts with "-". Same text as on Android.
+  var LOCAL_ROWS = ['continue', 'smart', 'shared', 'recent', 'most', 'artists'];
+  function localRows() {
+    var known = LOCAL_ROWS.slice();
+    var kept = String(window.Bridge.prefs.localHomeRows || '').split(',').filter(function (row) {
+      var at = known.indexOf(row.replace(/^-/, ''));
+      if (at >= 0) known.splice(at, 1);
+      return at >= 0;
+    });
+    return kept.concat(known);
+  }
+
+  function showcaseRowMakers(st) {
+    var tracks = window.LocalMusic.tracks;
+    var addSongs = function (descs, title, songs) {
+      if (songs.length) descs.push({ title: title, count: songs.length, canPair: false, makeNodes: function () { return makeGroupedTrackColumns(songs, title); } });
+    };
+    var played = function (by) { return tracks.filter(function (t) { return st[t.id] && st[t.id].plays; }).sort(by).slice(0, 12); };
+    var byLast = function (a, b) { return st[b.id].last - st[a.id].last; };
+    return {
+      'continue': addUnfinishedShelf,
+      smart: function (descs) { addSmartShelf(descs, st); },
+      shared: function (descs) { if (window.Unified.list.length) addUnifiedShelf(descs); },
+      recent: function (descs) {
+        var recent = played(byLast);
+        if (recent.length) addSongs(descs, L('최근 재생'), recent);
+        else addSongs(descs, L('최근 추가한 곡'), tracks.slice().sort(function (a, b) { return (b.added || 0) - (a.added || 0); }).slice(0, 12));
+      },
+      most: function (descs) { addSongs(descs, L('많이 들은 곡'), played(function (a, b) { return (st[b.id].plays - st[a.id].plays) || byLast(a, b); })); },
+      artists: function (descs) {
+        var playsOfArtist = function (ar) { return ar.tracks.reduce(function (n, t) { return n + (st[t.id] ? st[t.id].plays : 0); }, 0); };
+        var artists = window.LocalMusic.artists.slice().sort(function (a, b) { return (playsOfArtist(b) - playsOfArtist(a)) || (b.tracks.length - a.tracks.length); });
+        if (window.Bridge.prefs.homeArtists !== false && artists.length) addArtistShelf(artists, descs);
+      }
+    };
   }
 
   /** B1E1: mixes and audio books left in the middle; one click goes on where they stopped. */
   function addUnfinishedShelf(descs) {
     var left = window.LocalMusic.unfinished();
-    if (left.length) descs.unshift({ title: L('이어 듣기'), count: left.length, canPair: false, makeNodes: function () { return left.map(unfinishedCard); } });
+    if (left.length) descs.push({ title: L('이어 듣기'), count: left.length, canPair: false, makeNodes: function () { return left.map(unfinishedCard); } });
   }
 
   function unfinishedCard(x) {
@@ -3310,7 +3330,7 @@
   function fillContent(wrap, prefs, rebuild) {
     var gH = makeGroup(L('홈 섹션'));
     gH.appendChild(makeToggleRow('home', L('커버 쇼케이스 홈'), L('큰 앨범 커버 캐러셀을 홈 맨 위에 보여줘요'), prefs.localHome !== 'classic', function (v) {
-      prefs.localHome = v ? 'showcase' : 'classic'; window.Bridge.savePrefs();
+      prefs.localHome = v ? 'showcase' : 'classic'; window.Bridge.savePrefs(); rebuild();
     }));
     gH.appendChild(makeToggleRow('recap', L('홈 화면에 리캡 표시'), '', prefs.homeRecap !== false, function (v) { prefs.homeRecap = v; window.Bridge.savePrefs(); }));
     gH.appendChild(makeToggleRow('artist', L('자주 듣는 아티스트'), '', prefs.homeArtists !== false, function (v) { prefs.homeArtists = v; window.Bridge.savePrefs(); }));
@@ -3340,6 +3360,8 @@
     wrap.appendChild(gD);
     wrap.appendChild(makeCaption(L('“제목 Disc 1”, “제목 CD2”, “제목 (디스크 3)”처럼 디스크 번호가 붙은 앨범을 “제목” 하나로 묶고, 안의 곡은 디스크 순서대로 보여줘요.')));
 
+    if (prefs.localHome !== 'classic') { wrap.appendChild(makeLocalRowsGroup(prefs, rebuild)); return; }   // the order below belongs to the classic home
+
     var titles = { posters: L('최근 추가 앨범 (포스터)'), foryou: L('나를 위한 추천 곡'), unified: L('공용 플레이리스트'), artists: L('자주 듣는 아티스트') };
     var order = Array.isArray(prefs.homeOrder) && prefs.homeOrder.length ? prefs.homeOrder.slice() : ['posters', 'foryou', 'unified', 'artists'];
     var gO = makeGroup(L('홈 표시 순서'));
@@ -3362,6 +3384,78 @@
       prefs.homeOrder = ['posters', 'foryou', 'unified', 'artists']; window.Bridge.savePrefs(); rebuild();
     }));
     wrap.appendChild(gR);
+  }
+
+  /** B1E2: the rows of the home of the music on this PC: order, and shown or not. */
+  function makeLocalRowsGroup(prefs, rebuild) {
+    var titles = { 'continue': L('이어 듣기'), smart: L('스마트 플레이리스트'), shared: L('공용 플레이리스트'), recent: L('최근 재생'), most: L('많이 들은 곡'), artists: L('자주 듣는 아티스트') };
+    var rows = localRows(), group = makeGroup(L('기기 음악 홈의 줄'));
+    var save = function (list) { prefs.localHomeRows = list.join(','); window.Bridge.savePrefs(); };
+    var mover = function (at, by) {
+      var button = document.createElement('button');
+      button.className = 'order-btn';
+      button.disabled = !rows[at + by];
+      button.setAttribute('aria-label', by < 0 ? L('위로') : L('아래로'));
+      button.innerHTML = window.Icons.svg('chevronDown');
+      if (by < 0) button.style.transform = 'rotate(180deg)';
+      button.onclick = function () { rows.splice(at + by, 0, rows.splice(at, 1)[0]); save(rows); rebuild(); };
+      return button;
+    };
+    rows.forEach(function (row, at) {
+      var key = row.replace(/^-/, '');
+      var line = document.createElement('div'); line.className = 'oneui-row no-icon';
+      line.innerHTML = '<div class="oneui-row-left"><div class="oneui-row-title">' + esc(titles[key]) + '</div></div>';
+      var right = document.createElement('div'); right.className = 'oneui-row-right';
+      right.appendChild(mover(at, -1));
+      right.appendChild(mover(at, 1));
+      right.appendChild(window.Glass.toggle(row === key, function (on) { rows[at] = on ? key : '-' + key; save(rows); }));
+      line.appendChild(right);
+      group.appendChild(line);
+    });
+    group.appendChild(makeClickRow('refresh', L('기본 순서로 되돌리기'), '', function () { save([]); rebuild(); }));
+    return group;
+  }
+
+  /** B1E2: the listener's own ListenBrainz account. */
+  function addListensOptions(wrap, rebuild) {
+    var user = window.Bridge.prefs.listenbrainzUser, listens = window.Listens;
+    var group = makeGroup(L('재생 기록 보내기'));
+    group.appendChild(makeNavRow('recap', 'ListenBrainz', listens.refused ? L('토큰이 더 이상 맞지 않음') : user || L('연결 안 됨'), function () { openListensSheet(rebuild); }));
+    wrap.appendChild(group);
+    wrap.appendChild(makeCaption(L('들은 곡의 제목, 아티스트, 앨범, 시각을 내 ListenBrainz 계정으로 보냅니다. ListenBrainz의 재생 기록은 누구나 볼 수 있습니다. 절반이나 4분을 들으면 한 번으로 셉니다.')
+      + (user && listens.waiting ? ' ' + L('보내지 못한 곡:') + ' ' + listens.waiting : '')));
+  }
+
+  function openListensSheet(rebuild) {
+    window.Glass.sheet('ListenBrainz', function (body, close) {
+      body.appendChild(makeCaption(L('listenbrainz.org/settings에 있는 사용자 토큰을 붙여 넣으세요. 이 PC에 암호화해 저장하고 ListenBrainz에만 보냅니다.')));
+      var box = document.createElement('div'); box.className = 'set-input-box';
+      var field = document.createElement('input');
+      field.className = 'glass-input ov-passkey'; field.type = 'password'; field.maxLength = 128; field.autocomplete = 'off'; field.spellcheck = false;
+      field.placeholder = L('사용자 토큰');
+      var go = document.createElement('button'); go.className = 'btn btn-primary'; go.textContent = L('연결');
+      go.onclick = function () {
+        var token = field.value.trim();
+        if (!token) { field.focus(); return; }
+        go.disabled = true;
+        window.Listens.connect(token).then(function (user) {
+          go.disabled = false;
+          if (!user) { window.Bridge.toast(L('토큰이 맞지 않아요')); return; }
+          window.Bridge.toast(L('연결했어요:') + ' ' + user);
+          close();
+          rebuild();
+        }).catch(function () { go.disabled = false; window.Bridge.toast(L('ListenBrainz에 연결하지 못했어요')); });
+      };
+      field.onkeydown = function (e) { if (e.key === 'Enter') go.click(); };
+      box.appendChild(field); box.appendChild(go);
+      if (window.Bridge.prefs.listenbrainzUser) {
+        var off = document.createElement('button'); off.className = 'btn btn-soft'; off.textContent = L('연결 해제');
+        off.onclick = function () { window.Listens.disconnect(); close(); rebuild(); };
+        box.appendChild(off);
+      }
+      body.appendChild(box);
+      setTimeout(function () { field.focus(); }, 60);
+    });
   }
 
   /** B1B4: gapless playback and crossfade for music on this device. */
@@ -3395,6 +3489,7 @@
 
     addPlayerOptions(prefs, dsp, wrap);
     addTransitionOptions(prefs, wrap);
+    addListensOptions(wrap, rebuild);
 
     var gOv = makeGroup(L('기기 간 이어듣기'));
     var keyRow = makeOverrideKeyRow();
@@ -3897,7 +3992,7 @@
   function exportPcBackup(prefs) {
     var safePrefs = {
       lang: prefs.lang, theme: prefs.theme, style: prefs.style,
-      localHome: prefs.localHome, homeRecap: prefs.homeRecap, homeArtists: prefs.homeArtists,
+      localHome: prefs.localHome, localHomeRows: prefs.localHomeRows || '', homeRecap: prefs.homeRecap, homeArtists: prefs.homeArtists,
       mergeDiscs: prefs.mergeDiscs, hideDuplicates: !!prefs.hideDuplicates, resumeLong: prefs.resumeLong !== false, localMinDurSec: prefs.localMinDurSec || 0,
       gapless: prefs.gapless, crossfade: prefs.crossfade || 0, crossfadeKeepAlbum: prefs.crossfadeKeepAlbum,
       ytmAdBlock: prefs.ytmAdBlock, lyricsKeep: prefs.lyricsKeep, lyricsKoTrans: prefs.lyricsKoTrans,
@@ -3934,6 +4029,8 @@
     if (typeof incoming.theme === 'string') prefs.theme = incoming.theme;
     if (typeof incoming.style === 'string') prefs.style = incoming.style;
     else if (typeof incoming.player_style === 'string') prefs.style = incoming.player_style === 'google' ? 'e' : incoming.player_style;
+    if (typeof incoming.localHomeRows === 'string') prefs.localHomeRows = incoming.localHomeRows;
+    else if (typeof incoming.local_home_rows === 'string') prefs.localHomeRows = incoming.local_home_rows;
     if (typeof incoming.localHome === 'string') prefs.localHome = incoming.localHome;
     else if (typeof incoming.local_home === 'string') prefs.localHome = incoming.local_home;
     if (typeof incoming.homeRecap === 'boolean') prefs.homeRecap = incoming.homeRecap;
