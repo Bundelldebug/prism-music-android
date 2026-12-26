@@ -991,7 +991,7 @@ final class Settings {
             toggleRow(dg, Icons.ALBUM, m.getString(R.string.merge_discs), "merge_discs", true, () -> LocalMusic.reload(m, m::reloadContent));
             toggleRow(dg, Icons.NOTE, m.getString(R.string.dup_hide), Duplicates.PREF_HIDE, false, () -> LocalMusic.reload(m, m::reloadContent));
             dg.row(Icons.LIST, Ui.ACCENT, m.getString(R.string.dup_files), LocalMusic.duplicates.isEmpty() ? m.getString(R.string.filter_none)
-                    : m.getString(R.string.n_tracks, LocalMusic.duplicates.size()), true, v -> m.push(new DuplicatesPage(m)));
+                    : Ui.songs(m, LocalMusic.duplicates.size()), true, v -> m.push(new DuplicatesPage(m)));
             int curMin = LocalMusic.minDurationSec(m);
             String minLabel = curMin <= 0 ? m.getString(R.string.filter_off) : m.getString(R.string.filter_seconds, curMin);
             dg.row(Icons.CLOCK, Ui.ACCENT, m.getString(R.string.local_min_dur_title), minLabel, true, v -> {
@@ -1166,6 +1166,7 @@ final class Settings {
             toggleRow(fx, Icons.CLOCK, m.getString(R.string.show_total), "show_total", false, Player::notifyAll0);
             toggleRow(fx, Icons.DEVICE_PHONE, m.getString(R.string.player_screen_on), "player_screen_on", false, Player::notifyAll0);
             toggleRow(fx, Icons.EARBUDS, m.getString(R.string.resume_headphones), HeadphoneResume.PREF, false, null);
+            if (android.os.Build.VERSION.SDK_INT >= 33) fx.row(Icons.PLUS, Ui.ACCENT, m.getString(R.string.tile_add), null, false, v -> QuickTile.offer(m));
             toggleRow(fx, Icons.NOTE, m.getString(R.string.media_notif_source_icon), LocalMusic.PlaybackService.PREF_NOTIF_SOURCE_ICON, false,
                     () -> LocalMusic.PlaybackService.update(m));
             fx.row(Icons.WAVE, Ui.ACCENT, m.getString(R.string.eq_title), m.getString(Eq.on(m) ? R.string.eq_state_on : R.string.eq_state_off), true, v -> m.push(new EqPage(m)));

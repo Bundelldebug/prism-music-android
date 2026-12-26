@@ -243,6 +243,7 @@ final class Spotify {
             if (rt == null) throw new ApiError(401, "not logged in", "login");
             try {
                 JSONObject t = tokenRequest("grant_type=refresh_token&refresh_token=" + enc(rt) + "&client_id=" + enc(clientId()));
+                if (!rt.equals(SecureVault.get(prefs, "refresh_token"))) throw new ApiError(401, "not logged in", "login");   // signed out while waiting
                 storeToken(t);
                 return t.optString("access_token");
             } catch (ApiError ae) {

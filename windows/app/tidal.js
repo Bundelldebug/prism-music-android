@@ -423,18 +423,24 @@
   }
 
   // ---- OpenAPI v2 Client & JSON:API Parsers ----
+  var renewing = null;
+
   function ensureToken() {
     if (accessToken && Date.now() < expiresAt) return Promise.resolve(accessToken);
     if (!refreshToken) {
       return accessToken ? Promise.resolve(accessToken) : Promise.reject(new Error(L('TIDAL 로그인 필요')));
     }
-    var form = 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(refreshToken)
+    // B1E3: one renewal for all requests that wait: the refresh token may only be good for one
+    if (renewing) return renewing;
+    var used = refreshToken;
+    var form = 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(used)
       + '&client_id=' + encodeURIComponent(clientId());
-    return window.Bridge.invoke('tidal.tokenReq', { form: form }).then(function (response) {
+    renewing = window.Bridge.invoke('tidal.tokenReq', { form: form }).then(function (response) {
       if (!response || response.status >= 400) throw new Error(L('TIDAL 토큰 갱신 실패'));
-      var token = JSON.parse(response.body || '{}');
-      return saveTokens(token).then(function () { return accessToken; });
-    });
+      if (refreshToken !== used) throw new Error(L('TIDAL 로그인 필요'));   // signed out while waiting
+      return saveTokens(JSON.parse(response.body || '{}')).then(function () { return accessToken; });
+    }).finally(function () { renewing = null; });
+    return renewing;
   }
 
   function api(method, path, bodyObj) {
@@ -843,7 +849,7 @@
         ]).then(function (result) {
           return { tracks: result[0], albums: result[1], artists: result[2], playlists: result[3] };
         });
-      }).catch(function () { return { tracks: [], albums: [], artists: [], playlists: [] }; });
+      }).catch(function () { return { tracks: [], albums: [], artists: [], playlists: [], failed: true }; });
   }
 
   function fetchCollection(kind) {

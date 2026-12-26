@@ -20,6 +20,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 
 /**
  * B1B4: copies a playlist to another service. Each song is looked up on the target by title, artist and length;
@@ -138,12 +140,30 @@ final class PlaylistTransfer {
 
     /** Lower case, without accents, brackets ("(feat. …)", "[Remastered]"), "- Remaster" tails or punctuation. */
     static String norm(String s) {
-        String t = Normalizer.normalize(nz(s), Normalizer.Form.NFKD).replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT);
-        t = t.replaceAll("[(\\[（【][^)\\]）】]*[)\\]）】]", " ");
+        String whole = Normalizer.normalize(nz(s), Normalizer.Form.NFKD).replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT);
+        String t = whole.replaceAll("[(\\[（【][^)\\]）】]*[)\\]）】]", " ");
         t = t.replaceAll("\\s[-–—]\\s.*(remaster|version|edit|mix|live|mono|stereo|ver\\.?).*$", " ");
         t = t.replaceAll("\\b(feat|ft)\\.?\\s.*$", " ");
-        t = t.replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
-        return t.replaceAll("\\s+", " ");
+        t = lettersOf(t);
+        return t.isEmpty() ? lettersOf(whole) : t;   // a title that is all in brackets
+    }
+
+    private static String lettersOf(String s) { return s.replaceAll("[^\\p{L}\\p{N}]+", " ").trim(); }
+
+    // B1E3: another recording of the song, said in brackets or after a dash. The same words as in transfer.js.
+    private static final Pattern NOTE = Pattern.compile("[(\\[（【]([^)\\]）】]*)[)\\]）】]|\\s[-–—]\\s(.*)$");
+    private static final String[][] VERSIONS = {
+            {"live", "\\blive\\b|라이브|ライブ"}, {"remix", "\\bremix|리믹스|リミックス"}, {"inst", "\\binst(rumental)?\\b|karaoke|노래방|カラオケ|\\bmr\\b"},
+            {"acoustic", "acoustic|어쿠스틱|アコースティック"}, {"cover", "\\bcover\\b|커버|カバー"}, {"demo", "\\bdemo\\b|데모"}, {"speed", "sped up|slowed|nightcore"}};
+
+    /** "live", "remix" … as one word; "" for the plain recording. */
+    static String versionOf(String title) {
+        StringBuilder notes = new StringBuilder();
+        Matcher m = NOTE.matcher(Normalizer.normalize(nz(title), Normalizer.Form.NFKC).toLowerCase(Locale.ROOT));
+        while (m.find()) notes.append(' ').append(m.group(1) != null ? m.group(1) : m.group(2));
+        StringBuilder out = new StringBuilder();
+        for (String[] v : VERSIONS) if (Pattern.compile(v[1]).matcher(notes).find()) out.append(v[0]).append(' ');
+        return out.toString().trim();
     }
 
     private static Set<String> words(String normed) {
@@ -164,6 +184,7 @@ final class PlaylistTransfer {
             any.addAll(b);
             s = any.isEmpty() ? 0 : 0.7 * both.size() / any.size();
         }
+        if (!versionOf(want.title).equals(versionOf(title))) s -= 0.35;
         Set<String> wa = words(norm(want.artist)), ha = words(norm(artist));
         if (wa.isEmpty() || ha.isEmpty()) s += 0.15;
         else {
@@ -185,7 +206,7 @@ final class PlaylistTransfer {
         double top = ACCEPT;
         for (Hit h : hits) {
             double sc = score(want, h.title, h.artist, h.ms);
-            if (sc >= top) { top = sc; best = h; }
+            if (best == null ? sc >= top : sc > top) { top = sc; best = h; }   // as good as another: the one the service names first
         }
         return best;
     }
@@ -428,7 +449,8 @@ final class PlaylistTransfer {
             List<Hit> hits;
             if (T_LOCAL.equals(target)) hits = localHits(library);
             else if (T_SPOTIFY.equals(target)) {
-                hits = search(c, "track:" + s.title + " artist:" + firstArtist(s.artist), target, library);
+                String by = firstArtist(s.artist);
+                hits = search(c, "track:" + s.title + (by.isEmpty() ? "" : " artist:" + by), target, library);
                 if (best(s, hits) == null) hits.addAll(search(c, s.query(), target, library));
             } else hits = search(c, s.query(), target, library);
             k.pick = best(s, hits);

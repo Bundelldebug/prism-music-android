@@ -290,12 +290,13 @@
     if (token && Date.now() < tokenExp) return Promise.resolve(token);
     if (!refreshToken || !window.Bridge.prefs.spotifyClientId) return Promise.resolve('');
     if (refreshInFlight) return refreshInFlight;
+    var used = refreshToken;
     var form = 'grant_type=refresh_token'
-      + '&refresh_token=' + encodeURIComponent(refreshToken)
+      + '&refresh_token=' + encodeURIComponent(used)
       + '&client_id=' + encodeURIComponent(window.Bridge.prefs.spotifyClientId);
     refreshInFlight = window.Bridge.invoke('spotify.tokenReq', { form: form }).then(function (result) {
       refreshInFlight = null;
-      if (result.status !== 200) return '';
+      if (result.status !== 200 || refreshToken !== used) return '';   // signed out while waiting
       var json = JSON.parse(result.body);
       return saveTokens(json.access_token, json.refresh_token, json.expires_in).then(function () { return token; });
     }).catch(function () { refreshInFlight = null; return ''; });

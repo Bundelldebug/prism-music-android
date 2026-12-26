@@ -79,6 +79,8 @@ window.PRISM_TEXTS = {
   "연결했어요:": ["Connected:", "接続しました:"],
   "ListenBrainz에 연결하지 못했어요": ["Couldn’t reach ListenBrainz", "ListenBrainzに接続できませんでした"],
   "연결 해제": ["Disconnect", "接続を解除"],
+  "곡 많은 순": ["Most songs", "曲数の多い順"],
+  "목록으로 보기": ["Show as list", "リストで表示"],
   "이어 듣기": ["Continue listening", "続きを聴く"],
   "이어서 재생": ["Resume", "続きから再生"],
   "처음부터 재생": ["Play from the start", "最初から再生"],

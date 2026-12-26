@@ -767,6 +767,16 @@ body.np-is-open .win-controls .win-btn.win-close:hover {
   transition: transform 0.2s var(--ease-spring);
 }
 .card-grid .m-card { width: 100%; }
+/* B1E3: the same cards as a list */
+.card-grid.is-list { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 4px 18px; }
+.is-list .m-card { display: grid; grid-template-columns: 54px minmax(0, 1fr); column-gap: 14px; row-gap: 0; padding: 7px 10px; border-radius: 14px; contain-intrinsic-size: auto 68px; }
+.is-list .m-card:hover { transform: none; background: var(--hover); }
+.is-list .m-art-box { grid-row: 1 / span 2; border-radius: 10px; }
+.is-list .m-art-ph svg { width: 22px; height: 22px; }
+.is-list .m-card > .m-card-title { align-self: end; }
+.is-list .m-card > .m-card-sub { align-self: start; margin-top: 2px; }
+.is-list .m-card > div:not([class]) { grid-row: 1 / span 2; align-self: center; min-width: 0; }
+.is-list .m-card > div:not([class]) .m-card-sub { margin-top: 2px; }
 .m-card:hover { transform: translateY(-2px); }
 .m-card:active { transform: scale(0.975); }
 .m-art-box {

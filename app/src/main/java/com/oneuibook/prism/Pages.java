@@ -191,7 +191,7 @@ final class Pages {
                 acb.onShuffle = () -> { if (!l.isEmpty()) playShuffled(l); };
                 acb.onPlayTrack = (list, idx) -> main.playList(list, idx, group.uri);
                 acb.onTrackMenu = (it, anchor) -> main.trackMenu(it, anchor);
-                String meta = main.getString(R.string.n_tracks, l.size());
+                String meta = Ui.songs(main, l.size());
                 content.addView(ArtistView.buildHero(main, group.title, art, meta, null, false, acb), Widgets.MW);
                 ArtistView.addPopularTracks(main, content, l, acb);
                 addAlbums(main.getString(R.string.albums), LocalMusic.albumsOf(group.uri, null));
@@ -344,7 +344,7 @@ final class Pages {
                 int count = e.getValue().size();
                 int slash = path.lastIndexOf('/');
                 String label = slash >= 0 ? path.substring(slash + 1) : path;
-                String sub = m.getString(R.string.n_tracks, count) + (slash >= 0 ? " · " + path : "");
+                String sub = Ui.songs(m, count) + (slash >= 0 ? " · " + path : "");
                 g.row(Icons.STORAGE, Ui.ACCENT, label, sub, true, v -> {
                     Widgets.Item item = new Widgets.Item();
                     item.uri = LocalMusic.FOLDER_URI_PREFIX + path;
@@ -355,24 +355,6 @@ final class Pages {
                 });
             }
             content.addView(g, Widgets.MW);
-        }
-    }
-
-    static final class LocalGroupsPage extends Page {
-        final boolean album;
-
-        LocalGroupsPage(MainActivity m, boolean album) {
-            super(m, m.getString(album ? R.string.lib_albums : R.string.lib_artists), true);
-            this.album = album;
-            back = true;
-            headerIcons = new int[0];
-        }
-
-        @Override void build() {
-            for (Widgets.Item x : localGroups(album)) {
-                if (!album) x.type = "lartist";
-                content.addView(entityRow(main, x), Widgets.MW);
-            }
         }
     }
 
@@ -1863,7 +1845,7 @@ final class Pages {
             tl.topMargin = Ui.dp(6);
             col.addView(label, tl);
             if (item.count >= 0) {
-                TextView n = Ui.text(m, m.getString(R.string.n_tracks, item.count), 14, Ui.medium, 0xE6FFFFFF);
+                TextView n = Ui.text(m, Ui.songs(m, item.count), 14, Ui.medium, 0xE6FFFFFF);
                 LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 ll.topMargin = Ui.dp(6);
                 col.addView(n, ll);
@@ -1887,7 +1869,7 @@ final class Pages {
             art.setUrl(item.image);
             frame.addView(art, new FrameLayout.LayoutParams(w, h));
             if (item.count >= 0) {
-                TextView chip = Ui.text(m, m.getString(R.string.n_tracks, item.count), 11.5f, Ui.semibold, 0xFFFFFFFF);
+                TextView chip = Ui.text(m, Ui.songs(m, item.count), 11.5f, Ui.semibold, 0xFFFFFFFF);
                 chip.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
                 chip.setGravity(Gravity.CENTER);
                 chip.setBackground(Ui.round(0x66000000, 100));
@@ -1942,7 +1924,7 @@ final class Pages {
                 lg.row(Icons.STORAGE, Ui.ACCENT, m.getString(R.string.lib_folders), null, true, v -> m.push(new LocalFoldersPage(m)));
                 content.addView(lg, Widgets.MW);
                 LinearLayout s = slot();
-                if (!localBlocked(this, s)) s.addView(Widgets.caption(m, m.getString(R.string.n_tracks, LocalMusic.songs.size())));
+                if (!localBlocked(this, s)) s.addView(Widgets.caption(m, Ui.songs(m, LocalMusic.songs.size())));
                 return;
             }
             if (m.isYtmSource()) {
@@ -2913,7 +2895,7 @@ final class Pages {
         String sub = item.subtitle;
         if ("artist".equals(item.type) || "lartist".equals(item.type) || ("ytm_artist".equals(item.type) && (sub == null || sub.isEmpty())))
             sub = m.getString(R.string.artist);
-        else if (item.count >= 0) sub = (sub == null || sub.isEmpty() ? "" : sub + " · ") + m.getString(R.string.n_tracks, item.count);
+        else if (item.count >= 0) sub = (sub == null || sub.isEmpty() ? "" : sub + " · ") + Ui.songs(m, item.count);
         TextView s = Ui.text(m, Widgets.nonEmpty(sub, ""), 13, Ui.regular, Ui.text2());
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sl.topMargin = Ui.dp(3);
@@ -4484,7 +4466,7 @@ final class Pages {
             }
             String topArtist = topA.isEmpty() ? "" : topA.get(0).title;
             String periodLabel = periodIdx == 0 ? m.getString(R.string.chart_short) : (periodIdx == 1 ? m.getString(R.string.chart_medium) : m.getString(R.string.chart_long));
-            body.addView(heroCard(m, m.getString(R.string.recap_spotify), periodLabel, m.getString(R.string.n_tracks, topT.size()), topArtist, false));
+            body.addView(heroCard(m, m.getString(R.string.recap_spotify), periodLabel, Ui.songs(m, topT.size()), topArtist, false));
             showRecapLists(offPls, m, topA, topT);
         }
 
@@ -4495,7 +4477,7 @@ final class Pages {
             if (finalWrapped != null && !showTracks.isEmpty()) {
                 String topArtist = !topA.isEmpty() ? topA.get(0).title : (showTracks.get(0).subtitle != null ? showTracks.get(0).subtitle : "");
                 body.addView(heroCard(m, m.getString(R.string.recap_spotify_wrapped), finalWrapped.title,
-                        m.getString(R.string.n_tracks, showTracks.size()), topArtist, false));
+                        Ui.songs(m, showTracks.size()), topArtist, false));
                 if (!offPls.isEmpty()) {
                     body.addView(Widgets.section(m, m.getString(R.string.recap_official_playlists)));
                     LinearLayout row = Widgets.rail(body, 10);

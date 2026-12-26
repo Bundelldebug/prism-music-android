@@ -94,7 +94,7 @@ public final class PrismBrowser extends MediaBrowserService {
             case SMART:
                 for (SmartPlaylist p : SmartPlaylist.all(c)) {
                     List<Player.Track> l = p.evaluate(c);
-                    out.add(folder(c, SMART + ":" + p.id, p.title(c), c.getString(R.string.smart_limit_n, l.size()), STYLE_LIST));
+                    out.add(folder(c, SMART + ":" + p.id, p.title(c), Ui.songs(c, l.size()), STYLE_LIST));
                 }
                 return out;
             case ALBUMS:
@@ -109,7 +109,7 @@ public final class PrismBrowser extends MediaBrowserService {
             }
             case SHARED:
                 for (UnifiedPlaylist.Playlist p : UnifiedPlaylist.list(c))
-                    out.add(folder(c, SHARED + ":" + p.id, p.name, c.getString(R.string.smart_limit_n, p.tracks.size()), STYLE_LIST));
+                    out.add(folder(c, SHARED + ":" + p.id, p.name, Ui.songs(c, p.tracks.size()), STYLE_LIST));
                 return out;
             default:
                 break;
@@ -213,8 +213,13 @@ public final class PrismBrowser extends MediaBrowserService {
         if (LocalMusic.loaded) go.run(); else LocalMusic.load(c, go);
     }
 
-    /** Play with nothing chosen (the car's play button on a fresh start): everything on the device, shuffled. */
+    /** Play with nothing chosen (the play button of a car or headset on a fresh start): the last queue, or everything on the device, shuffled. */
     static void playSomething(Context c) {
+        if (Player.track == null) SessionState.playPause(c, () -> playAll(c));
+        else playAll(c);
+    }
+
+    private static void playAll(Context c) {
         Player.adoptContext(c.getApplicationContext());
         Runnable go = () -> {
             if (LocalMusic.songs.isEmpty()) return;

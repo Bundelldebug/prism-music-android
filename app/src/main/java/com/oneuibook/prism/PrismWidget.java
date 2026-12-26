@@ -51,14 +51,17 @@ public final class PrismWidget extends AppWidgetProvider {
     public static final class ActionReceiver extends android.content.BroadcastReceiver {
         @Override public void onReceive(Context context, Intent intent) {
             if (intent == null || intent.getAction() == null) return;
+            if (Player.track == null && ACTION_TOGGLE.equals(intent.getAction())) {   // the library is read first: keep the process until then
+                PendingResult busy = goAsync();
+                if (busy != null) Spotify.MAIN.postDelayed(busy::finish, 6000);
+            }
             handleAction(context, intent.getAction());
         }
     }
 
     static void handleAction(Context context, String act) {
         if (ACTION_TOGGLE.equals(act)) {
-            if (Player.track != null || Player.hasDevice) Player.toggle();
-            else openMain(context);
+            SessionState.playPause(context, () -> openMain(context));
             refreshAll(context);
         } else if (ACTION_NEXT.equals(act)) {
             if (Player.track != null || Player.hasDevice) Player.next();

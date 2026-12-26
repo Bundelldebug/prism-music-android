@@ -89,7 +89,7 @@ final class TvHome {
             Card k = new Card();
             k.mediaId = PrismBrowser.SMART + ":" + p.id;
             k.title = p.title(c);
-            k.sub = c.getString(R.string.smart_limit_n, songs.size());
+            k.sub = Ui.songs(c, songs.size());
             k.art = songs.get(0).art;
             k.type = TvContract.PreviewPrograms.TYPE_PLAYLIST;
             out.add(k);

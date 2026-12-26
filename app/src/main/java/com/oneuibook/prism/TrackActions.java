@@ -305,9 +305,9 @@ final class TrackActions {
     static String songInfo(Context c, Player.Track t, Lyrics.Result lyr) {
         StringBuilder b = new StringBuilder();
         line(b, c.getString(R.string.info_title), t.name);
-        line(b, c.getString(R.string.info_artist), t.artist);
+        line(b, c.getString(R.string.info_artist), LocalMusic.knownArtist(t.artist));
         line(b, c.getString(R.string.info_album), t.album);
-        if (t.duration > 0) line(b, c.getString(R.string.info_length), String.format(Locale.US, "%d:%02d", t.duration / 60000, (t.duration / 1000) % 60));
+        if (t.duration > 0) line(b, c.getString(R.string.info_length), Ui.time(t.duration));
         String svc = YouTubeMusic.isYtm(t) ? "YouTube Music" : LocalMusic.isLocal(t) ? c.getString(R.string.src_local) : Tidal.isTidal(t) ? "TIDAL" : "Spotify";
         line(b, c.getString(R.string.info_service), svc);
         if (YouTubeMusic.isYtm(t)) {

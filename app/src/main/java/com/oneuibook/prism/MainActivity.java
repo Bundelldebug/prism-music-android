@@ -1407,8 +1407,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         Page page;
         switch (kind) {
             case "all": { Widgets.Item all = new Widgets.Item(); all.title = getString(R.string.all_songs); page = new Pages.LocalListPage(this, all); break; }
-            case "lalbums": page = new Pages.LocalGroupsPage(this, true); break;
-            case "lartists": page = new Pages.LocalGroupsPage(this, false); break;
+            case "lalbums": page = new LocalGroupsPage(this, true); break;
+            case "lartists": page = new LocalGroupsPage(this, false); break;
             default: {
                 if (!Spotify.loggedIn()) { Player.toast(R.string.login_needed); return; }
                 int title = "liked".equals(kind) ? R.string.lib_liked : "playlists".equals(kind) ? R.string.lib_playlists

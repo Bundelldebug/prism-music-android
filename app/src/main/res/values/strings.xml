@@ -21,6 +21,7 @@
     <string name="chart_long">All time</string>
     <string name="home_new">New releases</string>
 
+    <string name="one_track">1 song</string>
     <string name="n_tracks">%d songs</string>
     <string name="n_minutes">%d min</string>
     <string name="empty">Nothing here yet</string>
@@ -852,7 +853,6 @@
     <string name="tv_search">Search</string>
     <string name="tv_search_hint">Songs, artists, albums</string>
     <string name="tv_videos">Videos</string>
-    <string name="tv_songs_count">%1$d songs</string>
     <string name="tv_previous">Previous</string>
     <string name="tv_next">Next</string>
     <string name="tv_repeat">Repeat</string>
@@ -910,7 +910,6 @@
     <string name="smart_sort">Order</string>
     <string name="smart_limit">Size</string>
     <string name="smart_limit_none">No limit</string>
-    <string name="smart_limit_n">%1$d songs</string>
     <string name="smart_preview">%1$d songs match now</string>
     <string name="smart_f_title">Title</string>
     <string name="smart_f_artist">Artist</string>
@@ -1126,4 +1125,14 @@
     <string name="listens_disconnect">Disconnect</string>
     <string name="listens_unreachable">Couldn’t reach ListenBrainz</string>
     <string name="listens_wrong">This token is not valid</string>
+    <string name="sort_name">Name</string>
+    <string name="sort_count">Most songs</string>
+    <string name="find_album">Find an album or artist</string>
+    <string name="find_artist">Find an artist</string>
+    <string name="view_list">Show as list</string>
+    <string name="view_grid">Show covers</string>
+    <string name="n_albums">Albums: %1$d</string>
+    <string name="n_artists">Artists: %1$d</string>
+    <string name="tile_add">Add play button to quick settings</string>
+    <string name="tile_there">It is already in your quick settings</string>
 </resources>

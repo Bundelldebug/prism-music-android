@@ -21,6 +21,7 @@
     <string name="chart_long">全期間</string>
     <string name="home_new">ニューリリース</string>
 
+    <string name="one_track">1曲</string>
     <string name="n_tracks">%d曲</string>
     <string name="n_minutes">%d分</string>
     <string name="empty">まだ何もありません</string>
@@ -822,7 +823,6 @@
     <string name="tv_search">検索</string>
     <string name="tv_search_hint">曲、アーティスト、アルバム</string>
     <string name="tv_videos">動画</string>
-    <string name="tv_songs_count">%1$d 曲</string>
     <string name="tv_previous">前の曲</string>
     <string name="tv_next">次の曲</string>
     <string name="tv_repeat">リピート</string>
@@ -880,7 +880,6 @@
     <string name="smart_sort">並び順</string>
     <string name="smart_limit">曲数</string>
     <string name="smart_limit_none">制限なし</string>
-    <string name="smart_limit_n">%1$d曲</string>
     <string name="smart_preview">現在%1$d曲が該当</string>
     <string name="smart_f_title">タイトル</string>
     <string name="smart_f_artist">アーティスト</string>
@@ -1126,4 +1125,14 @@
     <string name="listens_disconnect">接続を解除</string>
     <string name="listens_unreachable">ListenBrainzに接続できませんでした</string>
     <string name="listens_wrong">トークンが正しくありません</string>
+    <string name="sort_name">名前</string>
+    <string name="sort_count">曲数の多い順</string>
+    <string name="find_album">アルバムやアーティストを探す</string>
+    <string name="find_artist">アーティストを探す</string>
+    <string name="view_list">リストで表示</string>
+    <string name="view_grid">カバーで表示</string>
+    <string name="n_albums">アルバム %1$d枚</string>
+    <string name="n_artists">アーティスト %1$d組</string>
+    <string name="tile_add">クイック設定に再生ボタンを追加</string>
+    <string name="tile_there">すでにクイック設定にあります</string>
 </resources>

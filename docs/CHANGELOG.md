@@ -2,6 +2,21 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1E3
+
+- **Search, sort and switch views for albums and artists**: find on-device albums and artists by name, sort them by title, artist, recently added or most songs, and show them as a list or as covers. Your choice is remembered, and only the rows on screen are built, so large libraries open right away (Android). The library on PC gained "Most songs" and "Show as list", and remembers its order (Windows, Linux).
+- **Quick Settings tile**: play and pause from Quick Settings. Add it in Settings, Playback (on Android 12 and earlier, in the Quick Settings editor). Even when Prism is not running, it resumes the last queue without opening the app, and so do the widget and the play button on earphones. On-device music only (Android).
+- **Fixes**:
+  - Moving a playlist to another service could pick a remix, live or instrumental version instead of the original. Songs whose whole title is in brackets were never found (Android, Windows, Linux).
+  - Closing the window while a playlist was being moved hid the result, and TIDAL connection errors were shown as missing songs (Windows, Linux).
+  - When a TIDAL sign-in expired, several requests tried to renew it at once (Windows, Linux).
+  - A renewal still under way while signing out could bring a Spotify or TIDAL sign-in back (Android, Windows, Linux).
+  - Leaving the phone link screen on a TV right after opening it left the TV waiting for a connection (Android TV).
+  - Albums without an album artist showed Korean text in English and Japanese (Windows, Linux).
+  - One song was written as "1 songs" in English (Android).
+
+**Not yet tried:** the Quick Settings tile on a real phone (checked only in the emulator), playing from the widget or an earphone button while the app is not running, renewals and playlist moves with signed-in TIDAL and Spotify accounts, a real TV, and running the Linux build.
+
 ## 9.5 B1E2
 
 - **Send your listening history to ListenBrainz**: enter your ListenBrainz user token in Settings, Playback, and the songs you hear on any service are added to your account. A song counts after you have actually heard half of it or four minutes. Without a connection, up to 1,000 songs wait and are sent later. Nothing is sent until you enter a token; the token is stored encrypted and left out of backups (Android, Windows, Linux).

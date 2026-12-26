@@ -244,7 +244,9 @@ final class DeviceLink {
             IO.execute(() -> {
                 try {
                     server = new ServerSocket(0);
+                    if (closed) { server.close(); return; }   // left again before it was ready
                     advertise(server.getLocalPort());
+                    if (closed) unadvertise();
                     renewKeys();
                     StringBuilder hosts = new StringBuilder();
                     for (String h : OverrideService.localIpv4List()) hosts.append(hosts.length() == 0 ? "" : ",").append(h);
@@ -348,9 +350,7 @@ final class DeviceLink {
 
         void stop() {
             closed = true;
-            NsdManager nsd = c.getSystemService(NsdManager.class);
-            if (nsd != null && registered != null) try { nsd.unregisterService(registered); } catch (Exception ignored) {}
-            registered = null;
+            unadvertise();
             IO.execute(() -> {
                 Pipe p = pipe;
                 if (p != null) p.close();
@@ -358,7 +358,13 @@ final class DeviceLink {
             });
         }
 
-        private void advertise(int port) {
+        private synchronized void unadvertise() {
+            NsdManager nsd = c.getSystemService(NsdManager.class);
+            if (nsd != null && registered != null) try { nsd.unregisterService(registered); } catch (Exception ignored) {}
+            registered = null;
+        }
+
+        private synchronized void advertise(int port) {
             NsdManager nsd = c.getSystemService(NsdManager.class);
             if (nsd == null) return;
             NsdServiceInfo info = new NsdServiceInfo();

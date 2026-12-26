@@ -78,7 +78,7 @@ final class TvUi {
             title.setPadding(0, Ui.dp(12), 0, Ui.dp(2));
             if (artist) title.setGravity(Gravity.CENTER);
             addView(title, new LayoutParams(w, -2));
-            String sub = item.subtitle == null || item.subtitle.isEmpty() ? (item.count > 0 ? c.getResources().getString(R.string.tv_songs_count, item.count) : "") : item.subtitle;
+            String sub = item.subtitle == null || item.subtitle.isEmpty() ? (item.count > 0 ? Ui.songs(c, item.count) : "") : item.subtitle;
             TextView under = label(c, artist ? "" : sub, 12f, TEXT2, false);
             if (!artist) addView(under, new LayoutParams(w, -2));
             art.setOnFocusChangeListener((v, on) -> {

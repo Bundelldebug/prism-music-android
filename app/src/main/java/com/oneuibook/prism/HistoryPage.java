@@ -146,7 +146,7 @@ final class HistoryPage extends Page {
         row.setGravity(Gravity.BOTTOM);
         row.setPadding(Ui.dp(18), 0, Ui.dp(18), Ui.dp(9));
         row.addView(Ui.text(main, nameOf(d), 18.5f, Ui.bold, Ui.text()), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView count = Ui.text(main, main.getString(R.string.n_tracks, d.plays.size()), 13, Ui.regular, Ui.text2());
+        TextView count = Ui.text(main, Ui.songs(main, d.plays.size()), 13, Ui.regular, Ui.text2());
         row.addView(count);
         return row;
     }

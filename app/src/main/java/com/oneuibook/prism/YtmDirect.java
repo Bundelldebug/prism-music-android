@@ -280,7 +280,7 @@ final class YtmDirect {
             con.setRequestProperty("User-Agent", VR_UA);
             con.setRequestProperty("Range", "bytes=" + from + "-" + to);
             int code = con.getResponseCode();
-            if (code != 206 && code != 200) return null;
+            if (code != 206 && !(code == 200 && from == 0)) return null;   // 200 is the file from its start
             if (!isGoogleVideo(con.getURL().toString())) return null;
             try (InputStream in = con.getInputStream()) {
                 byte[] buf = new byte[(int) (to - from + 1)];

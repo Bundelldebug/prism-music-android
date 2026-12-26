@@ -41,12 +41,12 @@ final class Backup {
     // the value types matter: a setting read back with another type would crash the app at every start
     private static final String BOOLS = " home_recap home_artists merge_discs hide_duplicates show_total shrink_paused keep_expanded autoplay"
             + " cover_right_rail glass aod_auto_bright aod_dim aod_on_screen_off lyrics lyrics_keep lyrics_ko_trans lyrics_namuwiki"
-            + " lyr_show_ro lyr_show_tr eq_on gapless crossfade_keep_album resume_long resume_headphones player_screen_on hires_glow media_notif_source_icon ytm_adblock ytm_automix"
+            + " lyr_show_ro lyr_show_tr eq_on gapless crossfade_keep_album resume_long resume_headphones player_screen_on lib_grid_album lib_grid_artist hires_glow media_notif_source_icon ytm_adblock ytm_automix"
             + " npu_audio_on npu_bt_deess npu_limiter npu_per_device bp_crossfeed bp_mono bp_replaygain update_auto ";
     private static final String INTS = " raise_dp lyrics_size eq_preset crossfade_s local_min_dur_s npu_air npu_dyn npu_vocal npu_bass npu_space npu_strength"
             + " bp_balance bp_buffer_ms bp_sample_rate ";
     private static final String STRINGS = " lang theme player_style accent_color accent_color_local accent_color_spotify accent_color_ytm"
-            + " accent_color_tidal e_color e_color_local e_color_spotify e_color_ytm e_color_tidal home_order local_home local_home_rows local_excluded_folders desktop_ui_mode"
+            + " accent_color_tidal e_color e_color_local e_color_spotify e_color_ytm e_color_tidal home_order local_home local_home_rows lib_sort_album lib_sort_artist local_excluded_folders desktop_ui_mode"
             + " unfold_ui battery_saver lyrics_priority lyr_mt_engine npu_profile npu_harmonics bp_dither bp_filter bp_output_mode"
             + " tidal_audio_quality tidal_web_quality repeat ";
 

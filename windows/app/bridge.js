@@ -84,6 +84,8 @@
     homeArtists: true,
     localHome: 'showcase',
     localHomeRows: '',
+    libSort: 'default',
+    libList: false,
     listenbrainzUser: '',
     mergeDiscs: true,
     localMinDurSec: 0,

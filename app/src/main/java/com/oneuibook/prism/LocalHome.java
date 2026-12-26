@@ -247,7 +247,7 @@ final class LocalHome {
     private static void addArtistRow(MainActivity m, LinearLayout c, Map<String, long[]> stats) {
         List<Widgets.Item> artists = artists(stats);
         if (artists.isEmpty()) return;
-        c.addView(sectionWithMore(m, m.getString(R.string.lib_artists), v -> m.push(new Pages.LocalGroupsPage(m, false))));
+        c.addView(sectionWithMore(m, m.getString(R.string.lib_artists), v -> m.push(new LocalGroupsPage(m, false))));
         LinearLayout rail = Widgets.rail(c, 8);
         for (Widgets.Item x : artists) {
             Widgets.addToRail(rail, Widgets.squareCard(m, x, Widgets.squareDp() - 18, v -> m.openItem(x)), Ui.dp(Widgets.squareDp() - 18));
@@ -262,7 +262,7 @@ final class LocalHome {
             m.push(new Pages.LocalListPage(m, all));
         });
         g.row(Icons.ALBUM, Ui.ACCENT, m.getString(R.string.lib_albums), String.valueOf(LocalMusic.group(true).size()), true,
-                v -> m.push(new Pages.LocalGroupsPage(m, true)));
+                v -> m.push(new LocalGroupsPage(m, true)));
         g.row(Icons.CLOCK, Ui.ACCENT, m.getString(R.string.history_title), null, true, v -> m.push(new HistoryPage(m)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Widgets.MW);
         lp.topMargin = Ui.dp(22);

@@ -14,7 +14,7 @@
     loaded = window.Bridge.invoke('store.read', { name: 'recap_history', fallback: '[]' }).then(function (raw) {
       try {
         var list = JSON.parse(raw || '[]');
-        if (Array.isArray(list)) events = list.concat(early);
+        if (Array.isArray(list)) events = list.filter(isPlay).concat(early);
       } catch (_) {}
       return events;
     }).catch(function () { return events; });
@@ -65,7 +65,7 @@
     return out;
   }
 
-  function isPlay(p) { return !!p && !Array.isArray(p) && Number(p.ts) > 0 && !!p.title; }
+  function isPlay(p) { return !!p && !Array.isArray(p) && Number(p.ts) > 0 && !!p.title && !!p.id; }
 
   /** Adds a backup's plays; one that is here already counts once. */
   function mergeBackup(data) {

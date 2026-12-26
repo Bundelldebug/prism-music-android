@@ -24,12 +24,25 @@
   }
 
   function norm(s) {
-    var t = String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    var whole = String(s || '').normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase(), t = whole;
     t = t.replace(/[(\[（【][^)\]）】]*[)\]）】]/g, ' ');
     t = t.replace(/\s[-–—]\s.*(remaster|version|edit|mix|live|mono|stereo|ver\.?).*$/, ' ');
     t = t.replace(/\b(feat|ft)\.?\s.*$/, ' ');
-    t = t.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-    return t.replace(/\s+/g, ' ');
+    return lettersOf(t) || lettersOf(whole);   // a title that is all in brackets
+  }
+
+  function lettersOf(s) { return s.replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); }
+
+  // B1E3: another recording of the song, said in brackets or after a dash. The same words as in PlaylistTransfer.java.
+  var VERSIONS = [
+    ['live', /\blive\b|라이브|ライブ/], ['remix', /\bremix|리믹스|リミックス/], ['inst', /\binst(rumental)?\b|karaoke|노래방|カラオケ|\bmr\b/],
+    ['acoustic', /acoustic|어쿠스틱|アコースティック/], ['cover', /\bcover\b|커버|カバー/], ['demo', /\bdemo\b|데모/], ['speed', /sped up|slowed|nightcore/]];
+
+  /** "live", "remix" … as one word; '' for the plain recording. */
+  function versionOf(title) {
+    var notes = '';
+    String(title || '').normalize('NFKC').toLowerCase().replace(/[(\[（【]([^)\]）】]*)[)\]）】]|\s[-–—]\s(.*)$/g, function (_, inside, after) { notes += ' ' + (inside !== undefined ? inside : after); return ''; });
+    return VERSIONS.filter(function (v) { return v[1].test(notes); }).map(function (v) { return v[0]; }).join(' ');
   }
 
   function words(s) { return s ? s.split(' ') : []; }
@@ -47,6 +60,7 @@
       b.forEach(function (w) { if (any[w] === 1) { both++; any[w] = 2; } else if (!any[w]) any[w] = 3; });
       s = 0.7 * both / Math.max(1, Object.keys(any).length);
     }
+    if (versionOf(want.title) !== versionOf(title)) s -= 0.35;
     var wa = words(norm(want.artist)), ha = words(norm(artist));
     if (!wa.length || !ha.length) s += 0.15;
     else {
@@ -65,7 +79,7 @@
     var top = ACCEPT, pick = null;
     hits.forEach(function (h) {
       var sc = score(want, h.title, h.artist, h.ms);
-      if (sc >= top) { top = sc; pick = h; }
+      if (pick ? sc > top : sc >= top) { top = sc; pick = h; }   // as good as another: the one the service names first
     });
     return pick;
   }
@@ -205,12 +219,19 @@
 
   function foundOf(job) { return job.results.map(function (r) { return r.pick; }).filter(Boolean); }
 
+  /** The sheet was closed while the songs were looked up: shows it again and goes on there. */
+  function reopened(job, next) {
+    if (job.body.isConnected) return false;
+    window.Glass.sheet(NAMES[job.target] + L('(으)로 옮기기'), function (body, close) {
+      job.body = body; job.close = close;
+      requestAnimationFrame(function () { next(job); });
+    });
+    return true;
+  }
+
   /** Before anything is made: the songs not found, each of which can be picked by hand. */
   function review(job) {
-    if (!job.body.isConnected) {   // the sheet was closed while the songs were looked up
-      window.Glass.sheet(NAMES[job.target] + L('(으)로 옮기기'), function (body, close) { job.body = body; job.close = close; review(job); });
-      return;
-    }
+    if (reopened(job, review)) return;
     var body = job.body, missing = missingOf(job), found = foundOf(job).length;
     if (!missing.length) { make(job); return; }
     var failed = missing.filter(function (i) { return job.results[i].failed; });
@@ -251,7 +272,7 @@
       list.innerHTML = '';
       if (!hits.length) list.appendChild(el('div', 'xfer-none', none));
       hits.forEach(function (h) {
-        var len = h.ms > 0 ? Math.floor(h.ms / 60000) + ':' + ('0' + Math.floor(h.ms / 1000) % 60).slice(-2) : '';
+        var len = h.ms > 0 ? window.Bridge.fmtTime(h.ms) : '';
         list.appendChild(row(h.title, [h.artist, h.track.album, len].filter(Boolean).join(' · '), function () {
           job.results[i] = { pick: h, near: [], failed: false };
           review(job);
@@ -277,6 +298,7 @@
   }
 
   function make(job) {
+    if (reopened(job, make)) return;
     var body = job.body, found = foundOf(job), where = NAMES[job.target];
     var missing = missingOf(job).map(function (i) { return job.songs[i]; });
     body.innerHTML = '';
@@ -310,5 +332,5 @@
     body.appendChild(ok);
   }
 
-  window.Transfer = { start: start, report: report, score: score, best: best, near: near, find: find, norm: norm, firstArtist: firstArtist, targets: targets, songOf: songOf, hitOf: hitOf };
+  window.Transfer = { start: start, report: report, score: score, best: best, near: near, versionOf: versionOf, find: find, norm: norm, firstArtist: firstArtist, targets: targets, songOf: songOf, hitOf: hitOf };
 })();

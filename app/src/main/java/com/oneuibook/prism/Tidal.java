@@ -696,6 +696,7 @@ final class Tidal {
         }
         String body = "grant_type=refresh_token&refresh_token=" + enc(rt) + "&client_id=" + enc(clientId());
         JSONObject tok = tokenRequest(body);
+        if (!rt.equals(SecureVault.get(p, PREF_REFRESH))) throw new IllegalStateException("TIDAL login required");   // signed out while waiting
         storeToken(tok);
         String fresh = SecureVault.get(p, PREF_ACCESS);
         if (fresh == null || fresh.isEmpty()) throw new IllegalStateException("No access token");

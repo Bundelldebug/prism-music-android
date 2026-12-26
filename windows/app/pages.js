@@ -1175,7 +1175,6 @@
     });
   }
 
-  var libSort = 'default';
   var selectedArtistKey = '';
   var songSortCol = 'title';
   var songSortAsc = true;
@@ -1186,10 +1185,15 @@
     return matcher.matches(fields);
   }
 
+  function librarySort() { return window.Bridge.prefs.libSort || 'default'; }
+  function libGridClass() { return 'card-grid' + (window.Bridge.prefs.libList === true ? ' is-list' : ''); }
+
   function sortLibArr(list) {
     var cp = list.slice();
-    if (libSort === 'title') cp.sort(function (a, b) { return String(a.title || a.name || '').localeCompare(String(b.title || b.name || ''), 'ko'); });
-    else if (libSort === 'artist') cp.sort(function (a, b) { return String(a.artist || a.name || '').localeCompare(String(b.artist || b.name || ''), 'ko'); });
+    var songs = function (item) { return item.tracks ? item.tracks.length : item.count || 0; };
+    if (librarySort() === 'count') cp.sort(function (a, b) { return songs(b) - songs(a); });
+    if (librarySort() === 'title') cp.sort(function (a, b) { return String(a.title || a.name || '').localeCompare(String(b.title || b.name || ''), 'ko'); });
+    else if (librarySort() === 'artist') cp.sort(function (a, b) { return String(a.artist || a.name || '').localeCompare(String(b.artist || b.name || ''), 'ko'); });
     return cp;
   }
 
@@ -1320,12 +1324,16 @@
     return box;
   }
 
+  /** Order of the library's albums, artists and playlists; B1E3: kept, with "most songs" and a list view. */
   function openSortMenu(anchor, tab) {
-    window.Glass.menu(anchor, [
-      { icon: 'clock', label: L('기본 / 최근 추가순'), checkable: true, checked: libSort === 'default', onClick: function () { libSort = 'default'; window.App.renderCurrent(); } },
-      { icon: 'music', label: L('제목순 (가나다)'), checkable: true, checked: libSort === 'title', onClick: function () { libSort = 'title'; window.App.renderCurrent(); } },
-      { icon: 'artist', label: L('아티스트순'), checkable: true, checked: libSort === 'artist', onClick: function () { libSort = 'artist'; window.App.renderCurrent(); } }
-    ]);
+    var prefs = window.Bridge.prefs;
+    var keep = function (name, value) { prefs[name] = value; window.Bridge.savePrefs(); window.App.renderCurrent(); };
+    var sorts = [['default', 'clock', L('기본 / 최근 추가순')], ['title', 'music', L('제목순 (가나다)')], ['artist', 'artist', L('아티스트순')], ['count', 'list', L('곡 많은 순')]];
+    var entries = sorts.map(function (s) {
+      return { icon: s[1], label: s[2], checkable: true, checked: librarySort() === s[0], onClick: function () { keep('libSort', s[0]); } };
+    });
+    if (['recent', 'albums', 'playlists'].indexOf(tab) >= 0) entries.push({ icon: 'sidebar', label: L('목록으로 보기'), checkable: true, checked: prefs.libList === true, onClick: function () { keep('libList', prefs.libList !== true); } });
+    window.Glass.menu(anchor, entries);
   }
 
   function appendChunked(parent, list, renderItem, firstBatch, chunkSize) {
@@ -1362,14 +1370,14 @@
         return;
       }
       var list = (data.recentAlbums || []).filter(function (album) { return matchQuery(query, [album.title, album.name, album.artist]); });
-      if (libSort !== 'default') list = sortLibArr(list);
+      if (librarySort() !== 'default') list = sortLibArr(list);
       updateLibHeader(L('최근 추가된 항목'), query, list.length);
       if (!list.length) {
         wrap.appendChild(makeLibEmptyState(data.source, query));
         container.appendChild(wrap);
         return;
       }
-      var grid = document.createElement('div'); grid.className = 'card-grid';
+      var grid = document.createElement('div'); grid.className = libGridClass();
       wrap.appendChild(grid);
       container.appendChild(wrap);
       appendChunked(grid, list, function (album) {
@@ -1405,7 +1413,7 @@
         container.appendChild(wrap);
         return;
       }
-      var grid = document.createElement('div'); grid.className = 'card-grid';
+      var grid = document.createElement('div'); grid.className = libGridClass();
       wrap.appendChild(grid);
       container.appendChild(wrap);
       appendChunked(grid, list, function (album) {
@@ -1704,7 +1712,7 @@
         return;
       }
 
-      var grid = document.createElement('div'); grid.className = 'card-grid';
+      var grid = document.createElement('div'); grid.className = libGridClass();
       if (showLikedCard) {
         addLikedCard(grid);
       }
@@ -3992,7 +4000,7 @@
   function exportPcBackup(prefs) {
     var safePrefs = {
       lang: prefs.lang, theme: prefs.theme, style: prefs.style,
-      localHome: prefs.localHome, localHomeRows: prefs.localHomeRows || '', homeRecap: prefs.homeRecap, homeArtists: prefs.homeArtists,
+      localHome: prefs.localHome, localHomeRows: prefs.localHomeRows || '', libSort: prefs.libSort, libList: prefs.libList, homeRecap: prefs.homeRecap, homeArtists: prefs.homeArtists,
       mergeDiscs: prefs.mergeDiscs, hideDuplicates: !!prefs.hideDuplicates, resumeLong: prefs.resumeLong !== false, localMinDurSec: prefs.localMinDurSec || 0,
       gapless: prefs.gapless, crossfade: prefs.crossfade || 0, crossfadeKeepAlbum: prefs.crossfadeKeepAlbum,
       ytmAdBlock: prefs.ytmAdBlock, lyricsKeep: prefs.lyricsKeep, lyricsKoTrans: prefs.lyricsKoTrans,
@@ -4029,6 +4037,8 @@
     if (typeof incoming.theme === 'string') prefs.theme = incoming.theme;
     if (typeof incoming.style === 'string') prefs.style = incoming.style;
     else if (typeof incoming.player_style === 'string') prefs.style = incoming.player_style === 'google' ? 'e' : incoming.player_style;
+    if (typeof incoming.libSort === 'string') prefs.libSort = incoming.libSort;
+    if (typeof incoming.libList === 'boolean') prefs.libList = incoming.libList;
     if (typeof incoming.localHomeRows === 'string') prefs.localHomeRows = incoming.localHomeRows;
     else if (typeof incoming.local_home_rows === 'string') prefs.localHomeRows = incoming.local_home_rows;
     if (typeof incoming.localHome === 'string') prefs.localHome = incoming.localHome;

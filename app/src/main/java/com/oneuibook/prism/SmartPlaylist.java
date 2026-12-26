@@ -390,7 +390,7 @@ final class SmartPlaylist {
     }
 
     static String limitName(Context c, int limit) {
-        return limit <= 0 ? c.getString(R.string.smart_limit_none) : c.getString(R.string.smart_limit_n, limit);
+        return limit <= 0 ? c.getString(R.string.smart_limit_none) : Ui.songs(c, limit);
     }
 
     static int icon(SmartPlaylist p) {
@@ -437,7 +437,7 @@ final class SmartPlaylist {
             for (SmartPlaylist p : all(m)) {
                 List<Player.Track> songs = p.evaluate(LocalMusic.songs, stats, now);
                 Widgets.Item it = item(m, p, songs);
-                it.subtitle = m.getString(R.string.smart_limit_n, songs.size()) + " · "
+                it.subtitle = Ui.songs(m, songs.size()) + " · "
                         + (p.builtin ? m.getString(R.string.smart_builtin_note) : m.getString(R.string.smart_user_note, p.rules.size()));
                 View v = Pages.entityRow(m, it);
                 v.setOnClickListener(x -> m.push(new DetailPage(m, p.id)));

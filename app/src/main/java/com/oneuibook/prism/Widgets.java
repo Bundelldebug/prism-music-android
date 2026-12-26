@@ -286,7 +286,7 @@ final class Widgets {
             LinearLayout row = new LinearLayout(c);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.addView(new Icons.IconView(c, Icons.HEADPHONES, 10, Ui.text2()), new LinearLayout.LayoutParams(Ui.dp(12), Ui.dp(12)));
-            TextView n = Ui.text(c, c.getString(R.string.n_tracks, item.count), 11, Ui.regular, Ui.text2());
+            TextView n = Ui.text(c, Ui.songs(c, item.count), 11, Ui.regular, Ui.text2());
             LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             nl.leftMargin = Ui.dp(3);
             row.addView(n, nl);

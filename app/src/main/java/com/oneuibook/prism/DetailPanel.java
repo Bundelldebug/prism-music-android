@@ -327,7 +327,7 @@ final class DetailPanel {
         StringBuilder meta = new StringBuilder(Widgets.nonEmpty(kind, ""));
         if (!tracks.isEmpty()) {
             if (meta.length() > 0) meta.append(" · ");
-            meta.append(main.getString(R.string.n_tracks, tracks.size()));
+            meta.append(Ui.songs(main, tracks.size()));
         }
         if (totalMs >= 60_000L) meta.append(" · ").append(lengthText(totalMs / 60_000L));
         metaView.setText(meta);
@@ -554,7 +554,7 @@ final class DetailPanel {
         return b;
     }
 
-    private void syncPickBar() { if (pickBar != null) pickCount.setText(main.getString(R.string.n_tracks, picked.size())); }
+    private void syncPickBar() { if (pickBar != null) pickCount.setText(Ui.songs(main, picked.size())); }
 
     /** Every song on screen (what a search found); once more lets go of them. */
     void pickAll() {

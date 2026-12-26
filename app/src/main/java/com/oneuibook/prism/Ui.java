@@ -401,6 +401,9 @@ final class Ui {
         return a;
     }
 
+    /** "1 song", "12 songs". */
+    static String songs(Context c, int n) { return n == 1 ? c.getString(R.string.one_track) : c.getString(R.string.n_tracks, n); }
+
     static String time(long ms) {
         long s = Math.max(0, ms / 1000);
         long h = s / 3600, min = s / 60 % 60;

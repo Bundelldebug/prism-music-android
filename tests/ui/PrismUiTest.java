@@ -366,6 +366,13 @@ public class PrismUiTest {
         a.np.open(); idle(1200); shot(a, "43_player_repeat");
     }
 
+    /** Its place among the children depends on whether a hidden web player sits below it. */
+    private static boolean b1e3Sidebar(android.view.ViewGroup root) {
+        for (int i = 0; i < root.getChildCount(); i++)
+            if (root.getChildAt(i) instanceof Sidebar) return root.getChildAt(i).getVisibility() == View.VISIBLE;
+        return false;
+    }
+
     @Test public void screensWide() throws Exception {
         fakeTrack();
         ActivityController<MainActivity> c = launch("ko-w690dp-h841dp-xhdpi");
@@ -411,7 +418,7 @@ public class PrismUiTest {
         shot(b, "55_sidebar_opening");
         idle(900);
         shot(b, "55b_sidebar_home");
-        assertTrue("sidebar shown", b.root.getChildAt(1) instanceof Sidebar && b.root.getChildAt(1).getVisibility() == View.VISIBLE);
+        assertTrue("sidebar shown", b1e3Sidebar(b.root));
         android.graphics.RectF mr2 = b.dock.miniRect();
         assertTrue("bar centred right of the sidebar", mr2.left > Sidebar.widthFor(b.root.getWidth()));
         b.openLibrarySection("liked"); idle(900);
@@ -2180,9 +2187,9 @@ public class PrismUiTest {
 
     @Test public void prism95A1A1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E2", MainActivity.version());
-        assertEquals("9.5 B1E3", Updater.nextVersion(MainActivity.version()));
-        assertTrue(Updater.newer("9.5 B1E3", MainActivity.version()));
+        assertEquals("9.5 B1E3", MainActivity.version());
+        assertEquals("9.5 B1E4", Updater.nextVersion(MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E4", MainActivity.version()));
 
         // 2) Per-source accent colors
         android.content.SharedPreferences sp = MainActivity.prefs(app);
@@ -2934,8 +2941,8 @@ public class PrismUiTest {
         idle(150);
 
         // 1) Version bumped to 9.5 A1D6
-        assertEquals("9.5 B1E2", MainActivity.version());
-        assertEquals("9.5 B1E2", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+        assertEquals("9.5 B1E3", MainActivity.version());
+        assertEquals("9.5 B1E3", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
 
         // 2) Distinct Bar Phone vs Foldable vs Tablet vs PC icons
         assertEquals(Icons.DEVICE_FOLDABLE, AudioInfo.connectDeviceIcon("Galaxy Z Fold6", "Smartphone", ""));
@@ -3121,8 +3128,8 @@ public class PrismUiTest {
 
     @Test public void prism95A1B1FeaturesAndFixes() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E2", MainActivity.version());
-        assertEquals("9.5 B1E3", Updater.nextVersion(MainActivity.version()));
+        assertEquals("9.5 B1E3", MainActivity.version());
+        assertEquals("9.5 B1E4", Updater.nextVersion(MainActivity.version()));
 
         // 1) Seed Recap data across quarters/years (Spotify) and verify summaryForSource / Wrapped filter
         Player.Track rt1 = new Player.Track();
@@ -4104,7 +4111,7 @@ public class PrismUiTest {
         ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = c.get();
         android.app.Application app = RuntimeEnvironment.getApplication();
-        assertEquals("9.5 B1E2", MainActivity.version());
+        assertEquals("9.5 B1E3", MainActivity.version());
         fakeTrack();
         Lyrics.saveLocalLyrics(app, Player.track,
                 "[00:50.00]First line of the song\n[00:58.00]Singing in the middle of the night\n[01:00.00]Now the second chorus line\n[01:06.00]And the lights go on\n[01:12.00]Until the morning comes\n[01:18.00]We keep on singing",
@@ -4179,7 +4186,7 @@ public class PrismUiTest {
         WrappedStory.dismissAny(a.root); idle(500);
 
         // version string comes from the package, never from code
-        assertTrue(Updater.newer("9.5 B1E3", MainActivity.version()));
+        assertTrue(Updater.newer("9.5 B1E4", MainActivity.version()));
     }
     /** B1A8: 16:9 pictures for ordinary videos, the A style player under the finger, the next song behind the title. */
     @Test public void prismB1A8VideoArtPullAndSwipe() throws Exception {
@@ -8318,6 +8325,98 @@ public class PrismUiTest {
             LocalMusic.songs.clear(); LocalMusic.songs.addAll(before); LocalMusic.songsStamp++; LocalMusic.loaded = loaded;
             MainActivity.prefs(app).edit().remove("source").remove(LocalHome.PREF_ROWS).commit();
             wipe(m.getFilesDir()); forgetStores();
+        }
+    }
+
+    @Test public void b1e3_transferKnowsVersions() {
+        assertEquals("live", PlaylistTransfer.versionOf("Hype Boy (Live at Seoul)"));
+        assertEquals("inst", PlaylistTransfer.versionOf("Hype Boy - Inst."));
+        assertEquals("", PlaylistTransfer.versionOf("Live Forever (2014 Remaster)"));
+        assertEquals("a title that is all in brackets", "intro", PlaylistTransfer.norm("(Intro)"));
+        PlaylistTransfer.Song want = new PlaylistTransfer.Song();
+        want.title = "Hype Boy"; want.artist = "NewJeans"; want.ms = 179_000;
+        PlaylistTransfer.Hit remix = new PlaylistTransfer.Hit("r", "r", "Hype Boy (Remix)", "NewJeans", 179_000, null);
+        PlaylistTransfer.Hit one = new PlaylistTransfer.Hit("1", "1", "Hype Boy", "NewJeans", 179_500, null);
+        PlaylistTransfer.Hit two = new PlaylistTransfer.Hit("2", "2", "Hype Boy", "NewJeans", 179_000, null);
+        assertEquals("the plain song, and of two equal ones the first", "1", PlaylistTransfer.best(want, java.util.Arrays.asList(remix, one, two)).id);
+        want.title = "Hype Boy (Remix)";
+        assertEquals("r", PlaylistTransfer.best(want, java.util.Arrays.asList(one, remix)).id);
+    }
+
+    @Test public void b1e3_groupsPage() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(LocalMusic.permission());
+        MainActivity.prefs(app).edit().putString("source", "local").commit();
+        List<Player.Track> before = new java.util.ArrayList<>(LocalMusic.songs);
+        boolean loaded = LocalMusic.loaded;
+        MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
+        try {
+            for (int i = 0; i < 6; i++) { Thread.sleep(100); idle(200); }
+            LocalMusic.songs.clear();
+            for (int i = 0; i < 300; i++) {
+                Player.Track t = b1c4Song(i);
+                int al = i < 5 ? 0 : i;
+                t.album = al == 0 ? "Zebra Crossing on a Long Winter Night" : String.format("Album %03d", al);
+                t.albumUri = "lalbum:" + al; t.artist = "Band " + (al % 40); t.artistUri = "lartist:" + (al % 40); t.added = al;
+                LocalMusic.songs.add(t);
+            }
+            LocalMusic.songsStamp++; LocalMusic.loaded = true;
+            List<LocalGroupsPage.Entry> all = LocalGroupsPage.entries(true);
+            assertEquals(296, all.size());
+            assertEquals("Album 005", LocalGroupsPage.arrange(all, "", "title").get(0).item.title);
+            assertEquals("Album 299", LocalGroupsPage.arrange(all, "", "added").get(0).item.title);
+            assertTrue(LocalGroupsPage.arrange(all, "", "count").get(0).item.title.startsWith("Zebra"));
+            assertEquals(1, LocalGroupsPage.arrange(all, "zebra", "title").size());
+            LocalGroupsPage page = new LocalGroupsPage(m, true);
+            m.push(page); idle(900);
+            assertNotNull(findText(page, "Album 005"));
+            assertNull("only rows near the screen exist", findText(page, "Album 200"));
+            shot(m, "b1e3_list");
+            findText(page, m.getString(R.string.view_grid)).performClick(); idle(500);
+            assertNotNull(findText(page, "Album 005"));
+            shot(m, "b1e3_grid");
+            m.pop(); idle(700);
+            LocalGroupsPage artists = new LocalGroupsPage(m, false);
+            m.push(artists); idle(900);
+            assertNotNull(findText(artists, "Band 0"));
+            shot(m, "b1e3_artists");
+        } finally {
+            LocalMusic.songs.clear(); LocalMusic.songs.addAll(before); LocalMusic.songsStamp++; LocalMusic.loaded = loaded;
+            MainActivity.prefs(app).edit().remove("source").remove("lib_grid_album").commit();
+            wipe(m.getFilesDir()); forgetStores();
+        }
+    }
+
+    /** The quick settings tile, the widget and the headset go on with the last queue without the app. */
+    @Test public void b1e3_playsWithoutTheApp() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        LocalMusic.app = app;
+        org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(LocalMusic.permission());
+        List<Player.Track> before = new java.util.ArrayList<>(LocalMusic.songs);
+        boolean loaded = LocalMusic.loaded;
+        Player.Track a = b1c4Song(1), b = b1c4Song(2);
+        int[] asked = {0};
+        try {
+            SessionState.clearForTest(app); b1c7Stop(); Player.track = null; Player.hasDevice = false; Player.playing = false;
+            LocalMusic.songs.clear(); LocalMusic.songs.addAll(java.util.Arrays.asList(a, b)); LocalMusic.songsStamp++; LocalMusic.loaded = true;
+            SessionState.playPause(app, () -> asked[0]++); idle(300);
+            assertEquals("nothing saved: the app opens", 1, asked[0]);
+            org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider(s -> new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(180_000, 0));
+            LocalMusic.play(new java.util.ArrayList<>(java.util.Arrays.asList(a, b)), 1, null, null); idle(300);
+            SessionState.saveNow(app);
+            LocalMusic.stopForOther(); b1c7Stop(); Player.track = null; Player.hasDevice = false; Player.playing = false;
+            LocalMusic.queue.clear(); LocalMusic.original.clear(); SessionState.resetForTest();
+            SessionState.playPause(app, () -> asked[0]++); idle(500);
+            assertEquals(1, asked[0]);
+            assertNotNull(Player.track);
+            assertEquals("Song 2", Player.track.name);
+            assertTrue(Player.playing);
+            SessionState.playPause(app, () -> asked[0]++); idle(300);
+            assertFalse(Player.playing);
+        } finally {
+            LocalMusic.stopForOther(); b1c7Stop(); SessionState.clearForTest(app);
+            LocalMusic.songs.clear(); LocalMusic.songs.addAll(before); LocalMusic.songsStamp++; LocalMusic.loaded = loaded;
+            Player.track = null; Player.playing = false; Player.hasDevice = false;
         }
     }
 }

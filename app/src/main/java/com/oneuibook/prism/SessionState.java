@@ -346,6 +346,32 @@ final class SessionState {
         return false;
     }
 
+    /** B1E3: where the last queue came from ("local", "ytm" …); "" when nothing is kept. */
+    private static String savedSource(Context c) {
+        File f = file(c);
+        if (!f.isFile()) return "";
+        try { return new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)).optString("source", "local"); }
+        catch (java.io.IOException | org.json.JSONException damaged) { return ""; }
+    }
+
+    /**
+     * B1E3: play or pause from outside the app (quick settings, widget, headset). After a restart it goes on with the
+     * last queue without opening Prism; {@code otherwise} runs when that is not music on this device.
+     */
+    static void playPause(Context c, Runnable otherwise) {
+        Context app = c.getApplicationContext();
+        Player.adoptContext(app);
+        if (Img.appContext == null) Img.init(app);
+        if (Player.track != null || Player.hasDevice) { Player.toggle(); return; }
+        if (!"local".equals(savedSource(app)) || !LocalMusic.hasPermission(app)) { otherwise.run(); return; }
+        Runnable go = () -> {
+            if (Player.track == null) restore(app);
+            if (Player.track == null) otherwise.run();
+            else if (!Player.playing) Player.toggle();
+        };
+        if (LocalMusic.loaded) go.run(); else LocalMusic.load(app, go);
+    }
+
     static boolean wasRestored() { return restoredOnce; }
     static void resetForTest() { restoredOnce = false; }
 
