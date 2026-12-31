@@ -193,4 +193,4 @@ Found a problem or have an idea? [Open an issue](https://github.com/Bundelldebug
 
 ## License
 
-[MIT](LICENSE). Prism is an independent project and is not affiliated with Spotify, Google, TIDAL, Samsung, Apple or any other company named here. Album art and song titles in the screenshots belong to their owners.
+[GPL-3.0](LICENSE). Versions up to 9.5 B1F1 were released under the MIT License ([notices](NOTICE.md)). Prism is an independent project and is not affiliated with Spotify, Google, TIDAL, Samsung, Apple or any other company named here. Album art and song titles in the screenshots belong to their owners.
