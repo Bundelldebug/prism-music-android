@@ -2,9 +2,10 @@
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-# version.txt: 버전 이름, 안드로이드 빌드 번호. Windows 숫자는 빌드 번호 + 1852 (B1E8 = 329 = 9.5.2181.0)
-$version, $code = Get-Content (Join-Path $root '..\version.txt') -TotalCount 2 | ForEach-Object Trim
-$asmVer = "9.5.$([int]$code + 1852).0"
+# version.txt: 버전 이름, 안드로이드 빌드 번호, 그 번호에 더해 PC 숫자를 만드는 값 (B1E8 = 329 + 1852 = 9.5.2181.0)
+$version, $code, $pcOffset = Get-Content (Join-Path $root '..\version.txt') -TotalCount 3 | ForEach-Object Trim
+if (-not $pcOffset) { throw 'version.txt needs three lines' }
+$asmVer = "$(($version -split ' ')[0]).$([int]$code + [int]$pcOffset).0"
 $dist = Join-Path $root 'dist'
 $build = Join-Path $root 'build'
 $sdk = Join-Path $root 'sdk'
@@ -62,6 +63,7 @@ if ((Test-Path $rustManifest) -and (Get-Command cargo -ErrorAction SilentlyConti
     if (Test-Path $rustDll) { Copy-Item $rustDll (Join-Path $dist 'prism_scan.dll') -Force }
 }
 if (Test-Path (Join-Path $sdk 'LICENSE.txt')) { Copy-Item (Join-Path $sdk 'LICENSE.txt') (Join-Path $dist 'WebView2-LICENSE.txt') -Force }
+foreach ($doc in 'LICENSE', 'NOTICE.md') { Copy-Item (Join-Path $root "..\$doc") $dist -Force }
 Copy-Item (Join-Path $root 'app') (Join-Path $dist 'app') -Recurse -Force
 New-Item -ItemType Directory -Force "$dist\app\assets" | Out-Null
 Copy-Item (Join-Path $root 'assets\icon.png') "$dist\app\assets\icon.png" -Force

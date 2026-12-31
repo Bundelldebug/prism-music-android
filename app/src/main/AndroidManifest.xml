@@ -81,6 +81,8 @@
                 <data android:scheme="prismmusic" android:host="tidal-callback" />
                 <!-- the code a TV shows to be connected with this phone -->
                 <data android:scheme="prismmusic" android:host="pair" />
+                <!-- the invitation of a NAS control page; the app asks before it connects -->
+                <data android:scheme="prismmusic" android:host="nas" />
             </intent-filter>
             <!-- One UI / Android Default Music App (CATEGORY_APP_MUSIC + MUSIC_PLAYER) -->
             <intent-filter>

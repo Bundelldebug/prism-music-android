@@ -157,7 +157,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 powershell -ExecutionPolicy Bypass -File tests\ui\run.ps1
 ```
 
-첫 명령은 `dist/PrismMusic_Android.apk`를 만들고, 두 번째 명령은 Robolectric 테스트를 실행합니다.
+서명 키 `keystore.jks`와 그 비밀번호 `keystore.pass`는 처음 빌드할 때 만들어집니다. 둘 다 저장소에 올라가지 않으니 따로 보관하세요. 첫 명령은 `dist/PrismMusic_Android.apk`를 만들고, 두 번째 명령은 Robolectric 테스트를 실행합니다.
 
 </details>
 

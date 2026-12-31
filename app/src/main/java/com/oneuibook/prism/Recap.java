@@ -44,8 +44,8 @@ final class Recap {
         final List<Entry> topAlbums = new ArrayList<>();
     }
 
-    private static final Object LOCK = new Object();
-    private static List<Entry> cache;
+    static final Object LOCK = new Object();
+    static List<Entry> cache;
 
     private static File storeFile(Context c) {
         Context ctx = c != null ? c : Img.appContext;
@@ -60,10 +60,10 @@ final class Recap {
     }
 
     /** The month that {@link #monthFile} holds while {@link #storeFile} has everything before it; null = write both. */
-    private static String splitMonth;
+    static String splitMonth;
     private static final int MAX_ENTRIES = 20_000;
 
-    private static String currentYm() {
+    static String currentYm() {
         return new SimpleDateFormat("yyyy-MM", Locale.US).format(new Date());
     }
 
@@ -140,7 +140,7 @@ final class Recap {
         return out;
     }
 
-    private static List<Entry> loadLocked(Context c) {
+    static List<Entry> loadLocked(Context c) {
         if (cache != null) return cache;
         if (storeFile(c) == null) return new ArrayList<>();
         Map<String, Entry> byMonthAndSong = new LinkedHashMap<>();
@@ -180,7 +180,7 @@ final class Recap {
         entry.artist = json.optString("artist");
         entry.album = json.optString("album");
         entry.art = json.optString("art");
-        entry.durationMs = json.optLong("dur", 180_000L);
+        entry.durationMs = json.optLong("dur", 0L);
         entry.plays = json.optInt("plays", 1);
         entry.listenedMs = json.optLong("ms", entry.durationMs);
         entry.lastPlayedAt = json.optLong("ts", 0L);
@@ -188,7 +188,7 @@ final class Recap {
         return entry;
     }
 
-    private static void saveLocked(Context c) {
+    static void saveLocked(Context c) {
         if (storeFile(c) == null || cache == null) return;
         String month = currentYm();
         // the full file first: it must hold last month's songs before the month file is started anew
@@ -241,7 +241,7 @@ final class Recap {
         Listens.started(ctx, t);
         final String ym = currentYm();
         final long now = System.currentTimeMillis();
-        final long dur = t.duration > 10_000L ? t.duration : 195_000L;
+        final long dur = Math.max(0L, t.duration);   // 0: lengthKnown adds it
         Spotify.IO.execute(() -> {
             synchronized (LOCK) {
                 List<Entry> list = loadLocked(ctx);
@@ -270,6 +270,37 @@ final class Recap {
                 logEventLocked(ctx, t, now, dur);
             }
         });
+    }
+
+    /** A song that began before its length was known: the play kept without one gets it. */
+    static void lengthKnown(Context c, Player.Track t) {
+        if (c == null || t.id == null || t.duration <= 0) return;
+        final String id = t.id;
+        final long ms = t.duration;
+        Listens.started(c, t);
+        Spotify.IO.execute(() -> {
+            synchronized (LOCK) {
+                List<Event> plays = eventsLocked(c);
+                for (int i = plays.size() - 1; i >= Math.max(0, plays.size() - RECENT_PLAYS); i--) {
+                    Event play = plays.get(i);
+                    if (play.ms > 0 || !id.equals(play.id)) continue;
+                    play.ms = ms;
+                    saveEventsLocked(c);
+                    addLengthLocked(c, play);
+                    return;
+                }
+            }
+        });
+    }
+
+    private static void addLengthLocked(Context c, Event play) {
+        for (Entry e : loadLocked(c)) {
+            if (!play.id.equals(e.id) || e.lastPlayedAt != play.ts) continue;
+            if (e.durationMs <= 0) e.durationMs = play.ms;
+            e.listenedMs += play.ms;
+            saveLocked(c);
+            return;
+        }
     }
 
     /** Far more than a year of heavy listening fits; beyond that the songs not heard for longest go. */
@@ -406,55 +437,7 @@ final class Recap {
         }
     }
 
-    /** Seeds a specific (track, yyyy-MM, plays) bucket synchronously for tests. */
-    static void seedEntryForTest(Context c, Player.Track track, String ym, int plays) {
-        if (track == null || track.id == null) return;
-        synchronized (LOCK) {
-            if (cache == null) loadLocked(c);
-            Entry entry = new Entry();
-            entry.id = track.id;
-            entry.uri = track.uri;
-            entry.name = track.name;
-            entry.artist = track.artist == null ? "" : track.artist;
-            entry.album = track.album == null ? "" : track.album;
-            entry.art = track.artSmall != null ? track.artSmall : track.art;
-            entry.durationMs = track.duration > 0 ? track.duration : 210_000L;
-            entry.plays = Math.max(1, plays);
-            entry.listenedMs = entry.plays * entry.durationMs;
-            entry.lastPlayedAt = System.currentTimeMillis();
-            entry.ym = (ym == null || ym.length() < 7) ? currentYm() : ym;
-            cache.add(entry);
-            splitMonth = null;
-            saveLocked(c);
-        }
-    }
 
-    /** Seeds test/demo stats synchronously for UI tests. */
-    static void seedForTest(Context c, List<Player.Track> demo) {
-        synchronized (LOCK) {
-            cache = new ArrayList<>();
-            splitMonth = null;
-            String ym = currentYm();
-            long now = System.currentTimeMillis();
-            for (int i = 0; i < demo.size(); i++) {
-                Player.Track track = demo.get(i);
-                Entry entry = new Entry();
-                entry.id = track.id;
-                entry.uri = track.uri;
-                entry.name = track.name;
-                entry.artist = track.artist;
-                entry.album = track.album;
-                entry.art = track.artSmall != null ? track.artSmall : track.art;
-                entry.durationMs = track.duration > 0 ? track.duration : 210_000L;
-                entry.plays = Math.max(2, 18 - i * 3);
-                entry.listenedMs = entry.plays * entry.durationMs;
-                entry.lastPlayedAt = now - i * 60_000L;
-                entry.ym = ym;
-                cache.add(entry);
-            }
-            saveLocked(c);
-        }
-    }
 
     private static Entry copy(Entry e) {
         Entry n = new Entry();
@@ -473,6 +456,8 @@ final class Recap {
     }
 
     private static List<Event> events;
+    /** How far back a play without a length is looked for. */
+    private static final int RECENT_PLAYS = 20;
     private static final int MAX_EVENTS = 25_000;
 
     private static File eventsFile(Context c) {
@@ -595,7 +580,7 @@ final class Recap {
                     e.artist = o.optString("artist");
                     e.album = o.optString("album");
                     e.art = local ? "" : o.optString("art");
-                    e.durationMs = o.optLong("duration", 180_000L);
+                    e.durationMs = Math.max(0L, o.optLong("duration", 0L));
                     e.ym = ym;
                 }
                 e.plays++;
@@ -644,7 +629,7 @@ final class Recap {
         saveEventsLocked(c);
     }
 
-    private static void logEventLocked(Context c, Player.Track track, long now, long dur) {
+    static void logEventLocked(Context c, Player.Track track, long now, long dur) {
         List<Event> l = eventsLocked(c);
         Event e = new Event();
         e.ts = now;
@@ -882,8 +867,4 @@ final class Recap {
         }
     }
 
-    /** Test helper: a play at a given moment (the story's clock / streak slides). */
-    static void seedEventForTest(Context c, Player.Track t, long ts) {
-        synchronized (LOCK) { logEventLocked(c, t, ts, t.duration > 0 ? t.duration : 200_000L); }
-    }
 }

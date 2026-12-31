@@ -91,7 +91,7 @@ final class Pages {
     /** Returns true (and fills {@code into}) when local mode can't show music yet. */
     static boolean localBlocked(Page page, LinearLayout into) {
         MainActivity m = page.main;
-        if (!LocalMusic.hasPermission(m)) {
+        if (!NasMusic.available(m)) {
             into.addView(Widgets.messageCard(m, Icons.NOTE, m.getString(R.string.local_permission), m.getString(R.string.allow),
                     v -> LocalMusic.requestPermission(m)));
             return true;
@@ -2570,9 +2570,9 @@ final class Pages {
                 String k = e.getKey() == null ? "" : e.getKey().toLowerCase(java.util.Locale.ROOT);
                 List<Widgets.Item> vs = e.getValue();
                 if (vs == null || vs.isEmpty()) continue;
-                if (k.contains("앨범") || k.contains("album") || k.contains("싱글") || k.contains("single")) {
+                if (k.contains("앨범") || k.contains("album") || k.contains("アルバム") || k.contains("싱글") || k.contains("single") || k.contains("シングル")) {
                     latest = vs.get(0);
-                    isSingle = k.contains("싱글") || k.contains("single");
+                    isSingle = k.contains("싱글") || k.contains("single") || k.contains("シングル");
                     if (!isSingle) break;
                 }
             }
@@ -2660,7 +2660,7 @@ final class Pages {
                 List<Widgets.Item> shelfItems = shelf.getValue();
                 if (shelfItems == null || shelfItems.isEmpty()) continue;
                 String low = shelf.getKey() == null ? "" : shelf.getKey().toLowerCase(java.util.Locale.ROOT);
-                if (low.contains("동영상") || low.contains("video")) {
+                if (low.contains("동영상") || low.contains("video") || low.contains("動画")) {
                     final List<Widgets.Item> playable = new ArrayList<>();
                     for (Widgets.Item x : shelfItems) if (x.track != null) playable.add(x);
                     final String shelfTitle = shelf.getKey();
@@ -3425,7 +3425,7 @@ final class Pages {
                 if (!Spotify.loggedIn()) Player.toast(R.string.login_needed);
                 return;
             }
-            if (!Spotify.hasScope("user-library-modify") && !Spotify.hasScope("user-follow-modify") && Spotify.fixtures == null) {
+            if (!Spotify.hasScope("user-library-modify") && !Spotify.hasScope("user-follow-modify")) {
                 Player.toast(R.string.follow_relogin);
                 return;
             }
@@ -4526,7 +4526,7 @@ final class Pages {
 
         private void showOfficialRecap(YouTubeMusic.OfficialRecap off, MainActivity m) {
             String topAr = off.topArtists.isEmpty() ? "" : off.topArtists.get(0).title;
-            body.addView(heroCard(m, off.headline, off.periodLabel, off.statSummary, topAr, true));
+            body.addView(heroCard(m, off.headline(m), m.getString(R.string.recap_all), off.statSummary(m), topAr, true));
             if (!off.playlists.isEmpty()) {
                 body.addView(Widgets.section(m, m.getString(R.string.recap_official_playlists)));
                 LinearLayout row = Widgets.rail(body, 10);
@@ -4554,7 +4554,7 @@ final class Pages {
                     final int idx = i;
                     Widgets.Item it = off.topTracks.get(i);
                     card.addView(Widgets.rankedTrackRow(m, it, i + 1,
-                            v -> m.playList(off.topTracks, idx, off.headline), v -> m.trackMenu(it, v)), Widgets.MW);
+                            v -> m.playList(off.topTracks, idx, off.headline(m)), v -> m.trackMenu(it, v)), Widgets.MW);
                 }
                 body.addView(card, cardParams());
             }

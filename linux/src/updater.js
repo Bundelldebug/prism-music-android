@@ -8,8 +8,9 @@ const { promisify } = require('node:util');
 const { ApiError, parseObject, str, num, list, fileExists } = require('./util');
 
 const run = promisify(execFile);
-const LATEST = 'https://api.github.com/repos/Bundelldebug/prism-music-android/releases/latest';
-const ASSET_PATH = '/bundelldebug/prism-music-android/releases/download/';
+const REPO = 'bundelldebug/prism-music-android';   // GitHub ignores the case; the asset check below compares in lower case
+const LATEST = `https://api.github.com/repos/${REPO}/releases/latest`;
+const ASSET_PATH = `/${REPO}/releases/download/`;
 const ASSET_STORES = ['objects.githubusercontent.com', 'release-assets.githubusercontent.com'];
 const MAX_BYTES = 400 * 1024 * 1024;
 const ARCHIVE = 'Prism_Linux_x86_64.tar.gz';

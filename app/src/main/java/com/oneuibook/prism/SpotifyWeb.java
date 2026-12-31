@@ -314,7 +314,7 @@ final class SpotifyWeb {
     }
 
     private static void registerNetworkCallback(android.content.Context a) {
-        if (a == null || netCb != null || "robolectric".equals(android.os.Build.FINGERPRINT)) return;
+        if (a == null || netCb != null) return;
         try {
             android.net.ConnectivityManager cm = (android.net.ConnectivityManager) a.getApplicationContext().getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
             if (cm == null) return;
@@ -484,7 +484,7 @@ final class SpotifyWeb {
 
     /** Silently registers Prism as the active Connect device when nothing else is playing, cutting first-play latency. */
     private static void preTransfer(String id) {
-        if (id == null || !Spotify.loggedIn() || Spotify.fixtures != null) return;
+        if (id == null || !Spotify.loggedIn()) return;
         if (Player.playing || Player.hasDevice || LocalMusic.isLocal(Player.track)) return;
         try {
             JSONObject b = new JSONObject().put("device_ids", new JSONArray().put(id)).put("play", false);

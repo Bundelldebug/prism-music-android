@@ -35,12 +35,9 @@ final class Energy {
     static final int YELLOW = 0xFFFDC701, YELLOW_HI = 0xFFFFB4E7;
     static final int GREEN = 0xFF00AD55, GREEN_HI = 0xFF70C6F2;
 
-    /** Test seam: fixed clock in seconds (negative = live clock). */
-    static float testClock = -1f;
     private static final long T0 = SystemClock.uptimeMillis();
 
     static float clock() {
-        if (testClock >= 0f) return testClock;
         return (Power.motionMs() - T0) / 1000f;
     }
 
@@ -257,8 +254,8 @@ final class Energy {
 
         private void post() {
             if (posted || views.isEmpty() || !Ui.eStyle) return;
-            // never idle-spin: screen tests would wait forever, and a resting phone should not redraw
-            if (!ValueAnimator.areAnimatorsEnabled() || "robolectric".equals(android.os.Build.FINGERPRINT)) return;
+            // never idle-spin: a resting phone should not redraw
+            if (!ValueAnimator.areAnimatorsEnabled()) return;
             if (!Player.playing && SystemClock.uptimeMillis() > awakeUntil) return;
             boolean any = false;
             for (int i = 0; i < views.size(); i++) any |= wants(views.get(i));

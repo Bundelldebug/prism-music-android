@@ -101,7 +101,7 @@ final class UnifiedPlaylist {
             track.artSmall = cover;
             track.artistUri = artistUri.isEmpty() ? null : artistUri;
             track.albumUri = albumUri.isEmpty() ? null : albumUri;
-            track.duration = durationMs > 0 ? durationMs : 210_000L;
+            track.duration = Math.max(0L, durationMs);
             return track;
         }
 
@@ -148,7 +148,7 @@ final class UnifiedPlaylist {
             e.art = json.optString("art", "");
             e.artistUri = json.optString("artistUri", "");
             e.albumUri = json.optString("albumUri", "");
-            e.durationMs = json.optLong("durationMs", json.optLong("duration", 0L));
+            e.durationMs = YouTubeMusic.storedLength(e.uri, json.optLong("durationMs", json.optLong("duration", 0L)));
             e.imported = json.optBoolean("imported", false);
             // Prism on a computer has no address for most songs, only an id
             if (SRC_LOCAL.equals(e.source)) {
@@ -268,7 +268,7 @@ final class UnifiedPlaylist {
 
     // ---------------------------------------------------------------- Persistence
     private static final String FILE_NAME = "unified_playlists_v1.json";
-    private static List<Playlist> cache;
+    static List<Playlist> cache;
 
     private static File storeFile(Context c) {
         return new File(c.getApplicationContext().getFilesDir(), FILE_NAME);
@@ -421,10 +421,6 @@ final class UnifiedPlaylist {
         return true;
     }
 
-    static synchronized void resetCacheForTest() {
-        cache = null;
-        clearActive();
-    }
 
     /** Exports all unified playlists as formatted JSON for SAF backup/sharing across devices. */
     static synchronized String exportJson(Context c) {

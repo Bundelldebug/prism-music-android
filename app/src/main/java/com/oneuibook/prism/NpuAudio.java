@@ -179,7 +179,7 @@ final class NpuAudio {
     private static float lastCommittedSpcK = -1f;
     private static boolean lastCommittedBtSmooth;
     private static boolean lastCommittedLimOn;
-    private static String cachedSoc;
+    static String cachedSoc;
     private static String cachedNpuLabel;
     private static Boolean cachedSupported;
     private static String activeEngine = "";
@@ -188,8 +188,6 @@ final class NpuAudio {
     /** True while user holds the real-time A/B Bypass button to hear unprocessed audio. */
     static volatile boolean bypassHold;
 
-    static Boolean testSupportedOverride;
-    static String testSocOverride;
 
     static boolean isSupportedSoc(String raw) {
         if (raw == null || raw.trim().isEmpty()) return false;
@@ -259,7 +257,6 @@ final class NpuAudio {
     }
 
     static String socName() {
-        if (testSocOverride != null) return testSocOverride;
         if (cachedSoc != null) return cachedSoc;
         StringBuilder sb = new StringBuilder();
         if (Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL != null && !Build.SOC_MODEL.isEmpty() && !"unknown".equalsIgnoreCase(Build.SOC_MODEL)) {
@@ -301,7 +298,6 @@ final class NpuAudio {
     }
 
     static boolean isSupported() {
-        if (testSupportedOverride != null) return testSupportedOverride;
         if (cachedSupported != null) return cachedSupported;
         String combined = socName() + " " + (Build.BOARD == null ? "" : Build.BOARD) + " " + (Build.HARDWARE == null ? "" : Build.HARDWARE);
         cachedSupported = true; // chip gating removed: effects are plain AudioEffect, any SoC works

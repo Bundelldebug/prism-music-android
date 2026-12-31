@@ -269,7 +269,7 @@ final class TvPlayer extends FrameLayout {
         Player.Track t = Player.track;
         long d = t == null ? 0 : t.duration, at = seekTo >= 0 ? seekTo : Player.position();
         elapsed.setText(Ui.time(at));
-        total.setText(Ui.time(d));
+        total.setText(Ui.length(d));
         scrubber.set(d <= 0 ? 0 : Ui.clamp(at / (float) d, 0f, 1f));
     }
 

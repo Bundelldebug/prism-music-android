@@ -2,6 +2,7 @@
 *.jks
 *.jks.*
 *.keystore
+keystore.pass
 *.apk
 *.idsig
 dist/

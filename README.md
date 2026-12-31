@@ -157,7 +157,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 powershell -ExecutionPolicy Bypass -File tests\ui\run.ps1
 ```
 
-The first command writes `dist/PrismMusic_Android.apk`; the second runs the Robolectric tests.
+The first build makes the signing key `keystore.jks` and its password `keystore.pass`. Neither is committed, so keep both somewhere safe. The first command writes `dist/PrismMusic_Android.apk`; the second runs the Robolectric tests.
 
 </details>
 

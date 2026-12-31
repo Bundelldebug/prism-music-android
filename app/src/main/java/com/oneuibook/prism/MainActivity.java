@@ -141,7 +141,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         // so Chromium init never stalls the initial cover/track reveal
         if (Spotify.loggedIn()) Spotify.prewarm();
         // on-device library is read once in the background even while Spotify is the source, so switching is instant
-        if (!LocalMusic.loaded && LocalMusic.hasPermission(this)) {
+        if (!LocalMusic.loaded && NasMusic.available(this)) {
             LocalMusic.load(this, () -> {
                 SessionState.restore(this);
                 if (isLocalSource()) reloadAll();
@@ -597,7 +597,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     private void maybeAskBatteryForOverride() {
-        if ("robolectric".equals(android.os.Build.FINGERPRINT) || !OverrideKeepAliveService.wanted(this)) return;
+        if (!OverrideKeepAliveService.wanted(this)) return;
         try {
             android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
             if (pm == null || pm.isIgnoringBatteryOptimizations(getPackageName())) return;
@@ -646,7 +646,6 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     void promptBgOverrideOnce() {
-        if ("robolectric".equals(android.os.Build.FINGERPRINT)) return;
         if (!OverrideService.enabled(this)) return;
         SharedPreferences p = prefs(this);
         if (p.getBoolean(OverrideService.PREF_BG_PROMPTED, false)) return;
@@ -663,7 +662,6 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     void requestBgOverridePermissions() {
-        if ("robolectric".equals(android.os.Build.FINGERPRINT)) return;
         try {
             if (!android.provider.Settings.canDrawOverlays(this)) {
                 Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -817,6 +815,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (DeviceLink.finishRelayedSignIn(d)) return;
         if ("pair".equals(d.getHost())) {
             push(new LinkPage(this, d));
+            return;
+        }
+        if ("nas".equals(d.getHost())) {
+            String invitation = NasMusic.invitation(d.toString());
+            if (invitation == null) Player.toast(R.string.nas_bad_invitation);
+            else push(new NasPage(this, invitation));
             return;
         }
         if (finishTidalSignIn(d)) return;
@@ -1302,9 +1306,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     // ------------------------------------------------------------------ tablet & desktop sidebar
     private Sidebar sidebar;
     /** Survives fold / rotation re-creation so the sidebar comes back where the user left it. */
-    private static boolean sidebarWanted;
-    private static boolean desktopSidebarUserCollapsed;
-    static void resetSidebarStateForTest() { sidebarWanted = false; desktopSidebarUserCollapsed = false; }
+    static boolean sidebarWanted;
+    static boolean desktopSidebarUserCollapsed;
     private float sideP;
     private android.animation.ValueAnimator sideAnim;
 
@@ -1946,7 +1949,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (np != null) np.applyStyle();
         if (dock != null) { dock.select(tab, false); dock.invalidate(); }
         if (header != null) header.invalidate();
-        if ("local".equals(s) && !LocalMusic.hasPermission(this)) LocalMusic.requestPermission(this);
+        if ("local".equals(s) && !NasMusic.available(this)) LocalMusic.requestPermission(this);
         // not read yet (e.g. permission granted after start): read it now and show it as soon as it is in
         else if ("local".equals(s) && !LocalMusic.loaded) LocalMusic.load(this, () -> { if (isLocalSource()) reloadAll(); });
         reloadAll();

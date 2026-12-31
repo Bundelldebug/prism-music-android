@@ -150,8 +150,6 @@ final class YtmVpn {
         }
     }
 
-    /** Test seam for Robolectric unit tests (avoids real network calls). */
-    static volatile RegionInfo testRegionOverride;
 
     private static final ExecutorService NET = Executors.newFixedThreadPool(6);
     private static final ExecutorService TUN = Executors.newCachedThreadPool();
@@ -160,7 +158,7 @@ final class YtmVpn {
     private static volatile boolean connecting;
     private static volatile RelayNode activeRelay;
     private static final List<RelayNode> backupRelays = new CopyOnWriteArrayList<>();
-    private static volatile RegionInfo cachedRegion;
+    static volatile RegionInfo cachedRegion;
     private static volatile String lastError = "";
     private static volatile boolean webViewProxyApplied;
     private static volatile LocalSplitProxy localProxy;
@@ -216,7 +214,7 @@ final class YtmVpn {
         String reg = region(c);
         boolean ext = isExternalVpnActive(c);
         RelayNode rn = activeRelay;
-        RegionInfo ri = testRegionOverride != null ? testRegionOverride : cachedRegion;
+        RegionInfo ri = cachedRegion;
         String cc = rn != null && !rn.country.isEmpty() ? rn.country : (ri != null ? ri.country : "");
         String ip = rn != null && !rn.exitIp.isEmpty() ? rn.exitIp : (ri != null ? ri.ip : "");
         long lat = rn != null ? rn.latencyMs : 0L;
@@ -341,7 +339,7 @@ final class YtmVpn {
         Context app = c.getApplicationContext();
         String reg = region(app);
         if (REGION_US.equals(reg) || REGION_JP.equals(reg)) {
-            if (activeRelay == null && !connecting && YouTubeMusic.testFixtures == null) {
+            if (activeRelay == null && !connecting) {
                 setRegion(app, reg, null);
             }
         }
@@ -423,15 +421,10 @@ final class YtmVpn {
     }
 
     static RegionInfo cachedRegionInfo() {
-        return testRegionOverride != null ? testRegionOverride : cachedRegion;
+        return cachedRegion;
     }
 
     static void checkEgressRegion(Context c, boolean force, Consumer<RegionInfo> cb) {
-        if (testRegionOverride != null) {
-            RegionInfo ri = testRegionOverride;
-            if (cb != null) Spotify.MAIN.post(() -> cb.accept(ri));
-            return;
-        }
         boolean liveExt = isExternalVpnActive(c);
         RegionInfo cur = cachedRegion;
         long now = SystemClock.elapsedRealtime();
@@ -1142,7 +1135,7 @@ final class YtmVpn {
     /**
      * Registers our loopback split-tunnel proxy with Android System WebView's ProxyController boundary interface
      * (exact same mechanism androidx.webkit.ProxyController uses) so YtmWebView routes YouTube requests through US/JP.
-     * Gracefully returns false if unavailable on the host environment (e.g. Robolectric).
+     * Gracefully returns false if unavailable on the host environment.
      */
     private static boolean applyWebViewProxy(int localPort) {
         try {

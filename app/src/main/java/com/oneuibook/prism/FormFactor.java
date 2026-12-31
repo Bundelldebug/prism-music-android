@@ -9,16 +9,12 @@ import android.content.res.Configuration;
 final class FormFactor {
     private FormFactor() {}
 
-    /** Test seam: "tv", "watch" or "phone" replaces the detection. */
-    static String forced;
 
     static boolean isTv(Context c) {
-        if (forced != null) return "tv".equals(forced);
         return c != null && (uiMode(c) == Configuration.UI_MODE_TYPE_TELEVISION || has(c, PackageManager.FEATURE_LEANBACK));
     }
 
     static boolean isWatch(Context c) {
-        if (forced != null) return "watch".equals(forced);
         return c != null && (uiMode(c) == Configuration.UI_MODE_TYPE_WATCH || has(c, PackageManager.FEATURE_WATCH));
     }
 

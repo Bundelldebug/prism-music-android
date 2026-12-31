@@ -76,7 +76,7 @@ final class LocalMusic {
      */
     static void load(Context c, Runnable done) {
         app = c.getApplicationContext();
-        if (!hasPermission(c)) { if (done != null) done.run(); return; }
+        if (!NasMusic.available(c) && songs.isEmpty()) { if (done != null) done.run(); return; }
         if (done != null) afterLoad.add(done);
         if (loading) return;
         loading = true;
@@ -95,7 +95,9 @@ final class LocalMusic {
                 MediaStore.Audio.Media.GENRE, MediaStore.Audio.Media.YEAR, MediaStore.Audio.Media.MIME_TYPE,
                 MediaStore.Audio.Media.SIZE};
         boolean merge = mergeDiscs(app);
-        queryAudio(cols, merge, l, folderCounts);
+        int nasGeneration = NasMusic.generation();
+        if (hasPermission(app)) queryAudio(cols, merge, l, folderCounts);
+        NasMusic.append(app, merge, l, folderCounts);
         int minSec = minDurationSec(app);
         long minMs = minSec > 0 ? minSec * 1000L : 0L;
         java.util.Set<String> excluded = excludedFolders(app);
@@ -124,6 +126,7 @@ final class LocalMusic {
                 if (mod != null) {
                     a = "file://" + new File(coversDir, coverFileName(key)).getAbsolutePath() + "?v=" + mod;
                 } else {
+                    if (NasMusic.isNas(t)) continue;
                     Player.Track r = reps.get(key);
                     if (r == null) r = t;
                     a = ContentUris.withAppendedId(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, r.albumId) + "#song=" + r.uri;
@@ -134,6 +137,10 @@ final class LocalMusic {
             t.artSmall = a;
         }
         Spotify.MAIN.post(() -> {
+            if (nasGeneration != NasMusic.generation()) {
+                Spotify.IO.execute(LocalMusic::readLibrary);
+                return;
+            }
             allFolders.clear();
             allFolders.putAll(folderCounts);
             songs.clear();
@@ -674,7 +681,7 @@ final class LocalMusic {
         String shPeer = shared ? LocalShare.sharePeerName(t) : "";
         Player.deviceName = !shPeer.isEmpty() ? app.getString(R.string.local_share_badge, shPeer) : app.getString(R.string.this_device);
         Player.liked = false;
-        if (shared && (t.art == null || t.art.isEmpty())) {
+        if (shared && !NasMusic.isNas(t) && (t.art == null || t.art.isEmpty())) {
             LocalShare.fetchArtAsync(app, t);
         }
         if (changed) {
@@ -927,6 +934,7 @@ final class LocalMusic {
             } catch (IllegalStateException ignored) {}
         }
         Player.stamp = SystemClock.elapsedRealtime();
+        Transitions.playbackChanged();
         if (mp != null) LongSongs.follow(Player.playing, Player.progress);
         AbRepeat.check();
         Player.notifyAll0();
@@ -1118,13 +1126,33 @@ final class LocalMusic {
         private static int fadeMs;
         private static final long TICK_MS = 200;
 
+        // arm() can run inside tick() after a queue edit or handover. Keep just one callback.
+        private static boolean watching, scheduled;
         private static final Runnable TICK = new Runnable() {
             @Override public void run() {
-                if (mp == null) return;
+                scheduled = false;
+                if (!watching || mp == null || !Player.playing || fading != null) return;
                 tick();
-                Spotify.MAIN.postDelayed(this, tickDelay());
+                if (watching && !scheduled && mp != null && Player.playing && fading == null)
+                    schedule(tickDelay());
             }
         };
+
+        private static void schedule(long delay) {
+            scheduled = true;
+            Spotify.MAIN.postDelayed(TICK, delay);
+        }
+
+        private static void unschedule() {
+            Spotify.MAIN.removeCallbacks(TICK);
+            scheduled = false;
+        }
+
+        static void playbackChanged() {
+            if (!watching) return;
+            if (!Player.playing || mp == null) unschedule();
+            else if (!scheduled && fading == null) schedule(0);
+        }
 
         private static final Runnable RAMP = new Runnable() {
             @Override public void run() {
@@ -1173,16 +1201,18 @@ final class LocalMusic {
         /** Called once the current song plays: opens the next one. */
         static void arm() {
             dropNext();
-            Spotify.MAIN.removeCallbacks(TICK);
+            unschedule();
+            watching = false;
             if (mp == null || queue.isEmpty()) return;
             openNext();
-            if (next != null || musicEnd() > 0) Spotify.MAIN.postDelayed(TICK, TICK_MS);
+            if (next != null || musicEnd() > 0) watchEnd();
         }
 
         /** B1E5: silence at the end of the playing song is known: the check has to run, also when no song follows. */
         static void watchEnd() {
-            Spotify.MAIN.removeCallbacks(TICK);
-            Spotify.MAIN.postDelayed(TICK, TICK_MS);
+            unschedule();
+            watching = true;
+            if (mp != null && Player.playing && fading == null) schedule(TICK_MS);
         }
 
         /** Where the playing song's music is over when only silence follows, or 0. */
@@ -1361,7 +1391,8 @@ final class LocalMusic {
         }
 
         static void cancel() {
-            Spotify.MAIN.removeCallbacks(TICK);
+            watching = false;
+            unschedule();
             Spotify.MAIN.removeCallbacks(RAMP);
             if (fading != null) { try { fading.release(); } catch (Exception ignored) {} fading = null; }
             dropNext();

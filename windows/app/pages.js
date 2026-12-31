@@ -4445,7 +4445,7 @@
       all.slice(0, 200).forEach(function (files) {
         var g = makeGroup(files[0].title + ' · ' + files[0].artist);
         files.forEach(function (t) {
-          var about = [t.codec, t.lossless ? t.bits + 'bit / ' + t.sampleRate / 1000 + 'kHz' : (t.bitrate > 0 ? Math.round(t.bitrate / (t.bitrate > 5000 ? 1000 : 1)) + 'kbps' : ''), t.folder];
+          var about = [window.DSP.sourceOf(t).spec, t.folder];
           var row = makeSimpleRow('music', String(t.path).split(/[\\/]/).pop(), about.filter(Boolean).join(' · '), '');
           row.classList.add('is-clickable');
           row.querySelector('.oneui-row-sub').style.overflowWrap = 'anywhere';   // a long path has no spaces

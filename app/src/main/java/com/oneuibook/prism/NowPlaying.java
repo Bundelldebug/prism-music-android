@@ -136,7 +136,9 @@ final class NowPlaying extends FrameLayout {
     private DiscButton romanBtn, transBtn, srcBtn;
     private boolean fullscreenCover;
     private final Paint fsMaskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private LinearGradient fsMaskGrad;
+    private LinearGradient fsMaskGrad, fsSideGrad, fsTopGrad;
+    private float fsSideStart, fsSideEnd, fsTopStart, fsTopEnd;
+    private int fsTopColor;
     private float fsMaskH = -1f, fsMaskTop = -1f, fsMaskMode = -1f;
     private final int[] fsMaskColors = new int[13];
     private final float[] fsMaskStops = new float[13];
@@ -166,15 +168,14 @@ final class NowPlaying extends FrameLayout {
             volSyncAt = 0L;
             ensureTicker();
         } else {
-            removeCallbacks(ticker);
-            tickerRunning = false;
+            stopTicker();
         }
     }
 
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
-            tick();
-            if (isOpen() || openP > 0f) {
+            if (canTick()) tick();
+            if (canTick()) {
                 tickerRunning = true;
                 postDelayed(this, tickDelay());
             } else {
@@ -198,8 +199,19 @@ final class NowPlaying extends FrameLayout {
         return Power.next(lines ? Power.SLOW : 250L);
     }
 
+    // Player events also arrive after the window disappears. Only the visible player owns this timer.
+    private boolean canTick() {
+        return isAttachedToWindow() && getWindowVisibility() == VISIBLE && aodHideControls < 1f
+                && (isOpen() || openP > 0f);
+    }
+
+    private void stopTicker() {
+        removeCallbacks(ticker);
+        tickerRunning = false;
+    }
+
     private void ensureTicker() {
-        if (!tickerRunning && (isOpen() || openP > 0f)) {
+        if (!tickerRunning && canTick()) {
             tickerRunning = true;
             removeCallbacks(ticker);
             post(ticker);
@@ -436,7 +448,10 @@ final class NowPlaying extends FrameLayout {
     void setAodFreeze(boolean freeze, float hideControls) {
         if (freeze && !aodFrozen) aodFrozenMs = Power.motionMs();
         aodFrozen = freeze;
+        boolean wasHidden = aodHideControls == 1f;
         aodHideControls = Ui.clamp(hideControls, 0f, 1f);
+        if (!wasHidden && aodHideControls == 1f) stopTicker();
+        else if (wasHidden && aodHideControls < 1f) ensureTicker();
         content.setAlpha(1f - aodHideControls);
         invalidate();
     }
@@ -475,9 +490,8 @@ final class NowPlaying extends FrameLayout {
                 senderName == null || senderName.isEmpty() ? "Prism" : senderName);
         ovRecvIcon = senderIcon;
         animateReceiveBadge();
-        tickerRunning = true;
-        removeCallbacks(ticker);
-        post(ticker);
+        stopTicker();
+        ensureTicker();
     }
 
     private void prepareForReceive() {
@@ -564,9 +578,8 @@ final class NowPlaying extends FrameLayout {
         if (hostWide && panel == 0 && rememberedPanel > 0) { final int rp = rememberedPanel; post(() -> setPanel(rp)); }
         else if (hostWide && panel == 0 && !Dock.wideRailFor(host.getWidth(), host.getHeight())) post(() -> setPanel(2));
         animateOpen(1f, 560, Ui.DECEL);
-        tickerRunning = true;
-        removeCallbacks(ticker);
-        post(ticker);
+        stopTicker();
+        ensureTicker();
     }
 
     /** Tablet bar's lyrics / queue buttons: open the player straight onto that pane (1 = lyrics, 2 = queue). */
@@ -1883,16 +1896,27 @@ final class NowPlaying extends FrameLayout {
             fsMaskPaint.setShader(fsMaskGrad);
             c.drawRect(art, fsMaskPaint);
             if (wide && getWidth() - art.right > 1f) {   // towards the lyrics as well
-                fsMaskPaint.setShader(new LinearGradient(art.left + art.width() * 0.62f, 0f, art.right, 0f,
-                        SIDE_FADE, null, Shader.TileMode.CLAMP));
+                float start = art.left + art.width() * 0.62f;
+                if (fsSideGrad == null || start != fsSideStart || art.right != fsSideEnd) {
+                    fsSideStart = start;
+                    fsSideEnd = art.right;
+                    fsSideGrad = new LinearGradient(start, 0f, art.right, 0f, SIDE_FADE, null, Shader.TileMode.CLAMP);
+                }
+                fsMaskPaint.setShader(fsSideGrad);
                 c.drawRect(art, fsMaskPaint);
             }
             fsMaskPaint.setShader(null);
             c.restoreToCount(sc);
             // Subtle top scrim so status bar & playback hint remain legible on bright covers
             float scrimH = Math.max(Ui.statusInset, Ui.captionInset) + Ui.dpf(56);
-            bgPaint.setShader(new LinearGradient(0f, art.top, 0f, art.top + scrimH,
-                    Ui.alpha(0xFF000000, 0.28f * shown), 0x00000000, Shader.TileMode.CLAMP));
+            int color = Ui.alpha(0xFF000000, 0.28f * shown);
+            if (fsTopGrad == null || art.top != fsTopStart || art.top + scrimH != fsTopEnd || fsTopColor != color) {
+                fsTopStart = art.top;
+                fsTopEnd = art.top + scrimH;
+                fsTopColor = color;
+                fsTopGrad = new LinearGradient(0f, fsTopStart, 0f, fsTopEnd, color, 0x00000000, Shader.TileMode.CLAMP);
+            }
+            bgPaint.setShader(fsTopGrad);
             c.drawRect(art.left, art.top, art.right, Math.min(art.bottom, art.top + scrimH), bgPaint);
             bgPaint.setShader(null);
             if (openP > 0.85f && (wide || mode < 0.15f) && Player.track != null) {
@@ -2677,14 +2701,14 @@ final class NowPlaying extends FrameLayout {
             seek.progress(t.duration > 0 ? pos / (float) t.duration : 0f);
             long elSec = pos / 1000L;
             long remVal = showTotal ? t.duration : Math.max(0L, t.duration - pos);
-            long remSec = remVal / 1000L;
+            long remSec = t.duration > 0 ? remVal / 1000L : -2L;   // no length yet
             if (elSec != lastElapsedSec) {
                 lastElapsedSec = elSec;
                 elapsed.setText(Ui.time(pos));
             }
             if (remSec != lastRemainSec) {
                 lastRemainSec = remSec;
-                remain.setText(showTotal ? Ui.time(t.duration) : "-" + Ui.time(remVal));
+                remain.setText(showTotal || t.duration <= 0 ? Ui.length(t.duration) : "-" + Ui.time(remVal));
             }
         }
         if (panel == 1) {
@@ -2693,7 +2717,7 @@ final class NowPlaying extends FrameLayout {
                     && SystemClock.uptimeMillis() - lyricActiveMs > 4500L) setImmersive(true);
         }
         strip.follow(pos);
-        if (nowMs - badgeAt >= 2000L) { badgeAt = nowMs; refreshAudioBadge(); }
+        if (nowMs - badgeAt >= 2000L) refreshAudioBadge();
     }
 
     /** Icon of the device the sound goes to (phone, earbuds, BT, USB, PC…), as on the output chip. */
@@ -2706,6 +2730,7 @@ final class NowPlaying extends FrameLayout {
     }
 
     private void refreshAudioBadge() {
+        badgeAt = SystemClock.uptimeMillis();
         AudioInfo.OutputSpec spec = AudioInfo.current(getContext());
         int tier = AudioInfo.hiResTier(getContext(), spec);
         hiResTier = tier;
@@ -3477,7 +3502,7 @@ final class NowPlaying extends FrameLayout {
         }
 
         void syncPlaying() {
-            if (Player.playing && isAttachedToWindow()) {
+            if (Player.playing && isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE) {
                 if (!running) {
                     running = true;
                     removeCallbacks(frame);
@@ -5753,6 +5778,7 @@ final class NowPlaying extends FrameLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
+        stopTicker();
         super.onDetachedFromWindow();
         if (volumeRxRegistered) {
             try { getContext().unregisterReceiver(volumeRx); } catch (Throwable ignored) {}
@@ -6191,12 +6217,12 @@ final class NowPlaying extends FrameLayout {
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     frac = f;
-                    if (Player.track != null) updateTimes();
+                    if (Player.track != null && Player.track.duration > 0) updateTimes();
                     invalidate();
                     return true;
                 case MotionEvent.ACTION_UP:
                     frac = f;
-                    if (Player.track != null) Player.seek((long) (f * Player.track.duration));
+                    if (Player.track != null && Player.track.duration > 0) Player.seek((long) (f * Player.track.duration));
                     // fall through
                 case MotionEvent.ACTION_CANCEL:
                     scrubbing = false;

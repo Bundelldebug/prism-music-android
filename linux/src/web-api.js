@@ -97,9 +97,11 @@ class WebApi {
       'X-Origin': 'https://music.youtube.com',
       Referer: 'https://music.youtube.com/',
       'X-YouTube-Client-Name': '67',
-      'X-YouTube-Client-Version': '1.20260301.01.00',
       'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
     };
+    // the header names the version the page (ytm.js) puts into the body
+    const clientVersion = /"clientVersion":"([\w.]+)"/.exec(body || '');
+    if (clientVersion) headers['X-YouTube-Client-Version'] = clientVersion[1];
     const cookie = signedIn ? this.vault.get('ytm_cookie') : '';
     if (cookie) {
       headers.Cookie = cookie;

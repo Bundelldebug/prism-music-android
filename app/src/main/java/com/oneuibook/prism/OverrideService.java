@@ -71,7 +71,7 @@ final class OverrideService {
     private static final long PEER_EXPIRE_MS = 30L * 86_400_000L;
     static final int DISCOVERY_PORT = 48392;
     static final int DEFAULT_TCP_PORT = 48393;
-    private static final String MULTICAST_ADDR = "239.255.77.83";
+    static final String MULTICAST_ADDR = "239.255.77.83";
     private static final int MAX_FRAME_BYTES = 524_288;
     private static final long MAX_SKEW_MS = 90_000L;
 
@@ -114,18 +114,18 @@ final class OverrideService {
         default void onPullRequest(JSONObject msg) {}
     }
 
-    private static final Object LOCK = new Object();
+    static final Object LOCK = new Object();
     private static final int MAX_REPLAY_CACHE = 4096;
     private static final Map<String, DerivedKey> KEYS_BY_TAG = new HashMap<>();
-    private static final Map<String, Peer> PEERS = new HashMap<>();
-    private static final Map<String, Long> NONCE_TIMESTAMPS = new java.util.LinkedHashMap<>();
-    private static final Map<String, Long> BEACON_NONCE_TIMESTAMPS = new java.util.LinkedHashMap<>();
+    static final Map<String, Peer> PEERS = new HashMap<>();
+    static final Map<String, Long> NONCE_TIMESTAMPS = new java.util.LinkedHashMap<>();
+    static final Map<String, Long> BEACON_NONCE_TIMESTAMPS = new java.util.LinkedHashMap<>();
     private static final Map<String, DerivedKey> KEY_CACHE = new HashMap<>();
     private static String pendingLaunchToken;
     private static long lastProbeReplyMs;
     private static final SecureRandom RNG = new SecureRandom();
 
-    private static final ScheduledExecutorService SCHED = Executors.newSingleThreadScheduledExecutor(r -> {
+    static final ScheduledExecutorService SCHED = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread th = new Thread(r, "prism-override-sched");
         th.setDaemon(true);
         return th;
@@ -182,7 +182,7 @@ final class OverrideService {
      * True when this OS has the permission and it is not granted.
      */
     static boolean needsLocalNetworkPermission(Context c) {
-        if (c == null || "robolectric".equals(Build.FINGERPRINT)) return false;
+        if (c == null) return false;
         try {
             c.getPackageManager().getPermissionInfo(PERM_LOCAL_NETWORK, 0);
         } catch (Throwable unknownOnThisOs) {
@@ -201,7 +201,7 @@ final class OverrideService {
         }
     }
 
-    private static String errText(Throwable t) {
+    static String errText(Throwable t) {
         if (t == null) return "?";
         String m = t.getMessage();
         return t.getClass().getSimpleName() + (m == null ? "" : ": " + (m.length() > 160 ? m.substring(0, 160) : m));
@@ -247,21 +247,21 @@ final class OverrideService {
     private static Context appCtx;
     private static Listener listener;
     private static boolean enabled;
-    private static String deviceId = "";
+    static String deviceId = "";
     private static String deviceName = DeviceNames.resolve(null, Build.MODEL == null || Build.MODEL.isEmpty() ? "Prism Android" : Build.MODEL, Build.MANUFACTURER);
     private static String activeSource = "";
-    private static boolean activePlaying;
+    static boolean activePlaying;
     private static JSONObject lastSnapshot = new JSONObject();
     private static JSONObject pendingIncomingOverride;
     private static long lastSnapshotBeaconMs;
     private static String lastConfigSig = "";
 
     private static volatile boolean running;
-    private static ServerSocket tcpServer;
-    private static int tcpPort;
-    private static MulticastSocket udpSocket;
-    private static WifiManager.MulticastLock multicastLock;
-    private static ScheduledExecutorService scheduler;
+    static ServerSocket tcpServer;
+    static int tcpPort;
+    static MulticastSocket udpSocket;
+    static WifiManager.MulticastLock multicastLock;
+    static ScheduledExecutorService scheduler;
     private static Set<String> knownHostsCache;
     private static volatile List<String> cachedIpv4s = Collections.emptyList();
     private static volatile long cachedIpv4Ms;
@@ -285,6 +285,12 @@ final class OverrideService {
     static void setPasskey(Context c, String passkey) {
         if (c == null) return;
         String v = passkey == null ? "" : passkey.trim();
+        if (NasMusic.linked(c) && !v.equals(passkey(c))) {
+            NasMusic.forget(c);
+            Spotify.MAIN.post(() -> LocalMusic.reload(c, () -> {
+                if (c instanceof MainActivity && !((MainActivity)c).isDestroyed()) ((MainActivity)c).reloadContent();
+            }));
+        }
         if (v.isEmpty()) SecureVault.remove(MainActivity.prefs(c), PREF_PASSKEY);
         else SecureVault.put(MainActivity.prefs(c), PREF_PASSKEY, v);
     }
@@ -361,12 +367,6 @@ final class OverrideService {
         }
     }
 
-    static void resetReplayForTest() {
-        synchronized (LOCK) {
-            NONCE_TIMESTAMPS.clear();
-            BEACON_NONCE_TIMESTAMPS.clear();
-        }
-    }
 
     private static byte[] hmac(byte[] key, byte[] data) throws Exception {
         Mac m = Mac.getInstance("HmacSHA256");
@@ -679,7 +679,7 @@ final class OverrideService {
         return dk != null && "prism:shared".equals(dk.rawKey);
     }
 
-    private static String primaryBleTagLocked() {
+    static String primaryBleTagLocked() {
         // B1A5: the shared (passkey) tag first - every Prism with the same passkey holds it, whichever Spotify/YTM
         // account it is signed in to, so a nearby device always recognises our advertisement.
         String fallback = "";
@@ -931,19 +931,7 @@ final class OverrideService {
         return best;
     }
 
-    /** Test seam for injecting peers without live sockets. */
-    static void upsertPeerForTest(Peer p) {
-        if (p == null || p.id == null || p.id.isEmpty()) return;
-        synchronized (LOCK) {
-            PEERS.put(p.id, p);
-        }
-        notifyPeers();
-    }
 
-    static void clearPeersForTest() {
-        synchronized (LOCK) { PEERS.clear(); }
-        notifyPeers();
-    }
 
     private static boolean loadKnownPeersLocked(Context c) {
         if (c == null) return false;
@@ -1094,7 +1082,7 @@ final class OverrideService {
         return out;
     }
 
-    private static void notifyPeers() {
+    static void notifyPeers() {
         Listener l;
         synchronized (LOCK) { l = listener; }
         if (appCtx != null) {
@@ -1116,76 +1104,7 @@ final class OverrideService {
             if (running) return;
             running = true;
         }
-        if ("robolectric".equals(Build.FINGERPRINT)) return;
-
-        openTcpServer(c);
-
-        if (startTcpLoop()) return;
-
-        startUdpLoop();
-
-        scheduler = SCHED;
-        registerScreenOnReceiver(c);
-        scheduleNextTick(400L);
-        try {
-            String firstTag;
-            synchronized (LOCK) { firstTag = primaryBleTagLocked(); }
-            BleOverride.registerPassiveWake(c);
-            BleOverride.startServerAndAdvertise(c, firstTag, deviceId, activePlaying, detectFormFactor(c));
-            scanBleForPeers(c);
-        } catch (Throwable ignored) {}
-    }
-
-    private static void openTcpServer(Context c) {
-        try {
-            WifiManager wm = (WifiManager) c.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-            if (wm != null && multicastLock == null) {
-                multicastLock = wm.createMulticastLock("prism-override");
-                multicastLock.setReferenceCounted(false);
-                multicastLock.acquire();
-            }
-        } catch (Throwable ignored) {}
-    }
-
-    private static boolean startTcpLoop() {
-        try {
-            try {
-                tcpServer = new ServerSocket(DEFAULT_TCP_PORT);
-            } catch (Throwable busy) {
-                tcpServer = new ServerSocket(0);
-            }
-            tcpPort = tcpServer.getLocalPort();
-            diag("listening tcp " + tcpPort + (tcpPort != DEFAULT_TCP_PORT ? " (48393 busy!)" : ""));
-            Thread t = new Thread(OverrideService::tcpAcceptLoop, "prism-override-tcp");
-            t.setDaemon(true);
-            t.start();
-        } catch (Throwable t) {
-            diag("tcp listen failed: " + errText(t));
-            stop();
-            return true;
-        }
-        return false;
-    }
-
-    private static void startUdpLoop() {
-        try {
-            udpSocket = new MulticastSocket(null);
-            udpSocket.setReuseAddress(true);
-            udpSocket.bind(new InetSocketAddress(DISCOVERY_PORT));
-            InetAddress group = InetAddress.getByName(MULTICAST_ADDR);
-            try { udpSocket.joinGroup(group); } catch (Throwable ignored) {}
-            try {
-                Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
-                while (nis != null && nis.hasMoreElements()) {
-                    NetworkInterface ni = nis.nextElement();
-                    if (!ni.isUp() || ni.isLoopback() || !ni.supportsMulticast()) continue;
-                    try { udpSocket.joinGroup(new InetSocketAddress(group, DISCOVERY_PORT), ni); } catch (Throwable ignored) {}
-                }
-            } catch (Throwable ignored) {}
-            Thread u = new Thread(OverrideService::udpListenLoop, "prism-override-udp");
-            u.setDaemon(true);
-            u.start();
-        } catch (Throwable ignored) {}
+        OverrideListener.start(c);
     }
 
     private static volatile long lastBeaconTickMs;
@@ -1233,7 +1152,7 @@ final class OverrideService {
     private static java.util.concurrent.ScheduledFuture<?> tickFuture;
     private static int tickGen;
 
-    private static void scheduleNextTick(long delayMs) {
+    static void scheduleNextTick(long delayMs) {
         if (!running) return;
         final int gen;
         synchronized (LOCK) {
@@ -1261,7 +1180,7 @@ final class OverrideService {
         return activePlaying ? BEACON_SCREEN_OFF_MS : 120_000L;
     }
 
-    private static void registerScreenOnReceiver(Context c) {
+    static void registerScreenOnReceiver(Context c) {
         if (c == null || screenOnRx != null) return;
         try {
             screenOnRx = new android.content.BroadcastReceiver() {
@@ -1365,7 +1284,7 @@ final class OverrideService {
      * phones on different networks never showed up. Now an unknown advertiser gets an encrypted hello over
      * BLE GATT; its answer creates the device, and later pulls/pushes go over BLE when no address answers.
      */
-    private static void scanBleForPeers(Context c) {
+    static void scanBleForPeers(Context c) {
         Set<String> tags;
         synchronized (LOCK) { tags = new HashSet<>(KEYS_BY_TAG.keySet()); }
         if (c == null || tags.isEmpty()) return;
@@ -2167,7 +2086,7 @@ final class OverrideService {
         return persist;
     }
 
-    private static void udpListenLoop() {
+    static void udpListenLoop() {
         byte[] buf = new byte[2048];
         while (running && udpSocket != null) {
             try {
@@ -2225,7 +2144,7 @@ final class OverrideService {
         }
     }
 
-    private static void tcpAcceptLoop() {
+    static void tcpAcceptLoop() {
         while (running && tcpServer != null) {
             try {
                 Socket s = tcpServer.accept();
@@ -2824,7 +2743,7 @@ final class OverrideService {
     }
 
     private static void launchAppForIncomingOverride(Context c, JSONObject msg) {
-        if (c == null || msg == null || "robolectric".equals(Build.FINGERPRINT)) return;
+        if (c == null || msg == null) return;
         try {
             String token = hexNonce(16);
             synchronized (OverrideService.class) {

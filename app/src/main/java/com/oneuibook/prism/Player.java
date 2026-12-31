@@ -313,8 +313,15 @@ final class Player {
         r.album = json.optString("album", "");
         r.art = OverrideService.sanitizeRemoteArtUrl(json.optString("art", ""));
         r.artSmall = r.art;
-        r.duration = json.optLong("duration", 0L);
+        r.duration = YouTubeMusic.storedLength(r.uri, json.optLong("duration", 0L));   // an older version may send its placeholder
         return r;
+    }
+
+    /** The player tells how long the song is; one that began without a length is counted from now on. */
+    static void learnLength(Track t, long ms) {
+        boolean unknown = t.duration <= 0;
+        t.duration = ms;
+        if (unknown) Recap.lengthKnown(LocalMusic.app != null ? LocalMusic.app : Img.appContext, t);
     }
 
     /** Everything lined up now, whichever service plays it. */

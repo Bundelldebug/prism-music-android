@@ -32,7 +32,7 @@ final class SessionState {
         return t;
     });
     private static Context appCtx;
-    private static boolean restoredOnce;
+    static boolean restoredOnce;
 
     private static final class Snapshot {
         final long savedAt;
@@ -63,7 +63,7 @@ final class SessionState {
         }
     }
 
-    private static final Runnable SAVE_TASK = () -> {
+    static final Runnable SAVE_TASK = () -> {
         Context ctx = appCtx;
         if (ctx == null) return;
         Snapshot snap = captureSnapshot();
@@ -72,7 +72,7 @@ final class SessionState {
         SERIAL_IO.execute(() -> persistSnapshot(target, snap));
     };
 
-    private static File file(Context c) {
+    static File file(Context c) {
         return new File(c.getFilesDir(), FILE_NAME);
     }
 
@@ -363,7 +363,7 @@ final class SessionState {
         Player.adoptContext(app);
         if (Img.appContext == null) Img.init(app);
         if (Player.track != null || Player.hasDevice) { Player.toggle(); return; }
-        if (!"local".equals(savedSource(app)) || !LocalMusic.hasPermission(app)) { otherwise.run(); return; }
+        if (!"local".equals(savedSource(app)) || !NasMusic.available(app)) { otherwise.run(); return; }
         Runnable go = () -> {
             if (Player.track == null) restore(app);
             if (Player.track == null) otherwise.run();
@@ -373,13 +373,7 @@ final class SessionState {
     }
 
     static boolean wasRestored() { return restoredOnce; }
-    static void resetForTest() { restoredOnce = false; }
 
-    static void clearForTest(Context c) {
-        Spotify.MAIN.removeCallbacks(SAVE_TASK);
-        restoredOnce = false;
-        if (c != null) try { file(c).delete(); } catch (Throwable ignored) {}
-    }
 
     private static Player.Track resolveTrack(JSONObject o, String src) {
         Player.Track t = trackFromJson(o);
@@ -420,7 +414,7 @@ final class SessionState {
         t.album = o.optString("album", "");
         t.albumUri = o.optString("albumUri", "");
         t.art = o.optString("art", "");
-        t.duration = o.optLong("duration", 0L);
+        t.duration = YouTubeMusic.storedLength(uri, o.optLong("duration", 0L));
         t.explicit = o.optBoolean("explicit", false);
         return t;
     }

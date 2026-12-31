@@ -132,6 +132,9 @@ try {
     Get-ChildItem -Filter "*.dex" "$BuildDir\dex" | ForEach-Object {
         [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($Zip, $_.FullName, $_.Name, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
     }
+    foreach ($Doc in "LICENSE", "NOTICE.md") {
+        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($Zip, (Join-Path $ProjectRoot $Doc), $Doc, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+    }
 } finally { $Zip.Dispose() }
 $AlignedApk = Join-Path $BuildDir "aligned.apk"
 & $ZipAlign -f -P 16 4 $UnsignedApk $AlignedApk
@@ -140,16 +143,23 @@ if ($LASTEXITCODE -ne 0) { throw "zipalign failed" }
 Write-Host "[5/5] sign"
 $Keystore = Join-Path $StageRoot "keystore.jks"
 $PersistKeystore = Join-Path $ProjectRoot "keystore.jks"
+$KeyPassword = Join-Path $ProjectRoot "keystore.pass"   # one line, never committed
 if (Test-Path $PersistKeystore) {
+    if (-not (Test-Path $KeyPassword)) { throw "keystore.jks is here but its password is not: write it into keystore.pass" }
     Copy-Item $PersistKeystore $Keystore -Force
 } else {
+    if (-not (Test-Path $KeyPassword)) {
+        $Random = New-Object byte[] 24
+        [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($Random)
+        [System.IO.File]::WriteAllText($KeyPassword, [Convert]::ToBase64String($Random))
+    }
     & $KeyTool -genkeypair -keystore $Keystore -alias prism -keyalg RSA -keysize 2048 -validity 10000 `
-        -storepass android -keypass android -dname "CN=Prism Music, OU=Mobile, O=Independent, L=Seoul, C=KR"
+        -storepass:file $KeyPassword -dname "CN=Prism Music, OU=Mobile, O=Independent, L=Seoul, C=KR"
     if ($LASTEXITCODE -ne 0) { throw "keytool failed" }
     Copy-Item $Keystore $PersistKeystore -Force
 }
 $SignedApk = Join-Path $BuildDir "signed.apk"
-& $ApkSigner sign --ks $Keystore --ks-key-alias prism --ks-pass pass:android --key-pass pass:android --out $SignedApk $AlignedApk
+& $ApkSigner sign --ks $Keystore --ks-key-alias prism --ks-pass "file:$KeyPassword" --out $SignedApk $AlignedApk
 if ($LASTEXITCODE -ne 0) { throw "apksigner failed" }
 & $ApkSigner verify $SignedApk
 if ($LASTEXITCODE -ne 0) { throw "apksigner verify failed" }

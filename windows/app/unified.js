@@ -159,8 +159,8 @@
       art: track.art || '',
       duration: Number(track.duration || 0),
       codec: track.codec || '',
-      bits: track.bits || 16,
-      sampleRate: track.sampleRate || 44100,
+      bits: track.bits || 0,
+      sampleRate: track.sampleRate || 0,
       bitrate: track.bitrate || 0,
       lossless: !!track.lossless
     };

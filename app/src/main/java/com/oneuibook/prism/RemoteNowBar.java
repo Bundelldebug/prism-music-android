@@ -70,7 +70,7 @@ final class RemoteNowBar {
 
     static void cancel(Context c) {
         lastSig = "";
-        if (c == null || "robolectric".equals(Build.FINGERPRINT)) return;
+        if (c == null) return;
         try {
             NotificationManager nm = c.getSystemService(NotificationManager.class);
             if (nm != null) nm.cancel(NOTIF_ID);
@@ -104,7 +104,7 @@ final class RemoteNowBar {
         postNotification(app, p, devName, title, artist, art);
 
         boolean failedJustNow = artUrl.equals(failedArtUrl) && System.currentTimeMillis() - failedArtMs < 60_000L;
-        if (!artUrl.isEmpty() && !failedJustNow && !artUrl.equals(cachedArtUrl) && !"robolectric".equals(Build.FINGERPRINT)) {
+        if (!artUrl.isEmpty() && !failedJustNow && !artUrl.equals(cachedArtUrl)) {
             final String urlCopy = artUrl;
             ART_IO.execute(() -> {
                 Bitmap bmp = fetchCover(urlCopy);
@@ -130,7 +130,6 @@ final class RemoteNowBar {
     }
 
     private static void postNotification(Context c, OverrideService.Peer p, String devName, String title, String artist, Bitmap art) {
-        if ("robolectric".equals(Build.FINGERPRINT)) return;
         try {
             NotificationManager nm = c.getSystemService(NotificationManager.class);
             if (nm == null) return;

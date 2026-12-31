@@ -60,8 +60,6 @@ final class PlaylistTransfer {
                 s.artist = nz(it.subtitle);
                 s.source = UnifiedPlaylist.sourceOfUri(it.uri);
             }
-            // YouTube Music items without a known length carry a 3:30 placeholder
-            if (UnifiedPlaylist.SRC_YTM.equals(s.source) && s.ms == 210_000L) s.ms = 0;
             return s;
         }
 
@@ -81,8 +79,7 @@ final class PlaylistTransfer {
         static Hit of(Widgets.Item it) {
             Player.Track t = it.track;
             if (t == null) return new Hit(it.id, it.uri, it.title, it.subtitle, 0, it);
-            long ms = t.id != null && t.id.startsWith("ytm:") && t.duration == 210_000L ? 0 : t.duration;
-            return new Hit(t.id, t.uri, t.name, t.artist, ms, it);
+            return new Hit(t.id, t.uri, t.name, t.artist, t.duration, it);
         }
     }
 

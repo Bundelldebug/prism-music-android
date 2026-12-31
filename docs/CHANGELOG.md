@@ -2,6 +2,21 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1F4
+
+- **Getting ready for your NAS**: Settings → Content has a new Prism NAS page (Android). Prism NAS, the part you install on the NAS, is not released yet, so you cannot connect for now.
+  - You connect by scanning a QR code. The app shows the address of the NAS and asks first.
+  - Songs on the NAS appear in your device music with their album covers.
+- **The license is now GPL-3.0.** Versions up to 9.5 B1F1 were released under MIT.
+- **Unknown values are no longer made up**:
+  - YouTube Music songs whose length is not known yet no longer show 3:30. The player shows `--:--` until it knows (Android).
+  - Recap no longer adds guessed lengths to the listening time; the real length is added once it is known (Android, Windows, Linux).
+  - The audio quality window leaves out what it does not know (Windows, Linux).
+- **Fixed**:
+  - 48 kHz M4A files were shown as 44.1 kHz (Windows). Songs that were read before change after a rescan.
+  - The official YouTube Music Recap, the USB DAC details and the failed-update message were in Korean in English and Japanese too (Android).
+- **Code**: everything that made the app behave differently under test is gone.
+
 ## 9.5 B1F1
 
 - **All albums, singles and EPs of a Spotify artist are shown**: Spotify sends 10 at a time, and the app stopped after the first 10. It now reads the list to the end (Android, Windows, Linux).

@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace PrismPC
@@ -640,6 +641,9 @@ namespace PrismPC
                 throw new ApiException("Invalid YTM endpoint");
 
             HttpWebRequest request = NewYtmRequest(YtmEndpointUrl(endpoint, continuation));
+            // the header names the version the page (ytm.js) puts into the body
+            Match clientVersion = Regex.Match(jsonBody ?? "", "\"clientVersion\":\"([\\w.]+)\"");
+            if (clientVersion.Success) request.Headers["X-YouTube-Client-Version"] = clientVersion.Groups[1].Value;
             string cookieUsed = withAuth ? AddYtmCookie(request) : null;
             byte[] payload = Encoding.UTF8.GetBytes(jsonBody ?? "{}");
             request.ContentLength = payload.Length;
@@ -686,7 +690,6 @@ namespace PrismPC
             req.Headers["X-Origin"] = "https://music.youtube.com";
             req.Referer = "https://music.youtube.com/";
             req.Headers["X-YouTube-Client-Name"] = "67";
-            req.Headers["X-YouTube-Client-Version"] = "1.20260301.01.00";
             req.Headers["Accept-Language"] = "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7";
             return req;
         }

@@ -504,7 +504,6 @@ fn parse_mp3_audio(f: &mut File, start: u64, file_len: u64, m: &mut Meta) {
                 if ver == 2 { sr /= 2; }
                 else if ver == 0 { sr /= 4; }
                 m.sample_rate = sr;
-                m.bits = 16;
 
                 let br_kbps = match (ver, layer) {
                     (3, 1) => [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320][br_idx], // MPEG1 L3
@@ -662,11 +661,9 @@ fn parse_ogg(f: &mut File, start: u64, file_len: u64, m: &mut Meta) {
                     opus = true;
                     sr = 48000;
                     m.sample_rate = 48000;
-                    m.bits = 16;
                 } else if packet.len() >= 16 && &packet[1..7] == b"vorbis" {
                     sr = le32(&packet, 12) as i32;
                     if (8000..=192000).contains(&sr) { m.sample_rate = sr; }
-                    m.bits = 16;
                 }
                 packet.clear();
             } else if num == 1 {
@@ -906,8 +903,6 @@ fn scan_one_json(path_str: &str, art_dir: &Path) -> Option<String> {
         .to_ascii_uppercase();
 
     let mut m = Meta {
-        bits: 16,
-        sample_rate: 44100,
         has_art: art_path.is_file(),
         ..Default::default()
     };

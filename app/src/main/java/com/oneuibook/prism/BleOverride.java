@@ -240,7 +240,7 @@ final class BleOverride {
 
     /** Registers a zero-notification OS hardware BLE filter that wakes PrismWakeReceiver even if app is killed. */
     static synchronized void registerPassiveWake(Context c) {
-        if (c == null || "robolectric".equals(Build.FINGERPRINT)) return;
+        if (c == null) return;
         if (!OverrideService.enabled(c) || !hasScanPerm(c)) return;
         BluetoothAdapter ad = adapter(c);
         if (ad == null || !ad.isEnabled()) return;
@@ -269,7 +269,7 @@ final class BleOverride {
     }
 
     static synchronized void unregisterPassiveWake(Context c) {
-        if (c == null || "robolectric".equals(Build.FINGERPRINT) || !passiveScanRegistered) return;
+        if (c == null || !passiveScanRegistered) return;
         try {
             BluetoothAdapter ad = adapter(c);
             BluetoothLeScanner sc = ad == null ? null : ad.getBluetoothLeScanner();
@@ -284,7 +284,7 @@ final class BleOverride {
     }
 
     static synchronized void startServerAndAdvertise(Context c, String primaryTagHex, String deviceId, boolean playing, String formFactor) {
-        if (c == null || "robolectric".equals(Build.FINGERPRINT)) return;
+        if (c == null) return;
         final Context app = c.getApplicationContext();
         if (gattServer == null && hasConnPerm(app)) {
             try {
@@ -379,7 +379,7 @@ final class BleOverride {
     private static boolean advPlaying;
 
     static synchronized void advertiseOnce(Context c, String tagHex, String deviceId, boolean playing, boolean wakeReq, String formFactor) {
-        if (c == null || "robolectric".equals(Build.FINGERPRINT) || !hasAdvPerm(c) || tagHex == null || tagHex.isEmpty()) return;
+        if (c == null || !hasAdvPerm(c) || tagHex == null || tagHex.isEmpty()) return;
         if (!wakeReq) { advTag = tagHex; advDev = deviceId; advPlaying = playing; advFf = formFactor; }
         else if (advTag != null) {
             final Context app = c.getApplicationContext();
@@ -424,7 +424,7 @@ final class BleOverride {
      * the chip-level filter above wakes us, and we advertise again. Not idle: make sure we are advertising.
      */
     static synchronized void setIdle(Context c, boolean idle) {
-        if (c == null || "robolectric".equals(Build.FINGERPRINT)) return;
+        if (c == null) return;
         if (idle) {
             if (activeAdvCb == null) return;
             try { if (advertiser != null && hasAdvPerm(c)) advertiser.stopAdvertising(activeAdvCb); } catch (Throwable ignored) {}
@@ -439,7 +439,7 @@ final class BleOverride {
     }
 
     static void scanNearby(Context c, Set<String> allowedTags, BlePeerCb cb) {
-        if (c == null || "robolectric".equals(Build.FINGERPRINT) || !hasScanPerm(c) || allowedTags == null || allowedTags.isEmpty()) return;
+        if (c == null || !hasScanPerm(c) || allowedTags == null || allowedTags.isEmpty()) return;
         BluetoothAdapter ad = adapter(c);
         BluetoothLeScanner sc = (ad != null && ad.isEnabled()) ? ad.getBluetoothLeScanner() : null;
         if (sc == null) return;
@@ -467,7 +467,7 @@ final class BleOverride {
     /** Sends an encrypted Override envelope directly via BLE GATT without requiring shared Wi-Fi. */
     static String sendGattEnvelopeBlocking(Context c, String bleAddress, String rawEnvJson) {
         if (c == null || bleAddress == null || bleAddress.isEmpty() || rawEnvJson == null
-                || "robolectric".equals(Build.FINGERPRINT) || !hasConnPerm(c)) return null;
+                || !hasConnPerm(c)) return null;
         BluetoothAdapter ad = adapter(c);
         if (ad == null || !ad.isEnabled()) return null;
         final String[] respHolder = new String[1];

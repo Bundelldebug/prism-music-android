@@ -946,8 +946,8 @@ final class Widgets {
         final Paint rimP = new Paint(Paint.ANTI_ALIAS_FLAG);
         final RectF r = new RectF(), knob = new RectF();
         java.util.function.Consumer<Boolean> change;
-        private final Ui.Spring press = new Ui.Spring(460f, 1.0f, 0.002f);
-        private final Ui.Spring move = new Ui.Spring(380f, 1.0f, 0.002f);
+        final Ui.Spring press = new Ui.Spring(460f, 1.0f, 0.002f);
+        final Ui.Spring move = new Ui.Spring(380f, 1.0f, 0.002f);
         private final Glass.Surface glass = new Glass.Surface();
         private final Track track = new Track();
         private float downX;
@@ -975,13 +975,6 @@ final class Widgets {
 
         @Override protected void onMeasure(int w, int h) { setMeasuredDimension(Ui.dp(64), Ui.dp(36)); }
 
-        /** Test seam for capturing mid-press Liquid Glass refractive capsule frames in Robolectric. */
-        void setPreviewState(float fraction, float pressProgress) {
-            pos = Ui.clamp(fraction, 0f, 1f);
-            move.snap(pos);
-            press.snap(Ui.clamp(pressProgress, 0f, 1f));
-            invalidate();
-        }
 
         @Override public boolean onTouchEvent(android.view.MotionEvent e) {
             float dragWidth = Math.max(1f, Ui.dpf(20));

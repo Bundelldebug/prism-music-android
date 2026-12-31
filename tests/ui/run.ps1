@@ -29,7 +29,7 @@ if (-not (Test-Path $ResApk)) { throw 'Run build.ps1 first' }
 $props = "android_merged_manifest=$($Manifest.Replace('\','/'))`nandroid_resource_apk=$($ResApk.Replace('\','/'))`nandroid_custom_package=com.oneuibook.prism`n"
 [IO.File]::WriteAllText("$Work\cfg\com\android\tools\test_config.properties", $props)
 
-& (Join-Path $JavaHome 'bin/javac.exe') --release 11 -encoding UTF-8 -cp ((@($AppClasses, $AndroidJar) + $Deps) -join ';') -d "$Work\test-classes" (Join-Path $UiRoot 'PrismUiTest.java') (Join-Path $UiRoot 'ShardRunner.java')
+& (Join-Path $JavaHome 'bin/javac.exe') --release 11 -encoding UTF-8 -cp ((@($AppClasses, $AndroidJar) + $Deps) -join ';') -d "$Work\test-classes" (Join-Path $UiRoot 'PrismUiTest.java') (Join-Path $UiRoot 'Doubles.java') (Join-Path $UiRoot 'ShardRunner.java')
 if ($LASTEXITCODE -ne 0) { throw 'test compile failed' }
 $Cp = (@($AppClasses, "$Work\test-classes", "$Work\cfg") + $Deps) -join ';'
 # B1C3: the tests share nothing on disk but the read-only Robolectric cache, so they run in several JVMs at once

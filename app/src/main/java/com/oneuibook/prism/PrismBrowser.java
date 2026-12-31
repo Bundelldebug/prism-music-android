@@ -69,7 +69,7 @@ public final class PrismBrowser extends MediaBrowserService {
     }
 
     @Override public void onLoadChildren(String parentId, Result<List<MediaItem>> result) {
-        if (!LocalMusic.loaded && LocalMusic.hasPermission(this)) {
+        if (!LocalMusic.loaded && NasMusic.available(this)) {
             result.detach();
             LocalMusic.load(this, () -> result.sendResult(children(this, parentId)));
             return;

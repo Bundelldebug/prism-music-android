@@ -32,11 +32,22 @@
       artist: window.LocalMusic.knownArtist(track.artist),
       album: track.album || '',
       art: track.art || '',
-      duration: Number(track.duration || 180000)
+      duration: Number(track.duration || 0)   // 0: lengthKnown adds it
     });
     if (events.length > MAX_EVENTS) events = events.slice(events.length - MAX_EVENTS);
     // B1E1: written before the kept plays are read, this one would replace them all
     (loaded || load()).then(save);
+  }
+
+  /** A song that began before its length was known: the play kept without one gets it. */
+  function lengthKnown(track) {
+    for (var i = events.length - 1; i >= Math.max(0, events.length - 20); i--) {
+      if (events[i].id !== track.id || events[i].duration > 0) continue;
+      events[i].duration = Number(track.duration);
+      window.Listens.started(track);
+      (loaded || load()).then(save);
+      return;
+    }
   }
 
   /**
@@ -59,7 +70,7 @@
         ts: Number(p[0]),
         id: own ? own.id : source === 'spotify' ? 'sp:' + String(p[1]).replace(/^(sp:|spotify:track:)/, '') : String(p[1]),
         source: source, title: s.name, artist: s.artist || '', album: s.album || '',
-        art: /^https:/.test(art) ? art : '', duration: Number(s.dur || 180000)
+        art: /^https:/.test(art) ? art : '', duration: Number(p[5] || s.dur || 0)
       });
     });
     return out;
@@ -154,7 +165,7 @@
     events.forEach(function (play) {
       if (!wanted(play)) return;
       playCount++;
-      totalMs += Math.min(600000, Number(play.duration || 180000));
+      totalMs += Math.min(600000, Number(play.duration || 0));
       var d = new Date(Number(play.ts || 0));
       if (!isNaN(d.getTime())) monthlyPlays[d.getMonth()]++;
 
@@ -336,6 +347,7 @@
   window.Recap = {
     load: load,
     recordPlay: recordPlay,
+    lengthKnown: lengthKnown,
     mergeBackup: mergeBackup,
     songOf: songOf,
     days: days,

@@ -132,7 +132,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     };
 
     private void spinCd(boolean on) {
-        on &= android.animation.ValueAnimator.areAnimatorsEnabled() && !"robolectric".equals(android.os.Build.FINGERPRINT);
+        on &= android.animation.ValueAnimator.areAnimatorsEnabled();
         if (on == cdSpinning) return;
         cdSpinning = on;
         removeCallbacks(cdSpin);

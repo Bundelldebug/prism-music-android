@@ -258,8 +258,6 @@ final class Spotify {
     }
 
     /** Synchronous request. Returns an empty object for 204/empty bodies. */
-    /** Test seam: when set, answers requests from fixtures instead of the network (UI tests only). */
-    static java.util.function.Function<String, JSONObject> fixtures;
 
     private static final Object PACE_LOCK = new Object();
     private static long nextPaceMs;
@@ -286,11 +284,6 @@ final class Spotify {
     }
 
     static JSONObject call(String method, String path, String jsonBody) throws Exception {
-        if (fixtures != null) {
-            JSONObject f = fixtures.apply(method + " " + path);
-            if (f == null) throw new ApiError(404, "no fixture", "");
-            return f;
-        }
         // Only explicit playback mutations (PUT/POST/DELETE /me/player/*) bypass browsing cooldown;
         // background GET /me/player polls MUST respect cooldownUntil so polling NEVER extends a 429 penalty window!
         final boolean isPlayCmd = path.startsWith("/me/player") && !"GET".equals(method);
@@ -442,7 +435,7 @@ final class Spotify {
     /** Applies local-only {@link #playable} filter (fetches /me once if user_id was never saved so third-party playlists never leak). */
     static void filterPlaylists(JSONObject json, String path) {
         try {
-            if (fixtures == null && prefs != null && prefs.getString("user_id", "").isEmpty() && !isRateLimited()) {
+            if (prefs != null && prefs.getString("user_id", "").isEmpty() && !isRateLimited()) {
                 try { loadProfileSync(); } catch (Exception ignored) {}
             }
             boolean isUserLib = path != null && path.startsWith("/me/playlists");
@@ -614,7 +607,7 @@ final class Spotify {
     }
 
     static boolean cacheable(String method, String path) {
-        if (!"GET".equals(method) || path == null || fixtures != null) return false;
+        if (!"GET".equals(method) || path == null) return false;
         // Allow /me/player/recently-played to cache cleanly (Home & Explore share it!), while excluding live playback endpoints
         if (path.startsWith("/me/player/recently-played")) return true;
         return !path.startsWith("/me/player")
@@ -690,7 +683,7 @@ final class Spotify {
 
     /** Refreshes an expired access token ahead of time so the SDK and first play request never block on OAuth. */
     static void prewarm() {
-        if (!loggedIn() || fixtures != null) return;
+        if (!loggedIn()) return;
         PLAY_IO.execute(() -> { try { token(); } catch (Exception ignored) {} });
     }
 
@@ -908,10 +901,6 @@ final class Spotify {
                 byte[] b64 = readCover(ctx, imageUri);
 
                 // 2) Send PUT /v1/playlists/{id}/images with Content-Type: image/jpeg and raw Base64 payload
-                if (fixtures != null) {
-                    JSONObject f = fixtures.apply("PUT /playlists/" + playlistId + "/images");
-                    if (f != null) { invalidateUserCache(); if (cb != null) MAIN.post(() -> cb.ok(f)); return; }
-                }
                 putCover(playlistId, b64, cb);
             } catch (ApiError ae) {
                 if (cb != null) MAIN.post(() -> cb.err(ae.code, ae.getMessage()));
@@ -1153,6 +1142,21 @@ final class Spotify {
         return true;
     }
 
+    private static JSONArray requestEvents(String artistName) throws Exception {
+        String url = "https://rest.bandsintown.com/artists/" + enc(artistName.trim()) + "/events?app_id=prism_music";
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setRequestMethod("GET");
+        connection.setConnectTimeout(4000);
+        connection.setReadTimeout(5000);
+        connection.setRequestProperty("Accept", "application/json");
+        int code = connection.getResponseCode();
+        if (code >= 200 && code < 300) {
+            String txt = read(connection.getInputStream()).trim();
+            if (txt.startsWith("[")) return new JSONArray(txt);
+        }
+        return new JSONArray();
+    }
+
     /**
      * Fetches upcoming live/offline concerts for an artist via the public Bandsintown REST API
      * on a dedicated background pool so it never slows down Spotify API requests.
@@ -1165,23 +1169,7 @@ final class Spotify {
         EVENT_IO.execute(() -> {
             JSONArray out = new JSONArray();
             try {
-                if (fixtures != null) {
-                    JSONObject f = fixtures.apply("EVENTS " + artistName);
-                    JSONArray fa = f == null ? null : f.optJSONArray("items");
-                    if (fa != null) out = fa;
-                } else {
-                    String url = "https://rest.bandsintown.com/artists/" + enc(artistName.trim()) + "/events?app_id=prism_music";
-                    HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
-                    connection.setRequestMethod("GET");
-                    connection.setConnectTimeout(4000);
-                    connection.setReadTimeout(5000);
-                    connection.setRequestProperty("Accept", "application/json");
-                    int code = connection.getResponseCode();
-                    if (code >= 200 && code < 300) {
-                        String txt = read(connection.getInputStream()).trim();
-                        if (txt.startsWith("[")) out = new JSONArray(txt);
-                    }
-                }
+                out = requestEvents(artistName);
             } catch (Exception ignored) {}
             final JSONArray res = out;
             if (cb != null) MAIN.post(() -> cb.accept(res));

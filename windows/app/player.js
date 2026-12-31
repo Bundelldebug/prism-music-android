@@ -314,7 +314,7 @@
           posMs = state.posMs;
           if (state.durMs > 0) {
             durMs = state.durMs;
-            if (!(currentTrack.duration > 0)) currentTrack.duration = durMs;
+            if (!(currentTrack.duration > 0)) { currentTrack.duration = durMs; window.Recap.lengthKnown(currentTrack); }
           }
           lastTickTs = performance.now();
           endLoadingFrom(state);
@@ -3674,20 +3674,19 @@
     if (!t) return;
     window.Glass.sheet(L('오디오 음질 정보'), function (body) {
       var dsp = window.Bridge.prefs.dsp || {};
-      var format = (sourceFormat() || t.format || t.codec || (t.source === 'spotify' ? 'AAC' : (t.source === 'ytm' ? 'Opus / AAC' : (t.source === 'tidal' ? 'FLAC / Hi-Res' : 'PCM')))).toUpperCase();
-      var sampleRate = t.sampleRate ? (t.sampleRate >= 1000 ? (t.sampleRate / 1000).toFixed(1).replace(/\.0$/, '') + ' kHz' : t.sampleRate + ' Hz') : '48 kHz';
-      var bdVal = t.bitDepth || t.bits || 0;
-      var bd = bdVal ? (bdVal + '-bit') : (t.source === 'local' ? '16-bit' : L('스트리밍'));
-      var bitrate = t.bitrate ? (Math.round(t.bitrate) + ' kbps') : L('가변 비트레이트');
+      var format = (sourceFormat() || t.format || t.codec || (t.source === 'spotify' ? 'AAC' : (t.source === 'ytm' ? 'Opus / AAC' : (t.source === 'tidal' ? 'FLAC / Hi-Res' : '')))).toUpperCase();
+      var sampleRate = t.sampleRate ? (t.sampleRate >= 1000 ? (t.sampleRate / 1000).toFixed(1).replace(/\.0$/, '') + ' kHz' : t.sampleRate + ' Hz') : '';
+      var known = window.DSP.sourceOf(t);
+      var bd = known.bits ? known.bits + '-bit' : (t.source === 'local' ? '' : L('스트리밍'));
       var grades = { hires: 'Hi-Res', lossless: L('표준 무손실'), lossy: L('표준 음질') };
       var rows = [
         [L('등급'), grades[window.DSP.evaluateHiRes(t, sysDevice).grade]],
         [L('포맷 / 코덱'), format],
-        [L('해상도'), bd + ' · ' + sampleRate],
-        [L('비트레이트'), bitrate],
+        [L('해상도'), [bd, sampleRate].filter(Boolean).join(' · ')],
+        [L('비트레이트'), known.kbps ? known.kbps + ' kbps' : ''],
         [L('소스'), t.source === 'spotify' ? 'Spotify' : (t.source === 'ytm' ? 'YouTube Music' : (t.source === 'tidal' ? 'TIDAL' : (t.sharePeerName ? ('Music Share · ' + t.sharePeerName) : L('내 기기 음악'))))],
         [L('비트퍼펙트 어시스트'), dsp.bitPerfect ? L('비트퍼펙트 Bypass 활성') : (dsp.enabled ? L('활성 (') + (dsp.profile || 'natural') + ')' : L('꺼짐'))]
-      ];
+      ].filter(function (r) { return r[1]; });   // what is not known is left out
       rows.forEach(function (r) {
         var el = document.createElement('div');
         el.className = 'oneui-row no-icon';

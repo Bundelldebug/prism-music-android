@@ -42,7 +42,10 @@ import static org.junit.Assert.fail;
 import static org.junit.Assert.assertSame;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 34)
+@Config(sdk = 34, shadows = {Doubles.SpotifyDouble.class, Doubles.YtmDouble.class, Doubles.ShareDouble.class, Doubles.UpdaterDouble.class,
+        Doubles.OverrideDouble.class, Doubles.OutputDouble.class, Doubles.ClockDouble.class},
+        instrumentedPackages = {"com.oneuibook.prism.Spotify", "com.oneuibook.prism.YouTubeMusic", "com.oneuibook.prism.LocalShare",
+        "com.oneuibook.prism.Updater", "com.oneuibook.prism.OverrideListener", "com.oneuibook.prism.AudioInfo", "com.oneuibook.prism.Energy"})
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class PrismUiTest {
@@ -57,14 +60,29 @@ public class PrismUiTest {
     }
 
     /** An open sidebar is remembered by the app, which would close it in the next test that presses its button. */
-    @org.junit.Before public void sidebarClosed() { MainActivity.resetSidebarStateForTest(); }
+    @org.junit.Before public void freshStart() { Doubles.reset(); Doubles.closeSidebar(); }
 
     private ActivityController<MainActivity> launch(String qualifiers) {
         RuntimeEnvironment.setQualifiers(qualifiers);
         ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().visible();
         launched.add(c);
         idle(600);
+        watchIntro(c.get());
         return c;
+    }
+
+    /** The Android style greets once per start: the screen is looked at after that, as a person would. */
+    private static void watchIntro(MainActivity a) {
+        if (introOf(a) == null) return;
+        idle((long) (AiStyle.Intro.LENGTH * 1000) + 100);
+        a.root.draw(new Canvas(Bitmap.createBitmap(a.root.getWidth(), a.root.getHeight(), Bitmap.Config.ARGB_8888)));   // it ends with a frame, and frames are drawn by hand here
+        idle(100);
+        assertNull("the intro ends by itself", introOf(a));
+    }
+
+    private static View introOf(MainActivity a) {
+        for (int i = 0; i < a.root.getChildCount(); i++) if (a.root.getChildAt(i) instanceof AiStyle.Intro) return a.root.getChildAt(i);
+        return null;
     }
 
     private static Widgets.Toggle findToggle(View v) {
@@ -83,6 +101,12 @@ public class PrismUiTest {
             android.view.ViewGroup g = (android.view.ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) if (findArt(g.getChildAt(i), url)) return true;
         }
+        return false;
+    }
+
+    private static boolean hasText(View v, String text) {
+        if (v instanceof TextView && text.contentEquals(((TextView) v).getText())) return true;
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) if (hasText(((android.view.ViewGroup) v).getChildAt(i), text)) return true;
         return false;
     }
 
@@ -166,6 +190,9 @@ public class PrismUiTest {
         }
         OUT.mkdirs();
         try (PrintWriter w = new PrintWriter(new File(OUT, "shader.txt"), "UTF-8")) { w.println(result); }
+        assertTrue(result, result.contains("legacy sample() syntax: OK"));
+        // this Skia does not know eval() at all; the day it does, the real spelling has to compile too
+        if (result.contains("minimal eval: OK")) assertTrue(result, result.contains("\neval syntax: OK") || result.startsWith("eval syntax: OK"));
     }
 
     @Test public void screensKorean() throws Exception {
@@ -295,7 +322,7 @@ public class PrismUiTest {
 
     @Test public void screensLoggedIn() throws Exception {
         MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().putString("refresh_token", "test").putString("client_id", "abc").commit();
-        Spotify.fixtures = PrismUiTest::fixture;
+        Doubles.spotify = PrismUiTest::fixture;
         try {
             ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
             MainActivity a = c.get();
@@ -318,7 +345,7 @@ public class PrismUiTest {
             for (int i = 0; i < 40; i++) { idle(50); Thread.sleep(20); }
             shot(a, "34_artist_detail");
         } finally {
-            Spotify.fixtures = null;
+            Doubles.spotify = null;
         }
     }
 
@@ -464,15 +491,16 @@ public class PrismUiTest {
 
     @Test public void screensCover() throws Exception {
         MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().putString("refresh_token", "test").putString("client_id", "abc").putString("source", "spotify").commit();
-        Spotify.fixtures = PrismUiTest::fixture;
+        Doubles.spotify = PrismUiTest::fixture;
         try {
             ActivityController<MainActivity> c = launch("ko-w440dp-h704dp-xxhdpi");
             MainActivity a = c.get();
             fakeTrack();
             for (int i = 0; i < 40; i++) { idle(50); Thread.sleep(20); }
+            assertNotNull("the lists of the service are on the page", findText(a.root, "Supernova 0"));
             shot(a, "60_cover_home");
         } finally {
-            Spotify.fixtures = null;
+            Doubles.spotify = null;
         }
     }
 
@@ -930,12 +958,12 @@ public class PrismUiTest {
         assertEquals("눈부시게 빛나", namuRes.lines.get(1).trans);
 
         // (b6) 9.5.14 Spotify 429 cacheability checks (recently-played cacheable; live /me/player excluded)
-        java.util.function.Function<String, org.json.JSONObject> savedFix = Spotify.fixtures;
-        Spotify.fixtures = null;
+        java.util.function.Function<String, org.json.JSONObject> savedFix = Doubles.spotify;
+        Doubles.spotify = null;
         assertTrue("recently-played is cacheable", Spotify.cacheable("GET", "/me/player/recently-played?limit=50"));
         assertTrue("live /me/player is not cached", !Spotify.cacheable("GET", "/me/player?additional_types=track"));
         assertEquals("catalog TTL is 30 min", 30L * 60 * 1000L, Spotify.cacheTtlMs("/artists/abc/albums"));
-        Spotify.fixtures = savedFix;
+        Doubles.spotify = savedFix;
 
         // (c) NowPlaying ticker stays alive immediately after open() even before openP > 0
         a.np.open();
@@ -953,8 +981,7 @@ public class PrismUiTest {
         a.pop(); idle(300);
 
         // Capture Bit-Perfect Assist (with chipset art) + Supported Chipsets 15-chip list + Gold / Blue / Master player effects
-        NpuAudio.testSupportedOverride = Boolean.TRUE;
-        NpuAudio.testSocOverride = "SM8850";
+        NpuAudio.cachedSoc = "SM8850";
         NpuAudio.setEnabled(app, true);
         AudioInfo.OutputSpec mockSpec = new AudioInfo.OutputSpec();
         mockSpec.deviceName = "Galaxy Buds3 Pro";
@@ -963,7 +990,7 @@ public class PrismUiTest {
         mockSpec.khz = 96f;
         mockSpec.external = true;
         mockSpec.isBt = true;
-        AudioInfo.testSpec = mockSpec;
+        Doubles.output = mockSpec;
 
         a.push(new Settings.BitPerfectAssistPage(a)); idle(600);
         shot(a, "74_bitperfect_assist");
@@ -1057,11 +1084,11 @@ public class PrismUiTest {
         ia.np.close(); idle(300);
 
         // [13] 9.5.11 Artist discography on 4:3 wide foldable even when /artists/{id}/albums AND /search?type=album BOTH fail!
-        java.util.function.Function<String, org.json.JSONObject> prevFix = Spotify.fixtures;
+        java.util.function.Function<String, org.json.JSONObject> prevFix = Doubles.spotify;
         try {
             Ui.gStyle = true;
             MainActivity.prefs(app).edit().putString("player_style", "oneui").commit();
-            Spotify.fixtures = req -> {
+            Doubles.spotify = req -> {
                 try {
                     if (req.startsWith("GET /me/library/contains")) return new org.json.JSONObject().put("items", new org.json.JSONArray().put(true));
                     if (req.startsWith("EVENTS ")) return new org.json.JSONObject().put("items", new org.json.JSONArray());
@@ -1090,7 +1117,7 @@ public class PrismUiTest {
                         }
                         return new org.json.JSONObject().put("tracks", new org.json.JSONObject().put("items", trs));
                     }
-                } catch (Exception ignored) {}
+                } catch (Exception broken) { throw new AssertionError(req, broken); }
                 return prevFix != null ? prevFix.apply(req) : null;
             };
             Widgets.Item ave = Widgets.Item.of(new org.json.JSONObject()
@@ -1111,7 +1138,7 @@ public class PrismUiTest {
             ia.pop(); idle(300);
 
             // Also verify direct /artists/{id}/albums path renders all release rails cleanly
-            Spotify.fixtures = PrismUiTest::fixture;
+            Doubles.spotify = PrismUiTest::fixture;
             Widgets.Item directAr = Widgets.Item.of(new org.json.JSONObject()
                     .put("type", "artist").put("id", "a0").put("uri", "spotify:artist:a0")
                     .put("name", "Artist 0").put("images", new org.json.JSONArray()));
@@ -1145,7 +1172,7 @@ public class PrismUiTest {
             Spotify.prefs.edit().remove("user_id").commit();
             // (c) Album detail recovers tracks via /search?type=track even when /albums/{id} & /albums/{id}/tracks fail
             java.util.List<String> seenReqs = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
-            Spotify.fixtures = req -> {
+            Doubles.spotify = req -> {
                 seenReqs.add(req);
                 try {
                     if (req.startsWith("GET /albums/")) return null; // both /albums/{id} and /albums/{id}/tracks fail!
@@ -1164,7 +1191,7 @@ public class PrismUiTest {
                         return new org.json.JSONObject().put("items", items);
                     }
                     if (req.startsWith("GET /playlists/pl9512")) return null; // force fallback to /items?limit=50
-                } catch (Exception ignored) {}
+                } catch (Exception broken) { throw new AssertionError(req, broken); }
                 return null;
             };
             Widgets.Item albItem = Widgets.Item.of(new org.json.JSONObject()
@@ -1196,7 +1223,7 @@ public class PrismUiTest {
         } catch (Exception e) {
             throw new RuntimeException(e);
         } finally {
-            Spotify.fixtures = prevFix;
+            Doubles.spotify = prevFix;
         }
 
         // [15] 9.5.16 regression checks (all 10 update items):
@@ -1282,7 +1309,7 @@ public class PrismUiTest {
         Ui.gStyle = true;
         MainActivity.prefs(app).edit().putString("player_style", "oneui").putString("source", "spotify")
                 .putString("refresh_token", "test").putString("client_id", "abc").commit();
-        Spotify.fixtures = PrismUiTest::fixture;
+        Doubles.spotify = PrismUiTest::fixture;
         try {
             ActivityController<MainActivity> gHomeC = launch("ko-w393dp-h852dp-xxhdpi");
             MainActivity gha = gHomeC.get();
@@ -1315,7 +1342,7 @@ public class PrismUiTest {
             shot(gta, "88_tablet_pc_g_style");
             gta.closeSidebar(); idle(500);
         } finally {
-            Spotify.fixtures = null;
+            Doubles.spotify = null;
             MainActivity.prefs(app).edit().remove("refresh_token").remove("client_id").commit();
         }
 
@@ -1344,7 +1371,7 @@ public class PrismUiTest {
             // (1) YouTube Music home screenshot with fixture shelves
             Ui.gStyle = false;
             MainActivity.prefs(app).edit().putString("player_style", "prism").putString("source", "ytm").commit();
-            YouTubeMusic.testFixtures = k9517 -> {
+            Doubles.ytm = k9517 -> {
                 java.util.List<Widgets.Item> l = new java.util.ArrayList<>();
                 l.add(YouTubeMusic.buildItem("dQw4w9WgXcQ", "Locked out of Heaven", "Bruno Mars", "Unorthodox Jukebox", "", 233_000L));
                 l.add(YouTubeMusic.buildItem("kJQP7kiw5Fk", "Die With A Smile", "Lady Gaga & Bruno Mars", "Single", "", 251_000L));
@@ -1410,7 +1437,7 @@ public class PrismUiTest {
                 tr.duration = 240_000L;
                 demoRecap.add(tr);
             }
-            Recap.seedForTest(app, demoRecap);
+            Doubles.recap(app, demoRecap);
             ya.push(new Pages.RecapPage(ya, 2)); idle(600);
             shot(ya, "93_recap_local");
             ya.pop(); idle(250);
@@ -1419,8 +1446,7 @@ public class PrismUiTest {
             ya.pop(); idle(250);
 
             // (8) Overhauled Bit-Perfect Assist screen + (5) Kyant0 LiquidToggle GIF
-            NpuAudio.testSupportedOverride = Boolean.TRUE;
-            NpuAudio.testSocOverride = "SM8850";
+            NpuAudio.cachedSoc = "SM8850";
             MainActivity.prefs(app).edit().putBoolean(NpuAudio.PREF_ON, true).commit();
             ya.push(new Settings.BitPerfectAssistPage(ya)); idle(600);
             shot(ya, "94_bitperfect_assist_9517");
@@ -1434,7 +1460,7 @@ public class PrismUiTest {
             demoT.layout(0, 0, demoT.getMeasuredWidth(), demoT.getMeasuredHeight());
             float[][] states = {{0f, 0f}, {0.05f, 0.6f}, {0.25f, 1.0f}, {0.55f, 1.0f}, {0.85f, 1.0f}, {1.0f, 0.7f}, {1.0f, 0.2f}, {1.0f, 0f}};
             for (float[] st : states) {
-                demoT.setPreviewState(st[0], st[1]);
+                Doubles.press(demoT, st[0], st[1]);
                 Bitmap b = Bitmap.createBitmap(Ui.dp(120), Ui.dp(72), Bitmap.Config.ARGB_8888);
                 Canvas cv = new Canvas(b);
                 cv.drawColor(0xFFF2F2F7);
@@ -1454,12 +1480,11 @@ public class PrismUiTest {
         } catch (Exception e) {
             throw new RuntimeException(e);
         } finally {
-            YouTubeMusic.testFixtures = null;
+            Doubles.ytm = null;
         }
 
-        AudioInfo.testSpec = null;
-        NpuAudio.testSupportedOverride = null;
-        NpuAudio.testSocOverride = null;
+        Doubles.output = null;
+        NpuAudio.cachedSoc = null;
 
         // restore defaults
         Ui.gStyle = false;
@@ -1480,7 +1505,7 @@ public class PrismUiTest {
     @Test public void ytmWebPlayerEngine() {
         android.content.Context app = RuntimeEnvironment.getApplication();
         YouTubeMusic.app = app;
-        YouTubeMusic.testFixtures = k -> java.util.Collections.emptyList();
+        Doubles.ytm = k -> java.util.Collections.emptyList();
         try {
             Player.Track t1 = YouTubeMusic.buildItem("kJQP7kiw5Fk", "Despacito", "Luis Fonsi", "", "", 282000L).track;
             Player.Track t2 = YouTubeMusic.buildItem("7wtfhZwyrcc", "Believer", "Imagine Dragons", "", "", 204000L).track;
@@ -1556,7 +1581,7 @@ public class PrismUiTest {
             YouTubeMusic.stopForOther();
             assertTrue(YouTubeMusic.playGen > gen2);
         } finally {
-            YouTubeMusic.testFixtures = null;
+            Doubles.ytm = null;
             YouTubeMusic.stopWeb();
         }
     }
@@ -1603,7 +1628,7 @@ public class PrismUiTest {
         assertEquals("ytm:browse:UCTUR0sVEkD8T5MlSHqgaI_Q", parsedTrack.track.artistUri);
 
         // Verify MainActivity.openItem(parsedAlbum) opens YtmDetailPage without starting track playback
-        YouTubeMusic.testFixtures = k -> java.util.Collections.singletonList(parsedTrack);
+        Doubles.ytm = k -> java.util.Collections.singletonList(parsedTrack);
         try {
             Player.track = null;
             Player.playing = false;
@@ -1615,7 +1640,7 @@ public class PrismUiTest {
             assertTrue("opening album must NOT auto-play a song", Player.track == null && !Player.playing);
             shot(a, "97_ytm_album_detail");
         } finally {
-            YouTubeMusic.testFixtures = null;
+            Doubles.ytm = null;
             YouTubeMusic.stopWeb();
         }
     }
@@ -1650,7 +1675,7 @@ public class PrismUiTest {
 
         // 4) Cross-platform Unified Playlist (Spotify + YouTube Music mixed) + UI screenshot
         android.content.Context app = RuntimeEnvironment.getApplication();
-        UnifiedPlaylist.resetCacheForTest();
+        Doubles.forgetUnified();
         UnifiedPlaylist.Playlist upl = UnifiedPlaylist.create(app, "드라이브 믹스", "Spotify + YouTube Music");
         assertNotNull(upl);
         UnifiedPlaylist.Entry eSp = new UnifiedPlaylist.Entry();
@@ -1669,7 +1694,7 @@ public class PrismUiTest {
         assertTrue(UnifiedPlaylist.addEntry(app, upl.id, eYt));
 
         // Verify persistence reload
-        UnifiedPlaylist.resetCacheForTest();
+        Doubles.forgetUnified();
         UnifiedPlaylist.Playlist reloaded = UnifiedPlaylist.get(app, upl.id);
         assertNotNull(reloaded);
         assertEquals(2, reloaded.tracks.size());
@@ -1906,8 +1931,8 @@ public class PrismUiTest {
         shot(a, "99f_header_prism_local");
 
         // 6) YTM VPN settings & Korea IP restriction notice UI screenshots
-        YtmVpn.testRegionOverride = new YtmVpn.RegionInfo("KR", "211.45.12.8", false, false, android.os.SystemClock.elapsedRealtime());
-        YouTubeMusic.testFixtures = k -> java.util.Collections.emptyList();
+        YtmVpn.cachedRegion = new YtmVpn.RegionInfo("KR", "211.45.12.8", false, false, android.os.SystemClock.elapsedRealtime());
+        Doubles.ytm = k -> java.util.Collections.emptyList();
         try {
             a.setSource("ytm"); idle(600);
             shot(a, "99c_ytm_kr_notice");
@@ -1915,8 +1940,8 @@ public class PrismUiTest {
             a.push(new Settings.YouTubeMusicAccountPage(a)); idle(600);
             shot(a, "99b_ytm_vpn_settings");
         } finally {
-            YtmVpn.testRegionOverride = null;
-            YouTubeMusic.testFixtures = null;
+            YtmVpn.cachedRegion = null;
+            Doubles.ytm = null;
             a.setSource("spotify");
         }
     }
@@ -1998,13 +2023,13 @@ public class PrismUiTest {
         assertEquals(java.util.Arrays.asList("Dimensity 9400", "Dimensity 9400+", "Dimensity 9500s"), mt6991);
 
         MainActivity a = launch("w411dp-h891dp-xxhdpi").get();
-        NpuAudio.testSocOverride = "MT6991Z";
+        NpuAudio.cachedSoc = "MT6991Z";
         a.push(new Settings.SupportedChipsetsPage(a)); idle(600);
         shot(a, "9531a_supported_chipsets");
         android.widget.ScrollView sv = findScroll(a.getWindow().getDecorView());
         if (sv != null) { sv.scrollTo(0, Ui.dp(700)); idle(200); shot(a, "9531b_supported_chipsets_mediatek"); }
         a.pop(); idle(250);
-        NpuAudio.testSocOverride = null;
+        NpuAudio.cachedSoc = null;
 
         // lyrics settings: providers incl. Musixmatch / Namuwiki, the provider asked first, translation engine
         MainActivity.prefs(a).edit().putBoolean(Lyrics.providerPrefKey(Lyrics.SRC_NAMU), true)
@@ -2197,7 +2222,6 @@ public class PrismUiTest {
         Ui.setAccentForSource(app, "ytm", "pink");
 
         // 4) Bluetooth sibilance mitigation in Bit-Perfect Assist
-        NpuAudio.testSupportedOverride = true;
         sp.edit().putBoolean(NpuAudio.PREF_ON, true).putInt(NpuAudio.PREF_STRENGTH, 80)
                 .putInt(NpuAudio.PREF_AIR, 75).putInt(NpuAudio.PREF_VOCAL, 60).putBoolean(NpuAudio.PREF_BT_DEESS, true).commit();
         float[] wiredGains = NpuAudio.computeBandGains(app, false);
@@ -2205,12 +2229,11 @@ public class PrismUiTest {
         assertTrue("4.8kHz sibilance band softened on BT", btGains[7] < wiredGains[7] - 1.2f);
         assertTrue("8kHz brilliance band softened on BT", btGains[8] < wiredGains[8] - 1.2f);
         for (float g : btGains) assertTrue("BT EQ gain capped safely <= 7.5dB", g <= 7.5f);
-        NpuAudio.testSupportedOverride = null;
 
         // 3) Spotify repeat-one fixes (device_id in path + drift self-heal capped cleanly)
         Spotify.init(sp);
         Spotify.cooldownUntil = 0L;
-        Spotify.fixtures = req -> new org.json.JSONObject();
+        Doubles.spotify = req -> new org.json.JSONObject();
         try {
             Player.deviceId = "dev_test_123";
             assertTrue(Player.repeatPath("track").contains("device_id=dev_test_123"));
@@ -2223,11 +2246,11 @@ public class PrismUiTest {
             assertEquals("track", Player.repeat);
         } finally {
             sp.edit().remove("refresh_token").commit();
-            Spotify.fixtures = null;
+            Doubles.spotify = null;
         }
 
         // 5) Unified Playlist JSON export + merge-import
-        UnifiedPlaylist.resetCacheForTest();
+        Doubles.forgetUnified();
         UnifiedPlaylist.Playlist upl = UnifiedPlaylist.create(app, "Mix A1A1", "Cross-source");
         UnifiedPlaylist.Entry e1 = new UnifiedPlaylist.Entry();
         e1.source = UnifiedPlaylist.SRC_SPOTIFY; e1.id = "sp1"; e1.uri = "spotify:track:sp1"; e1.title = "Song 1"; e1.artist = "A";
@@ -2316,7 +2339,7 @@ public class PrismUiTest {
             dt.duration = 200000L;
             demo.add(dt);
         }
-        Recap.seedForTest(app, demo);
+        Doubles.recap(app, demo);
         aPhone.push(new Pages.RecapPage(aPhone, 2)); idle(600);
         aPhone.currentPage().scroll.scrollTo(0, Ui.dp(280)); idle(200);
         shot(aPhone, "a1a1_05_recap_covers");
@@ -2507,7 +2530,7 @@ public class PrismUiTest {
         airPodsSpec.khz = 48.0f;
         airPodsSpec.external = true;
         airPodsSpec.isBt = true;
-        AudioInfo.testSpec = airPodsSpec;
+        Doubles.output = airPodsSpec;
         ActivityController<MainActivity> ctrl = launch("ko-w393dp-h851dp-xxhdpi");
         MainActivity a = ctrl.get();
 
@@ -2540,7 +2563,7 @@ public class PrismUiTest {
         sonySpec.khz = 96.0f;
         sonySpec.external = true;
         sonySpec.isBt = true;
-        AudioInfo.testSpec = sonySpec;
+        Doubles.output = sonySpec;
         Player.track = tSp;
         Player.notifyAll0();
         for (Runnable r : new java.util.ArrayList<>(Player.trackListeners)) r.run();
@@ -2590,7 +2613,7 @@ public class PrismUiTest {
         // Cleanup state
         sp.edit().remove("player_style").remove("source").apply();
         Ui.gStyle = false;
-        AudioInfo.testSpec = null;
+        Doubles.output = null;
         Player.track = null;
         Player.setActiveQueue(new java.util.ArrayList<>());
     }
@@ -2683,7 +2706,7 @@ public class PrismUiTest {
         }
 
         // 3) OverrideService AES-256-CBC + HMAC-SHA256 + replay + tamper + enabled toggle
-        OverrideService.resetReplayForTest();
+        Doubles.forgetNonces();
         OverrideService.DerivedKey dk = OverrideService.deriveKey("sp:test_user_95a1a4", "ABCD-EFGH-JKLM");
         assertNotNull(dk);
         java.util.Map<String, OverrideService.DerivedKey> keyMap = new java.util.HashMap<>();
@@ -2756,7 +2779,7 @@ public class PrismUiTest {
         mapA.put(a.tag, a);
         java.util.Map<String, OverrideService.DerivedKey> mapB = new java.util.HashMap<>();
         mapB.put(b.tag, b);
-        OverrideService.resetReplayForTest();
+        Doubles.forgetNonces();
         String env = OverrideService.encryptEnvelope(a, new org.json.JSONObject().put("cmd", "x").put("ts", System.currentTimeMillis()).put("nonce", "aabbccddeeff0011"));
         assertEquals(null, OverrideService.decryptEnvelope(env, mapB, null));
 
@@ -3039,7 +3062,7 @@ public class PrismUiTest {
         // 4) Remote active-peer rotating CD cover pill toggle in Dock (Override is opt-in since A1B3)
         MainActivity.prefs(a).edit().putBoolean(OverrideService.PREF_ENABLED, true).commit();
         OverrideService.setPasskey(a, "ABCD-EFGH-JKLM");
-        OverrideService.clearPeersForTest();
+        Doubles.removePeers();
         Player.playing = false;
         OverrideService.Peer remotePeer = new OverrideService.Peer();
         remotePeer.id = "remote-a1a7";
@@ -3053,7 +3076,7 @@ public class PrismUiTest {
         remotePeer.trackTitle = "Supernova";
         remotePeer.trackArtist = "aespa";
         remotePeer.lastSeenMs = System.currentTimeMillis();
-        OverrideService.upsertPeerForTest(remotePeer);
+        Doubles.addPeer(remotePeer);
         idle(450);
         assertNotNull("Dock selects active playing remote peer for CD pill", a.dock.remoteCdPeer);
         assertEquals("remote-a1a7", a.dock.remoteCdPeer.id);
@@ -3072,10 +3095,10 @@ public class PrismUiTest {
         Player.deviceId = "";
 
         remotePeer.playing = false;
-        OverrideService.upsertPeerForTest(remotePeer);
+        Doubles.addPeer(remotePeer);
         idle(450);
         assertEquals("Dock clears CD pill when remote peer pauses", null, a.dock.remoteCdPeer);
-        OverrideService.clearPeersForTest();
+        Doubles.removePeers();
         OverrideKeepAliveService.clearLegacyNotifications(a);
 
         // Wide cover screen right-rail option + right safe area
@@ -3134,10 +3157,10 @@ public class PrismUiTest {
         rt1.id = "sp:r1"; rt1.uri = "spotify:track:r1"; rt1.name = "Supernova"; rt1.artist = "aespa"; rt1.album = "Armageddon"; rt1.duration = 179_000L;
         Player.Track rt2 = new Player.Track();
         rt2.id = "sp:r2"; rt2.uri = "spotify:track:r2"; rt2.name = "Whiplash"; rt2.artist = "aespa"; rt2.album = "Whiplash"; rt2.duration = 183_000L;
-        Recap.seedEntryForTest(app, rt1, "2026-01", 4);
-        Recap.seedEntryForTest(app, rt1, "2026-04", 7);
-        Recap.seedEntryForTest(app, rt2, "2026-05", 3);
-        Recap.seedEntryForTest(app, rt2, "2025-11", 5);
+        Doubles.recapMonth(app, rt1, "2026-01", 4);
+        Doubles.recapMonth(app, rt1, "2026-04", 7);
+        Doubles.recapMonth(app, rt2, "2026-05", 3);
+        Doubles.recapMonth(app, rt2, "2025-11", 5);
 
         Recap.Summary q2Sum = Recap.summaryForSource(app, "quarter:2026-Q2", "spotify");
         assertTrue("Q2 Spotify tracks >= 2", q2Sum.topTracks.size() >= 2);
@@ -3187,7 +3210,7 @@ public class PrismUiTest {
         idle(250);
 
         // 4) Offline Override peer persistence + Wear OS watch icon
-        OverrideService.clearPeersForTest();
+        Doubles.removePeers();
         OverrideService.Peer offPeer = new OverrideService.Peer();
         offPeer.id = "offline-pc-b1";
         offPeer.name = "Galaxy Book6 Ultra";
@@ -3199,17 +3222,17 @@ public class PrismUiTest {
         offPeer.source = "spotify";
         offPeer.trackId = "sp:r1";
         offPeer.lastSeenMs = System.currentTimeMillis() - 40_000L;
-        OverrideService.upsertPeerForTest(offPeer);
+        Doubles.addPeer(offPeer);
         java.util.List<OverrideService.Peer> peers = OverrideService.getPeers();
         assertEquals(1, peers.size());
         assertTrue("Peer past 35s cutoff transitions to online=false and remains visible", !peers.get(0).online);
         assertEquals("Offline peer is excluded from activePlayingPeer", null, OverrideService.activePlayingPeer());
-        OverrideService.clearPeersForTest();
+        Doubles.removePeers();
 
         assertEquals(Icons.DEVICE_WATCH, AudioInfo.connectDeviceIcon("Galaxy Watch7", "Watch", "wearos"));
 
         // 5) BLE Wake Mfg payload + Encrypted GATT chunk split/reassembly roundtrip
-        OverrideService.resetReplayForTest();
+        Doubles.forgetNonces();
         OverrideService.DerivedKey bdk = OverrideService.deriveKey("sp:ble_test_user", "ABCD-EFGH-JKLM");
         assertNotNull(bdk);
         byte[] mfg = BleOverride.encodeMfgPayload(bdk.tag, "an-ble-01", true, true, true, "foldable");
@@ -3343,9 +3366,8 @@ public class PrismUiTest {
                 float[] times = {0.35f, 0.80f, 1.15f, 1.60f, 2.00f};
                 for (int i = 0; i < times.length; i++) {
                     AiStyle.Intro in = new AiStyle.Intro(a);
-                    in.testTime = times[i];
                     a.root.addView(in, new android.widget.FrameLayout.LayoutParams(-1, -1));
-                    idle(64);
+                    idle(Math.round(times[i] * 1000));
                     shot(a, "e7_intro_" + i);
                     a.root.removeView(in);
                 }
@@ -3446,7 +3468,7 @@ public class PrismUiTest {
         // the cover melts from a square into the cookie: halfway sits between the two
         AiBar bar = new AiBar(new android.view.View(app));
         android.graphics.RectF art = new android.graphics.RectF(0, 0, 300, 300);
-        Energy.testClock = 0f;
+        Doubles.clock = 0f;
         // reach along the diagonal: the square goes far into the corner, the cookie does not, halfway is in between
         float[] reach = new float[3];
         for (int i = 0; i < 3; i++) {
@@ -3459,7 +3481,7 @@ public class PrismUiTest {
         }
         assertTrue("morph runs between the shapes: " + reach[0] + " " + reach[1] + " " + reach[2],
                 reach[0] > reach[1] + 8f && reach[1] > reach[2] + 8f);
-        Energy.testClock = -1f;
+        Doubles.clock = -1f;
         for (String key : new String[]{"google", "pink", "green"}) {
             MainActivity.prefs(app).edit().clear().putString("source", "local").putString("player_style", "google")
                     .putString("e_color", key).commit();
@@ -3551,20 +3573,20 @@ public class PrismUiTest {
                 // another device's CD pill is not playback here: scrolling must not fold the bar for it
                 MainActivity.prefs(a).edit().putBoolean(OverrideService.PREF_ENABLED, true).commit();
                 OverrideService.setPasskey(a, "ABCD-EFGH-JKLM");
-                OverrideService.clearPeersForTest();
+                Doubles.removePeers();
                 Player.playing = false;
                 OverrideService.Peer peer = new OverrideService.Peer();
                 peer.id = "remote-b5"; peer.name = "PC"; peer.platform = "windows"; peer.formFactor = "pc";
                 peer.playing = true; peer.streamable = true; peer.source = "spotify";
                 peer.trackId = "sp:x"; peer.trackTitle = "Supernova"; peer.trackArtist = "aespa";
                 peer.lastSeenMs = System.currentTimeMillis();
-                OverrideService.upsertPeerForTest(peer);
+                Doubles.addPeer(peer);
                 idle(500);
                 assertNotNull(a.dock.remoteCdPeer);
                 a.dock.setCollapsed(true); idle(900);
                 assertEquals("bar stays expanded while only a remote CD is shown", 0f, a.dock.collapse, 0.001f);
                 shot(a, "g4_cd_scrolled");
-                OverrideService.clearPeersForTest();
+                Doubles.removePeers();
                 idle(500);
 
                 // an inline pull is answered with the song itself, so nothing has to connect back
@@ -3578,7 +3600,7 @@ public class PrismUiTest {
                 en.setAccessible(true);
                 en.setBoolean(null, true);
                 fakeTrack(); idle(400);
-                OverrideService.resetReplayForTest();
+                Doubles.forgetNonces();
                 String pull = OverrideService.encryptEnvelope(dk, new org.json.JSONObject().put("cmd", "pull_override")
                         .put("inline", true).put("senderName", "PC").put("ts", System.currentTimeMillis()).put("nonce", "0011223344556677aa"));
                 String reply = OverrideService.handleExternalEnvelope(pull, "");
@@ -3602,7 +3624,7 @@ public class PrismUiTest {
                 // B1A6: a pull meant for another device (it reached us at that device's old address) is refused
                 fakeTrack(); idle(400);
                 assertTrue(Player.playing);
-                OverrideService.resetReplayForTest();
+                Doubles.forgetNonces();
                 String wrong = OverrideService.encryptEnvelope(dk, new org.json.JSONObject().put("cmd", "pull_override")
                         .put("inline", true).put("senderName", "Fold").put("senderId", "phone-b").put("to", "someone-else")
                         .put("ts", System.currentTimeMillis()).put("nonce", "0011223344556677bb"));
@@ -3753,7 +3775,7 @@ public class PrismUiTest {
 
     @Test public void a1c5_ytmLongAdsOverrideAndSecurityHardening() throws Exception {
         // 1) YTM first-play long-ad fix & music.youtube.com NEED_NAV
-        String bjs = YouTubeMusic.bridgeJsForTest();
+        String bjs = YouTubeMusic.BRIDGE_JS;
         assertTrue("Long skippable ads (>3 min) are no longer capped at 180s", !bjs.contains("v.duration<180"));
         assertTrue("music.youtube.com uses reliable full watch navigation instead of broken SPA loadVideoById",
                 bjs.contains("location.hostname==='music.youtube.com')return 'NEED_NAV'"));
@@ -3783,7 +3805,7 @@ public class PrismUiTest {
     }
 
     @Test public void a1c6_backgroundBatteryOptimizations() {
-        String js = YouTubeMusic.bridgeJsForTest();
+        String js = YouTubeMusic.BRIDGE_JS;
         assertTrue("YTM bridge uses adaptive scheduler instead of fixed 500ms interval",
                 js.contains("window.__prismSchedule") && !js.contains("setInterval(tick,500)"));
         assertTrue("YTM MutationObserver skips when paused",
@@ -3857,14 +3879,13 @@ public class PrismUiTest {
 
         Player.Track locTrack = new Player.Track();
         locTrack.id = "loc_a1c7_1";
-        locTrack.uri = "file://" + tmpAudio.getAbsolutePath();
+        locTrack.uri = "file:///" + tmpAudio.getAbsolutePath().replace('\\', '/');
         locTrack.name = "Hi-Res Local Test";
         locTrack.artist = "Prism Studio";
         locTrack.album = "Lossless";
         locTrack.duration = 180_000L;
 
-        LocalShare.testFileResolver = id -> "loc_a1c7_1".equals(id) ? tmpAudio : null;
-        LocalShare.testRpcHandler = req -> {
+        Doubles.shareRpc = req -> {
             String cmd = req.optString("cmd", "");
             if ("local_open".equals(cmd)) return LocalShare.handleLocalOpen(app, req);
             if ("local_chunk".equals(cmd)) return LocalShare.handleLocalChunk(app, req);
@@ -3923,7 +3944,7 @@ public class PrismUiTest {
             kmap.put(dk.tag, dk);
             fApp.set(null, app);
             fEnabled.setBoolean(null, true);
-            OverrideService.resetReplayForTest();
+            Doubles.forgetNonces();
 
             String openEnv = OverrideService.encryptEnvelope(dk, new org.json.JSONObject()
                     .put("cmd", "local_open").put("shareToken", shareTok).put("trackId", "loc_a1c7_1")
@@ -3947,8 +3968,7 @@ public class PrismUiTest {
             kmap.clear();
             fEnabled.setBoolean(null, false);
         } finally {
-            LocalShare.testFileResolver = null;
-            LocalShare.testRpcHandler = null;
+            Doubles.shareRpc = null;
             tmpAudio.delete();
             c.pause().stop().destroy();
             MainActivity.prefs(app).edit().clear().commit();
@@ -3959,7 +3979,7 @@ public class PrismUiTest {
     @Test public void a1d6_googlebookOsAndAndroid18() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
         MainActivity.prefs(app).edit().clear().commit();
-        Ui.forceGoogleBookForTest = Boolean.TRUE;
+        Shadows.shadowOf(app.getPackageManager()).setSystemFeature("android.hardware.type.pc", true);
         ActivityController<MainActivity> ctrl = null;
         try {
             RuntimeEnvironment.setQualifiers("ko-w1280dp-h800dp-land-mdpi");
@@ -4031,6 +4051,7 @@ public class PrismUiTest {
             Ui.init(a, MainActivity.prefs(app));
             a.refreshAppearance();
             idle(300);
+            watchIntro(a);
             shot(a, "gb04_android_style_desktop");
 
             // Freeform resize from desktop (1280x800) to narrow phone (412x915) via onConfigurationChanged
@@ -4045,8 +4066,8 @@ public class PrismUiTest {
             assertEquals(View.GONE, a.desktopToolbar.getVisibility());
             assertEquals(View.VISIBLE, a.header.getVisibility());
         } finally {
-            Ui.forceGoogleBookForTest = null;
-            MainActivity.resetSidebarStateForTest();
+            Shadows.shadowOf(app.getPackageManager()).setSystemFeature("android.hardware.type.pc", false);
+            Doubles.closeSidebar();
             if (ctrl != null) ctrl.pause().stop().destroy();
             MainActivity.prefs(app).edit().clear().commit();
             Ui.ACCENT = Ui.ACCENT_DEFAULT;
@@ -4154,14 +4175,14 @@ public class PrismUiTest {
             dt.duration = 200000L;
             demo.add(dt);
         }
-        Recap.seedForTest(app, demo);
+        Doubles.recap(app, demo);
         java.util.Calendar cal = java.util.Calendar.getInstance();
         for (int d = 0; d < 9; d++) for (int k = 0; k < demo.size(); k++) {
             cal.setTimeInMillis(System.currentTimeMillis());
             cal.add(java.util.Calendar.DAY_OF_YEAR, -d);
             cal.set(java.util.Calendar.HOUR_OF_DAY, (21 + k + d) % 24);
             if (cal.get(java.util.Calendar.YEAR) != java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) continue;
-            Recap.seedEventForTest(app, demo.get(k), cal.getTimeInMillis());
+            Doubles.recapPlay(app, demo.get(k), cal.getTimeInMillis());
         }
         Recap.Wrapped w = Recap.wrapped(app, Recap.currentYear(), "all");
         assertTrue("wrapped has plays", w.sum.totalPlays > 0);
@@ -4242,7 +4263,7 @@ public class PrismUiTest {
     /** A long playlist opens with only the rows near the screen, and scrolling, searching and appending keep working. */
     @Test public void prismB1A9LongPlaylist() throws Exception {
         java.util.List<Widgets.Item> songs = manySongs(300);
-        YouTubeMusic.testFixtures = k -> songs;
+        Doubles.ytm = k -> songs;
         try {
             ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
             MainActivity a = c.get();
@@ -4270,7 +4291,7 @@ public class PrismUiTest {
             assertEquals("12, 112, 120-129, 212 (+12 again from the appended page); B1D8: every word counts on its own", 14, page.window.count());
             shot(a, "b1a9_playlist_search");
         } finally {
-            YouTubeMusic.testFixtures = null;
+            Doubles.ytm = null;
         }
     }
 
@@ -4426,15 +4447,15 @@ public class PrismUiTest {
         android.app.Application app = RuntimeEnvironment.getApplication();
         Img.appContext = app;
         try {
-            Recap.seedForTest(app, new java.util.ArrayList<>());
+            Doubles.recap(app, new java.util.ArrayList<>());
             String month = new java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).format(new java.util.Date());
-            for (int i = 1; i <= 600; i++) Recap.seedEntryForTest(app, qaSong(i), month, 1);
+            for (int i = 1; i <= 600; i++) Doubles.recapMonth(app, qaSong(i), month, 1);
             String year = "year:" + Recap.currentYear();
             assertEquals("set-up", 600, Recap.summaryForSource(app, year, "all").totalPlays);
             Recap.recordPlay(app, qaSong(601));
             for (int i = 0; i < 200 && Recap.playsOf(app, "local:qa601") == 0; i++) Thread.sleep(20);
             assertEquals("plays this year after the 601st song", 601, Recap.summaryForSource(app, year, "all").totalPlays);
-        } finally { Recap.seedForTest(app, new java.util.ArrayList<>()); }
+        } finally { Doubles.recap(app, new java.util.ArrayList<>()); }
     }
 
     /** 4. Sleep timer "at the end of this song": after the song ends nothing may sound any more. */
@@ -4653,7 +4674,7 @@ public class PrismUiTest {
         android.app.Application app = RuntimeEnvironment.getApplication();
         java.util.List<Player.Track> before = new java.util.ArrayList<>(LocalMusic.songs);
         try {
-            UnifiedPlaylist.resetCacheForTest();
+            Doubles.forgetUnified();
             LocalMusic.songs.clear();
             for (int n = 1; n <= 3; n++) LocalMusic.songs.add(qaSong(n));
             for (Player.Track t : LocalMusic.songs) t.duration += Long.parseLong(t.id.substring(8)) * 10_000L;
@@ -4664,7 +4685,7 @@ public class PrismUiTest {
                     + "{\"source\":\"local\",\"id\":\"local:y\",\"uri\":\"" + uri + "3\",\"title\":\"Nowhere\",\"artist\":\"Nobody\",\"durationMs\":99000},"
                     + "{\"source\":\"ytm\",\"id\":\"ytm:a\",\"uri\":\"ytm:track:a\",\"title\":\"Y\",\"artist\":\"Z\"}]}]";
             assertEquals(1, UnifiedPlaylist.importJsonMerge(app, json));
-            UnifiedPlaylist.resetCacheForTest();
+            Doubles.forgetUnified();
             UnifiedPlaylist.Playlist p = UnifiedPlaylist.get(app, "upl_other");
             assertEquals(3, p.tracks.size());
             assertEquals("local:qa2", p.tracks.get(0).toTrack().id);
@@ -4675,7 +4696,7 @@ public class PrismUiTest {
         } finally {
             LocalMusic.songs.clear(); LocalMusic.songs.addAll(before);
             UnifiedPlaylist.delete(app, "upl_other");
-            UnifiedPlaylist.resetCacheForTest();
+            Doubles.forgetUnified();
         }
     }
 
@@ -4684,7 +4705,7 @@ public class PrismUiTest {
         android.app.Application app = RuntimeEnvironment.getApplication();
         File store = new File(app.getFilesDir(), "unified_playlists_v1.json");
         try {
-            UnifiedPlaylist.resetCacheForTest();
+            Doubles.forgetUnified();
             UnifiedPlaylist.Playlist p = UnifiedPlaylist.create(app, "Big", "");
             char[] pad = new char[1500];
             java.util.Arrays.fill(pad, '가');
@@ -4692,17 +4713,17 @@ public class PrismUiTest {
             for (int i = 0; i < 700; i++) many.add(qaEntry("ytm", "ytm:" + i, "ytm:track:" + i, i + new String(pad)));
             UnifiedPlaylist.addEntries(app, p.id, many);
             assertTrue("set-up: over 2 MB", store.length() > 2 * 1024 * 1024);
-            UnifiedPlaylist.resetCacheForTest();
+            Doubles.forgetUnified();
             assertEquals(700, UnifiedPlaylist.get(app, p.id).tracks.size());
 
             java.nio.file.Files.write(store.toPath(), "[{\"id\":\"upl_1\",\"na".getBytes("UTF-8"));
-            UnifiedPlaylist.resetCacheForTest();
+            Doubles.forgetUnified();
             UnifiedPlaylist.create(app, "New", "");
             File[] aside = app.getFilesDir().listFiles((d, n) -> n.startsWith("unified_playlists_v1.json.damaged-"));
             assertEquals("the damaged file is kept", 1, aside.length);
             assertTrue(new String(java.nio.file.Files.readAllBytes(aside[0].toPath()), "UTF-8").contains("upl_1"));
             aside[0].delete();
-        } finally { store.delete(); UnifiedPlaylist.resetCacheForTest(); }
+        } finally { store.delete(); Doubles.forgetUnified(); }
     }
 
     private static void forgetRecapCache() throws Exception {
@@ -4755,7 +4776,7 @@ public class PrismUiTest {
             File[] aside = app.getFilesDir().listFiles((d, n) -> n.startsWith("prism_recap_v1.json.damaged-"));
             assertEquals(1, aside.length);
             aside[0].delete();
-        } finally { Recap.seedForTest(app, new java.util.ArrayList<>()); }
+        } finally { Doubles.recap(app, new java.util.ArrayList<>()); }
     }
 
     /** Phone and TV agree on the same digits and read each other; a repeated, changed or foreign message is refused. */
@@ -4824,12 +4845,39 @@ public class PrismUiTest {
     }
 
     /** Draws codes of three sizes into the output folder, to be read back with a separate decoder. */
+    /** What every reader needs: the three corner squares, the two dotted lines, and two equal, valid format words. */
+    private static void qrIsSound(boolean[][] code) {
+        int n = code.length;
+        assertEquals("a size that exists", 1, n % 4);
+        for (int[] corner : new int[][]{{0, 0}, {n - 7, 0}, {0, n - 7}})
+            for (int y = 0; y < 7; y++) for (int x = 0; x < 7; x++) {
+                int ring = Math.max(Math.abs(x - 3), Math.abs(y - 3));
+                assertEquals("corner square", ring != 2, code[corner[1] + y][corner[0] + x]);
+            }
+        for (int i = 8; i < n - 8; i++) {
+            assertEquals("dotted line", i % 2 == 0, code[6][i]);
+            assertEquals("dotted line", i % 2 == 0, code[i][6]);
+        }
+        int[][] first = {{8, 0}, {8, 1}, {8, 2}, {8, 3}, {8, 4}, {8, 5}, {8, 7}, {8, 8}, {7, 8}, {5, 8}, {4, 8}, {3, 8}, {2, 8}, {1, 8}, {0, 8}};
+        int a = 0, b = 0;
+        for (int i = 0; i < 15; i++) {
+            if (code[first[i][1]][first[i][0]]) a |= 1 << i;
+            if (i < 8 ? code[8][n - 1 - i] : code[n - 15 + i][8]) b |= 1 << i;
+        }
+        assertEquals("both format words say the same", a, b);
+        int word = a ^ 0x5412, rest = word;
+        for (int i = 14; i >= 10; i--) if ((rest >> i & 1) != 0) rest ^= 0x537 << (i - 10);
+        assertEquals("the format word's own check", 0, rest);
+        assertTrue("the module that is always dark", code[n - 8][8]);
+    }
+
     @Test public void link_qrCodes() throws Exception {
         String[] texts = {"prism", "prismmusic://pair?h=192.168.0.12,10.0.0.4&p=40123&t=AAAAAAAAAAAAAAAAAAAAAA",
                 "prismmusic://pair?h=192.168.100.112,10.100.200.104,172.16.200.201,100.101.102.103&p=65535&t=AbCdEfGhIjKlMnOpQrStUv"};
         for (int i = 0; i < texts.length; i++) {
             boolean[][] code = QrCode.encode(texts[i]);
             int n = code.length, scale = 6;
+            qrIsSound(code);
             Bitmap picture = Bitmap.createBitmap((n + 8) * scale, (n + 8) * scale, Bitmap.Config.ARGB_8888);
             picture.eraseColor(android.graphics.Color.WHITE);
             for (int y = 0; y < n * scale; y++)
@@ -5529,7 +5577,7 @@ public class PrismUiTest {
 
     // ================================================================ 9.5 B1C1
     private static void b1c1Cleanup(Context c) {
-        SessionState.clearForTest(c);
+        Doubles.forgetSession(c);
         Player.track = null;
         Player.playing = false;
         Player.restoredPending = false;
@@ -5542,7 +5590,7 @@ public class PrismUiTest {
         LocalMusic.index = 0;
         LocalMusic.loaded = false;
         LocalMusic.allFolders.clear();
-        ReplayGain.resetMeasuredForTest();
+        Doubles.forgetMeasured();
         new File(c.getFilesDir(), "replaygain_measured_v1.json").delete();
         MainActivity.prefs(c).edit().clear().commit();
     }
@@ -5569,9 +5617,9 @@ public class PrismUiTest {
             float gQuiet = ReplayGain.gainForLufs(lufsQuiet);
             assertTrue(gLoud < gQuiet);
 
-            ReplayGain.resetMeasuredForTest();
+            Doubles.forgetMeasured();
             ReplayGain.putMeasured(c, "local:b1c1_test", 180000L, -6.5f);
-            ReplayGain.resetMeasuredForTest();
+            Doubles.forgetMeasured();
             Player.Track t = new Player.Track();
             t.id = "local:b1c1_test";
             t.duration = 180000L;
@@ -6144,7 +6192,7 @@ public class PrismUiTest {
         java.util.List<Player.Track> backupSongs = new java.util.ArrayList<>(LocalMusic.songs);
         boolean backupLoaded = LocalMusic.loaded;
         try {
-            SessionState.clearForTest(c);
+            Doubles.forgetSession(c);
             Player.Track t = new Player.Track();
             t.id = "local:7001";
             t.uri = "content://media/external/audio/media/7001";
@@ -6181,7 +6229,7 @@ public class PrismUiTest {
             assertEquals("local:7001", Player.track.id);
             assertEquals(55_000L, Player.progress);
         } finally {
-            SessionState.clearForTest(c);
+            Doubles.forgetSession(c);
             LocalMusic.songs.clear();
             LocalMusic.songs.addAll(backupSongs);
             LocalMusic.loaded = backupLoaded;
@@ -8076,7 +8124,7 @@ public class PrismUiTest {
             findText(m.root, m.getString(R.string.undo)).performClick(); idle(600);
             assertNotNull(findText(m.currentPage(), "Mix A"));
             assertNull(findText(m.root, m.getString(R.string.undo)));
-            UnifiedPlaylist.resetCacheForTest();
+            Doubles.forgetUnified();
             assertEquals("also after a restart, in its place", a.id, UnifiedPlaylist.list(m).get(at).id);
             assertEquals(3, UnifiedPlaylist.list(m).get(at).tracks.size());
             assertFalse("never twice", UnifiedPlaylist.putBack(m, a, at));
@@ -8395,7 +8443,7 @@ public class PrismUiTest {
         Player.Track a = b1c4Song(1), b = b1c4Song(2);
         int[] asked = {0};
         try {
-            SessionState.clearForTest(app); b1c7Stop(); Player.track = null; Player.hasDevice = false; Player.playing = false;
+            Doubles.forgetSession(app); b1c7Stop(); Player.track = null; Player.hasDevice = false; Player.playing = false;
             LocalMusic.songs.clear(); LocalMusic.songs.addAll(java.util.Arrays.asList(a, b)); LocalMusic.songsStamp++; LocalMusic.loaded = true;
             SessionState.playPause(app, () -> asked[0]++); idle(300);
             assertEquals("nothing saved: the app opens", 1, asked[0]);
@@ -8403,7 +8451,7 @@ public class PrismUiTest {
             LocalMusic.play(new java.util.ArrayList<>(java.util.Arrays.asList(a, b)), 1, null, null); idle(300);
             SessionState.saveNow(app);
             LocalMusic.stopForOther(); b1c7Stop(); Player.track = null; Player.hasDevice = false; Player.playing = false;
-            LocalMusic.queue.clear(); LocalMusic.original.clear(); SessionState.resetForTest();
+            LocalMusic.queue.clear(); LocalMusic.original.clear(); SessionState.restoredOnce = false;
             SessionState.playPause(app, () -> asked[0]++); idle(500);
             assertEquals(1, asked[0]);
             assertNotNull(Player.track);
@@ -8412,7 +8460,7 @@ public class PrismUiTest {
             SessionState.playPause(app, () -> asked[0]++); idle(300);
             assertFalse(Player.playing);
         } finally {
-            LocalMusic.stopForOther(); b1c7Stop(); SessionState.clearForTest(app);
+            LocalMusic.stopForOther(); b1c7Stop(); Doubles.forgetSession(app);
             LocalMusic.songs.clear(); LocalMusic.songs.addAll(before); LocalMusic.songsStamp++; LocalMusic.loaded = loaded;
             Player.track = null; Player.playing = false; Player.hasDevice = false;
         }
@@ -8660,13 +8708,126 @@ public class PrismUiTest {
     }
 
     /** Every release of an artist, not only Spotify's first ten; a shelf only makes the cards near the screen. */
+    @Test public void b1f3_nasLibraryUsesSharedPlayback() throws Exception {
+        MainActivity a = launch("ko-w411dp-h891dp-xhdpi").get();
+        String id = new String(new char[64]).replace((char)0, 'a');
+        org.json.JSONObject item = new org.json.JSONObject().put("id", id).put("name","테스트")
+                .put("artist","Artist").put("album","Album").put("duration",120000).put("size",815555)
+                .put("mime","audio/flac").put("track",3).put("added",1234567).put("folder","Mix");
+        Player.Track t = NasMusic.track(a,"nas-example",item,true);
+        assertTrue(LocalMusic.isLocal(t));
+        assertTrue(LocalShare.isSharedTrack(t));
+        assertTrue(t.lossless);
+        assertEquals(3,t.trackNo);
+        assertEquals("Prism NAS/Mix/",t.folder);
+        assertEquals("lshare://nas-example/" + id,t.uri);
+        assertNull("no NAS playback without pairing",LocalShare.getRef(t));
+        assertFalse("cannot relay an unpaired NAS track",LocalMusic.Transitions.eligible(t,t));
+        assertFalse(NasMusic.track(a,"nas-other",item,true).id.equals(t.id));
+        a.push(new Settings.ContentPage(a));
+        idle(300);
+        shot(a,"b1f3_nas_settings");
+    }
+
+    /** The page that connects a NAS: every state in every style, and nothing is contacted before the user agrees. */
+    @Test public void b1f4_nasPage() throws Exception {
+        MainActivity a = launch("ko-w411dp-h891dp-xhdpi").get();
+        android.content.SharedPreferences prefs = MainActivity.prefs(a);
+        String token = new String(new char[43]).replace((char) 0, 'b');
+        String invitation = "prism2:192.168.1.20:48443:" + token + ":" + token;
+        assertEquals("from the QR code", invitation, NasMusic.invitation(NasMusic.LINK + invitation));
+        assertEquals("line breaks from copying", invitation, NasMusic.invitation(" " + invitation.substring(0, 30) + "\n" + invitation.substring(30)));
+        assertNull("a server on the internet", NasMusic.invitation(invitation.replace("192.168.1.20", "8.8.8.8")));
+        assertNull("not an address", NasMusic.invitation(invitation.replace("192.168.1.20", "192.168.1.999")));
+        assertNull("cut off", NasMusic.invitation(invitation.substring(0, 80)));
+        for (String ip : new String[]{"10.0.2.2", "172.16.0.9", "172.31.0.9", "100.64.0.12", "169.254.1.1"}) assertTrue(ip, NasMusic.isPrivate(ip));
+        for (String ip : new String[]{"172.32.0.9", "100.128.0.1", "192.169.1.1", "11.0.0.1"}) assertFalse(ip, NasMusic.isPrivate(ip));
+
+        for (String style : new String[]{"apple", "oneui", "google"}) {
+            prefs.edit().putString("player_style", style).remove(OverrideService.PREF_PASSKEY).apply();
+            Ui.init(a, prefs);
+            a.refreshAppearance();
+            idle(300);
+            watchIntro(a);
+            a.push(new NasPage(a, null));
+            idle(700);
+            assertTrue(hasText(a.currentPage(), a.getString(R.string.nas_step_code_help)));
+            shot(a, "b1f4_nas_start_" + style);
+            a.pop();
+            idle(700);
+            a.onNewIntent(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(NasMusic.LINK + invitation)));
+            idle(700);
+            assertTrue("shows whom it would connect to", hasText(a.currentPage(), "192.168.1.20:48443"));
+            assertFalse("no security key, no connect button", hasText(a.currentPage(), a.getString(R.string.nas_connect)));
+            assertFalse(NasMusic.linked(a));
+            shot(a, "b1f4_nas_ask_" + style);
+            a.pop();
+            idle(700);
+        }
+        a.finish();
+    }
+
+    @Test public void b1f2_hiddenPlayerStaysIdleUntilRevealed() throws Exception {
+        MainActivity a = launch("ko-w411dp-h891dp-xhdpi").get();
+        try {
+            b1c7Play(3, 0);
+            Player.notifyAll0();
+            a.np.open();
+            idle(750);
+            java.lang.reflect.Field f = NowPlaying.class.getDeclaredField("ticker");
+            f.setAccessible(true);
+            Runnable timer = (Runnable) f.get(a.np);
+            android.os.Handler handler = a.np.getHandler();
+            assertTrue(handler.hasCallbacks(timer));
+            a.np.setAodFreeze(true, 1f);
+            Player.notifyAll0();
+            idle(500);
+            assertFalse("track updates must not restart the covered player", handler.hasCallbacks(timer));
+            a.np.setAodFreeze(false, 0f);
+            idle(300);
+            assertTrue("player resumes after AOD", handler.hasCallbacks(timer));
+            a.np.close();
+            idle(900);
+            assertFalse(handler.hasCallbacks(timer));
+        } finally { b1c7Stop(); }
+    }
+
+    @Test public void b1f2_transitionTimerFollowsPlayback() throws Exception {
+        launch("w412dp-h915dp-xxhdpi");
+        java.lang.reflect.Field f = LocalMusic.Transitions.class.getDeclaredField("TICK");
+        f.setAccessible(true);
+        Runnable timer = (Runnable) f.get(null);
+        try {
+            b1c7Play(3, 0);
+            LocalMusic.mp = new android.media.MediaPlayer();
+            LocalMusic.Transitions.watchEnd();
+            assertTrue(Spotify.MAIN.hasCallbacks(timer));
+            Player.playing = false;
+            LocalMusic.Transitions.playbackChanged();
+            assertFalse(Spotify.MAIN.hasCallbacks(timer));
+            LocalMusic.Transitions.watchEnd();
+            assertFalse("late silence analysis while paused", Spotify.MAIN.hasCallbacks(timer));
+            Player.playing = true;
+            LocalMusic.Transitions.playbackChanged();
+            assertTrue(Spotify.MAIN.hasCallbacks(timer));
+            LocalMusic.Transitions.cancel();
+            LocalMusic.Transitions.playbackChanged();
+            assertFalse(Spotify.MAIN.hasCallbacks(timer));
+        } finally {
+            LocalMusic.Transitions.cancel();
+            if (LocalMusic.mp != null) LocalMusic.mp.release();
+            LocalMusic.mp = null;
+            b1c7Stop();
+        }
+    }
+
     @Test public void b1f1_allReleasesOfAnArtist() throws Exception {
-        java.util.function.Function<String, org.json.JSONObject> before = Spotify.fixtures;
+        java.util.function.Function<String, org.json.JSONObject> before = Doubles.spotify;
         java.util.Set<String> asked = java.util.Collections.synchronizedSet(new java.util.TreeSet<>());
         boolean[] cut = {true};
         try {
             MainActivity a = launch("w412dp-h915dp-xxhdpi").get();
-            Spotify.fixtures = req -> {
+            Doubles.spotify = req -> {
                 java.util.regex.Matcher m = java.util.regex.Pattern.compile("GET /artists/many/albums\\?include_groups=(\\w+)&limit=10&offset=(\\d+).*").matcher(req);
                 if (!m.matches()) return req.contains("/search") ? new org.json.JSONObject() : before == null ? null : before.apply(req);
                 String group = m.group(1);
@@ -8715,7 +8876,7 @@ public class PrismUiTest {
             assertEquals(row.getWidth() - row.getPaddingRight(), row.getChildAt(46).getRight() + ((android.widget.LinearLayout.LayoutParams) row.getChildAt(46).getLayoutParams()).rightMargin);
             shot(a, "b1f1_artist_releases_end");
             a.finish(); idle(200);
-        } finally { Spotify.fixtures = before; }
+        } finally { Doubles.spotify = before; }
     }
 
     private static Object pageField(Pages.DetailPage page, String name) throws Exception {
@@ -8764,7 +8925,7 @@ public class PrismUiTest {
         try {
             java.util.List<Widgets.Item> songs = new java.util.ArrayList<>();
             for (Player.Track t : LocalMusic.queue) songs.add(LocalMusic.item(t));
-            YouTubeMusic.testFixtures = k -> songs;
+            Doubles.ytm = k -> songs;
             Widgets.Item pl = new Widgets.Item();
             pl.type = "ytm_playlist"; pl.id = "VLPL1"; pl.uri = "ytm:browse:VLPL1"; pl.title = "Mix"; pl.subtitle = "Me";
             Pages.YtmDetailPage page = new Pages.YtmDetailPage(m, pl);
@@ -8776,7 +8937,53 @@ public class PrismUiTest {
             page.detail.tellHidden(6, 0); idle(300);
             assertNull("one note, not two", findText(m.root, m.getString(R.string.ytm_hidden, 6, 4)));
             assertNull(findText(m.root, m.getString(R.string.empty)));
-        } finally { YouTubeMusic.testFixtures = null; b1c7Stop(); }
+        } finally { Doubles.ytm = null; b1c7Stop(); }
+    }
+
+    // ------------------------------------------------------------------ 9.5 B1F4
+    /** The app must not know that it is being tested: what the tests see is what people get. */
+    @Test public void b1f4_noTestCodeInTheApp() throws Exception {
+        java.nio.file.Path app = java.nio.file.Paths.get(System.getProperty("prism.version")).resolveSibling("app/src/main/java");
+        java.util.regex.Pattern tell = java.util.regex.Pattern.compile("robolectric|ForTest\\b|\\btestFixtures\\b|\\bjunit\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
+        java.util.List<String> found = new java.util.ArrayList<>();
+        int files = 0;
+        try (java.util.stream.Stream<java.nio.file.Path> all = java.nio.file.Files.walk(app)) {
+            for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) all.filter(x -> x.toString().endsWith(".java"))::iterator) {
+                files++;
+                java.util.regex.Matcher m = tell.matcher(new String(java.nio.file.Files.readAllBytes(p), "UTF-8"));
+                while (m.find()) found.add(p.getFileName() + ": " + m.group());
+            }
+        }
+        assertTrue("sources read: " + files, files > 50);
+        assertEquals(java.util.Collections.emptyList(), found);
+    }
+
+    /** A song that starts without a length: nothing is made up, and its play gets the real one once the player tells it. */
+    @Test public void b1f4_lengthLearnedWhilePlaying() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        wipe(c.getFilesDir());
+        forgetStores();
+        try {
+            assertEquals("--:--", Ui.length(0));
+            assertEquals("3:30", Ui.length(210_000L));
+            Player.Track t = YouTubeMusic.buildItem("ccccccccccc", "C", "X", "", "", 0).track;
+            Recap.recordPlay(c, t);
+            b1b4WaitPlays(c, t.id, 1);
+            assertEquals(0L, b1f4Listened(c, t.id));
+            Player.learnLength(t, 200_000L);
+            for (int i = 0; i < 100 && b1f4Listened(c, t.id) == 0; i++) { idle(20); Thread.sleep(20); }
+            assertEquals(200_000L, b1f4Listened(c, t.id));
+            Player.learnLength(t, 200_500L);   // a later, slightly different figure is not another play
+            idle(100); Thread.sleep(100);
+            assertEquals(200_000L, b1f4Listened(c, t.id));
+        } finally { wipe(c.getFilesDir()); forgetStores(); }
+    }
+
+    private static long b1f4Listened(Context c, String id) {
+        synchronized (Recap.LOCK) {
+            for (Recap.Entry e : Recap.loadLocked(c)) if (id.equals(e.id)) return e.listenedMs;
+        }
+        return -1;
     }
 
     // ------------------------------------------------------------------ 9.5 B1E6
@@ -8786,10 +8993,12 @@ public class PrismUiTest {
         java.util.Map<String, Long> lengths = YouTubeMusic.readLengths(r);
         assertEquals(1, lengths.size());
         Player.Track a = YouTubeMusic.buildItem("aaaaaaaaaaa", "A", "X", "", "", 0).track, b = YouTubeMusic.buildItem("bbbbbbbbbbb", "B", "X", "", "", 0).track;
-        assertEquals(YouTubeMusic.UNKNOWN_LENGTH, a.duration);
+        assertEquals("unknown is 0, not a made-up length", 0L, a.duration);
         assertEquals(1, YouTubeMusic.putLengths(java.util.Arrays.asList(a, b), lengths));
         assertEquals(265_000L, a.duration);
-        assertEquals(YouTubeMusic.UNKNOWN_LENGTH, b.duration);
+        assertEquals(0L, b.duration);
+        assertEquals("older versions stored 3:30 for unknown", 0L, YouTubeMusic.storedLength("ytm:track:bbbbbbbbbbb", 210_000L));
+        assertEquals(210_000L, YouTubeMusic.storedLength("spotify:track:b", 210_000L));
     }
 
     private static Player.Track b1e6Song(String id, String name, String artist, String genre) {
@@ -8882,11 +9091,11 @@ public class PrismUiTest {
         MainActivity m = launch("w412dp-h915dp-xxhdpi").get();
         Player.Track a = b1e6Song("fa", "Forget me", "Ann", "Jazz"), b = b1e6Song("fb", "Keep me", "Ben", "Jazz");
         long now = System.currentTimeMillis();
-        for (int i = 0; i < 3; i++) Recap.seedEventForTest(m, a, now - 5000 - i * 1000);
-        Recap.seedEventForTest(m, b, now - 1000);
+        for (int i = 0; i < 3; i++) Doubles.recapPlay(m, a, now - 5000 - i * 1000);
+        Doubles.recapPlay(m, b, now - 1000);
         String ym = new java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).format(new java.util.Date(now));
-        Recap.seedEntryForTest(m, a, ym, 3);
-        Recap.seedEntryForTest(m, b, ym, 1);
+        Doubles.recapMonth(m, a, ym, 3);
+        Doubles.recapMonth(m, b, ym, 1);
         int all = Recap.history(m).size();
         Runnable undo = Recap.forget(m, "fa", now - 6000);
         assertEquals(2, Recap.playsOf(m, "fa"));

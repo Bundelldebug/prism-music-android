@@ -31,7 +31,6 @@ final class Ui {
     static boolean isGoogleBook;
     static boolean desktopUi;
     static String desktopUiMode = "auto";
-    static Boolean forceGoogleBookForTest;
 
     static final int ACCENT_DEFAULT = 0xFFE92D44;
     static int ACCENT = ACCENT_DEFAULT;
@@ -158,7 +157,6 @@ final class Ui {
 
     /** Detects Googlebook OS / Aluminium OS / Android Desktop PC form factor. */
     static boolean detectGoogleBook(Context c) {
-        if (forceGoogleBookForTest != null) return forceGoogleBookForTest;
         if (c != null) {
             try {
                 android.content.pm.PackageManager pm = c.getPackageManager();
@@ -411,6 +409,9 @@ final class Ui {
 
     /** "1 song", "12 songs". */
     static String songs(Context c, int n) { return n == 1 ? c.getString(R.string.one_track) : c.getString(R.string.n_tracks, n); }
+
+    /** A song's length, which can still be unknown. */
+    static String length(long ms) { return ms > 0 ? time(ms) : "--:--"; }
 
     static String time(long ms) {
         long s = Math.max(0, ms / 1000);

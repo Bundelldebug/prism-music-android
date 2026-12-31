@@ -98,8 +98,6 @@ final class Tidal {
     static int index = -1;
     static final Map<String, String> TRACK_QUALITY = Collections.synchronizedMap(new HashMap<>());
 
-    /** Test seam for Robolectric UI tests (returns mock shelves/tracks without network). */
-    static java.util.function.Function<String, List<Widgets.Item>> testFixtures;
 
     static final class DetailData {
         String id = "";
@@ -1143,13 +1141,6 @@ final class Tidal {
     }
 
     static void search(String query, Consumer<SearchBundle> cb) {
-        if (testFixtures != null) {
-            SearchBundle b = new SearchBundle();
-            List<Widgets.Item> fix = testFixtures.apply("search:" + query);
-            if (fix != null) b.tracks.addAll(fix);
-            Spotify.MAIN.post(() -> cb.accept(b));
-            return;
-        }
         if (query == null || query.trim().isEmpty() || !loggedIn()) {
             Spotify.MAIN.post(() -> cb.accept(new SearchBundle()));
             return;
@@ -1632,13 +1623,6 @@ final class Tidal {
     }
 
     static void fetchHome(Consumer<Map<String, List<Widgets.Item>>> cb) {
-        if (testFixtures != null) {
-            Map<String, List<Widgets.Item>> m = new LinkedHashMap<>();
-            List<Widgets.Item> fix = testFixtures.apply("home");
-            if (fix != null && !fix.isEmpty()) m.put("TIDAL", fix);
-            Spotify.MAIN.post(() -> cb.accept(m));
-            return;
-        }
         if (!loggedIn()) {
             Spotify.MAIN.post(() -> cb.accept(Collections.emptyMap()));
             return;
@@ -1787,11 +1771,6 @@ final class Tidal {
     }
 
     static void fetchCollection(String kind, Consumer<List<Widgets.Item>> cb) {
-        if (testFixtures != null) {
-            List<Widgets.Item> fix = testFixtures.apply("col:" + kind);
-            Spotify.MAIN.post(() -> cb.accept(fix == null ? Collections.emptyList() : fix));
-            return;
-        }
         if (!loggedIn()) { Spotify.MAIN.post(() -> cb.accept(Collections.emptyList())); return; }
         IO.execute(() -> {
             if (userId().isEmpty()) loadProfileSync();

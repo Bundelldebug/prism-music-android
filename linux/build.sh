@@ -12,10 +12,10 @@ work="${WORK:-$PWD/build}"
 out=$PWD/dist
 app="$work/prism-music"
 
-# version.txt holds the name and the Android build number; 1852 is added for the Windows and Linux number
-{ read -r version; read -r code; } < <(tr -d '\r' < ../version.txt)
-number="9.5.$((code + 1852))"
-test -n "$version" && test -n "$code"
+# version.txt holds the name, the Android build number and what is added to that for the Windows and Linux number
+{ read -r version; read -r code; read -r pc_offset; } < <(tr -d '\r' < ../version.txt; echo)
+test -n "$version" && test -n "$code" && test -n "$pc_offset"
+number="${version%% *}.$((code + pc_offset))"
 
 echo "[1/4] Electron $electron"
 mkdir -p "$work" "$out"
@@ -39,7 +39,7 @@ mkdir -p "$resources/app/assets"
 cp $windows/assets/icon.* "$resources/app/assets/"
 cp package.json package-lock.json "$resources/"
 (cd "$resources" && npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund --silent)
-cp packaging/prism-music.desktop packaging/install.sh "$app/"
+cp packaging/prism-music.desktop packaging/install.sh ../LICENSE ../NOTICE.md "$app/"
 chmod -R u=rwX,go=rX "$app"
 chmod 755 "$app/install.sh" "$app/prism-music" "$app/chrome-sandbox"
 

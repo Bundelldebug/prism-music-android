@@ -20,8 +20,9 @@ namespace PrismPC
     /// </summary>
     public static class PcUpdater
     {
-        const string LatestApi = "https://api.github.com/repos/Bundelldebug/prism-music-android/releases/latest";
-        const string AssetPath = "/bundelldebug/prism-music-android/releases/download/";
+        const string Repo = "bundelldebug/prism-music-android";   // GitHub ignores the case; the asset check below compares in lower case
+        const string LatestApi = "https://api.github.com/repos/" + Repo + "/releases/latest";
+        const string AssetPath = "/" + Repo + "/releases/download/";
         const string AssetName = "Prism_Setup.exe";
         const long MaxBytes = 64L * 1024 * 1024;
         static int busy;

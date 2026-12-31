@@ -141,7 +141,7 @@ class Library {
 
   async formatOf(id) {
     const file = this.pathOf(id);
-    return fileExists(file) ? soundFormat(file, 0) : { codec: '', bits: 16, sampleRate: 44100, bitrate: 0, lossless: false };
+    return fileExists(file) ? soundFormat(file, 0) : { codec: '', bits: 0, sampleRate: 0, bitrate: 0, lossless: false };
   }
 
   async setCover(key, imagePath) {
@@ -363,7 +363,8 @@ function gainOf(kind, common, native) {
 /** Bit depth and sample rate as written in the file itself. */
 async function soundFormat(file, bitrate) {
   const codec = typeOf(file);
-  const format = { codec, bits: 16, sampleRate: 44100, bitrate, lossless: codec === 'FLAC' || codec === 'WAV' };
+  const format = { codec, bits: 0, sampleRate: 0, bitrate,   // 0: the file does not say
+    lossless: codec === 'FLAC' || codec === 'WAV' };
   let handle;
   try {
     handle = await fsp.open(file);

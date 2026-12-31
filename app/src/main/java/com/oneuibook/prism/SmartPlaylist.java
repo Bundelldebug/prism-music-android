@@ -127,7 +127,7 @@ final class SmartPlaylist {
     }
 
     // ------------------------------------------------------------------ storage
-    private static List<SmartPlaylist> own;
+    static List<SmartPlaylist> own;
 
     private static File file(Context c) { return new File(c.getFilesDir(), "smart_playlists_v1.json"); }
 
@@ -212,7 +212,6 @@ final class SmartPlaylist {
         } catch (Exception ignored) {}
     }
 
-    static synchronized void resetForTest() { own = null; }
 
     // ------------------------------------------------------------------ evaluation
     /** The songs of {@code library} this playlist holds now, in its order. */

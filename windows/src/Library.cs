@@ -564,13 +564,13 @@ namespace PrismPC
         {
             string path = GetPathById(id);
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
-                return new Dictionary<string, object> { { "codec", "" }, { "bits", 16 }, { "sampleRate", 44100 }, { "bitrate", 0 }, { "lossless", false } };
+                return new Dictionary<string, object> { { "codec", "" }, { "bits", 0 }, { "sampleRate", 0 }, { "bitrate", 0 }, { "lossless", false } };
             return ReadAudioFormat(path, 0);
         }
 
         sealed class AudioFormat
         {
-            public int Bits = 16, SampleRate = 44100;
+            public int Bits, SampleRate;   // 0: the file does not say
             public bool Lossless;
         }
 
@@ -643,12 +643,12 @@ namespace PrismPC
                     pos = 0;
                 }
             }
-            int[] sampleRates = { 44100, 48000, 32000 };
+            int[] sampleRates = { 44100, 48000, 32000 };   // MPEG 1; MPEG 2 has half of these, MPEG 2.5 a quarter
             for (int i = pos; i < length - 3; i++)
             {
                 if (head[i] != 0xFF || (head[i + 1] & 0xE0) != 0xE0) continue;
-                int rateIndex = (head[i + 2] >> 2) & 0x03;
-                if (rateIndex < 3) format.SampleRate = sampleRates[rateIndex];
+                int rateIndex = (head[i + 2] >> 2) & 0x03, mpeg = (head[i + 1] >> 3) & 0x03;
+                if (rateIndex < 3 && mpeg != 1) format.SampleRate = sampleRates[rateIndex] / (mpeg == 3 ? 1 : mpeg == 2 ? 2 : 4);
                 break;
             }
         }

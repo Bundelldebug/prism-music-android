@@ -78,18 +78,20 @@ final class YouTubeMusic {
     static final ExecutorService IO = Executors.newFixedThreadPool(4);
     static Context app;
 
-    /** Test seam for Robolectric UI tests (returns mock shelves/tracks without network). */
-    static java.util.function.Function<String, List<Widgets.Item>> testFixtures;
 
     static final class OfficialRecap {
         boolean fromOfficial;
-        String headline = "YouTube Music 리캡";
-        String periodLabel = "전체 기간";
-        String statSummary = "";
+        /** What the page calls itself: one of our own names, or the title of the service's recap playlist. */
+        int headlineRes = R.string.recap_ytm;
+        String title;
         final List<Widgets.Item> topTracks = new ArrayList<>();
         final List<Widgets.Item> topArtists = new ArrayList<>();
         final List<Widgets.Item> topAlbums = new ArrayList<>();
         final List<Widgets.Item> playlists = new ArrayList<>();
+
+        String headline(Context c) { return title != null ? title : c.getString(headlineRes); }
+
+        String statSummary(Context c) { return fromOfficial ? c.getString(R.string.recap_ytm_stats, Ui.songs(c, topTracks.size())) : ""; }
     }
 
     static final class DetailData {
@@ -454,6 +456,9 @@ final class YouTubeMusic {
     }
 
     // ---------------------------------------------------------------- InnerTube requests
+    /** The version the requests name, in their body and in their header. */
+    private static final String CLIENT_VERSION = "1.20260301.01.00";
+
     private static JSONObject webRemixContext() throws Exception {
         String hl = Locale.getDefault().getLanguage();
         String gl = YtmVpn.effectiveGl(app);
@@ -462,7 +467,7 @@ final class YouTubeMusic {
         return new JSONObject()
                 .put("client", new JSONObject()
                         .put("clientName", "WEB_REMIX")
-                        .put("clientVersion", "1.20260301.01.00")
+                        .put("clientVersion", CLIENT_VERSION)
                         .put("hl", hl)
                         .put("gl", gl));
     }
@@ -537,7 +542,7 @@ final class YouTubeMusic {
         connection.setRequestProperty("X-Origin", ORIGIN);
         connection.setRequestProperty("Referer", ORIGIN + "/");
         connection.setRequestProperty("X-YouTube-Client-Name", "67");
-        connection.setRequestProperty("X-YouTube-Client-Version", "1.20260301.01.00");
+        connection.setRequestProperty("X-YouTube-Client-Version", CLIENT_VERSION);
         if (userAgent != null) connection.setRequestProperty("User-Agent", userAgent);
     }
 
@@ -549,13 +554,6 @@ final class YouTubeMusic {
 
     /** {@code step} gets the new sections of each page as it arrives, {@code done} runs after the last one (main thread). */
     static void fetchHomeSteps(Consumer<Map<String, List<Widgets.Item>>> step, Runnable done) {
-        if (testFixtures != null) {
-            Map<String, List<Widgets.Item>> m = new LinkedHashMap<>();
-            m.put("quick", testFixtures.apply("home_quick"));
-            m.put("charts", testFixtures.apply("home_charts"));
-            Spotify.MAIN.post(() -> { step.accept(m); done.run(); });
-            return;
-        }
         IO.execute(() -> {
             java.util.Set<String> sent = new java.util.HashSet<>();
             lastHomeGeoReason = "";
@@ -636,7 +634,7 @@ final class YouTubeMusic {
 
     /** The saved home page, or an empty map (main thread). */
     static void savedHome(Consumer<Map<String, List<Widgets.Item>>> cb) {
-        if (testFixtures != null || app == null) return;
+        if (app == null) return;
         YtmDirect.LOOKUP_IO.execute(() -> {
             Map<String, List<Widgets.Item>> sections = new LinkedHashMap<>();
             try {
@@ -693,13 +691,6 @@ final class YouTubeMusic {
 
     /** With {@code more}, {@code cb} gets the first page at once and {@code more} each further one. */
     static void fetchBrowseList(String browseId, Consumer<List<Widgets.Item>> cb, Consumer<List<Widgets.Item>> more) {
-        if (testFixtures != null) {
-            List<Widgets.Item> list = testFixtures.apply("browse:" + browseId);
-            if (list == null || list.isEmpty()) list = testFixtures.apply("charts");
-            final List<Widgets.Item> resList = list != null ? list : Collections.emptyList();
-            Spotify.MAIN.post(() -> cb.accept(resList));
-            return;
-        }
         IO.execute(() -> {
             List<Widgets.Item> all = new ArrayList<>();
             if (more == null) {
@@ -746,18 +737,6 @@ final class YouTubeMusic {
      * 3) FEmusic_history (official server-side listening history for top songs/artists)
      */
     static void fetchOfficialRecap(Consumer<OfficialRecap> cb) {
-        if (testFixtures != null) {
-            OfficialRecap r = new OfficialRecap();
-            List<Widgets.Item> fix = testFixtures.apply("recap_official");
-            if (fix != null && !fix.isEmpty()) {
-                r.fromOfficial = true;
-                r.headline = "YouTube Music 공식 리캡";
-                r.statSummary = fix.size() + "곡 · 공식 기록";
-                r.topTracks.addAll(fix);
-            }
-            Spotify.MAIN.post(() -> cb.accept(r));
-            return;
-        }
         IO.execute(() -> {
             loadOfficialRecap(cb);
         });
@@ -779,9 +758,6 @@ final class YouTubeMusic {
 
         // Synthesize top artists from official topTracks if artist shelf wasn't provided separately
         countTopArtists(out);
-        if (out.fromOfficial) {
-            out.statSummary = out.topTracks.size() + "곡 · 공식 YouTube Music";
-        }
         Spotify.MAIN.post(() -> cb.accept(out));
     }
 
@@ -809,7 +785,7 @@ final class YouTubeMusic {
                 }
                 if (!out.topTracks.isEmpty() || !out.topArtists.isEmpty() || !out.playlists.isEmpty()) {
                     out.fromOfficial = true;
-                    out.headline = "YouTube Music 공식 리캡";
+                    out.headlineRes = R.string.recap_ytm_official;
                 }
             }
         } catch (Exception ignored) {}
@@ -834,7 +810,7 @@ final class YouTubeMusic {
                 }
                 if (!out.topTracks.isEmpty()) {
                     out.fromOfficial = true;
-                    out.headline = firstRecap.title;
+                    out.title = firstRecap.title;
                 }
             }
         } catch (Exception ignored) {}
@@ -849,7 +825,7 @@ final class YouTubeMusic {
                 }
                 if (!out.topTracks.isEmpty()) {
                     out.fromOfficial = true;
-                    out.headline = "YouTube Music 공식 감상 기록";
+                    out.headlineRes = R.string.recap_ytm_history;
                 }
             } catch (Exception ignored) {}
         }
@@ -877,11 +853,6 @@ final class YouTubeMusic {
     }
 
     static void fetchExploreCharts(Consumer<List<Widgets.Item>> cb) {
-        if (testFixtures != null) {
-            List<Widgets.Item> list = testFixtures.apply("charts");
-            Spotify.MAIN.post(() -> cb.accept(list));
-            return;
-        }
         IO.execute(() -> {
             List<Widgets.Item> out = new ArrayList<>();
             try {
@@ -914,15 +885,6 @@ final class YouTubeMusic {
             return;
         }
         final String cleanQ = query.trim();
-        if (testFixtures != null) {
-            SearchBundle b = new SearchBundle();
-            List<Widgets.Item> list = testFixtures.apply("search:" + cleanQ);
-            if (list != null) {
-                for (Widgets.Item it : list) classifyIntoBundle(it, b, false);
-            }
-            Spotify.MAIN.post(() -> cb.accept(b));
-            return;
-        }
         IO.execute(() -> {
             runSearchAll(cleanQ, cb);
         });
@@ -1088,7 +1050,7 @@ final class YouTubeMusic {
         return null;
     }
 
-    private static void classifyIntoBundle(Widgets.Item item, SearchBundle bundle, boolean asVideo) {
+    static void classifyIntoBundle(Widgets.Item item, SearchBundle bundle, boolean asVideo) {
         if (item == null) return;
         if (item.track != null || "ytm_track".equals(item.type)) {
             if (asVideo) {
@@ -1114,18 +1076,6 @@ final class YouTubeMusic {
             return;
         }
         final String clean = artistName.split(",|&|feat\\.|ft\\.")[0].trim();
-        if (testFixtures != null) {
-            List<Widgets.Item> list = testFixtures.apply("search:" + clean);
-            String found = "";
-            if (list != null) {
-                for (Widgets.Item it : list) {
-                    if ("ytm_artist".equals(it.type) && it.id != null && !it.id.isEmpty()) { found = it.id; break; }
-                }
-            }
-            final String out = found;
-            Spotify.MAIN.post(() -> cb.accept(out));
-            return;
-        }
         IO.execute(() -> {
             findArtist(clean, cb);
         });
@@ -1190,10 +1140,6 @@ final class YouTubeMusic {
         }
         final String resolvedType = fallbackType != null ? fallbackType : typeFromBrowseId(rawBrowseId, null);
         final String browseId = "ytm_artist".equals(resolvedType) ? normalizeArtistBrowseId(rawBrowseId) : rawBrowseId;
-        if (testFixtures != null) {
-            detailFromFixture(browseId, resolvedType, fallbackTitle, fallbackSubtitle, fallbackImage, cb);
-            return;
-        }
         Object[] saved = DETAILS.get(browseId);
         if (saved != null && SystemClock.elapsedRealtime() - (long) saved[1] < DETAIL_MS) {
             DetailData copy = copyOf((DetailData) saved[0]);
@@ -1203,29 +1149,6 @@ final class YouTubeMusic {
         IO.execute(() -> {
             loadDetail(browseId, resolvedType, fallbackTitle, fallbackSubtitle, fallbackImage, more, cb);
         });
-    }
-
-    private static void detailFromFixture(String browseId, String resolvedType, String fallbackTitle, String fallbackSubtitle,
-            String fallbackImage, Consumer<YouTubeMusic.DetailData> cb) {
-        DetailData detail = new DetailData();
-        detail.browseId = browseId;
-        detail.type = resolvedType;
-        detail.title = fallbackTitle != null ? fallbackTitle : "";
-        detail.subtitle = fallbackSubtitle != null ? fallbackSubtitle : "";
-        detail.image = fallbackImage != null ? fallbackImage : "";
-        List<Widgets.Item> list = testFixtures.apply("browse:" + browseId);
-        if (list == null || list.isEmpty()) list = testFixtures.apply("charts");
-        if (list != null) {
-            for (Widgets.Item it : list) {
-                if (it.track != null) detail.tracks.add(it);
-                else {
-                    List<Widgets.Item> alb = detail.shelves.computeIfAbsent("앨범", k -> new ArrayList<>());
-                    alb.add(it);
-                }
-            }
-        }
-        Spotify.MAIN.post(() -> cb.accept(detail));
-        return;
     }
 
     private static void loadDetail(String browseId, String resolvedType, String fallbackTitle, String fallbackSubtitle,
@@ -1327,8 +1250,8 @@ final class YouTubeMusic {
                 if ("ytm_album".equals(it.type) && !containsId(albums, it.id)) albums.add(it);
                 else if ("ytm_playlist".equals(it.type) && !containsId(playlists, it.id)) playlists.add(it);
             }
-            if (!albums.isEmpty()) detail.shelves.put("앨범", albums);
-            if (!playlists.isEmpty()) detail.shelves.put("재생목록", playlists);
+            if (!albums.isEmpty()) detail.shelves.put(app.getString(R.string.albums), albums);
+            if (!playlists.isEmpty()) detail.shelves.put(app.getString(R.string.playlists), playlists);
         } catch (Exception ignored) {}
     }
 
@@ -1953,7 +1876,7 @@ final class YouTubeMusic {
         tr.album = album == null ? "" : album;
         tr.art = (thumb == null || thumb.isEmpty()) ? ("https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg") : thumb;
         tr.artSmall = tr.art;
-        tr.duration = durationMs > 0 ? durationMs : UNKNOWN_LENGTH;
+        tr.duration = Math.max(0L, durationMs);
 
         Widgets.Item it = new Widgets.Item();
         it.type = "ytm_track";
@@ -2153,7 +2076,7 @@ final class YouTubeMusic {
         @Override public boolean onInterceptTouchEvent(MotionEvent ev) { return false; }
     }
 
-    private static final String BRIDGE_JS = "(function(){"
+    static final String BRIDGE_JS = "(function(){"
             + "if(window.__prismYtmHooked){return;}"
             + "window.__prismYtmHooked=true;"
             + "var __prismN='__PRISM_YTM_NONCE__';"
@@ -2559,7 +2482,6 @@ final class YouTubeMusic {
             + "scheduleTick();"
             + "})();";
 
-    static String bridgeJsForTest() { return BRIDGE_JS; }
 
     static String sanitizeVideoId(String raw) {
         if (raw == null) return "";
@@ -2922,12 +2844,11 @@ final class YouTubeMusic {
         });
     }
 
-    /** Convenience overload for tests and callers without ad countdown metadata. */
+    /** For callers without ad countdown metadata. */
     static void handleWebState(int gen, boolean isPlaying, long posMs, long durMs, boolean adShowing) {
         handleWebState(gen, isPlaying, posMs, durMs, adShowing, 0, false);
     }
 
-    /** Package-visible state handler (also directly exercised by Robolectric regression tests). */
     static void handleWebState(int gen, boolean isPlaying, long posMs, long durMs, boolean adShowing, int adRemainSec, boolean adSkippable) {
         if (gen != playGen || !isYtm(Player.track)) return;
         boolean adChanged = (Player.adPlaying != adShowing)
@@ -2936,7 +2857,7 @@ final class YouTubeMusic {
         Player.adRemainSec = adShowing ? Math.max(0, adRemainSec) : 0;
         Player.adSkippable = adShowing && adSkippable;
         if (!adShowing && durMs > 1000L && Player.track != null) {
-            Player.track.duration = durMs;
+            Player.learnLength(Player.track, durMs);
         }
         if (noteProgress(adShowing, adChanged, isPlaying, posMs, gen)) return;
         boolean preserving = SystemClock.elapsedRealtime() < preservePlayUntilMs && wantPlaying;
@@ -3157,9 +3078,12 @@ final class YouTubeMusic {
             Player.toast(R.string.playback_failed);
             return;
         }
-        if (testFixtures != null) return; // Robolectric UI tests do not hit live YouTube pages
 
-        // B1A1: try the app-client stream first (BitChord way); the official web player stays as the fallback
+        openStream(gen, videoId, seekTo);
+    }
+
+    /** B1A1: tries the app-client stream first (BitChord way); the official web player stays as the fallback. */
+    private static void openStream(int gen, String videoId, long seekTo) {
         YtmDirect.stop();
         if (YtmDirect.enabled(app) || YtmDirect.isDownloaded(app, videoId)) {
             Player.holdLoading();
@@ -3231,7 +3155,7 @@ final class YouTubeMusic {
     private static void startDirect(final int gen, YtmDirect.Stream s, long seekMs) {
         if (web != null) web.evaluateJavascript("window.__prismPause&&window.__prismPause();", null);
         Player.Track t = Player.track;
-        if (t != null && s.durationMs > 0) t.duration = s.durationMs;
+        if (t != null && s.durationMs > 0) Player.learnLength(t, s.durationMs);
         float[] lr = app == null ? new float[]{1f, 1f} : BitPerfect.channelGains(app);
         YtmDirect.start(app, s, seekMs, lr[0], lr[1], new YtmDirect.Listener() {
             @Override public void onStarted() {
@@ -3371,6 +3295,8 @@ final class YouTubeMusic {
         if (app != null) LocalMusic.PlaybackService.update(app);
     }
 
+    private static boolean hasWebPlayer() { return web != null; }
+
     static void toggle() {
         if (heldBySleep) { start(Player.progress); return; }
         if (YtmDirect.active()) {
@@ -3386,7 +3312,7 @@ final class YouTubeMusic {
             }
             return;
         }
-        if (web == null && testFixtures == null) {
+        if (!hasWebPlayer()) {
             if (!queue.isEmpty()) start(Player.progress);
             return;
         }
@@ -3556,8 +3482,15 @@ final class YouTubeMusic {
     }
 
     // ---------------------------------------------------------------- B1E6: lengths the home screen does not tell
-    /** What a song without a known length is given (buildItem). */
-    static final long UNKNOWN_LENGTH = 210_000L;
+    /** Until 9.5 B1F3 a song of unknown length was stored as this long. Unknown is 0 now. */
+    private static final long OLD_PLACEHOLDER_MS = 210_000L;
+
+    /** A stored length: the old placeholder says nothing. A song that really is this long is simply asked for again. */
+    static long storedLength(String uri, long ms) {
+        boolean ytm = uri != null && uri.startsWith("ytm:");
+        return ytm && ms == OLD_PLACEHOLDER_MS ? 0L : Math.max(0L, ms);
+    }
+
     private static final java.util.Set<String> askedLengths = new java.util.HashSet<>();
     private static final int ALONE_AT_ONCE = 12;
 
@@ -3566,7 +3499,7 @@ final class YouTubeMusic {
         List<Player.Track> open = new ArrayList<>();
         java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>();
         for (Player.Track t : songs) {
-            if (t == null || !isYtm(t) || t.duration != UNKNOWN_LENGTH || askedLengths.contains(videoIdOf(t.uri))) continue;
+            if (t == null || !isYtm(t) || t.duration > 0 || askedLengths.contains(videoIdOf(t.uri))) continue;
             open.add(t);
             ids.add(videoIdOf(t.uri));
         }

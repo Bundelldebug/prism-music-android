@@ -67,8 +67,6 @@ final class AudioInfo {
         }
     }
 
-    /** Test seam for UI verification only (null in production). */
-    static OutputSpec testSpec;
 
     private static BluetoothA2dp a2dpProxy;
     private static boolean proxyRequested;
@@ -427,7 +425,6 @@ final class AudioInfo {
     }
 
     static OutputSpec current(Context c) {
-        if (testSpec != null) return testSpec;
         OutputSpec spec = new OutputSpec();
         if (c == null) return spec;
         init(c);

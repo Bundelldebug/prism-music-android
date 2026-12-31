@@ -379,7 +379,7 @@ final class AiStyle {
         SparkleView(Context c) { super(c); }
         @Override protected void onDraw(Canvas c) {
             float t = (SystemClock.uptimeMillis() - born) / 1000f;
-            boolean anim = ValueAnimator.areAnimatorsEnabled() && !"robolectric".equals(android.os.Build.FINGERPRINT);
+            boolean anim = ValueAnimator.areAnimatorsEnabled();
             if (!anim) t = 10f;
             float grow = Ui.clamp(t / 0.6f, 0f, 1f);
             float back = 1f + 2.2f * (float) Math.pow(grow - 1, 3) + 1.2f * (float) Math.pow(grow - 1, 2);
@@ -400,7 +400,7 @@ final class AiStyle {
      * translation is owned by a layout (the player's title sits translated into the header while lyrics are open).
      */
     static void blurIn(View v, long delay, java.util.function.Consumer<Float> rise) {
-        if (!ValueAnimator.areAnimatorsEnabled() || "robolectric".equals(android.os.Build.FINGERPRINT)) return;
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
         // Item 10: cancel any prior blurIn animator on this view & guarantee RenderEffect is cleared on cancel/end
         Object prev = v.getTag(0x7F0A99B1);
         if (prev instanceof ValueAnimator) ((ValueAnimator) prev).cancel();
@@ -515,11 +515,9 @@ final class AiStyle {
 
     static void maybeIntro(MainActivity m, FrameLayout root) {
         if (!Ui.eStyle || (introPlayed && !introRequested)) return;
-        boolean asked = introRequested;
         introPlayed = true;
         introRequested = false;
-        // automated screen tests drive the Intro view directly
-        if (!ValueAnimator.areAnimatorsEnabled() || (!asked && "robolectric".equals(android.os.Build.FINGERPRINT))) return;
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
         root.addView(new Intro(m), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
@@ -534,8 +532,6 @@ final class AiStyle {
         private final android.text.TextPaint tp = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
         private final String text;
-        /** Test seam: fixed time in seconds (negative = live). */
-        float testTime = -1f;
         private boolean done;
 
         Intro(Context c) {
@@ -564,7 +560,7 @@ final class AiStyle {
         }
 
         @Override protected void onDraw(Canvas c) {
-            float t = testTime >= 0 ? testTime : (SystemClock.uptimeMillis() - born) / 1000f;
+            float t = (SystemClock.uptimeMillis() - born) / 1000f;
             float w = getWidth(), h = getHeight();
             float out = seg(t, LENGTH - 0.45f, LENGTH);
             int sc = out > 0 ? c.saveLayerAlpha(0, 0, w, h, Math.round(255 * (1 - out))) : c.save();
@@ -579,7 +575,6 @@ final class AiStyle {
             float type = seg(t, 1.25f, 1.80f);
             drawGreeting(open, t, cy, c, type, w);
             c.restoreToCount(sc);
-            if (testTime >= 0) return;
             if (t >= LENGTH) {
                 if (!done) {
                     done = true;

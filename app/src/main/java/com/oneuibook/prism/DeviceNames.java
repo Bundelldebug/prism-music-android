@@ -383,7 +383,7 @@ final class DeviceNames {
         if (custom != null && !custom.trim().isEmpty() && !"unknown".equalsIgnoreCase(custom.trim())) {
             String resolvedCustom = resolve(c, custom, mfr);
             if (!resolvedCustom.isEmpty()) result = resolvedCustom;
-        } else if (!model.isEmpty() && !"robolectric".equalsIgnoreCase(model)) {
+        } else if (!model.isEmpty()) {
             String resolvedModel = resolve(c, model, mfr);
             if (!resolvedModel.isEmpty()) result = resolvedModel;
         }

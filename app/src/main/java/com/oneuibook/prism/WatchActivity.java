@@ -306,7 +306,7 @@ public final class WatchActivity extends Activity {
             boolean on = disc.scrubbing() && t != null;
             time.setVisibility(on ? VISIBLE : GONE);
             title.setVisibility(on || t == null ? GONE : VISIBLE);
-            if (on) time.setText(Ui.time(disc.shownPosition()) + " / " + Ui.time(t.duration));
+            if (on) time.setText(Ui.time(disc.shownPosition()) + " / " + Ui.length(t.duration));
         }
 
         void sync() {

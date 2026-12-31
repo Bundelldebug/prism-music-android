@@ -331,7 +331,7 @@ public final class PrismWidget extends AppWidgetProvider {
         long dur = current.duration;
         int prog = dur > 0 ? Math.min(1000, Math.max(0, (int) Math.round((pos * 1000.0) / dur))) : 0;
         views.setTextViewText(R.id.pm_time_cur, Ui.time(pos));
-        views.setTextViewText(R.id.pm_time_dur, dur > 0 ? Ui.time(dur) : "--:--");
+        views.setTextViewText(R.id.pm_time_dur, Ui.length(dur));
         views.setProgressBar(R.id.pm_progress, 1000, prog, false);
         views.setImageViewResource(R.id.pm_play, Player.playing ? R.drawable.ic_stat_pause : R.drawable.ic_stat_play);
         views.setImageViewResource(R.id.pm_like, Player.liked ? R.drawable.ic_w_star_fill : R.drawable.ic_w_star);

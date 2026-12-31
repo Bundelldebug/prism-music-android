@@ -769,7 +769,7 @@ final class TidalWeb {
                     Player.progress = safePos;
                     Player.stamp = SystemClock.elapsedRealtime();
                 }
-                if (durChanged) Player.track.duration = durMs;
+                if (durChanged) Player.learnLength(Player.track, durMs);
                 if (changed) {
                     Player.notifyAll0();
                     if (Tidal.app != null) LocalMusic.PlaybackService.update(Tidal.app);

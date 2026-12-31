@@ -41,7 +41,7 @@ final class Updater {
     /** Background check, at most once a day, only if the user leaves automatic checks on. */
     static void autoCheck(Activity a) {
         android.content.SharedPreferences p = MainActivity.prefs(a);
-        if (!p.getBoolean(PREF_AUTO, true) || "robolectric".equals(android.os.Build.FINGERPRINT)) return;
+        if (!p.getBoolean(PREF_AUTO, true)) return;
         long now = System.currentTimeMillis();
         if (now - p.getLong("update_last", 0) < DAY) return;
         p.edit().putLong("update_last", now).apply();
@@ -483,7 +483,7 @@ final class Updater {
             new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
                 if (!good) {
                     try { dest.delete(); } catch (Exception ignored) {}
-                    Toast.makeText(app, "업데이트 APK 다운로드 또는 서명 검증에 실패해 설치를 중단했습니다.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(app, R.string.upd_rejected, Toast.LENGTH_LONG).show();
                     return;
                 }
                 Intent in = new Intent(Intent.ACTION_VIEW)

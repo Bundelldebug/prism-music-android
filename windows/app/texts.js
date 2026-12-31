@@ -183,7 +183,6 @@ window.PRISM_TEXTS = {
   "· 지금 표시 중": ["· shown now", "· 表示中"],
   "· 한 번 더 누르면 거꾸로": ["· press again to reverse", "· もう一度押すと逆順"],
   "“제목 Disc 1”, “제목 CD2”, “제목 (디스크 3)”처럼 디스크 번호가 붙은 앨범을 “제목” 하나로 묶고, 안의 곡은 디스크 순서대로 보여줘요.": ["Albums named like “Title Disc 1”, “Title CD2” or “Title (Disc 3)” are shown as one album “Title”, with each disc in order.", "「タイトル Disc 1」「タイトル CD2」「タイトル (ディスク 3)」のようにディスク番号の付いたアルバムを「タイトル」1つにまとめ、曲はディスク順に表示します。"],
-  "가변 비트레이트": ["Variable bitrate", "可変ビットレート"],
   "가사": ["Lyrics", "歌詞"],
   "가사 (L)": ["Lyrics (L)", "歌詞 (L)"],
   "가사 글자 크기": ["Lyrics text size", "歌詞の文字サイズ"],

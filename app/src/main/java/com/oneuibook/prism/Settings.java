@@ -983,6 +983,10 @@ final class Settings {
 
             // device music: albums tagged "Name Disc 1", "Name Disc 2"… shown as one album
             Widgets.Group dg = new Widgets.Group(m, m.getString(R.string.source_local));
+            dg.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.nas_title), NasMusic.status(m), true, v -> {
+                markDirty();
+                m.push(new NasPage(m, null));
+            });
             toggleRow(dg, Icons.HOME, m.getString(R.string.showcase_home_title), "local_home_toggle", LocalHome.showcaseOn(m), () -> {
                 boolean on = MainActivity.prefs(m).getBoolean("local_home_toggle", true);
                 MainActivity.prefs(m).edit().putString("local_home", on ? "showcase" : "classic").apply();
@@ -1121,6 +1125,13 @@ final class Settings {
     // ------------------------------------------------------------------ playback (devices)
     static final class PlaybackPage extends Sub {
         PlaybackPage(MainActivity m) { super(m, R.string.set_playback); }
+
+        /** Opens with the box for the Override security key, for pages that need the key first. */
+        static void askPasskey(MainActivity m) {
+            PlaybackPage page = new PlaybackPage(m);
+            m.push(page);
+            page.promptOverridePasskey(m, false);
+        }
 
         @Override void build() {
             MainActivity m = main;

@@ -25,7 +25,6 @@ final class SecureVault {
     private static final String PREFIX = "enc:v1:";
     private static final int GCM_TAG_BITS = 128;
     private static final int IV_LEN = 12;
-    private static SecretKey testFallbackKey;
 
     static void put(SharedPreferences prefs, String key, String plaintext) {
         if (prefs == null || key == null) return;
@@ -90,16 +89,6 @@ final class SecureVault {
             kg.init(spec);
             return kg.generateKey();
         } catch (Throwable t) {
-            if ("robolectric".equals(Build.FINGERPRINT)) {
-                try {
-                    if (testFallbackKey == null) {
-                        KeyGenerator kg = KeyGenerator.getInstance("AES");
-                        kg.init(256);
-                        testFallbackKey = kg.generateKey();
-                    }
-                    return testFallbackKey;
-                } catch (Throwable ignored) {}
-            }
             return null;
         }
     }

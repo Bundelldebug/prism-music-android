@@ -1,4 +1,4 @@
-/* Prism Music PC 9.5 A1A3 — macOS 26 Tahoe Desktop Application Shell */
+/* Prism Music PC — macOS 26 Tahoe Desktop Application Shell */
 (function () {
   var TAB_TITLES = {
     recent: L('최근 추가된 항목'),

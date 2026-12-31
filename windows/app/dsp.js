@@ -459,16 +459,21 @@
     return nm.indexOf('speaker') >= 0 || nm.indexOf('스피커') >= 0 || nm.indexOf('pebble') >= 0 || nm.indexOf('edifier') >= 0;
   }
 
+  /** "24bit / 96kHz", leaving out what is not known. */
+  function resolution(bits, rate) {
+    return [bits > 0 ? bits + 'bit' : '', rate > 0 ? khzText(rate) : ''].filter(Boolean).join(' / ');
+  }
+
   /** B1E5: what the song itself is. Effects and outputs can't add what an MP3, AAC or Opus file has lost. */
   function sourceOf(t) {
     var codec = String(t.codec || t.ext || (t.source === 'spotify' ? 'AAC' : (t.source === 'ytm' ? 'OPUS' : ''))).toUpperCase();
     var lossless = !!t.lossless || codec === 'FLAC' || codec === 'WAV' || codec === 'ALAC';
-    var bits = Number(t.bits || t.bitDepth || 16);
-    var rate = Number(t.sampleRate || (t.source === 'ytm' ? 48000 : 44100));
+    var bits = lossless ? Number(t.bits || t.bitDepth || 0) : 0;   // lossy files have no bit depth; 0 is unknown
+    var rate = Number(t.sampleRate || (codec === 'OPUS' ? 48000 : 0));   // Opus always decodes to 48 kHz
     var kbps = Math.round(Number(t.bitrate || 0) / (t.bitrate > 5000 ? 1000 : 1));
-    var hires = lossless && bits > 16 && rate >= 48000 || lossless && rate >= 88200;
+    var hires = lossless && bits > 16 && (rate >= 48000 || !rate) || lossless && rate >= 88200;
     return { codec: codec, lossless: lossless, bits: bits, rate: rate, kbps: kbps, hires: hires,
-      spec: (codec ? codec + ' · ' : '') + (lossless ? bits + 'bit / ' : (kbps > 0 ? kbps + 'kbps · ' : '')) + khzText(rate) };
+      spec: [codec, !lossless && kbps > 0 ? kbps + 'kbps' : '', resolution(bits, rate)].filter(Boolean).join(' · ') };
   }
 
   /** The badge: what the assist, the output and the song make together. grade says what the song file itself is. */
@@ -479,12 +484,15 @@
     var isBp = !!d.bitPerfect && !bypassActive;
     var src = sourceOf(track);
     var grade = src.hires ? 'hires' : (src.lossless ? 'lossless' : 'lossy');
-    var bits = Number(track.bits || track.bitDepth || (assistOn ? 24 : 16));
+    // what the player puts out: the song's own depth, 16 bit for a decoded lossy file, 24 bit where the assist works on a stream
+    var streamed = track.source === 'spotify' || track.source === 'ytm';
+    var bits = src.bits || (assistOn && streamed ? 24 : 16);
     var cfgRate = Number(d.sampleRate || 0);
-    var rate = Math.max(cfgRate, Number(track.sampleRate || (cfgRate > 0 ? cfgRate : 48000)));
-    var conds = (assistOn ? 1 : 0) + (bits > 16 ? 1 : 0) + (rate >= 96000 ? 1 : 0);
+    var rate = Math.max(cfgRate, src.rate || (streamed && !cfgRate ? 48000 : 0));
+    var max = src.codec === 'TIDAL MAX' && !rate;   // the stream's own rate is not told before it plays
+    var conds = (assistOn ? 1 : 0) + (bits > 16 ? 1 : 0) + (rate >= 96000 || max ? 1 : 0);
     var tier = 'none', label = '';
-    if (isBp || (isSpeakerDevice(device) && !bypassActive) || conds >= 3 || (src.lossless && bits >= 24 && rate >= 176400)) {
+    if (isBp || (isSpeakerDevice(device) && !bypassActive) || conds >= 3 || (src.lossless && bits >= 24 && (rate >= 176400 || max))) {
       tier = 'master';
       label = isBp ? 'BIT-PERFECT ULTRA' : 'HI-RES ULTRA';
     } else if (conds === 2 || (src.lossless && bits >= 24 && rate >= 88200)) {
@@ -494,8 +502,7 @@
       tier = 'gold';
       label = src.lossless ? 'LOSSLESS' : 'HI-RES ASSIST';
     }
-    var spec = (src.codec ? src.codec + ' · ' : '')
-      + (tier === 'gold' && !src.lossless && src.kbps ? src.kbps + 'kbps · ' : '') + bits + 'bit / ' + khzText(rate);
+    var spec = [src.codec, tier === 'gold' && !src.lossless && src.kbps ? src.kbps + 'kbps' : '', resolution(bits, rate)].filter(Boolean).join(' · ');
     return { tier: tier, label: label, spec: tier === 'none' ? '' : spec, grade: grade };
   }
 

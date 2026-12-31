@@ -473,17 +473,8 @@ final class AodOverlay extends FrameLayout {
     private void syncClock() {
         Date now = new Date();
         Locale loc = getResources().getConfiguration().getLocales().get(0);
-        String lang = loc.getLanguage();
-        String hm = new SimpleDateFormat("h:mm", loc).format(now);
-        String datePart;
-        if (Locale.KOREAN.getLanguage().equals(lang)) {
-            datePart = new SimpleDateFormat("M월 d일 (E)", Locale.KOREAN).format(now);
-        } else if (Locale.JAPANESE.getLanguage().equals(lang)) {
-            hm = new SimpleDateFormat("H:mm", loc).format(now);
-            datePart = new SimpleDateFormat("M月d日(E)", Locale.JAPANESE).format(now);
-        } else {
-            datePart = new SimpleDateFormat("EEE, MMM d", loc).format(now);
-        }
+        String hm = new SimpleDateFormat(getResources().getString(R.string.aod_time), loc).format(now);
+        String datePart = new SimpleDateFormat(getResources().getString(R.string.aod_date), loc).format(now);
         clockView.setText(hm + "  " + datePart);
     }
 

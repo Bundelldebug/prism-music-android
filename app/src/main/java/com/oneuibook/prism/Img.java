@@ -132,13 +132,13 @@ final class Img {
             PENDING.put(url, l);
         }
         if (url.startsWith("content://") || url.startsWith("file://")) { POOL.execute(() -> deliver(url, localArt(url))); return; }
-        if (!url.startsWith("https://")) { deliver(url, null); return; }
+        if (!url.startsWith("https://") && !NasMusic.isCover(url)) { deliver(url, null); return; }
         POOL.execute(() -> {
             if (dir == null) { deliver(url, null); return; }
             File file = new File(dir, hash(url));
             if (file.exists()) { deliver(url, decode(url, file)); return; }
             NET.execute(() -> {
-                try { download(url, file); } catch (Exception ignored) {}
+                try { if (NasMusic.isCover(url)) NasMusic.saveCover(url, file, partOf(file)); else download(url, file); } catch (Exception ignored) {}
                 POOL.execute(() -> deliver(url, decode(url, file)));
             });
         });
@@ -176,8 +176,10 @@ final class Img {
         }
     }
 
+    private static File partOf(File file) { return new File(dir, file.getName() + "." + Thread.currentThread().getId() + ".part"); }
+
     private static void saveBody(HttpURLConnection connection, File file) throws Exception {
-        File part = new File(dir, file.getName() + "." + Thread.currentThread().getId() + ".part");
+        File part = partOf(file);
         long total = 0L;
         try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {
             byte[] buf = new byte[16384];

@@ -35,7 +35,7 @@ public final class OverrideKeepAliveService extends Service {
     /** Starts or stops the listener service to match the Override setting (start only works while visible). */
     static void sync(Context c) {
         // a watch listens only while Prism is open on it
-        if (c == null || "robolectric".equals(Build.FINGERPRINT) || FormFactor.isWatch(c)) return;
+        if (c == null || FormFactor.isWatch(c)) return;
         Context app = c.getApplicationContext();
         Intent i = new Intent(app, OverrideKeepAliveService.class);
         if (wanted(app)) {
@@ -48,7 +48,7 @@ public final class OverrideKeepAliveService extends Service {
 
     /** Old channels from 9.5 A1A7 and earlier. */
     static void clearLegacyNotifications(Context c) {
-        if (c == null || "robolectric".equals(Build.FINGERPRINT)) return;
+        if (c == null) return;
         try {
             NotificationManager nm = c.getSystemService(NotificationManager.class);
             if (nm == null) return;

@@ -568,15 +568,15 @@
   }
 
   function qualityFromTags(tags) {
-    if (!Array.isArray(tags)) return { lossless: false, bits: 16, sampleRate: 44100, codec: 'TIDAL' };
+    if (!Array.isArray(tags)) return { lossless: false, bits: 0, sampleRate: 0, codec: 'TIDAL' };
     var up = tags.map(function (t) { return String(t || '').toUpperCase(); });
     if (up.some(function (t) { return t.indexOf('HIRES') >= 0 || t.indexOf('HI_RES') >= 0; })) {
-      return { lossless: true, bits: 24, sampleRate: 192000, codec: 'TIDAL MAX' };
+      return { lossless: true, bits: 24, sampleRate: 0, codec: 'TIDAL MAX' };   // up to 192 kHz: only the stream knows
     }
     if (up.some(function (t) { return t.indexOf('LOSSLESS') >= 0; })) {
       return { lossless: true, bits: 16, sampleRate: 44100, codec: 'FLAC' };
     }
-    return { lossless: false, bits: 16, sampleRate: 44100, codec: 'AAC' };
+    return { lossless: false, bits: 0, sampleRate: 0, codec: 'AAC' };
   }
 
   function parseTrack(tr, included) {

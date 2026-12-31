@@ -57,7 +57,7 @@ final class ReplayGain {
     private static final String MEASURED_FILE = "replaygain_measured_v1.json";
     private static final float TARGET_LUFS = -18.0f;
     private static final float UNKNOWN_DB = -1.3f;
-    private static final Map<String, Tags> CACHE = new LinkedHashMap<String, Tags>(64, 0.75f, true) {
+    static final Map<String, Tags> CACHE = new LinkedHashMap<String, Tags>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Tags> e) { return size() > 400; }
     };
     private static final ExecutorService READER = Executors.newSingleThreadExecutor(r -> {
@@ -71,8 +71,8 @@ final class ReplayGain {
         t.setPriority(Thread.MIN_PRIORITY + 1);
         return t;
     });
-    private static final Object MEASURED_LOCK = new Object();
-    private static Map<String, float[]> measuredCache; // id -> [durationMs, gainDb]
+    static final Object MEASURED_LOCK = new Object();
+    static Map<String, float[]> measuredCache; // id -> [durationMs, gainDb]
     private static final AtomicBoolean analyzing = new AtomicBoolean(false);
     private static final AtomicBoolean cancelMeasure = new AtomicBoolean(false);
     private static final java.util.Set<String> pendingMeasure = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
@@ -270,11 +270,6 @@ final class ReplayGain {
         });
     }
 
-    /** Test/helper hook: clears in-memory measured cache so disk reload can be verified. */
-    static void resetMeasuredForTest() {
-        synchronized (MEASURED_LOCK) { measuredCache = null; }
-        synchronized (CACHE) { CACHE.clear(); }
-    }
 
     // ---------------------------------------------------------------- B1C1: ITU-R BS.1770-4 / EBU R128 LUFS meter
     static final class LoudnessMeter {

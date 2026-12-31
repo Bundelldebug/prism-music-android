@@ -62,11 +62,7 @@ final class LocalShare {
         return th;
     });
 
-    /** Optional test seam for resolving a track's local File in JVM/Robolectric tests without MediaStore. */
-    static java.util.function.Function<String, File> testFileResolver;
 
-    /** Optional test seam for executing local_* RPCs directly without live sockets. */
-    static java.util.function.Function<JSONObject, JSONObject> testRpcHandler;
 
     static final class ShareSession {
         final String token;
@@ -80,6 +76,7 @@ final class LocalShare {
     }
 
     static final class TrackRef {
+        NasTransport nas;
         String peerId = "";
         String peerName = "Prism";
         String host = "";
@@ -109,6 +106,7 @@ final class LocalShare {
 
     static TrackRef getRef(Player.Track t) {
         if (t == null || t.uri == null) return null;
+        if (NasMusic.isNas(t)) return NasMusic.reference(t);
         synchronized (CLIENT_LOCK) { return REMOTE_REFS.get(t.uri); }
     }
 
@@ -128,6 +126,12 @@ final class LocalShare {
     /** If a shared track actually originated on THIS device, resolve it straight back to our local MediaStore track. */
     static Player.Track findOwnLocalTrack(String originDeviceId, String originTrackId) {
         if (originDeviceId == null || originDeviceId.isEmpty() || originTrackId == null || originTrackId.isEmpty()) return null;
+        if (originDeviceId.startsWith("nas-")) {
+            for (Player.Track song : LocalMusic.songs)
+                if (NasMusic.isNas(song) && originTrackId.equals(song.id)
+                        && song.uri.startsWith("lshare://" + originDeviceId + "/")) return song;
+            return null;
+        }
         String myId = OverrideService.myDeviceId();
         if (myId == null || !myId.equals(originDeviceId)) return null;
         for (Player.Track t : LocalMusic.songs) {
@@ -195,10 +199,6 @@ final class LocalShare {
     }
 
     private static long trackByteSize(Context ctx, Player.Track t) throws Exception {
-        if (testFileResolver != null) {
-            File f = testFileResolver.apply(t.id != null ? t.id : t.uri);
-            if (f != null && f.exists()) return f.length();
-        }
         Uri u = Uri.parse(t.uri);
         if ("file".equalsIgnoreCase(u.getScheme())) {
             File f = new File(u.getPath() == null ? "" : u.getPath());
@@ -257,23 +257,16 @@ final class LocalShare {
 
             byte[] data;
             long total;
-            if (testFileResolver != null) {
-                File f = testFileResolver.apply(track.id != null ? track.id : track.uri);
-                if (f == null || !f.exists()) return out.put("ok", false).put("error", "Missing file");
+            Uri u = Uri.parse(track.uri);
+            if ("file".equalsIgnoreCase(u.getScheme())) {
+                File f = new File(u.getPath() == null ? "" : u.getPath());
                 total = f.length();
                 data = readFileRange(f, offset, reqLen);
             } else {
-                Uri u = Uri.parse(track.uri);
-                if ("file".equalsIgnoreCase(u.getScheme())) {
-                    File f = new File(u.getPath() == null ? "" : u.getPath());
-                    total = f.length();
-                    data = readFileRange(f, offset, reqLen);
-                } else {
-                    long[] size = new long[1];
-                    data = readContentRange(ctx, u, offset, reqLen, size);
-                    if (data == null) return out.put("ok", false).put("error", "Open failed");
-                    total = size[0];
-                }
+                long[] size = new long[1];
+                data = readContentRange(ctx, u, offset, reqLen, size);
+                if (data == null) return out.put("ok", false).put("error", "Open failed");
+                total = size[0];
             }
             boolean eof = (offset + data.length) >= total;
             writeChunk(out, offset, total, eof, data);
@@ -464,7 +457,6 @@ final class LocalShare {
     // ================================================================ Client (Receiver) Side
 
     private static JSONObject rpcBlocking(TrackRef ref, JSONObject req) throws Exception {
-        if (testRpcHandler != null) return testRpcHandler.apply(req);
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             return PREFETCH_IO.submit(() -> rpcBlocking(ref, req)).get(8, java.util.concurrent.TimeUnit.SECONDS);
         }
@@ -598,6 +590,13 @@ final class LocalShare {
             long offset = blockIdx * (long) BLOCK_SIZE;
             if (totalSize > 0 && offset >= totalSize) return new byte[0];
             try {
+                if (ref.nas != null) {
+                    byte[] block = NasMusic.read(ref, offset, BLOCK_SIZE);
+                    synchronized (cacheLock) {
+                        if (!closed) blockCache.put(blockIdx, block);
+                    }
+                    return block;
+                }
                 JSONObject req = new JSONObject()
                         .put("cmd", "local_chunk")
                         .put("shareToken", ref.shareToken)

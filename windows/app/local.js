@@ -97,8 +97,8 @@
       hasArt: !!raw.hasArt,
       art: '',
       ext: raw.ext || '',
-      bits: Number(raw.bits || 16),
-      sampleRate: Number(raw.sampleRate || 44100),
+      bits: Number(raw.bits || 0),   // 0: the file does not say
+      sampleRate: Number(raw.sampleRate || 0),
       bitrate: Number(raw.bitrate || 0),
       codec: raw.codec || raw.ext || '',
       lossless: !!raw.lossless
