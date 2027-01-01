@@ -92,11 +92,11 @@ final class Widgets {
     }
 
     static TextView section(Context c, String title) {
-        TextView t = Ui.text(c, title, 20.5f, Ui.bold, Ui.text());
-        t.setLetterSpacing(-0.022f);
+        TextView t = Ui.text(c, title, Ui.one() ? 18f : 20.5f, Ui.one() ? Ui.semibold : Ui.bold, Ui.text());
+        t.setLetterSpacing(Ui.one() ? 0f : -0.022f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        int side = Ui.dp(Ui.gStyle ? 22 : 18);
-        lp.setMargins(side, Ui.dp(Ui.gStyle ? 28 : 24), side, Ui.dp(Ui.gStyle ? 14 : 11));
+        int side = Ui.dp(Ui.one() ? 24 : Ui.gStyle ? 22 : 18);
+        lp.setMargins(side, Ui.dp(Ui.one() ? 38 : Ui.gStyle ? 28 : 24), side, Ui.dp(Ui.one() ? 12 : Ui.gStyle ? 14 : 11));
         t.setLayoutParams(lp);
         Expressive.decorateTitle(t);
         return t;
@@ -114,8 +114,8 @@ final class Widgets {
 
     /** Horizontal rail: returns the inner LinearLayout (already wrapped in a scroller added to parent). */
     static LinearLayout rail(LinearLayout parent, int spacingDp) {
-        int gap = Ui.gStyle ? spacingDp + 4 : spacingDp;
-        int pad = Ui.gStyle ? 20 : 16;
+        int gap = Ui.one() ? 12 : Ui.gStyle ? spacingDp + 4 : spacingDp;
+        int pad = Ui.one() ? 22 : Ui.gStyle ? 20 : 16;
         HorizontalScrollView hs = new HorizontalScrollView(parent.getContext());
         hs.setHorizontalScrollBarEnabled(false);
         hs.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -156,7 +156,7 @@ final class Widgets {
     /** Tall poster card with cinematic multi-stop bottom gradient, translucent date pill, and crisp rim (home "greeting" row). */
     static View posterCard(Context c, Item item, View.OnClickListener click) {
         int w = posterW(), h = (int) (w * (Ui.cover() ? 1.08f : 1.30f));
-        float rad = Ui.gStyle ? 24f : 20f;
+        float rad = Ui.one() ? One.COVER_RADIUS : Ui.gStyle ? 24f : 20f;
         FrameLayout frame = new FrameLayout(c);
         frame.setElevation(Ui.dpf(Ui.dark ? 2f : 4f));
         frame.setOutlineProvider(new android.view.ViewOutlineProvider() {
@@ -244,7 +244,7 @@ final class Widgets {
     static View squareCard(Context c, Item item, int sizeDp, View.OnClickListener click) {
         int s = Ui.dp(sizeDp);
         int w = "ytm_track".equals(item.type) ? Img.thumbW(item.image, s) : s;   // a video's card is as tall as the others, but 16:9
-        float rad = Ui.gStyle ? 20f : 13f;
+        float rad = Ui.one() ? One.COVER_RADIUS : Ui.gStyle ? 20f : 13f;
         LinearLayout v = new LinearLayout(c);
         v.setOrientation(LinearLayout.VERTICAL);
         v.setMinimumWidth(w);
@@ -257,7 +257,7 @@ final class Widgets {
         if (!art.circle) {
             View border = new View(c);
             GradientDrawable bd = Ui.round(0x00000000, rad);
-            bd.setStroke(Math.max(1, Ui.dp(0.7f)), Ui.dark ? 0x1EFFFFFF : 0x12000000);
+            bd.setStroke(Math.max(1, Ui.dp(0.7f)), Ui.one() ? One.coverOutline() : Ui.dark ? 0x1EFFFFFF : 0x12000000);
             border.setBackground(bd);
             frame.addView(border, new FrameLayout.LayoutParams(w, s));
         }
@@ -270,12 +270,26 @@ final class Widgets {
 
     private static void addCardTexts(LinearLayout v, FrameLayout frame, int w, int s, Context c, Widgets.Item item, Img.ArtView art) {
         v.addView(frame, new LinearLayout.LayoutParams(w, s));
-        TextView label = Ui.text(c, item.title, 13.5f, Ui.semibold, Ui.text());
-        label.setLetterSpacing(-0.012f);
+        TextView label = Ui.text(c, item.title, Ui.one() ? 14f : 13.5f, Ui.one() ? Ui.regular : Ui.semibold, Ui.text());
+        label.setLetterSpacing(Ui.one() ? 0f : -0.012f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Ui.dp(8);
+        int in = Ui.one() && !art.circle ? Ui.dp(8) : 0;
+        label.setPadding(in, 0, in, 0);
         if (art.circle) label.setGravity(Gravity.CENTER);
         v.addView(label, lp);
+        if (Ui.one()) {   // who and how many share one line
+            boolean who = item.subtitle != null && !item.subtitle.isEmpty();
+            String line = (who ? item.subtitle : "") + (who && item.count >= 0 ? " · " : "") + (item.count >= 0 ? Ui.songs(c, item.count) : "");
+            if (line.isEmpty()) return;
+            TextView st = Ui.text(c, line, 12f, Ui.regular, Ui.text2());
+            st.setPadding(in, 0, in, 0);
+            if (art.circle) st.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sl.topMargin = Ui.dp(2);
+            v.addView(st, sl);
+            return;
+        }
         if (item.subtitle != null && item.subtitle.length() > 0) {
             TextView st = Ui.text(c, item.subtitle, 11.5f, Ui.regular, Ui.text2());
             LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -316,7 +330,7 @@ final class Widgets {
     /** Colourful gradient tile with subtle corner watermark & refined label (charts row). */
     static View gradientTile(Context c, String label, String caption, int c1, int c2, int sizeDp, View.OnClickListener click) {
         int s = Ui.dp(sizeDp);
-        float rad = Ui.gStyle ? 20f : 13f;
+        float rad = Ui.one() ? One.COVER_RADIUS : Ui.gStyle ? 20f : 13f;
         LinearLayout v = new LinearLayout(c);
         v.setOrientation(LinearLayout.VERTICAL);
         FrameLayout tile = new FrameLayout(c);
@@ -385,12 +399,15 @@ final class Widgets {
         private final boolean onArt;
         private boolean activePlaying;
         private boolean running;
+        /** G style: columns of dots instead of bars. */
+        private final OneMotion.Dots dots;
         private final Runnable frame = new Runnable() {
             @Override public void run() {
                 if (!running || !activePlaying || !isAttachedToWindow() || getWindowVisibility() != VISIBLE) { running = false; return; }
                 // a row further down the page keeps still until it is scrolled into view
                 boolean move = !Power.saving() && Power.onScreen(RowWaveView.this);
                 if (move) invalidate();
+                if (dots != null) { if (move) dots.move(); postDelayed(this, move ? Power.next(100L) : 264L); return; }
                 Power.again(RowWaveView.this, this, move, 264L);
             }
         };
@@ -398,6 +415,7 @@ final class Widgets {
         RowWaveView(Context c, boolean onArt) {
             super(c);
             this.onArt = onArt;
+            dots = Ui.one() ? new OneMotion.Dots(c, onArt ? 0xFFFFFFFF : Ui.text()) : null;
         }
 
         void syncPlaying(boolean playingNow) {
@@ -435,6 +453,7 @@ final class Widgets {
         @Override protected void onDraw(Canvas c) {
             int w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
+            if (dots != null) { dots.paint(c, Math.min(w, h)); return; }
             int bars = 4;
             float bw = Ui.dpf(2.2f), gap = Ui.dpf(2f);
             float totalW = bars * bw + (bars - 1) * gap;
@@ -464,15 +483,22 @@ final class Widgets {
         }
     }
 
+    /** In the middle of a cover or a number's place. */
+    static FrameLayout.LayoutParams waveAt() {
+        return Ui.one() ? new FrameLayout.LayoutParams(Ui.dp(24), Ui.dp(24), Gravity.CENTER) : new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(16), Gravity.CENTER);
+    }
+
     static void bindPlayingIndicator(final View row, final Item item, final TextView titleTv,
                                              final TextView indexTv, final View waveContainer, final RowWaveView wave) {
         final Runnable sync = () -> {
             boolean active = isCurrentTrack(item);
             row.setActivated(active);
             row.setTag(active ? "playing_row:1" : "playing_row:0");
-            titleTv.setTextColor(active ? Ui.ACCENT : Ui.text());
-            titleTv.setTypeface(active ? Ui.semibold : Ui.medium);
-            if (active) {
+            if (!Ui.one()) {   // G style: only the dots on the cover say so
+                titleTv.setTextColor(active ? Ui.ACCENT : Ui.text());
+                titleTv.setTypeface(active ? Ui.semibold : Ui.medium);
+            }
+            if (active && !Ui.one()) {
                 int tintCol = Ui.eStyle && GFx.oneColour()
                         ? Ui.alpha(GFx.base(GFx.BLUE), Ui.dark ? 0.16f : 0.09f)
                         : Ui.alpha(Ui.ACCENT, Ui.dark ? 0.14f : 0.08f);
@@ -502,10 +528,10 @@ final class Widgets {
     static View trackRow(Context c, Item item, int index, View.OnClickListener click, View.OnClickListener more) {
         LinearLayout row = new LinearLayout(c);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        int hPad = Ui.dp(Ui.gStyle ? 20 : 16);
-        int vPad = Ui.dp(Ui.gStyle ? 10 : 7);
+        int hPad = Ui.dp(Ui.one() ? 24 : Ui.gStyle ? 20 : 16);
+        int vPad = Ui.dp(Ui.one() ? 11 : Ui.gStyle ? 10 : 7);
         row.setPadding(hPad, vPad, Ui.dp(Ui.gStyle ? 10 : 6), vPad);
-        PlayMark mark = index > 0 ? addIndexMark(c, row, index) : addArtMark(c, row, item, Ui.gStyle ? 13 : 8, 46, 0);
+        PlayMark mark = index > 0 ? addIndexMark(c, row, index) : addArtMark(c, row, item, Ui.one() ? (int) One.ROW_COVER_RADIUS : Ui.gStyle ? 13 : 8, Ui.one() ? 48 : 46, 0);
         TextView t = addRowTexts(c, item, row, more, hPad, vPad);
         bindPlayingIndicator(row, item, t, mark.index, mark.box, mark.wave);
         row.setOnClickListener(click);
@@ -531,7 +557,7 @@ final class Widgets {
         slot.addView(n, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         RowWaveView wave = new RowWaveView(c, false);
         wave.setVisibility(View.GONE);
-        slot.addView(wave, new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(16), Gravity.CENTER));
+        slot.addView(wave, waveAt());
         row.addView(slot, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(46)));
         return new PlayMark(n, wave, wave);
     }
@@ -545,7 +571,7 @@ final class Widgets {
         ov.setBackground(Ui.round(0x78000000, artRad));
         ov.setVisibility(View.GONE);
         RowWaveView wave = new RowWaveView(c, true);
-        ov.addView(wave, new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(16), Gravity.CENTER));
+        ov.addView(wave, waveAt());
         slot.addView(ov, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Img.thumbW(item.image, Ui.dp(sizeDp)), Ui.dp(sizeDp));   // a video keeps its 16:9 picture
         lp.leftMargin = Ui.dp(leftDp);
@@ -556,17 +582,17 @@ final class Widgets {
     private static TextView addRowTexts(Context c, Widgets.Item item, LinearLayout row, View.OnClickListener more, int hPad, int vPad) {
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(Ui.dp(Ui.gStyle ? 15 : 13), 0, Ui.dp(6), 0);
-        TextView label = Ui.text(c, item.title, 15, Ui.medium, Ui.text());
-        label.setLetterSpacing(-0.01f);
+        col.setPadding(Ui.dp(Ui.one() ? 16 : Ui.gStyle ? 15 : 13), 0, Ui.dp(6), 0);
+        TextView label = Ui.text(c, item.title, Ui.one() ? 17 : 15, Ui.one() ? Ui.regular : Ui.medium, Ui.text());
+        label.setLetterSpacing(Ui.one() ? 0f : -0.01f);
         col.addView(label, MW);
-        TextView s = Ui.text(c, item.subtitle, 12.5f, Ui.regular, Ui.text2());
+        TextView s = Ui.text(c, item.subtitle, Ui.one() ? 13f : 12.5f, Ui.regular, Ui.text2());
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sl.topMargin = Ui.dp(Ui.gStyle ? 3.5f : 2.5f);
+        sl.topMargin = Ui.dp(Ui.one() ? 1f : Ui.gStyle ? 3.5f : 2.5f);
         col.addView(s, sl);
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (more != null) {
-            Icons.IconView m = new Icons.IconView(c, Icons.MORE, 18, Ui.text2());
+            Icons.IconView m = new Icons.IconView(c, Ui.one() ? Icons.MORE_VERT : Icons.MORE, 18, Ui.text2());
             row.addView(m, new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(40)));
             m.setOnClickListener(more);
             holdForMenu(row, m);
@@ -675,24 +701,30 @@ final class Widgets {
     /** Card-framed columns of three track rows ("made for you" list; denser PC-like columns on wide tablets). */
     static void trackColumns(LinearLayout parent, List<Item> items, java.util.function.Consumer<Integer> play) {
         LinearLayout row = rail(parent, 10);
+        if (Ui.one()) row.setPadding(0, 0, 0, 0);   // the rows keep their own 24dp
         boolean desktopTablet = Ui.screenW / Ui.density >= 840f;
         int colW = desktopTablet ? Ui.dp(344) : Math.min((int) (Ui.screenW * 0.85f), Ui.dp(420));
         LinearLayout col = null;
+        // G style: four songs under each other on the plain page; the others keep three on a card
+        boolean plain = Ui.one();
+        int high = plain ? 4 : 3;
         for (int i = 0; i < items.size(); i++) {
-            if (i % 3 == 0) {
+            if (i % high == 0) {
                 col = new LinearLayout(parent.getContext());
                 col.setOrientation(LinearLayout.VERTICAL);
                 col.setPadding(0, Ui.dp(4), 0, Ui.dp(4));
                 GradientDrawable bg = Ui.round(Ui.card(), Ui.gStyle ? 22f : 15f);
                 bg.setStroke(Math.max(1, Ui.dp(0.6f)), Ui.dark ? 0x18FFFFFF : 0x0E000000);
-                col.setBackground(bg);
-                col.setClipToOutline(true);
+                if (!plain) {
+                    col.setBackground(bg);
+                    col.setClipToOutline(true);
+                }
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT);
-                clp.rightMargin = Ui.dp(10);
+                clp.rightMargin = Ui.dp(plain ? 0 : 10);
                 row.addView(col, clp);
             }
             final int idx = i;
-            if (i % 3 != 0) {
+            if (!plain && i % high != 0) {
                 View sep = new View(parent.getContext());
                 sep.setBackgroundColor(Ui.separator());
                 LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(0.5f)));
@@ -706,7 +738,7 @@ final class Widgets {
 
     static GradientDrawable chipBg(int color) {
         GradientDrawable g = Ui.round(color, 100);
-        if (Ui.gStyle && color != Ui.ACCENT) g.setStroke(Math.max(1, Ui.dp(0.8f)), Ui.dark ? 0x29FFFFFF : 0x1A000000);
+        if (Ui.gStyle && !Ui.one() && color != Ui.ACCENT) g.setStroke(Math.max(1, Ui.dp(0.8f)), Ui.dark ? 0x29FFFFFF : 0x1A000000);
         return g;
     }
 
@@ -723,14 +755,14 @@ final class Widgets {
             setOverScrollMode(OVER_SCROLL_NEVER);
             row = new LinearLayout(c);
             row.setBaselineAligned(false);   // mixed Korean / Latin labels must not shift chips off the row
-            row.setPadding(Ui.dp(16), 0, Ui.dp(8), 0);
+            row.setPadding(Ui.dp(Ui.one() ? 22 : 16), 0, Ui.dp(Ui.one() ? 14 : 8), 0);
             addView(row);
             for (int i = 0; i < labels.length; i++) {
-                TextView label = Ui.text(c, labels[i], 14, Ui.medium, Ui.text());
+                TextView label = Ui.text(c, labels[i], 14, Ui.one() ? Ui.regular : Ui.medium, Ui.text());
                 label.setGravity(Gravity.CENTER);
                 label.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
                 label.setMinWidth(Ui.dp(62));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(37));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(Ui.one() ? 32 : 37));
                 lp.rightMargin = Ui.dp(8);
                 final int idx = i;
                 label.setOnClickListener(v -> { set(idx, true); pick.pick(idx); });
@@ -747,6 +779,11 @@ final class Widgets {
             for (int k = 0; k < views.size(); k++) {
                 TextView label = views.get(k);
                 boolean on = k == i;
+                if (Ui.one()) {
+                    label.setBackground(OneList.chip(on));
+                    label.setTypeface(on ? Ui.semibold : Ui.regular);
+                    continue;
+                }
                 if (Ui.eStyle) {
                     Expressive.Fill bg = ((Expressive.Fill) Expressive.chip(on)).hue(k);
                     label.setBackground(bg);
@@ -778,8 +815,8 @@ final class Widgets {
             super(c);
             setOrientation(VERTICAL);
             if (header != null) {
-                TextView h = Ui.text(c, header, Ui.gStyle ? 13.5f : 14f, Ui.gStyle ? Ui.semibold : Ui.regular, Ui.eStyle ? Ui.primary() : Ui.text2());
-                h.setPadding(Ui.dp(Ui.gStyle ? 28 : 33), Ui.dp(Ui.gStyle ? 26 : 24), Ui.dp(28), Ui.dp(Ui.gStyle ? 10 : 8));
+                TextView h = Ui.text(c, header, Ui.one() ? 14f : Ui.gStyle ? 13.5f : 14f, Ui.gStyle ? Ui.semibold : Ui.regular, Ui.eStyle ? Ui.primary() : Ui.text2());
+                h.setPadding(Ui.dp(Ui.one() ? 24 : Ui.gStyle ? 28 : 33), Ui.dp(Ui.gStyle ? 26 : 24), Ui.dp(28), Ui.dp(Ui.gStyle ? 10 : 8));
                 addView(h, MW);
             } else {
                 View sp = new View(c);
@@ -787,15 +824,16 @@ final class Widgets {
             }
             card = Ui.eStyle ? new Expressive.Segments(c) : new LinearLayout(c);
             card.setOrientation(VERTICAL);
-            if (Ui.gStyle && !Ui.eStyle) card.setPadding(0, Ui.dp(4), 0, Ui.dp(4));
+            if (Ui.one()) card.setPadding(0, Ui.dp(4), 0, Ui.dp(4));
             GradientDrawable cardBg = Ui.round(Ui.card(), Ui.cardRadius());
             cardBg.setStroke(Math.max(1, Ui.dp(0.6f)), Ui.dark ? 0x18FFFFFF : 0x0E000000);
+            if (Ui.one()) cardBg = Ui.round(Ui.card(), Ui.cardRadius());
             if (!Ui.eStyle) {
                 card.setBackground(cardBg);
                 card.setClipToOutline(true);
             }
             LayoutParams lp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.leftMargin = lp.rightMargin = Ui.dp(Ui.gStyle ? 18 : 16);
+            lp.leftMargin = lp.rightMargin = Ui.dp(Ui.one() ? 10 : Ui.gStyle ? 18 : 16);
             addView(card, lp);
         }
 
@@ -805,7 +843,7 @@ final class Widgets {
                 View sep = new View(c);
                 sep.setBackgroundColor(Ui.separator());
                 LayoutParams sl = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(0.5f)));
-                sl.leftMargin = icon != 0 ? Ui.dp(Ui.gStyle ? 68 : 52) : Ui.dp(Ui.gStyle ? 22 : 16);
+                sl.leftMargin = icon != 0 ? Ui.dp(Ui.one() ? 62 : Ui.gStyle ? 68 : 52) : Ui.dp(Ui.gStyle ? 22 : 16);
                 if (Ui.gStyle) sl.rightMargin = Ui.dp(22);
                 card.addView(sep, sl);
             }
@@ -815,7 +853,7 @@ final class Widgets {
             r.setMinimumHeight(Ui.dp(Ui.gStyle ? 60 : 54));
             addRowIcon(icon, c, iconColor, r);
             boolean stackValue = value != null && value.length() > 10;
-            TextView t = Ui.text(c, title, Ui.gStyle ? 16f : 16.5f, Ui.gStyle ? Ui.medium : Ui.regular, Ui.text());
+            TextView t = Ui.text(c, title, Ui.one() ? 17f : Ui.gStyle ? 16f : 16.5f, Ui.gStyle && !Ui.one() ? Ui.medium : Ui.regular, Ui.text());
             t.setSingleLine(false);
             t.setMaxLines(2);
             if (stackValue) {
@@ -840,7 +878,7 @@ final class Widgets {
 
         private void addRowIcon(int icon, Context c, int iconColor, LinearLayout row) {
             if (icon != 0) {
-                if (Ui.gStyle) {
+                if (Ui.gStyle && !Ui.one()) {
                     FrameLayout badge = new FrameLayout(c);
                     int tileHue = GFx.hue(badges);
                     badge.setBackground(Ui.eStyle ? new Expressive.ShapeTile(badges++, true).hue(tileHue) : Ui.round(Ui.alpha(iconColor, Ui.dark ? 0.22f : 0.12f), 100));
@@ -850,9 +888,9 @@ final class Widgets {
                     il.rightMargin = Ui.dp(12);
                     row.addView(badge, il);
                 } else {
-                    Icons.IconView iv = new Icons.IconView(c, icon, 21, iconColor);
+                    Icons.IconView iv = new Icons.IconView(c, icon, 21, Ui.one() ? Ui.text() : iconColor);
                     LayoutParams il = new LayoutParams(Ui.dp(22), Ui.dp(22));
-                    il.rightMargin = Ui.dp(14);
+                    il.rightMargin = Ui.dp(Ui.one() ? 18 : 14);
                     row.addView(iv, il);
                 }
             }
@@ -1006,6 +1044,17 @@ final class Widgets {
             return true;
         }
 
+        /** G style: a short track with a round knob that grows a little under the finger. */
+        private void drawOneSwitch(Canvas c, float pr) {
+            float w = Ui.dpf(48), h = Ui.dpf(28), top = (getHeight() - h) / 2f, k = Ui.clamp(pos, 0f, 1f);
+            r.set(getWidth() - w, top, getWidth(), top + h);
+            p.setColor(Ui.mix(Ui.dark ? 0xFF4D4D52 : 0xFFC4C4C8, Ui.ACCENT, k));
+            c.drawRoundRect(r, h / 2f, h / 2f, p);
+            float d = Ui.dpf(22) * (1f + 0.08f * pr), cx = Ui.lerp(r.left + h / 2f, r.right - h / 2f, k);
+            p.setColor(0xFFFFFFFF);
+            c.drawCircle(cx, r.centerY(), d / 2f, p);
+        }
+
         private void drawTrack(Canvas c) {
             float trackH = Ui.dpf(28);
             float top = (getHeight() - trackH) * 0.5f;
@@ -1022,6 +1071,7 @@ final class Widgets {
                 return;
             }
             float pr = Ui.clamp(press.value, 0f, 1f);
+            if (Ui.one()) { drawOneSwitch(c, pr); return; }
             float pad = Ui.dpf(2);
             float baseW = Ui.dpf(40), baseH = Ui.dpf(24);
             float dragW = Math.max(0f, getWidth() - baseW - pad * 2f);

@@ -223,15 +223,15 @@ final class Ui {
     static float sp(float v) { return v * density * fontScale; }
 
     // ---- palette (Style A, Flat G & Google AI E) ----
-    static int bg() { return eStyle ? (dark ? 0xFF000000 : 0xFFFDFDFE) : (dark ? (gStyle ? 0xFF010102 : 0xFF000000) : (gStyle ? 0xFFF2F2F5 : 0xFFFFFFFF)); }
+    static int bg() { return one() ? One.page() : eStyle ? (dark ? 0xFF000000 : 0xFFFDFDFE) : (dark ? (gStyle ? 0xFF010102 : 0xFF000000) : (gStyle ? 0xFFF2F2F5 : 0xFFFFFFFF)); }
     static int groupedBg() { return eStyle ? (dark ? 0xFF000000 : 0xFFFDFDFE) : (dark ? (gStyle ? 0xFF010102 : 0xFF000000) : (gStyle ? 0xFFF2F2F5 : 0xFFF2F2F7)); }
     static int card() { return eStyle ? (dark ? 0xFF14161A : 0xFFF1F4FB) : (dark ? (gStyle ? 0xFF17171A : 0xFF1C1C1E) : 0xFFFFFFFF); }
-    static int text() { return eStyle ? (dark ? 0xFFE3E3E3 : 0xFF1F1F1F) : (dark ? (gStyle ? 0xFFFCFCFF : 0xFFFFFFFF) : (gStyle ? 0xFF010102 : 0xFF000000)); }
-    static int text2() { return eStyle ? (dark ? 0xFFA8ABB0 : 0xFF5E6166) : (dark ? (gStyle ? 0xFF99999E : 0x99EBEBF5) : (gStyle ? 0xFF77777A : 0x993C3C43)); }
+    static int text() { return one() ? One.text() : eStyle ? (dark ? 0xFFE3E3E3 : 0xFF1F1F1F) : (dark ? (gStyle ? 0xFFFCFCFF : 0xFFFFFFFF) : (gStyle ? 0xFF010102 : 0xFF000000)); }
+    static int text2() { return one() ? One.second() : eStyle ? (dark ? 0xFFA8ABB0 : 0xFF5E6166) : (dark ? (gStyle ? 0xFF99999E : 0x99EBEBF5) : (gStyle ? 0xFF77777A : 0x993C3C43)); }
     static int text3() { return dark ? 0x66EBEBF5 : 0x4D3C3C43; }
-    static int chip() { return eStyle ? (dark ? 0xFF1A1D23 : eTone(0xFFE6ECF8, 0.1f)) : (dark ? (gStyle ? 0xFF252528 : 0xFF1C1C1E) : (gStyle ? 0xFFE8E8ED : 0xFFF2F1F6)); }
+    static int chip() { return one() ? One.circle() : eStyle ? (dark ? 0xFF1A1D23 : eTone(0xFFE6ECF8, 0.1f)) : (dark ? (gStyle ? 0xFF252528 : 0xFF1C1C1E) : (gStyle ? 0xFFE8E8ED : 0xFFF2F1F6)); }
     static int separator() { return eStyle ? (dark ? 0x1FFFFFFF : 0x14000000) : (dark ? (gStyle ? 0x1EFFFFFF : 0x33FFFFFF) : (gStyle ? 0x10000000 : 0x1F000000)); }
-    static int placeholder() { return dark ? 0xFF2C2C2E : 0xFFE9E9EE; }
+    static int placeholder() { return one() ? One.coverEmpty() : dark ? 0xFF2C2C2E : 0xFFE9E9EE; }
     static int glassTint() { return dark ? 0x5C1C1C1E : 0x5CFAFAFC; }
     static int glassStroke() { return dark ? 0x33FFFFFF : 0x24000000; }
     static int gStroke() { return eStyle ? (dark ? 0x26FFFFFF : 0x14000000) : (dark ? 0x1FFFFFFF : 0x12000000); }
@@ -258,6 +258,11 @@ final class Ui {
     static boolean gStyle;
     /** E style (Google AI Energy): grayscale frosted pills with hue-shifted luminous auras & M3 Expressive motion. */
     static boolean eStyle;
+
+    /** The G style alone: the E style shares some of its flat shapes but has its own colours and chrome. */
+    static boolean one() { return gStyle && !eStyle; }
+    /** The G style's own chrome (name and tabs at the top, music bar at the foot); not on a desktop or with the cover screen's rail. */
+    static boolean oneChrome() { return one() && !desktopUi && !Dock.coverRailFor(screenW, screenH); }
 
     // ---- E style colour roles (Material 3 tonal system around the energy blue) ----
     static int surfaceHigh() { return dark ? 0xFF1D2026 : eTone(0xFFEDF1F9, 0.07f); }

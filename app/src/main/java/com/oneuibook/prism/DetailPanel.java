@@ -51,6 +51,8 @@ final class DetailPanel {
         default String heading(int index) { return null; }
         /** True when the page has its own sort menu and has shown it. */
         default boolean showSort(RectF anchor) { return false; }
+        /** How the songs are ordered, when {@link #showSort} takes care of that; else null. */
+        default String sortName() { return null; }
         /** What names this list between visits, so that its order is remembered; null = not remembered. */
         default String sortKey() { return null; }
         /** Takes the songs at these places (the service's own order) out of the list; null = this list cannot be changed. */
@@ -107,6 +109,48 @@ final class DetailPanel {
         head.setOrientation(LinearLayout.VERTICAL);
         head.setGravity(Gravity.CENTER_HORIZONTAL);
         head.addView(buildCover(), coverParams());
+        if (Ui.one()) addOneHead(title, subtitle);
+        else addHead(title, subtitle);
+        page.content.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        listGone(head);
+        page.content.addView(buildSearch(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));   // own params: its height animates
+        if (Ui.one()) page.content.addView(bar = oneBar(), Widgets.MW);
+        listSlot = page.slot();
+        if (!Ui.gStyle && !Ui.dark) page.setStage(NEUTRAL_WASH);   // the white play button must stand out before the cover's colour is known
+        setArt(smallArt, bigArt);
+        syncSubVisibility();
+    }
+
+    /** G style: a smaller cover on the plain page, quiet words, and the buttons in the line over the songs. */
+    private void addOneHead(String title, String subtitle) {
+        head.addView(titleView = centred(title, 19, Ui.regular, Ui.text(), 2), textParams(12));
+        head.addView(subView = centred(subtitle, 13, Ui.regular, Ui.text(), 1), textParams(14));
+        head.addView(metaView = centred(kind, 12, Ui.regular, Ui.text2(), 1), textParams(5));
+        head.addView(new View(main), new LinearLayout.LayoutParams(1, Ui.dp(32)));
+    }
+
+    private LinearLayout bar;
+
+    private LinearLayout oneBar() {
+        return OneList.bar(main, sortName(), v -> sortMenu(OneList.at(v)),
+                OneList.circle(main, host.addIcon(), main.getString(R.string.upl_add_track), host::add),
+                OneList.shuffle(main, () -> playAll(true)), OneList.play(main, () -> playAll(false)));
+    }
+
+    private String sortName() {
+        String own = host.sortName();
+        if (own != null) return own;
+        switch (sort) {
+            case SORT_TITLE: return main.getString(R.string.sort_title);
+            case SORT_ARTIST: return main.getString(R.string.sort_artist);
+            case SORT_ALBUM: return main.getString(R.string.smart_f_album);
+            case SORT_LENGTH: return main.getString(R.string.sort_duration);
+            case SORT_ADDED: return main.getString(R.string.sort_added);
+            default: return main.getString(host.numbered() ? R.string.sort_track : R.string.sort_default);
+        }
+    }
+
+    private void addHead(String title, String subtitle) {
         titleView = centred(title, 22, Ui.bold, Ui.text(), 3);
         head.addView(titleView, textParams(20));
         subView = centred(subtitle, 17, Ui.medium, Ui.text2(), 1);
@@ -114,18 +158,11 @@ final class DetailPanel {
         metaView = centred(kind, 12.5f, Ui.semibold, Ui.text2(), 1);
         head.addView(metaView, textParams(6));
         head.addView(buildButtons(), buttonsParams());
-        page.content.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        listGone(head);
-        page.content.addView(buildSearch(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));   // own params: its height animates
-        listSlot = page.slot();
-        if (!Ui.eStyle && !Ui.dark) page.setStage(NEUTRAL_WASH);   // the white play button must stand out before the cover's colour is known
-        setArt(smallArt, bigArt);
-        syncSubVisibility();
     }
 
     private View buildCover() {
         cover = new Img.ArtView(main, 12);
-        cover.setElevation(Ui.dpf(14));
+        cover.setElevation(Ui.one() ? 0f : Ui.dpf(14));
         cover.setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dpf(12)); }
         });
@@ -136,7 +173,7 @@ final class DetailPanel {
     private int paneWidth() { return Ui.screenW - main.sideInset() - main.contentInsetPx(); }
 
     private LinearLayout.LayoutParams coverParams() {
-        int size = Math.round(Math.min(paneWidth() * 0.76f, Math.min(Ui.dpf(340), Ui.screenH * 0.42f)));
+        int size = Math.round(Math.min(paneWidth() * (Ui.one() ? 0.6f : 0.76f), Math.min(Ui.dpf(340), Ui.screenH * 0.42f)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
         lp.topMargin = Ui.dp(14);
         return lp;
@@ -233,7 +270,7 @@ final class DetailPanel {
 
     // ---------------------------------------------------------------- colour of the page
     private void tintFrom(Bitmap b) {
-        if (b == null || Ui.eStyle) return;
+        if (b == null || Ui.gStyle) return;
         int base = vivid(Img.palette(b));
         int wash = Ui.mix(base, Ui.dark ? 0xFF000000 : 0xFFFFFFFF, Ui.dark ? 0.76f : 0.84f) | 0xFF000000;
         int from = page.stage != 0 ? page.stage : Ui.bg();
@@ -610,6 +647,7 @@ final class DetailPanel {
             reversed = on && !reversed;
             sort = key;
             keepSort();
+            if (bar != null) ((TextView) bar.findViewById(R.id.list_order)).setText(sortName());
             if (!tracks.isEmpty()) arrange();
         }));
     }
@@ -633,7 +671,7 @@ final class DetailPanel {
         searchField.setTextColor(Ui.text());
         searchField.setHintTextColor(Ui.text2());
         searchField.setPadding(Ui.dp(18), 0, Ui.dp(18), 0);
-        searchField.setBackground(Ui.round(Ui.dark ? 0x1FFFFFFF : 0x8CFFFFFF, 100));
+        searchField.setBackground(Ui.round(Ui.one() ? Ui.chip() : Ui.dark ? 0x1FFFFFFF : 0x8CFFFFFF, 100));
         searchField.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         searchField.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int before, int after) {}
@@ -737,21 +775,22 @@ final class DetailPanel {
         private final Paint line = new Paint();
         private final View text;
 
-        static int height() { return Ui.dp(62); }
+        static int height() { return Ui.dp(Ui.one() ? OneList.ROW : 62); }
 
         SongRow(Context c, Widgets.Item item, int number, int accent, View badge, long durationMs, OnClickListener click, OnClickListener more) {
             super(c);
             setGravity(Gravity.CENTER_VERTICAL);
-            setPadding(Ui.dp(16), 0, Ui.dp(more == null ? 16 : 4), 0);
+            boolean one = Ui.one();
+            setPadding(Ui.dp(!one ? 16 : number > 0 ? 0 : OneList.SIDE), 0, Ui.dp(more == null ? (one ? OneList.SIDE : 16) : (one ? 8 : 4)), 0);
             setWillNotDraw(false);
-            line.setColor(Ui.alpha(accent, 0.16f));
+            line.setColor(one ? Ui.separator() : Ui.alpha(accent, 0.16f));
             TextView index = number > 0 ? number(c, number, accent) : null;
             Widgets.RowWaveView wave = new Widgets.RowWaveView(c, number <= 0);
             FrameLayout lead = new FrameLayout(c);
             View waveHolder = number > 0 ? numberLead(lead, index, wave) : coverLead(lead, item, wave);
-            addView(lead, new LayoutParams(number > 0 ? Ui.dp(28) : Img.thumbW(item.image, Ui.dp(48)), Ui.dp(48)));
-            TextView title = Ui.text(c, item.title, 15, Ui.medium, Ui.text());
-            text = texts(c, title, item.subtitle, accent);
+            addView(lead, new LayoutParams(number > 0 ? Ui.dp(one ? OneList.NUMBER : 28) : Img.thumbW(item.image, Ui.dp(48)), Ui.dp(48)));
+            TextView title = Ui.text(c, item.title, !one ? 15 : number > 0 ? 18 : 17, one ? Ui.regular : Ui.medium, Ui.text());
+            text = texts(c, title, item.subtitle, accent, !one ? 13 : number > 0 ? 0 : OneList.GAP);
             addView(text, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             if (badge != null) addView(badge, new LayoutParams(Ui.dp(22), Ui.dp(22)));
             if (durationMs > 0) addView(length(c, durationMs, accent));
@@ -765,14 +804,14 @@ final class DetailPanel {
         }
 
         private static TextView number(Context c, int number, int accent) {
-            TextView t = Ui.text(c, String.valueOf(number), 14.5f, Ui.medium, accent);
+            TextView t = Ui.one() ? Ui.text(c, String.valueOf(number), 17, Ui.regular, Ui.text()) : Ui.text(c, String.valueOf(number), 14.5f, Ui.medium, accent);
             t.setGravity(Gravity.CENTER);
             return t;
         }
 
         private static View numberLead(FrameLayout lead, TextView index, View wave) {
             lead.addView(index, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            lead.addView(wave, new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(16), Gravity.CENTER));
+            lead.addView(wave, Widgets.waveAt());
             return wave;
         }
 
@@ -782,25 +821,25 @@ final class DetailPanel {
             lead.addView(art, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             FrameLayout shade = new FrameLayout(lead.getContext());
             shade.setBackground(Ui.round(0x78000000, 8));
-            shade.addView(wave, new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(16), Gravity.CENTER));
+            shade.addView(wave, Widgets.waveAt());
             lead.addView(shade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             return shade;
         }
 
-        private static View texts(Context c, TextView title, String artist, int accent) {
+        private static View texts(Context c, TextView title, String artist, int accent, int gapDp) {
             LinearLayout column = new LinearLayout(c);
             column.setOrientation(VERTICAL);
-            column.setPadding(Ui.dp(13), 0, Ui.dp(8), 0);
-            title.setLetterSpacing(-0.01f);
+            column.setPadding(Ui.dp(gapDp), 0, Ui.dp(8), 0);
+            title.setLetterSpacing(Ui.one() ? 0f : -0.01f);
             column.addView(title, Widgets.MW);
-            TextView sub = Ui.text(c, Widgets.nonEmpty(artist, ""), 12.5f, Ui.regular, accent);
-            sub.setPadding(0, Ui.dp(3), 0, 0);
+            TextView sub = Ui.text(c, Widgets.nonEmpty(artist, ""), Ui.one() ? 13f : 12.5f, Ui.regular, accent);
+            sub.setPadding(0, Ui.dp(Ui.one() ? 1 : 3), 0, 0);
             column.addView(sub, Widgets.MW);
             return column;
         }
 
         private static View length(Context c, long durationMs, int accent) {
-            TextView t = Ui.text(c, Ui.time(durationMs), 12.5f, Ui.medium, accent);
+            TextView t = Ui.text(c, Ui.time(durationMs), Ui.one() ? 13f : 12.5f, Ui.one() ? Ui.regular : Ui.medium, accent);
             t.setPadding(Ui.dp(6), 0, Ui.dp(2), 0);
             return t;
         }
@@ -815,7 +854,7 @@ final class DetailPanel {
         @Override protected void onDraw(Canvas c) {
             super.onDraw(c);
             float y = getHeight() - Math.max(1f, Ui.dpf(0.6f));
-            c.drawRect(text.getLeft() + Ui.dp(13), y, getWidth(), getHeight(), line);
+            c.drawRect(text.getLeft() + text.getPaddingLeft(), y, getWidth() - (Ui.one() ? Ui.dp(OneList.DIVIDER_END) : 0), getHeight(), line);
         }
     }
 
@@ -836,7 +875,7 @@ final class DetailPanel {
             int dim = Ui.dark ? 0x14FFFFFF : 0x12000000, lit = Ui.dark ? 0x2BFFFFFF : 0x06000000;
             float x = Ui.lerp(-w, w, sweep);
             block.setShader(new LinearGradient(x, 0, x + w, 0, new int[]{dim, lit, dim}, null, Shader.TileMode.CLAMP));
-            float left = Ui.dpf(16), textLeft = left + Ui.dpf(61), round = Ui.dpf(5);
+            float left = Ui.dpf(Ui.one() ? OneList.SIDE : 16), textLeft = left + Ui.dpf(Ui.one() ? OneList.COVER + OneList.GAP : 61), round = Ui.dpf(5);
             for (int i = 0; i < ROWS; i++) {
                 float mid = SongRow.height() * (i + 0.5f);
                 c.drawRoundRect(left, mid - Ui.dpf(24), left + Ui.dpf(48), mid + Ui.dpf(24), Ui.dpf(8), Ui.dpf(8), block);

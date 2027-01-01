@@ -93,7 +93,7 @@ A 10-band equalizer, the 12-band *Bit-Perfect Assist* sound shaping, and codec a
 </tr>
 </table>
 
-Pick between three looks: Liquid Glass, a frosted style, and one based on Material 3 Expressive. Android also gets Android Auto, an always-on display and a TV interface for the remote. The watch can control the phone or play on its own.
+Pick between three looks: Liquid Glass, a plain style after [OneMusic](https://github.com/fahadalijaved/OneMusic), and one based on Material 3 Expressive. Android also gets Android Auto, an always-on display and a TV interface for the remote. The watch can control the phone or play on its own.
 
 ### And also
 

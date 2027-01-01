@@ -317,6 +317,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         tabs[tab].setVisibility(View.VISIBLE);
         tabs[tab].top().show();
         dock.select(tab, false);
+        header.one().between(tab, tab, 1f);
     }
 
     private void hookServiceOnce() {
@@ -361,6 +362,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         int H = root != null && root.getHeight() > 0 ? root.getHeight() : Ui.screenH;
         // B1B6: tall enough for the 3-button vertical pill plus the back button under it (it was cut off below 196 / 216dp)
         if (Dock.coverRailFor(W, H)) return Ui.statusInset + Ui.dp(248);
+        if (Ui.oneChrome()) return Ui.statusInset + Ui.dp(One.rootRoom() + 8);
         return Ui.statusInset + Ui.dp(Dock.railFor(W, H) ? 264 : 88);
     }
 
@@ -983,7 +985,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 return;
             }
             p.setTranslationX(W);
-            android.animation.TimeInterpolator interp = Ui.gStyle ? Ui.ONEUI_SINE_90 : Ui.EMPHASIZED;
+            android.animation.TimeInterpolator interp = Ui.gStyle ? One.COMING : Ui.EMPHASIZED;
             int dur = Ui.gStyle ? 400 : 460;
             p.animate().translationX(0).setStartDelay(0).setDuration(dur).setInterpolator(interp).start();
             prev.animate().translationX(-W * 0.28f).alpha(0.9f).setStartDelay(0).setDuration(dur).setInterpolator(interp).start();
@@ -994,6 +996,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             if (stack.size() <= 1) return false;
             Page page = stack.remove(stack.size() - 1);
             Page prev = top();
+            if (prev.dirty && prev.isStarted()) prev.show();
             int W = getWidth();
             if (Ui.eStyle) {
                 page.animate().translationX(W * 0.22f).alpha(0f).scaleX(0.92f).scaleY(0.92f).setStartDelay(0).setDuration(220)
@@ -1003,7 +1006,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 syncHeader();
                 return true;
             }
-            android.animation.TimeInterpolator interp = Ui.gStyle ? Ui.ONEUI_SINE_80 : Ui.EMPHASIZED;
+            android.animation.TimeInterpolator interp = Ui.gStyle ? One.QUICK : Ui.EMPHASIZED;
             int dur = Ui.gStyle ? 350 : 380;
             page.animate().translationX(W).setStartDelay(0).setDuration(dur).setInterpolator(interp).withEndAction(() -> removeView(page)).start();
             prev.animate().translationX(0).alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(dur).setInterpolator(interp).start();
@@ -1014,7 +1017,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         void popToRoot() { while (stack.size() > 1) pop(); }
 
         @Override public boolean onInterceptTouchEvent(MotionEvent e) {
-            if (stack.size() <= 1) return false;
+            if (stack.size() <= 1) return Ui.oneChrome() && !searching && takesSwipe(e);
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     edgeDownX = e.getX(); edgeDownY = e.getY();
@@ -1032,6 +1035,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
+            if (swiping) return swipe(e);
             if (!edgeDrag) return false;
             if (vt != null) vt.addMovement(e);
             Page page = top(), prev = stack.get(stack.size() - 2);
@@ -1046,6 +1050,38 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                     releaseEdge(page, prev, W, dx);
                     return true;
                 }
+            }
+            return true;
+        }
+
+        // ---- G style: a tab's page pulled sideways brings the tab beside it ----
+        private boolean swiping, still;
+
+        private boolean takesSwipe(MotionEvent e) {
+            int act = e.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) { edgeDownX = e.getX(); edgeDownY = e.getY(); swiping = false; still = false; return false; }
+            if (e.getPointerCount() > 1) still = true;
+            if (act != MotionEvent.ACTION_MOVE || still) return false;
+            float dx = e.getX() - edgeDownX, dy = e.getY() - edgeDownY;
+            int slop = android.view.ViewConfiguration.get(getContext()).getScaledPagingTouchSlop();
+            if (Math.abs(dy) > slop) { still = true; return false; }
+            if (Math.abs(dx) < slop || Math.abs(dx) < Math.abs(dy) * 2f) return false;
+            if (scrollsAside(this, edgeDownX, edgeDownY, dx < 0 ? 1 : -1)) { still = true; return false; }
+            if (vt != null) vt.recycle();
+            vt = VelocityTracker.obtain();
+            edgeDownX = e.getX();
+            return swiping = pagerTake();
+        }
+
+        private boolean swipe(MotionEvent e) {
+            if (vt != null) vt.addMovement(e);
+            int act = e.getActionMasked();
+            if (act == MotionEvent.ACTION_MOVE) pagerMove(e.getX() - edgeDownX);
+            else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                float v = 0f;
+                if (vt != null) { vt.computeCurrentVelocity(1000); v = vt.getXVelocity(); vt.recycle(); vt = null; }
+                swiping = false;
+                pagerRelease(v);
             }
             return true;
         }
@@ -1065,6 +1101,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 return;
             }
             p.setTranslationX(dx);
+            if (Ui.oneChrome() && stack.size() == 2) header.followRoot(Ui.clamp(dx / W, 0f, 0.99f));
             prev.setTranslationX(-W * 0.28f * (1f - dx / W));
             prev.setScaleX(1f);
             prev.setScaleY(1f);
@@ -1082,6 +1119,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             } else {
                 page.animate().translationX(0).setStartDelay(0).setDuration(300).setInterpolator(Ui.EMPHASIZED).start();
                 prev.animate().translationX(-W * 0.28f).setStartDelay(0).setDuration(300).setInterpolator(Ui.EMPHASIZED).start();
+                header.setRoot(false);
             }
         }
     }
@@ -1123,9 +1161,121 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         return Icons.SPOTIFY;
     }
 
+    private static final int[] ONE_ROOT_ICONS = {Icons.SEARCH, Icons.MORE_VERT};
+
+    // ---- G style: the tabs side by side ----
+    private static final long PAGE_MS = 300;
+    private int beside = -1;
+    private float pagerAt;
+    private android.animation.ValueAnimator pagerAnim;
+
+    /** Something under the finger scrolls that way itself. */
+    private static boolean scrollsAside(View v, float x, float y, int way) {
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = g.getChildCount() - 1; i >= 0; i--) {
+                View c = g.getChildAt(i);
+                if (c.getVisibility() != View.VISIBLE) continue;
+                float cx = x + g.getScrollX() - c.getLeft() - c.getTranslationX(), cy = y + g.getScrollY() - c.getTop() - c.getTranslationY();
+                if (cx >= 0 && cy >= 0 && cx < c.getWidth() && cy < c.getHeight() && scrollsAside(c, cx, cy, way)) return true;
+            }
+        }
+        return v.canScrollHorizontally(way) || v instanceof Widgets.GlassSlider;
+    }
+
+    private boolean pagerTake() {
+        if (pagerAnim != null) pagerAnim.cancel();
+        return true;
+    }
+
+    private void pagerMove(float dx) {
+        int W = Math.max(1, pageHost.getWidth());
+        int to = dx < 0 ? tab + 1 : tab - 1;
+        if (to < 0 || to >= tabs.length) { to = -1; dx *= 0.15f; }
+        if (to != beside) { hideBeside(); beside = to; if (to >= 0) showBeside(to); }
+        placePager(Ui.clamp(dx, -W, W), W);
+    }
+
+    private void showBeside(int i) {
+        NavStack s = tabs[i];
+        s.animate().cancel();
+        s.top().show();
+        s.setAlpha(1f);
+        s.setTranslationY(0f);
+        s.setVisibility(View.VISIBLE);
+    }
+
+    private void hideBeside() {
+        if (beside < 0 || beside == tab) return;
+        tabs[beside].setVisibility(View.INVISIBLE);
+        tabs[beside].setTranslationX(0f);
+        beside = -1;
+    }
+
+    private void placePager(float dx, int W) {
+        pagerAt = dx;
+        tabs[tab].setTranslationX(dx);
+        if (beside < 0) return;
+        tabs[beside].setTranslationX(dx + (dx < 0 ? W : -W));
+        float t = Math.abs(dx) / W;
+        header.one().between(tab, beside, t);
+        header.setPageOffset(Ui.lerp(headOffset(tabs[tab].top()), headOffset(tabs[beside].top()), t));
+    }
+
+    /** How far a tab's header is closed: one with something opened over it is not seen. */
+    private static float headOffset(Page p) { return p.back ? 0f : p.scroll.getScrollY(); }
+
+    private void pagerRelease(float v) {
+        int W = Math.max(1, pageHost.getWidth());
+        boolean goes = beside >= 0 && (Math.abs(v) > Ui.dpf(400) ? Math.signum(v) == Math.signum(pagerAt) : Math.abs(pagerAt) > W / 2f);
+        slidePager(goes ? Math.signum(pagerAt) * W : 0f, goes, W);
+    }
+
+    private void slidePager(float to, boolean goes, int W) {
+        float from = pagerAt;
+        pagerAnim = Ui.animate(from, to, PAGE_MS, One.CROSS, a -> placePager((float) a.getAnimatedValue(), W));
+        pagerAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) { settlePager(goes); }
+        });
+    }
+
+    private void settlePager(boolean goes) {
+        pagerAnim = null;
+        int left = tab, now = goes && beside >= 0 ? beside : tab;
+        for (NavStack s : tabs) s.setTranslationX(0f);
+        if (now != left) {
+            tab = now;
+            tabs[left].setVisibility(View.INVISIBLE);
+            beside = -1;
+            if (dock.selected != now) dock.select(now, false);
+            if (sidebar != null) sidebar.setSelected(now);
+        } else hideBeside();
+        pagerAt = 0f;
+        header.one().between(now, now, 1f);
+        syncHeader();
+    }
+
+    /** From one tab to another by a tap: they slide past each other, as far apart as they may be in the row. */
+    private void slideToTab(int i) {
+        if (pagerAnim != null) pagerAnim.end();
+        if (i == tab) return;
+        int W = Math.max(1, pageHost.getWidth());
+        beside = i;
+        showBeside(i);
+        pagerAt = 0f;
+        if (!root.isLaidOut() || !android.animation.ValueAnimator.areAnimatorsEnabled()) { settlePager(true); return; }
+        slidePager(i > tab ? -W : W, true, W);
+    }
+
     void syncHeader() {
         Page page = currentPage();
         int[] src = page.headerIcons;
+        boolean atRoot = Ui.oneChrome() && !page.back && !searching;
+        if (atRoot) src = ONE_ROOT_ICONS;
+        else if (Ui.oneChrome() && searching) src = new int[0];
+        header.one().sidebar = tabletUi();
+        header.setRoot(atRoot);
+        if (beside < 0) header.one().between(tab, tab, 1f);
         if ((src == null || src.length == 0) && page.back && Dock.railFor(Ui.screenW, Ui.screenH)) {
             src = new int[]{Icons.QUEUE, Icons.PROFILE};
         }
@@ -1141,6 +1291,10 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                     break;
                 }
             }
+        }
+        if (Ui.oneChrome() && page.back && resolved != null) {
+            resolved = resolved.clone();
+            for (int i = 0; i < resolved.length; i++) if (resolved[i] == Icons.MORE) resolved[i] = Icons.MORE_VERT;
         }
         header.configure(page.title, resolved, page.back);
         if (desktopToolbar != null) {
@@ -1197,6 +1351,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         float t = p.titleProgress();
         header.setStage(p.stage);
         header.setScroll(t, p.blurProgress());
+        if (!p.back && !searching && beside < 0) header.setPageOffset(p.scroll.getScrollY());
         if (p.bigTitle != null) p.bigTitle.setAlpha(1f - t);
     }
 
@@ -1224,6 +1379,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     private void switchTab(int i) {
         if (i == tab) return;
+        if (Ui.oneChrome()) { dock.select(i, false); slideToTab(i); return; }
         final NavStack from = tabs[tab], to = tabs[i];
         tab = i;
         if (pendingTabShow != null) { root.removeCallbacks(pendingTabShow); pendingTabShow = null; }
@@ -1465,15 +1621,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     // ------------------------------------------------------------------ Header.Listener
     @Override public void onHeaderButton(int icon, RectF anchor) {
+        if (icon == Icons.SEARCH && currentPage().detail == null) { onSearch(); return; }
+        if (icon == Icons.MORE_VERT && !currentPage().back) { showRootMenu(anchor); return; }
         if (icon == Icons.QUEUE || icon == Icons.SPOTIFY || icon == Icons.YTM || icon == Icons.PRISM || icon == Icons.TIDAL) {
             // music source picker: Local / Spotify / YouTube Music / TIDAL
             List<GlassMenu.Entry> e = new ArrayList<>();
-            e.add(new GlassMenu.Entry(getString(R.string.source_local), Icons.PRISM, isLocalSource(), () -> setSource("local")));
-            e.add(new GlassMenu.Entry("Spotify", Icons.SPOTIFY, isSpotifySource(), () -> setSource("spotify")));
-            e.add(new GlassMenu.Entry(getString(R.string.source_ytm), Icons.YTM, isYtmSource(), () -> setSource("ytm")));
-            e.add(new GlassMenu.Entry(getString(R.string.source_tidal), Icons.TIDAL, isTidalSource(), () -> setSource("tidal")));
-            if (isSpotifySource() && Spotify.loggedIn())
-                e.add(new GlassMenu.Entry(getString(R.string.choose_device), Icons.DEVICE, false, () -> np.deviceMenuAt(anchor)));
+            addSources(e, anchor);
             GlassMenu.show(this, anchor, e);
         } else if (icon == Icons.PROFILE) {
             showSourceMenu(anchor);
@@ -1482,7 +1635,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             if (detail == null) return;
             if (icon == Icons.SORT) detail.sortMenu(anchor);
             else detail.toggleSearch();
-        } else if (icon == Icons.MORE) {
+        } else if (icon == Icons.MORE || icon == Icons.MORE_VERT) {
             Page p = currentPage();
             if (p instanceof Pages.DetailPage) ((Pages.DetailPage) p).openMenu(anchor);
             else if (p instanceof Pages.YtmDetailPage) ((Pages.YtmDetailPage) p).openMenu(anchor);
@@ -1490,6 +1643,32 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             else if (p instanceof Pages.UnifiedPlaylistDetailPage) ((Pages.UnifiedPlaylistDetailPage) p).openMenu(anchor);
             else if (p instanceof Pages.MenuPage) ((Pages.MenuPage) p).openMenu(anchor);
         }
+    }
+
+    private void addSources(List<GlassMenu.Entry> e, RectF anchor) {
+        e.add(new GlassMenu.Entry(getString(R.string.source_local), Icons.PRISM, isLocalSource(), () -> setSource("local")));
+        e.add(new GlassMenu.Entry("Spotify", Icons.SPOTIFY, isSpotifySource(), () -> setSource("spotify")));
+        e.add(new GlassMenu.Entry(getString(R.string.source_ytm), Icons.YTM, isYtmSource(), () -> setSource("ytm")));
+        e.add(new GlassMenu.Entry(getString(R.string.source_tidal), Icons.TIDAL, isTidalSource(), () -> setSource("tidal")));
+        if (isSpotifySource() && Spotify.loggedIn())
+            e.add(new GlassMenu.Entry(getString(R.string.choose_device), Icons.DEVICE, false, () -> np.deviceMenuAt(anchor)));
+    }
+
+    /** G style: everything the other styles keep behind two buttons at the top. */
+    private void showRootMenu(RectF anchor) {
+        List<GlassMenu.Entry> e = new ArrayList<>();
+        addSources(e, anchor);
+        addSourceEntries(e);
+        GlassMenu.show(this, anchor, e);
+    }
+
+    private static final int ASK_VOICE = 71;
+    @Override public void onVoiceSearch() {
+        Intent ask = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, getString(R.string.search_hint));
+        try { startActivityForResult(ask, ASK_VOICE); }
+        catch (android.content.ActivityNotFoundException e) { Player.toast(R.string.voice_search_missing); }
     }
 
     private void showSourceMenu(RectF anchor) {
@@ -1675,6 +1854,11 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     @SuppressWarnings("deprecation")
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == ASK_VOICE) {
+            List<String> said = result == RESULT_OK && data != null ? data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS) : null;
+            if (said != null && !said.isEmpty() && searching) dock.searchFor(said.get(0));
+            return;
+        }
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         if (receivePlaylistCover(code, data)) return;
         if (exportSharedPlaylists(code, data)) return;
@@ -2105,7 +2289,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             if (header.getVisibility() != vis) header.setVisibility(vis);
         }
         // the Android style's light theme keeps the player on a light stage: keep dark status / navigation icons there
-        setLightStatus(p < (sheet ? 0.9f : 0.45f) || Ui.eStyle);
+        setLightStatus(p < (sheet ? 0.9f : 0.45f) || Ui.eStyle || np != null && np.paleTop());
     }
 
     private Boolean lightStatus;
@@ -2139,6 +2323,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (dock != null) dock.invalidateGlassCaches();
         if (header != null) header.invalidateGlassCaches();
         syncDesktopChrome();
+        fitHeader();
+        syncHeader();
         if (sidebar != null) {
             boolean wasOpen = sidebar.getVisibility() == View.VISIBLE && sideP > 0.5f;
             root.removeView(sidebar);
@@ -2152,12 +2338,14 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             if (s == null) continue;
             for (Page p : s.stack) {
                 p.setGrouped(p.grouped);
+                p.applyInsets();
                 if (i == tab && p == s.top()) p.rebuild();
                 else p.markDirty();
             }
         }
         if (searchPage != null) {
             searchPage.setGrouped(searchPage.grouped);
+            searchPage.applyInsets();
             if (searching) searchPage.rebuild();
             else searchPage.markDirty();
         }

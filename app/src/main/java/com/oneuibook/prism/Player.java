@@ -1183,6 +1183,13 @@ final class Player {
         return volume < 0 ? -1 : volume / 100f;
     }
 
+    /** One press of a volume key, as a part of the whole range; a remote device counts in percent. */
+    static float volumeStep(android.content.Context c) {
+        if (!onThisPhone()) return 0.05f;
+        android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(android.content.Context.AUDIO_SERVICE);
+        return 1f / Math.max(1, am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC));
+    }
+
     static void setVolume01(android.content.Context c, float v, boolean done) {
         v = Math.max(0f, Math.min(1f, v));
         if (onThisPhone()) {

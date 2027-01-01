@@ -3302,7 +3302,7 @@
       }));
     });
     wrap.appendChild(gSt);
-    wrap.appendChild(makeCaption(L('A: 뒤 화면을 굴절하는 글래스. G: 블러가 있는 반투명 알약, 미디어 플레이어형 재생 화면과 웨이브 재생 바. 안드로이드: Material 3 Expressive 도형·움직임에 AI 그라데이션을 더한 톤 표면.')));
+    wrap.appendChild(makeCaption(L('A: 뒤 화면을 굴절하는 글래스. G: 선으로 그린 담백한 화면, 곡의 색을 입은 재생 알약, 커버의 색이 천천히 흐르는 재생 화면. 안드로이드: Material 3 Expressive 도형·움직임에 그라데이션을 더한 톤 표면.')));
   }
 
   function fillAccentGrid(prefs, rebuild, gAc) {

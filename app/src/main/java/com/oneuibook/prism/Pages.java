@@ -198,14 +198,21 @@ final class Pages {
                 return;
             }
             content.addView(playRow(l), Widgets.MW);
-            content.addView(sortBar(), Widgets.MW);
+            if (!Ui.one()) content.addView(sortBar(), Widgets.MW);
             window = new RowWindow(main, this, DetailPanel.SongRow.height());
             content.addView(window, Widgets.MW);
             window.show(l.size(), i -> new DetailPanel.SongRow(main, l.get(i), 0, Ui.text2(), null, tracks.get(i).duration,
                     v -> main.playList(l, i, group.uri), v -> main.trackMenu(l.get(i), v)));
         }
 
+        private String orderName() {
+            for (String[] option : sortOptions()) if (option[0].equals(sort())) return option[1];
+            return "";
+        }
+
         private View playRow(List<Widgets.Item> songs) {
+            if (Ui.one()) return OneList.bar(main, orderName(), v -> albumSortMenu(OneList.at(v)),
+                    OneList.shuffle(main, () -> { if (!songs.isEmpty()) playShuffled(songs); }), OneList.play(main, () -> { if (!songs.isEmpty()) main.playList(songs, 0, group.uri); }));
             LinearLayout row = new LinearLayout(main);
             row.setPadding(Ui.dp(16), Ui.dp(8), Ui.dp(16), Ui.dp(10));
             row.addView(DetailPage.pillButton(main, Icons.PLAY_SMALL, main.getString(R.string.play), true, v -> main.playList(songs, 0, group.uri)),
@@ -232,6 +239,7 @@ final class Pages {
                 @Override public int number(Widgets.Item it, int index) { return it.track.trackNo > 0 ? it.track.trackNo : index + 1; }
                 @Override public String heading(int index) { return discHeading(tracks, index); }
                 @Override public boolean showSort(RectF anchor) { albumSortMenu(anchor); return true; }
+                @Override public String sortName() { return orderName(); }
                 @Override public void add(View anchor) { detail.addAllToShared(); }
             });
             detail.build(group.title, group.subtitle, group.image, group.image);
@@ -478,6 +486,12 @@ final class Pages {
             if (w <= 0 || h <= 0 || Ui.eStyle) return;   // Android style: a tonal card, no glass sheen or rim
             r.set(0, 0, w, h);
             float rad = Ui.dpf(radDp);
+            if (Ui.one()) {
+                p.setShader(null);
+                p.setColor(Ui.card());
+                c.drawRoundRect(r, rad, rad, p);
+                return;
+            }
             drawSurface(c, rad, w, h);
 
             // Top specular glass highlight band
@@ -527,7 +541,8 @@ final class Pages {
         android.graphics.drawable.GradientDrawable bBg = Ui.round(Ui.alpha(Ui.ACCENT, Ui.dark ? 0.24f : 0.14f), 13);
         bBg.setStroke(Math.max(1, Ui.dp(0.75f)), Ui.alpha(Ui.ACCENT, Ui.dark ? 0.42f : 0.24f));
         badge.setBackground(Ui.eStyle ? new Expressive.ShapeTile(1, true) : bBg);
-        badge.addView(new Icons.IconView(m, Icons.RECAP, 21, Ui.eStyle ? 0xFFFFFFFF : Ui.ACCENT),
+        if (Ui.one()) badge.setBackground(Ui.round(One.circle(), 13));
+        badge.addView(new Icons.IconView(m, Icons.RECAP, 21, Ui.eStyle ? 0xFFFFFFFF : Ui.one() ? One.text() : Ui.ACCENT),
                 new FrameLayout.LayoutParams(Ui.dp(24), Ui.dp(24), Gravity.CENTER));
         card.addView(badge, new LinearLayout.LayoutParams(Ui.dp(42), Ui.dp(42)));
     }
@@ -633,7 +648,7 @@ final class Pages {
             List<Widgets.Item> pick = LocalHome.pickShowcase(items);
             if (pick.size() < 3) return false;
             showcaseSlot.removeAllViews();
-            showcaseSlot.addView(new LocalHome.Showcase(page, pick, LocalHome.streamPlay(page)), Widgets.MW);
+            LocalHome.addShowcase(showcaseSlot, page, pick, LocalHome.streamPlay(page), R.string.home_for_you);
             return true;
         }
 
@@ -889,7 +904,7 @@ final class Pages {
         if (LocalHome.showcaseOn(m)) {
             List<Widgets.Item> pick = LocalHome.pickShowcase(sections.get("albums_love"), sections.get("playlists_love"),
                     sections.get("albums"), sections.get("playlists"));
-            if (pick.size() >= 2) slot.addView(new LocalHome.Showcase(page, pick, LocalHome.streamPlay(page)), Widgets.MW);
+            if (pick.size() >= 2) LocalHome.addShowcase(slot, page, pick, LocalHome.streamPlay(page), R.string.home_for_you);
             else slot.addView(greetingHeader(m, m.getString(R.string.tab_home)));
         }
         showTidalPicks(sections, slot, m);
@@ -1013,7 +1028,7 @@ final class Pages {
         /** B1B6: the recently played albums become the cover showcase, with the Recap card under it. */
         private boolean showcaseRecent(LinearLayout s1, List<Widgets.Item> albums, String greeting) {
             List<Widgets.Item> pick = LocalHome.pickShowcase(albums);
-            if (pick.size() >= 2) s1.addView(new LocalHome.Showcase(this, pick, LocalHome.streamPlay(this)), Widgets.MW);
+            if (pick.size() >= 2) LocalHome.addShowcase(s1, this, pick, LocalHome.streamPlay(this), R.string.home_recent);
             else s1.addView(greetingHeader(main, greeting));
             if (Settings.pref(main, "home_recap", true)) s1.addView(recapBanner(main, false), Widgets.MW);
             return pick.size() >= 2;
@@ -2158,6 +2173,7 @@ final class Pages {
         private void playFrom(int index) { main.playYtmList(songs, index, "ytm:browse:" + browseId, title); }
 
         private View playRow() {
+            if (Ui.one()) return OneList.bar(main, null, null, OneList.shuffle(main, () -> { Player.shuffle = true; playFrom((int) (Math.random() * songs.size())); }), OneList.play(main, () -> playFrom(0)));
             LinearLayout row = new LinearLayout(main);
             row.setPadding(Ui.dp(16), Ui.dp(6), Ui.dp(16), Ui.dp(10));
             row.addView(DetailPage.pillButton(main, Icons.PLAY_SMALL, main.getString(R.string.play), true, v -> playFrom(0)),
@@ -2806,8 +2822,8 @@ final class Pages {
             boolean on = subscribed != null && subscribed;
             if (artistHeroSlot != null) ArtistView.updateStar(artistHeroSlot, on);
             if (subBtn == null) return;
-            int textColor = on ? 0xFFFFFFFF : Ui.ACCENT;
-            subBtn.setBackground(Ui.eStyle ? new Expressive.Fill(on ? 1f : 0f, 100f, 12f) : Ui.round(on ? Ui.ACCENT : Ui.chip(), 100));
+            int textColor = DetailPage.pillInk(on);
+            subBtn.setBackground(Ui.eStyle ? new Expressive.Fill(on ? 1f : 0f, 100f, 12f) : Ui.round(DetailPage.pillFill(on), 100));
             if (subBtn.getChildCount() >= 2) {
                 Icons.IconView iv = (Icons.IconView) subBtn.getChildAt(0);
                 iv.color = textColor;
@@ -2918,6 +2934,11 @@ final class Pages {
         private boolean isTracks() { return kind.equals("liked") || kind.equals("recent") || kind.startsWith("top:"); }
 
         private void addPlayButtons() {
+            if (Ui.one()) {
+                content.addView(OneList.bar(main, null, null, OneList.shuffle(main, () -> { if (!all.isEmpty()) main.shuffleList(all); }),
+                        OneList.play(main, () -> { if (!all.isEmpty()) main.playList(all, 0, "liked".equals(kind) ? "liked" : null); })), bigTitle != null ? 1 : 0, Widgets.MW);
+                return;
+            }
             LinearLayout row = new LinearLayout(main);
             row.setPadding(Ui.dp(16), Ui.dp(8), Ui.dp(16), Ui.dp(10));
             row.addView(DetailPage.pillButton(main, Icons.PLAY_SMALL, main.getString(R.string.play), true, v -> { if (!all.isEmpty()) main.playList(all, 0, "liked".equals(kind) ? "liked" : null); }),
@@ -2974,27 +2995,36 @@ final class Pages {
     static View entityRow(MainActivity m, Widgets.Item item) {
         LinearLayout row = new LinearLayout(m);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Ui.dp(16), Ui.dp(7), Ui.dp(16), Ui.dp(7));
+        boolean one = Ui.one();
+        if (one) row.setPadding(Ui.dp(OneList.SIDE), Ui.dp(11), Ui.dp(8), Ui.dp(11));
+        else row.setPadding(Ui.dp(16), Ui.dp(7), Ui.dp(16), Ui.dp(7));
         Img.ArtView art = new Img.ArtView(m, 8);
         boolean isArt = "artist".equals(item.type) || "lartist".equals(item.type) || "ytm_artist".equals(item.type);
         art.circle = isArt;
         if (art.circle) art.placeholderIcon = Icons.ARTIST;
         art.setUrl(item.image);
-        row.addView(art, new LinearLayout.LayoutParams(Ui.dp(58), Ui.dp(58)));
+        int side = Ui.dp(one ? OneList.COVER : 58);
+        row.addView(art, new LinearLayout.LayoutParams(side, side));
         LinearLayout col = new LinearLayout(m);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(Ui.dp(14), 0, Ui.dp(6), 0);
-        col.addView(Ui.text(m, item.title, 16, Ui.regular, Ui.text()), Widgets.MW);
+        col.setPadding(Ui.dp(one ? OneList.GAP : 14), 0, Ui.dp(6), 0);
+        col.addView(Ui.text(m, item.title, one ? 17 : 16, Ui.regular, Ui.text()), Widgets.MW);
         String sub = item.subtitle;
         if ("artist".equals(item.type) || "lartist".equals(item.type) || ("ytm_artist".equals(item.type) && (sub == null || sub.isEmpty())))
             sub = m.getString(R.string.artist);
         else if (item.count >= 0) sub = (sub == null || sub.isEmpty() ? "" : sub + " · ") + Ui.songs(m, item.count);
         TextView s = Ui.text(m, Widgets.nonEmpty(sub, ""), 13, Ui.regular, Ui.text2());
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sl.topMargin = Ui.dp(3);
+        sl.topMargin = Ui.dp(one ? 1 : 3);
         col.addView(s, sl);
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        row.addView(new Icons.IconView(m, Icons.CHEVRON, 15, Ui.text3()), new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
+        if (!one) row.addView(new Icons.IconView(m, Icons.CHEVRON, 15, Ui.text3()), new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
+        else if (CardMenu.offers(item)) {
+            Icons.IconView more = new Icons.IconView(m, Icons.MORE_VERT, 18, Ui.text2());
+            more.setContentDescription(m.getString(R.string.more));
+            more.setOnClickListener(v -> CardMenu.open(m, item, v));
+            row.addView(more, new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(40)));
+        }
         row.setBackground(Widgets.ripple());
         row.setOnClickListener(v -> m.openItem(item));
         CardMenu.attach(row, item);
@@ -3016,11 +3046,16 @@ final class Pages {
 
         @Override boolean largeTop() { return false; }
 
+        /** The G style has no colour of its own on buttons: the strong one is the text's colour. */
+        static int pillFill(boolean strong) { return !strong ? Ui.chip() : Ui.one() ? One.text() : Ui.ACCENT; }
+
+        static int pillInk(boolean strong) { return Ui.one() ? (strong ? One.page() : One.text()) : strong ? 0xFFFFFFFF : Ui.ACCENT; }
+
         static View pillButton(Context c, int icon, String label, boolean accent, View.OnClickListener click) {
             LinearLayout b = new LinearLayout(c);
             b.setGravity(Gravity.CENTER);
-            b.setBackground(Ui.eStyle ? new Expressive.Fill(accent ? 1f : 0f, 100f, 12f) : Ui.round(accent ? Ui.ACCENT : Ui.chip(), 100));
-            int fg = accent ? 0xFFFFFFFF : Ui.ACCENT;
+            b.setBackground(Ui.eStyle ? new Expressive.Fill(accent ? 1f : 0f, 100f, 12f) : Ui.round(pillFill(accent), 100));
+            int fg = pillInk(accent);
             b.addView(new Icons.IconView(c, icon, 17, fg), new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20)));
             TextView t = Ui.text(c, label, 16, Ui.semibold, fg);
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -4350,9 +4385,9 @@ final class Pages {
         }
 
         private static TextView segPill(Context c, String label, boolean sel, View.OnClickListener click) {
-            TextView tv = Ui.text(c, label, 12.5f, sel ? Ui.bold : Ui.medium, sel ? 0xFFFFFFFF : Ui.text());
+            TextView tv = Ui.text(c, label, 12.5f, sel ? Ui.bold : Ui.medium, !sel ? Ui.text() : DetailPage.pillInk(true));
             tv.setGravity(Gravity.CENTER);
-            tv.setBackground(Expressive.chip(sel));
+            tv.setBackground(Ui.one() ? Ui.round(DetailPage.pillFill(sel), 100) : Expressive.chip(sel));
             tv.setOnClickListener(click);
             Ui.press(tv, 0.95f);
             return tv;
@@ -4947,12 +4982,14 @@ final class Pages {
             int[][] cols = {{0xFFFF375F, 0xFFFF9F0A}, {0xFF5E5CE6, 0xFFBF5AF2}, {0xFF30B0C7, 0xFF32D74B}, {0xFFFF9F0A, 0xFFFFD60A},
                     {0xFF0A84FF, 0xFF64D2FF}, {0xFFBF5AF2, 0xFFFF375F}, {0xFF8E8E93, 0xFF3A3A3C}, {0xFF34C759, 0xFF30D158},
                     {0xFFAC8E68, 0xFF5E4B3C}, {0xFF1C1C1E, 0xFF5E5CE6}, {0xFFFF6482, 0xFFFFB3C1}, {0xFF00C7BE, 0xFF0A84FF}};
-            int avail = Widgets.contentW(m) - Ui.dp(32);
+            int avail = Widgets.contentW(m) - 2 * genreSide();
             int gcols = Math.max(2, Math.min(Ui.desktopUi ? 6 : 4, avail / Ui.dp(Ui.desktopUi ? 195 : 200)));
             int colW = (avail - Ui.dp(12) * (gcols - 1)) / gcols;
             LinearLayout grid = null;
             addGenreCard(g, gcols, grid, m, cols, colW);
         }
+
+        private static int genreSide() { return Ui.dp(Ui.one() ? 24 : 16); }   // under its title
 
         private void addRecentSearches(MainActivity m, List<String> hist) {
             LinearLayout hRow = new LinearLayout(m);
@@ -4960,10 +4997,10 @@ final class Pages {
             hRow.setGravity(Gravity.CENTER_VERTICAL);
             TextView sec = Widgets.section(m, m.getString(R.string.search_recent));
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            slp.setMargins(Ui.dp(18), Ui.dp(20), Ui.dp(8), Ui.dp(10));
+            slp.setMargins(Ui.dp(Ui.one() ? 24 : 18), Ui.dp(20), Ui.dp(8), Ui.dp(10));
             hRow.addView(sec, slp);
-            TextView clr = Ui.text(m, m.getString(R.string.search_clear), 13, Ui.semibold, Ui.ACCENT);
-            clr.setPadding(Ui.dp(16), Ui.dp(18), Ui.dp(18), Ui.dp(8));
+            TextView clr = Ui.text(m, m.getString(R.string.search_clear), 13, Ui.semibold, Ui.one() ? One.second() : Ui.ACCENT);
+            clr.setPadding(Ui.dp(16), Ui.dp(18), Ui.dp(Ui.one() ? 24 : 18), Ui.dp(8));
             clr.setOnClickListener(v -> { MainActivity.prefs(m).edit().remove(PREF_HISTORY).apply(); showBrowse(); });
             hRow.addView(clr);
             results.addView(hRow, Widgets.MW);
@@ -4985,7 +5022,7 @@ final class Pages {
                 if ((i - 1) % gcols == 0) {
                     grid = new LinearLayout(m);
                     LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    gl.setMargins(Ui.dp(16), 0, Ui.dp(16), Ui.dp(12));
+                    gl.setMargins(genreSide(), 0, genreSide(), Ui.dp(12));
                     results.addView(grid, gl);
                 }
                 final String label = g[i];

@@ -1,6 +1,6 @@
 'use strict';
 // Gives a page the same window.chrome.webview the Windows version has, so that its scripts run unchanged.
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
 const bridge = {
   post: (text) => { if (typeof text === 'string') ipcRenderer.send('page-message', text); },
@@ -10,6 +10,9 @@ const bridge = {
   },
   listen: (deliver) => { ipcRenderer.on('host-message', (event, message) => deliver(message)); },
 };
+
+// A page nobody sees gives the pictures back that it does not show.
+ipcRenderer.on('host-rest', () => webFrame.clearCache());
 
 contextBridge.executeInMainWorld({
   args: [bridge],

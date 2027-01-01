@@ -21,6 +21,9 @@ final class Header extends View {
     interface Listener {
         void onHeaderButton(int icon, RectF anchor);
         void onBack();
+        /** G style: a tab of the row under the app's name. */
+        default void onTab(int index, boolean reselect) {}
+        default void onSidebar() {}
     }
 
     private final Glass.Backdrop backdrop;
@@ -71,6 +74,76 @@ final class Header extends View {
     }
 
     void setListener(Listener l) { listener = l; }
+
+    // ---- G style: the name and the tabs of a tab's page (OneHeader), this view's own back button and title on an opened one ----
+    private OneHeader tabsRow;
+    OneHeader one() {
+        if (tabsRow == null) {
+            Context c = getContext();
+            tabsRow = new OneHeader(this, backdrop, c.getString(R.string.app_name), new String[]{c.getString(R.string.tab_home),
+                    c.getString(R.string.tab_explore), c.getString(R.string.tab_library), c.getString(R.string.tab_settings)});
+        }
+        return tabsRow;
+    }
+
+    /** 1 = a tab's own page is in front, 0 = one opened from it (or the search). */
+    private float root = 1f;
+    private boolean rootWanted = true;
+    private android.animation.ValueAnimator rootAnim;
+    private static final long COMES_MS = 400, GOES_MS = 350;
+
+    void setRoot(boolean on) {
+        boolean going = rootAnim != null && rootAnim.isRunning();
+        if (on == rootWanted && configured && (going || root == (on ? 1f : 0f))) return;
+        rootWanted = on;
+        if (rootAnim != null) rootAnim.cancel();
+        if (!configured || !isShown()) { root = on ? 1f : 0f; invalidate(); return; }
+        rootAnim = Ui.animate(root, on ? 1f : 0f, on ? GOES_MS : COMES_MS, on ? One.QUICK : One.COMING, a -> { root = (float) a.getAnimatedValue(); invalidate(); });
+    }
+
+    /** The back gesture has uncovered this much of the tab's page. */
+    void followRoot(float way) {
+        if (rootAnim != null) rootAnim.cancel();
+        root = way;
+        rootWanted = way >= 1f;
+        invalidate();
+    }
+
+    void setPageOffset(float px) { if (one().setOffset(px)) invalidate(); }
+
+    private final android.graphics.Paint topWash = new android.graphics.Paint();
+    private int topWashKey;
+
+    private void drawOne(Canvas c) {
+        int w = getWidth();
+        int ink = Ui.text();
+        float surface = Ui.lerp(Ui.clamp(blurAlpha * 1.45f, 0f, 1f), One.glassSeen(one().part()), root);
+        drawTopWash(c, w, Ui.lerp(blurAlpha, one().part(), root));
+        if (contentAlpha <= 0.01f) return;
+        one().draw(c, w, pill.isEmpty() ? w : pill.left, Ui.clamp((root - 0.6f) / 0.4f, 0f, 1f) * contentAlpha, 1f - root, this);
+        float bp = backP.value, seen = 1f - root;
+        drawBack(bp, surface, c, ink);
+        float x = Ui.lerp(Ui.dpf(One.TITLE_START), backRect.right + Ui.dpf(6), Ui.clamp(bp, 0f, 1f));
+        float keep = titleAlpha;
+        titleAlpha *= seen;
+        drawTitle(ink, bp, w, x, c);
+        titleAlpha = keep;
+        drawActionPill(surface, c, ink);
+    }
+
+    /** The page's colour behind the clock, so a cover that runs up there does not hide it. */
+    private void drawTopWash(Canvas c, int w, float a) {
+        if (a <= 0.01f) return;
+        int h = Ui.statusInset + Ui.dp(One.BAR_DOWN + One.BAR);
+        int key = 31 * h + pageBg();
+        if (key != topWashKey) {
+            topWashKey = key;
+            topWash.setShader(new LinearGradient(0, 0, 0, h, new int[]{Ui.alpha(pageBg(), 0.92f), Ui.alpha(pageBg(), 0.6f), Ui.alpha(pageBg(), 0f)},
+                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+        }
+        topWash.setAlpha(Math.round(255 * Math.min(1f, a)));
+        c.drawRect(0, 0, w, h, topWash);
+    }
 
     // ---- morph between pages: pill reshapes (2 icons <-> 1 <-> none), back button pops in/out ----
     private int[] prevIcons = new int[0];
@@ -144,6 +217,7 @@ final class Header extends View {
         blurFx = null;
         lastHeaderBlurVer = -1L;
         pillGlass.invalidateCache();
+        if (tabsRow != null) tabsRow.invalidateGlass();
         backGlass.invalidateCache();
         invalidate();
     }
@@ -170,7 +244,7 @@ final class Header extends View {
         invalidate();
     }
 
-    int barBottom() { return Ui.statusInset + Ui.dp(60); }
+    int barBottom() { return Ui.statusInset + Ui.dp(Ui.oneChrome() ? One.BAR_DOWN + One.BAR : 60); }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
@@ -186,7 +260,16 @@ final class Header extends View {
         return a;
     }
 
+    private void layoutOneRects() {
+        vertical = backOnRight = false;
+        float top = Ui.statusInset + Ui.dpf(One.BAR_DOWN), h = Ui.dpf(One.BAR), right = getWidth() - Ui.dpf(One.SIDE);
+        pill.set(right - Math.max(h, icons.length * Ui.dpf(One.ACTION)), top, right, top + h);
+        if (icons.length == 0) pill.setEmpty();
+        backRect.set(Ui.dpf(One.SIDE), top, Ui.dpf(One.SIDE) + h, top + h);
+    }
+
     private void layoutRects() {
+        if (Ui.oneChrome()) { layoutOneRects(); return; }
         float top = Ui.statusInset + Ui.dpf(14);
         int rw = getRootView().getWidth() > 0 ? getRootView().getWidth() : Ui.screenW;
         int rh = getRootView().getHeight() > 0 ? getRootView().getHeight() : Ui.screenH;
@@ -214,6 +297,7 @@ final class Header extends View {
     @Override protected void onDraw(Canvas c) {
         layoutRects();
         if (pendingFrom != null) startPendingMorph();
+        if (Ui.oneChrome()) { drawOne(c); return; }
         int w = getWidth(), h = getHeight();
         int blurH = Math.min(h, barBottom() + Ui.dp(28));
         // progressive blur strip
@@ -317,7 +401,7 @@ final class Header extends View {
             titlePaint.setColor(Ui.alpha(textColor, titleAlpha * contentAlpha));
             int rw = getRootView().getWidth() > 0 ? getRootView().getWidth() : Ui.screenW;
             int rh = getRootView().getHeight() > 0 ? getRootView().getHeight() : Ui.screenH;
-            boolean onTablet = Dock.tabletFor(rw, rh);
+            boolean onTablet = Dock.tabletFor(rw, rh) && !Ui.oneChrome();
             float rightBound = !pill.isEmpty() ? pill.left - Ui.dpf(12)
                     : (backOnRight && bp > 0.01f ? backRect.left - Ui.dpf(12) : w - Ui.dpf(16));
             if (onTablet) {
@@ -351,11 +435,11 @@ final class Header extends View {
             pillGlass.blurDp = Ui.gStyle ? 22f : Ui.barBlur();
             pillGlass.shadowAlpha = Ui.gStyle ? 0.14f : 0.07f;
             // E style: the header only lights up under the finger
-            pillGlass.energy = Ui.eStyle ? 0.55f * (pressed >= 0 && pressed != 99 ? press.value : 0f) : 0f;
+            pillGlass.energy = Ui.eStyle ? 0.55f * (pressed >= 0 && pressed < SIDE_BUTTON ? press.value : 0f) : 0f;
             // pressing the pill makes it glow white under the finger before the menu drops out of it
             pillGlass.pressX = touchX; pillGlass.pressY = touchY;
             pillGlass.pressR = Ui.dpf(40);
-            pillGlass.pressAmt = pressed >= 0 && pressed != 99 ? press.value : 0f;
+            pillGlass.pressAmt = pressed >= 0 && pressed < SIDE_BUTTON ? press.value : 0f;
             if (pillGlass.alpha > 0.02f) pillGlass.draw(c, this, backdrop);
             // outgoing icons shrink away during the first half, incoming ones pop in during the second
             if (k < 0.5f && prevIcons.length > 0) drawIcons(c, prevIcons, drawn, 1f - k * 2f, textColor);
@@ -390,20 +474,28 @@ final class Header extends View {
         {
             for (int i = 0; i < n; i++) {
                 float along = n == 1 ? 0.5f : (i * 2 + 1) / (2f * n);
-                float nudge = i == 0 && n > 1 ? Ui.dpf(3) : (i == n - 1 && n > 1 ? -Ui.dpf(3) : 0f);
+                float nudge = Ui.oneChrome() ? 0f : i == 0 && n > 1 ? Ui.dpf(3) : (i == n - 1 && n > 1 ? -Ui.dpf(3) : 0f);
                 float cx = vert ? box.centerX() : box.left + box.width() * along + nudge;
                 float cy = vert ? box.top + box.height() * along + nudge : box.centerY();
-                if (pressed == i && press.value > 0.01f && !Glass.shadersOk) {
+                boolean one = Ui.oneChrome();
+                if (one && pressed == i && press.value > 0.01f) {
+                    fill.setColor(Ui.alpha(One.press(), press.value * a));
+                    c.drawCircle(cx, cy, Ui.dpf(21), fill);
+                }
+                if (!one && pressed == i && press.value > 0.01f && !Glass.shadersOk) {
                     fill.setColor(Ui.alpha(Ui.pressed(), press.value));
                     float r = Math.min(pill.width(), pill.height()) / 2f - Ui.dpf(3);
                     c.drawCircle(cx, cy, r, fill);
                 }
-                Icons.draw(c, set[i], cx, cy, Ui.dpf(set[i] == Icons.PROFILE ? 27 : 25) * s, Ui.alpha(textColor, contentAlpha * a));
+                Icons.draw(c, set[i], cx, cy, Ui.dpf(one ? 24 : set[i] == Icons.PROFILE ? 27 : 25) * s * (one && pressed == i ? 1f - 0.04f * press.value : 1f), Ui.alpha(textColor, contentAlpha * a));
             }
         }
     }
 
+    private static final int SIDE_BUTTON = 98;
+
     private int hit(float x, float y) {
+        if (Ui.oneChrome() && root > 0.9f && one().part() < 0.5f && one().sideRect.contains(x, y)) return SIDE_BUTTON;
         if (back && x >= backRect.left - Ui.dpf(8) && x <= backRect.right + Ui.dpf(8)
                 && y >= backRect.top - Ui.dpf(8) && y <= backRect.bottom + Ui.dpf(8)) return 99;
         if (!pill.isEmpty() && x >= pill.left - Ui.dpf(6) && y >= pill.top - Ui.dpf(6) && y <= pill.bottom + Ui.dpf(6)) {
@@ -414,11 +506,27 @@ final class Header extends View {
         return -1;
     }
 
+    private boolean onTabs;
+
+    private boolean touchTabs(MotionEvent e) {
+        int act = e.getActionMasked();
+        if (act == MotionEvent.ACTION_MOVE) one().move(e.getX(), android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop());
+        else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+            int i = one().up(e.getX(), e.getY(), act == MotionEvent.ACTION_UP);
+            onTabs = false;
+            if (i >= 0 && listener != null) { playSoundEffect(android.view.SoundEffectConstants.CLICK); listener.onTab(i, one().isOpen(i)); }
+        }
+        return true;
+    }
+
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if (onTabs && e.getActionMasked() != MotionEvent.ACTION_DOWN) return touchTabs(e);
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 if (contentAlpha < 0.5f) return false;
                 layoutRects();
+                onTabs = false;
+                if (Ui.oneChrome() && root > 0.9f && one().down(e.getX(), e.getY())) return onTabs = true;
                 pressed = hit(e.getX(), e.getY());
                 if (pressed < 0) return false;
                 touchX = e.getX(); touchY = e.getY();
@@ -428,7 +536,8 @@ final class Header extends View {
                 int p = pressed;
                 press.to(0f);
                 if (p >= 0 && hit(e.getX(), e.getY()) == p && listener != null) {
-                    if (p == 99) listener.onBack();
+                    if (p == SIDE_BUTTON) listener.onSidebar();
+                    else if (p == 99) listener.onBack();
                     else {
                         float[] o = Glass.abs(this);
                         RectF a = new RectF(pill);

@@ -320,6 +320,14 @@ final class Glass {
         private void drawShadow(Canvas canvas) {
             float shA = Ui.eStyle ? shadowAlpha * 0.32f : shadowAlpha;
             if (shA <= 0) return;
+            if (Ui.one()) {     // G style: a soft lift on a light page, none on a dark one
+                if (Ui.dark) return;
+                fill.setColor(0x01FFFFFF);
+                fill.setShadowLayer(Ui.dpf(12), 0, Ui.dpf(3), Ui.alpha(0xFF000000, shA * alpha));
+                canvas.drawPath(path, fill);
+                fill.clearShadowLayer();
+                return;
+            }
             fill.setColor(0x01FFFFFF);
             fill.setShadowLayer(Ui.dpf(14), 0, Ui.dpf(4), Ui.alpha(0xFF000000, shA * alpha * (Ui.dark ? 2.2f : 1f)));
             canvas.drawPath(path, fill);
@@ -439,6 +447,11 @@ final class Glass {
         }
 
         private void drawStroke(Canvas canvas) {
+            if (Ui.one()) {
+                One.edge(canvas, a, ra, alpha);
+                if (!b.isEmpty()) One.edge(canvas, b, rb, alpha);
+                return;
+            }
             if (strokeColor != 0) {
                 if (Ui.gStyle) {
                     // One UI 9.x blur component outline: subtle neutral border + top-to-bottom specular gradient highlight

@@ -340,10 +340,6 @@
     };
   }
 
-  function seedForTest(list) {
-    events = Array.isArray(list) ? list.slice() : [];
-  }
-
   window.Recap = {
     load: load,
     recordPlay: recordPlay,
@@ -358,7 +354,6 @@
     listYears: listYears,
     storyStats: storyStats,
     openStory: openStory,
-    seedForTest: seedForTest,
     get events() { return events; }
   };
 })();

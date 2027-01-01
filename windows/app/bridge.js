@@ -344,6 +344,7 @@
     var isE = prefs.style === 'e';
     root.setAttribute('data-style', isE ? 'g' : (prefs.style || 'a'));
     root.setAttribute('data-e', isE ? '1' : '0');
+    root.setAttribute('data-one', prefs.style === 'g' ? '1' : '0');   // the G style's own look (one.css, one.js)
     root.setAttribute('data-accent', accKey);
     root.setAttribute('data-glass-on', prefs.glassEnabled === false ? '0' : '1');
 

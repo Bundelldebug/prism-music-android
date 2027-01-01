@@ -108,7 +108,7 @@
   var t0 = performance.now();
   var rafId = 0, npTimer = 0, screenFrame = 1000 / 60;
   var miniTimerId = 0;
-  var lastBgFrameTs = 0;
+  var lastBgFrameTs = 0, lastAuraTs = 0, AURA_MS = 30;   // a slow glow: every other frame is enough
   var pausedSettled = false;
 
   var SPECTRUM = ['#FF3B6B', '#FF9F0A', '#FFE14D', '#34E89E', '#22C3FF', '#5E5CE6', '#C86BFF', '#FF3B6B'];
@@ -381,7 +381,9 @@
     });
   }
 
-  function bindIcons() {
+  function iconFor(name) { return window.One.on() ? window.One.icon(name) : window.Icons.svg(name); }
+
+  function paintIcons() {
     var map = {
       'mini-art-ph': 'music', 'np-art-ph': 'music',
       'mini-shuffle': 'shuffle', 'mini-prev': 'prev', 'mini-play': 'play', 'mini-next': 'next', 'mini-repeat': 'repeat',
@@ -393,12 +395,18 @@
       'np-g-like': 'heart', 'np-g-more': 'more',
       'np-shuffle': 'shuffle', 'np-prev': 'prev', 'np-play': 'play', 'np-next': 'next', 'np-repeat': 'repeat',
       'np-cap-shuf': 'shuffle', 'np-cap-rep': 'repeat',
-      'np-bp-lyrics': 'lyrics', 'np-bp-queue': 'queue'
+      'np-bp-lyrics': 'lyrics', 'np-bp-queue': 'queue',
+      'np-one-eq': 'eq', 'np-one-more': 'more', 'np-one-queue': 'queue', 'np-one-lyrics': 'lyrics', 'np-one-device': 'device', 'np-one-plus': 'plus'
     };
     Object.keys(map).forEach(function (id) {
       var el = $(id);
-      if (el) el.innerHTML = window.Icons.svg(map[id]);
+      if (el) el.innerHTML = iconFor(map[id]);
     });
+    if (window.One.on()) $('mini-play').insertAdjacentHTML('afterbegin', window.One.RING);
+  }
+
+  function bindIcons() {
+    paintIcons();
     updateDevicePillLabel();
     if ($('np-go-context')) $('np-go-context').innerHTML = window.Icons.svg('playlistGo') + L('<span>재생목록 이동</span>');
     if ($('np-hires-badge')) { $('np-hires-badge').style.cursor = 'pointer'; $('np-hires-badge').addEventListener('click', openAudioInfoSheet); }
@@ -447,6 +455,7 @@
     if ($('np-g-device-pill')) $('np-g-device-pill').innerHTML = html;
     if ($('np-top-device')) { $('np-top-device').innerHTML = icon; $('np-top-device').title = L('출력 기기 · ') + label; }
     if ($('mini-device-btn')) { $('mini-device-btn').innerHTML = icon; $('mini-device-btn').title = L('출력 기기 · ') + label; }
+    $('np-one-device').title = L('출력 기기 · ') + label;
   }
 
   function pullFromPeer(peer) {
@@ -620,13 +629,15 @@
     });
 
     if ($('np-top-vol-mute')) $('np-top-vol-mute').addEventListener('click', toggleMute);
-    if ($('np-top-vol-slider')) {
-      $('np-top-vol-slider').addEventListener('input', function (e) {
+    $('np-one-mute').addEventListener('click', toggleMute);
+    [$('np-top-vol-slider'), $('np-one-vol-slider')].forEach(function (slider) {
+      slider.addEventListener('input', function (e) {
         var value = Number(e.target.value);
         e.target.style.setProperty('--pct', value + '%');
         setVolume(value / 100);
       });
-    }
+    });
+    bindOneButtons();
     if ($('np-top-device')) $('np-top-device').addEventListener('click', openDeviceSheet);
 
     if ($('np-like-btn')) $('np-like-btn').addEventListener('click', toggleLikeCurrent);
@@ -636,6 +647,24 @@
     if ($('np-device-pill')) $('np-device-pill').addEventListener('click', openDeviceSheet);
     if ($('np-g-device-pill')) $('np-g-device-pill').addEventListener('click', openDeviceSheet);
     if ($('np-ad-skip')) $('np-ad-skip').addEventListener('click', function () { window.YouTubeMusic.skipAd(); });
+  }
+
+  /** The G style's own buttons round the player; they do what the other styles' pills do. */
+  function bindOneButtons() {
+    document.querySelector('.np-one-top').addEventListener('click', function (e) { e.stopPropagation(); });   // the bar under it closes the player
+    $('np-one-eq').addEventListener('click', function () { closeNowPlaying(); window.App.pushView('settings_sub', { key: 'eq' }); });
+    $('np-one-more').addEventListener('click', function (e) { openTrackMenu(e.currentTarget); });
+    $('np-one-queue').addEventListener('click', function () { setNpPane(npPane === 'queue' ? 'cover' : 'queue'); });
+    $('np-one-lyrics').addEventListener('click', function () { setNpPane('lyrics'); });
+    $('np-one-like').addEventListener('click', function (e) {
+      toggleLikeCurrent();
+      if (currentTrack && likedIds.has(currentTrack.id)) window.One.hearts(e.currentTarget);
+    });
+    $('np-one-device').addEventListener('click', openDeviceSheet);
+    $('np-one-plus').addEventListener('click', function () { if (currentTrack) window.Unified.openAddSheet(currentTrack); });
+    ['wheel', 'pointerdown'].forEach(function (what) {
+      $('np-lyrics-panel').addEventListener(what, function (e) { if (window.One.on()) window.One.read(e.currentTarget); }, { passive: true });
+    });
   }
 
   function bindQueueButtons() {
@@ -1600,6 +1629,7 @@
       r.classList.toggle('is-playing', match);
       r.classList.toggle('is-paused', match && !playing);
     }
+    window.One.dots();
   }
 
   function onTrackChanged() {
@@ -1863,7 +1893,7 @@
   // ---- Cover & Palette Extraction for Exact Prism Light Rays ----
   var coverReqGen = 0;
   var bgArtUrl = null;
-  function bgFadeMs() { return window.Motion.fluid() ? 900 : 520; }
+  function bgFadeMs() { return window.One.on() ? window.One.CROSS : window.Motion.fluid() ? 900 : 520; }
   /** What the background shows right now, as one picture (a fade may still be running). */
   function snapshotBg() {
     if (!coverLoaded || !blurredCoverCanvas) return prevBlurredCoverCanvas;
@@ -1878,6 +1908,15 @@
     return c;
   }
   function loadCoverForBg(artUrl) {
+    if (window.One.on()) {
+      window.One.cover(artUrl, function () {
+        prevBlurredCoverCanvas = null;
+        coverFadeStart = performance.now();
+        pausedSettled = false;
+        if (npOpen) syncLoops();
+      });
+      return;
+    }
     if (artUrl && artUrl === bgArtUrl && coverLoaded) return;
     bgArtUrl = artUrl;
     var reqId = ++coverReqGen;
@@ -2204,7 +2243,7 @@
   function updateLikeBtns() {
     var liked = !!(currentTrack && likedIds.has(currentTrack.id));
     var icon = window.Icons.svg(liked ? 'heartFill' : 'heart');
-    ['np-like-btn', 'np-g-like'].forEach(function (id) {
+    ['np-like-btn', 'np-g-like', 'np-one-like'].forEach(function (id) {
       var b = $(id);
       if (!b) return;
       b.classList.toggle('is-liked', liked);
@@ -2215,13 +2254,14 @@
   function syncVolumeUI() {
     var percent = Math.round(Number(window.Bridge.prefs.volume || 0) * 100);
     var volIco = window.Icons.svg(percent === 0 ? 'mute' : 'volume');
-    [$('np-top-vol-slider'), $('mini-vol-slider')].forEach(function (sl) {
+    [$('np-top-vol-slider'), $('mini-vol-slider'), $('np-one-vol-slider')].forEach(function (sl) {
       if (!sl) return;
       sl.value = percent;
       sl.style.setProperty('--pct', percent + '%');
     });
     if ($('np-top-vol-mute')) $('np-top-vol-mute').innerHTML = volIco;
     if ($('mini-vol-btn')) $('mini-vol-btn').innerHTML = volIco;
+    $('np-one-mute').innerHTML = volIco;
   }
 
   var lastUiPlaying = null;
@@ -2247,10 +2287,10 @@
     var repeatMode = Number(window.Bridge.prefs.repeat || 0);
     if (lastUiRepeat !== repeatMode) {
       lastUiRepeat = repeatMode;
-      var repIco = window.Icons.svg(repeatMode === 2 ? 'repeat1' : 'repeat');
-      $('mini-repeat').innerHTML = repIco;
-      $('np-repeat').innerHTML = repIco;
-      $('np-cap-rep').innerHTML = repIco;
+      ['mini-repeat', 'np-repeat', 'np-cap-rep'].forEach(function (id) {
+        if (window.One.on()) $(id).dataset.rep = String(repeatMode);   // that glyph moves from one to the next by itself
+        else $(id).innerHTML = window.Icons.svg(repeatMode === 2 ? 'repeat1' : 'repeat');
+      });
       $('mini-repeat').classList.toggle('is-active', repeatMode > 0);
       $('np-repeat').classList.toggle('is-active', repeatMode > 0);
       $('np-cap-rep').classList.toggle('is-on', repeatMode > 0);
@@ -2281,12 +2321,17 @@
     syncTimeDisplays(false);
   }
 
+  function paintPlay() {
+    [$('mini-play'), $('np-play')].forEach(function (b) {
+      if (window.One.on()) window.One.showPlay(b, playing);
+      else b.innerHTML = window.Icons.svg(playing ? 'pause' : 'play');
+    });
+  }
+
   function showPlayState() {
     lastUiPlaying = !!playing;
     document.documentElement.setAttribute('data-playing', playing ? '1' : '0');
-    var playIco = window.Icons.svg(playing ? 'pause' : 'play');
-    $('mini-play').innerHTML = playIco;
-    $('np-play').innerHTML = playIco;
+    paintPlay();
     if (currentTrack) {
       if (currentTrack.source === 'local' && 'mediaSession' in navigator) {
         try { navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'; } catch (_) {}
@@ -2324,6 +2369,7 @@
     if (force || qPct !== lastMiniPct) {
       lastMiniPct = qPct;
       $('mini-progress-fill').style.transform = 'scaleX(' + qPct.toFixed(4) + ')';
+      if (window.One.on()) window.One.ring($('mini-play'), qPct);
     }
   }
 
@@ -2342,6 +2388,31 @@
     cachedEbRgb = cs.getPropertyValue('--eb-rgb').trim() || '49, 134, 255';
     stripOver = -1;
     lastPlainSeekPx = -1;
+    syncOne();
+  }
+
+  /** Into the G style or out of it: its glyphs move, so they are its own; and its colours follow the cover and the theme. */
+  var oneWas = false;
+  function syncOne() {
+    var one = window.One.on();
+    if (one !== oneWas) {
+      oneWas = one;
+      paintIcons();
+      paintPlay();
+      updateDevicePillLabel();
+      updateLikeBtns();
+      syncVolumeUI();
+      lastUiRepeat = -1;
+      lastMiniPct = -1;
+      syncTransportUI();
+      if (!one) window.One.forget();
+      if (npOpen) { renderQueuePanel(); if (npPane === 'lyrics') renderLyricsPanel(); }
+      window.Calm.kick();
+      stageKey = lightStageKey = '';
+      pausedSettled = false;
+      loadCoverForBg((currentTrack && currentTrack.art) || '');
+    } else if (one) loadCoverForBg((currentTrack && currentTrack.art) || '');
+    window.One.dots();
   }
   window.addEventListener('resize', function () {
     stripOver = -1;
@@ -2353,6 +2424,12 @@
     var canvas = $('np-bg-canvas');
     if (!canvas) return;
     if (!canvas.oncontextrestored) canvas.oncontextrestored = function () { lightStageKey = stageKey = ''; pausedSettled = false; };
+    if (window.One.on()) {
+      if (playing) oneSeconds += Math.min(200, now - paletteAt) / 1000;   // it drifts with the music and stays where it was in a pause
+      paletteAt = now;
+      window.One.drawStage(canvas, now, oneSeconds);
+      return;
+    }
     var w = canvas.clientWidth || window.innerWidth;
     var h = canvas.clientHeight || window.innerHeight;
     // Render at 0.35x res for ultra-light GPU scaling on soft blurred lights
@@ -2396,7 +2473,7 @@
     g.restore();
   }
 
-  var lightStageKey = '';
+  var lightStageKey = '', oneSeconds = 0;
   function drawLightStage(rw, rh, g) {
     g.fillStyle = '#fdfdfe';
     g.fillRect(0, 0, rw, rh);
@@ -2548,7 +2625,7 @@
     // measured every time: the cover changes shape between songs (16:9 and square) and shrinks while paused
     var stageR = canvas.getBoundingClientRect(), artR = wrap.getBoundingClientRect();
     var left = artR.left - stageR.left, top = artR.top - stageR.top, aw = artR.width, ah = artR.height;
-    var rad = 20 * aw / (wrap.offsetWidth || aw);
+    var rad = (window.One.on() ? parseFloat(getComputedStyle(wrap).borderTopLeftRadius) : 20) * aw / (wrap.offsetWidth || aw);
     var time = (now - t0) / 1000;
     var pulse = 0.78 + 0.22 * Math.sin(time * 1.9);
 
@@ -2611,16 +2688,7 @@
     }
   }
 
-  // ---- EXACT Seekbar per Style: A-Style Straight Pill Bar vs G-Style 3-Layer MediaWave ----
-  function waveHeight(t, phase, layer) {
-    var angle = Math.PI * t;
-    var freq = Math.PI * (4.2 + layer * 0.6);
-    var osc = freq * t - phase * (1 + layer * 0.12) + layer * 1.8;
-    var env = Math.sin(angle);
-    var level = 0.71 + 0.29 * Math.sin(osc);
-    return env * env * level;
-  }
-
+  // ---- EXACT Seekbar per Style: A style: a plain bar, G style: one.js, Android style: a wavy line ----
   function drawSeekbar(now, frac) {
     var canvas = $('np-wave-canvas');
     if (!canvas) return;
@@ -2629,10 +2697,9 @@
     var h = canvas.clientHeight || 42;
     var resized = fitCanvas(canvas, w, h, dpr);
     var isE = document.documentElement.getAttribute('data-e') === '1';
-    var isG = document.documentElement.getAttribute('data-style') === 'g';
     var f = Math.max(0, Math.min(1, frac));
 
-    if (!isE && !isG) {
+    if (!isE && !window.One.on()) {
       // EXACT A-Style Seekbar (NowPlaying.java:2321-2332): sleek rounded bar, thickens on hover/scrub!
       // Skip BEFORE clearRect so an unchanged frame never flashes blank.
       var qPx = Math.round(f * w * 2);
@@ -2649,19 +2716,18 @@
     g.scale(dpr, dpr);
     g.clearRect(0, 0, w, h);
 
+    if (window.One.on()) {
+      window.One.wave.draw(g, w, h, f, playing && !waveDragging, waveDragging, now, dpr);
+      g.restore();
+      return;
+    }
+
     if (isE) {
       // 안드로이드 스타일: M3 Expressive wavy progress with a bar handle (AiBar.wavy)
       return drawWavyBar(now, w, h, g, f);
     }
 
-    if (!isG) {
-      return drawPlainBar(w, h, g, f);
-    }
-
-    // EXACT G-Style One UI 9.5 MediaWave 3-Layer Rolling Mountain Wave (NowPlaying.java:2368-2430!)
-    drawRollingWave(now, w, h, g, f);
-
-    g.restore();
+    drawPlainBar(w, h, g, f);
   }
 
   function drawWavyBar(now, w, h, g, f) {
@@ -2724,72 +2790,6 @@
     }
     g.restore();
     return;
-  }
-
-  function drawRollingWave(now, w, h, g, f) {
-    var dt = waveLastTs ? Math.min(0.05, (now - waveLastTs) / 1000) : 0.016;
-    waveLastTs = now;
-    var targetW = (playing && !waveDragging) ? 1 : 0;
-    waveK += (targetW - waveK) * Math.min(1, dt * 6.2);
-
-    var gPad = 10;
-    var gSpan = Math.max(10, w - gPad * 2);
-    var baseY = h - 8;
-    var playedLen = gSpan * f;
-    var thumbX = gPad + playedLen;
-    var accentColor = cachedAccent || '#387aff';
-
-    // Track
-    g.beginPath();
-    g.roundRect(gPad, baseY - 1.8, gSpan, 3.6, 2);
-    g.fillStyle = 'rgba(255, 255, 255, 0.26)';
-    g.fill();
-
-    // 3 rolling translucent wave layers rising from baseline over played segment
-    drawWaveLayers(now, g, gPad, baseY, playedLen, accentColor);
-
-    // Accent played baseline
-    if (playedLen > 0) {
-      g.beginPath();
-      g.roundRect(gPad, baseY - 2, playedLen, 4, 2);
-      g.fillStyle = accentColor;
-      g.fill();
-    }
-
-    // Glowing bordered round thumb
-    g.beginPath();
-    g.arc(thumbX, baseY, waveDragging ? 8 : 6.2, 0, Math.PI * 2);
-    g.fillStyle = '#ffffff';
-    g.fill();
-    g.lineWidth = 2.4;
-    g.strokeStyle = accentColor;
-    g.stroke();
-  }
-
-  function drawWaveLayers(now, g, gPad, baseY, playedLen, acc) {
-    if (waveK > 0.01 && playedLen > 4) {
-      var phase = ((now - t0) / 1000) * 2.7;
-      var layerAlphas = [0.44, 0.56, 0.58];
-      var layerColors = ['#c7dbff', '#ffffff', acc];
-      for (var layer = 0; layer < 3; layer++) {
-        var amp = (baseY - 4) * (1 - layer * 0.14) * waveK;
-        var steps = Math.max(20, Math.min(64, Math.ceil(playedLen / 10)));
-        g.beginPath();
-        g.moveTo(gPad, baseY);
-        for (var i = 1; i <= steps; i++) {
-          var t = i / steps;
-          var x = gPad + playedLen * t;
-          var y = baseY - amp * waveHeight(t, phase, layer);
-          g.lineTo(x, y);
-        }
-        g.lineTo(gPad + playedLen, baseY);
-        g.closePath();
-        g.fillStyle = layerColors[layer];
-        g.globalAlpha = layerAlphas[layer];
-        g.fill();
-      }
-      g.globalAlpha = 1;
-    }
   }
 
   // ---- Queue Panel (with drag-reorder FLIP/remove/clear/save-as-Unified) & 60fps Synced Lyrics ----
@@ -2993,7 +2993,7 @@
     var panel = $('np-queue-panel');
     if (!panel) return;
     window.YouTubeMusic.askLengths(queue.slice(Math.max(0, queueIdx)).concat(queue.slice(0, Math.max(0, queueIdx))), showLengths);
-    requestAnimationFrame(function () { showPlayingRow(false); });
+    requestAnimationFrame(function () { showPlayingRow(false); window.One.dots(); });
     if ($('np-queue-left')) $('np-queue-left').textContent = queueLeftText();
     if ($('np-q-save')) $('np-q-save').classList.toggle('is-hidden', !queue.length);
     if ($('np-q-clear')) $('np-q-clear').classList.toggle('is-hidden', !queue.length);
@@ -3007,7 +3007,7 @@
     var keys = buildQueueItemKeys(queue);
     panel.innerHTML = '';
     queueRows = new window.RowWindow({
-      scroller: panel, box: panel, count: queue.length, height: 69, scrollTo: scrolled,
+      scroller: panel, box: panel, count: queue.length, height: window.One.on() ? 68 : 69, scrollTo: scrolled,
       make: function (i) { return queueRow(panel, queue[i], i, keys[i]); }
     });
     syncQueuePick();
@@ -3199,6 +3199,7 @@
       return list.length ? Array.prototype.slice.call(list) : null;
     });
     cachedWordSung = cachedLyricWords.map(function (ws) { return ws ? -1 : -2; });
+    if (window.One.on() && lyricsData.synced) window.One.glide(panel, cachedLyricLines, activeLyricIdx, true);
     syncLyricStrip(true);
   }
 
@@ -3236,10 +3237,12 @@
     for (var i = 0; i < lines.length; i++) { if (lines[i].t <= t) found = i; else break; }
     if (found !== activeLyricIdx) {
       if (activeLyricIdx >= 0 && cachedLyricLines[activeLyricIdx]) cachedLyricLines[activeLyricIdx].classList.remove('is-active');
+      var had = activeLyricIdx >= 0;
       activeLyricIdx = found;
       if (found >= 0 && cachedLyricLines[found]) {
         cachedLyricLines[found].classList.add('is-active');
-        cachedLyricLines[found].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (window.One.on()) window.One.glide($('np-lyrics-panel'), cachedLyricLines, found, !had);
+        else cachedLyricLines[found].scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
     }
     if (found >= 0 && lines[found].words && cachedLyricWords[found]) {
@@ -3290,9 +3293,9 @@
     return onlyLightMoves() ? 1000 / 30 : 1000 / 60;
   }
 
-  /** B1F1: no wave, no ring, no bars and no timed lyrics: just the background, which is drawn 30 times a second anyway. */
+  /** B1F1: no wave, no bars and no timed lyrics: just the background and the ring, which are drawn 30 times a second anyway. */
   function onlyLightMoves() {
-    return !wavySeek() && auraStill && !calmMoves && !(lyricsData && lyricsData.synced);
+    return !wavySeek() && !calmMoves && !(lyricsData && lyricsData.synced);
   }
 
   function wavySeek() {
@@ -3320,13 +3323,13 @@
         lastBgFrameTs = now;
         drawPrismBg(now);
       }
-      if (!window.Motion.sheet.moving) drawHiResAura(now);
+      if (!window.Motion.sheet.moving && now - lastAuraTs >= AURA_MS) { lastAuraTs = now; drawHiResAura(now); }
       calmMoves = window.Calm.step(now);
       drawSeekbar(now, durMs > 0 ? posMs / durMs : 0);
       syncTimeDisplays(false);
       updateLyricsHighlight(posMs);
       syncLyricStrip(false);
-      pausedSettled = !activeCanvas && (!prevBlurredCoverCanvas || !coverFadeStart);
+      pausedSettled = !activeCanvas && (!prevBlurredCoverCanvas || !coverFadeStart) && !(window.One.on() && window.One.wave.moving);
     }
     if (npOpen && !document.hidden && !window.__prismWinHidden && (playing || waveDragging || seekHover || fading || !pausedSettled)) {
       nextNpFrame(pausedSettled || playing ? npFrameGap(fading) : 0, now);
@@ -3338,6 +3341,7 @@
     if (npTimer) { clearTimeout(npTimer); npTimer = 0; }
     if (miniTimerId) { clearInterval(miniTimerId); miniTimerId = 0; }
     window.Calm.kick();
+    window.One.dots();
     if (document.hidden || window.__prismWinHidden) return;
     if (npOpen) {
       pausedSettled = false;
@@ -3487,6 +3491,8 @@
     if (seg) seg.setAttribute('data-pane', npPane);
     if ($('np-bp-lyrics')) $('np-bp-lyrics').classList.toggle('is-active', npPane === 'lyrics');
     if ($('np-bp-queue')) $('np-bp-queue').classList.toggle('is-active', npPane === 'queue');
+    $('np-one-lyrics').classList.toggle('is-on', npPane === 'lyrics');
+    $('np-one-queue').classList.toggle('is-on', npPane === 'queue');
     var queuePanel = $('np-queue-panel'), lyricsPanel = $('np-lyrics-panel');
     if (queuePanel) {
       queuePanel.classList.toggle('is-hidden', npPane !== 'queue');
@@ -4579,13 +4585,6 @@
     isUnlikedInSession: function (id) { return unlikedSessionIds.has(id); },
     updateRemoteCdPill: updateRemoteCdPill, handleIncomingOverride: handleIncomingOverride,
     isCurrentTrack: isCurrentTrack, syncActiveTrackRows: syncActiveTrackRows,
-    setTrackForTest: function (track, lyr, pos) {
-      currentTrack = track; queue = [track]; queueIdx = 0; durMs = Number(track.duration || 0); posMs = Number(pos || 0); playing = false;
-      lyricsTrackId = track.id; lyricsData = lyr; activeLyricIdx = -1;
-      updateTrackVisuals(); renderLyricsPanel(); updateLyricsHighlight(posMs); syncLyricStrip(true);
-    },
-    setTrackLoadingForTest: setTrackLoading, sleepAfterForTest: sleepAfter,
-    setOverridePeersForTest: function (peers) { overridePeers = Array.isArray(peers) ? peers : []; updateRemoteCdPill(); },
     get overrideRemote() { return overrideRemote; },
     get activeRemoteCdPeer() { return activeRemoteCdPeer; },
     get currentTrack() { return currentTrack; },

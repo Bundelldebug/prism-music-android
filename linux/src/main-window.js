@@ -216,6 +216,7 @@ class MainWindow {
     if (visible === this.visible) return;
     this.visible = visible;
     this.emit('window.visibility', { hidden: !visible });
+    if (!visible) this.window.webContents.send('host-rest');
     this.onVisibility(visible);
   }
 

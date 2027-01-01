@@ -4,8 +4,9 @@
   const check = (ok, what) => { if (!ok) bad.push(what); };
   const rows = () => [...document.querySelectorAll('.history-page .t-row')].map((r) => r.querySelector('.t-title').textContent);
   const now = Date.now(), play = (id, ago) => ({ ts: now - ago, id, source: 'spotify', title: 'Song ' + id, artist: 'A' + id, duration: 200000 });
-  const old = window.Recap.events;
-  window.Recap.seedForTest([play('a', 9000), play('b', 8000), play('a', 7000), play('a', 86400000 * 2)]);
+  const old = window.Recap.events.slice();
+  const put = (list) => window.Recap.events.splice(0, Infinity, ...list);
+  put([play('a', 9000), play('b', 8000), play('a', 7000), play('a', 86400000 * 2)]);
   window.App.navigate('history'); await wait(400);
   check(rows().join() === 'Song a,Song b,Song a,Song a', 'rows ' + rows());
   const menu = async (n, label) => {
@@ -37,6 +38,6 @@
     check(window.Bridge.prefs.sleepCustom === 135, 'kept ' + window.Bridge.prefs.sleepCustom);
     check(document.querySelector('#toast-host').textContent.includes('135'), 'toast');
   }
-  window.Recap.seedForTest(old);
+  put(old);
   return { bad };
 })();

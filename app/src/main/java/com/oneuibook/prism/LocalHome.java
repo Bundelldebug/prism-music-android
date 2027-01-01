@@ -91,13 +91,41 @@ final class LocalHome {
         LinearLayout c = page.content;
         Map<String, long[]> stats = Recap.statsById(m);
         List<Widgets.Item> albums = showcaseAlbums(stats);
-        if (!albums.isEmpty()) c.addView(new Showcase(page, albums, null), Widgets.MW);
+        if (Ui.one()) addPlaces(m, c);
+        if (!albums.isEmpty()) addShowcase(c, page, albums, null, R.string.lib_albums);
         String[] rows = rows(m);
         for (int i = 0; i < rows.length; i++) {
             addRow(m, c, rows[i], stats);
             if (i == 1 && Settings.pref(m, "home_recap", true)) c.addView(Pages.recapBanner(m, 2), Widgets.MW);
         }
-        addLibraryLinks(m, c);
+        if (!Ui.one()) addLibraryLinks(m, c);
+    }
+
+    /** The covers at the top of a home; in the G style a shelf of tiles like every other. */
+    static void addShowcase(LinearLayout into, Page page, List<Widgets.Item> albums, Play player, int title) {
+        if (!Ui.one()) { into.addView(new Showcase(page, albums, player), Widgets.MW); return; }
+        MainActivity m = page.main;
+        into.addView(player == null ? sectionWithMore(m, m.getString(title), v -> m.push(new LocalGroupsPage(m, true))) : Widgets.section(m, m.getString(title)));
+        LinearLayout rail = Widgets.rail(into, 8);
+        for (Widgets.Item a : albums) Widgets.addToRail(rail, Widgets.squareCard(m, a, OneList.SHELF_TILE, v -> m.openItem(a)), Ui.dp(OneList.SHELF_TILE));
+    }
+
+    /** G style: the ways into the library as chips at the top. */
+    private static void addPlaces(MainActivity m, LinearLayout c) {
+        int[] names = {R.string.all_songs, R.string.lib_albums, R.string.lib_artists, R.string.history_title};
+        List<String> words = new ArrayList<>();
+        for (int n : names) words.add(m.getString(n));
+        c.addView(OneList.chips(m, words, i -> {
+            switch (names[i]) {
+                case R.string.lib_albums: m.push(new LocalGroupsPage(m, true)); break;
+                case R.string.lib_artists: m.push(new LocalGroupsPage(m, false)); break;
+                case R.string.history_title: m.push(new HistoryPage(m)); break;
+                default:
+                    Widgets.Item all = new Widgets.Item();
+                    all.title = m.getString(R.string.all_songs);
+                    m.push(new Pages.LocalListPage(m, all));
+            }
+        }), Widgets.MW);
     }
 
     // ------------------------------------------------------------------ B1E2: the listener's order of the rows
@@ -289,6 +317,15 @@ final class LocalHome {
         tl.setMargins(tl.leftMargin, 0, 0, 0);
         row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         ((LinearLayout.LayoutParams) t.getLayoutParams()).leftMargin = tl.leftMargin;
+        if (Ui.one()) {
+            Icons.IconView go = new Icons.IconView(m, Icons.CHEVRON, 20, Ui.text());
+            go.setContentDescription(m.getString(R.string.see_all));
+            row.addView(go, new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24)));
+            row.setOnClickListener(more);
+            Ui.press(row, 0.99f);
+            row.setLayoutParams(rl);
+            return row;
+        }
         TextView link = Ui.text(m, m.getString(R.string.see_all), 14.5f, Ui.semibold, Ui.ACCENT);
         link.setPadding(Ui.dp(10), Ui.dp(6), 0, Ui.dp(6));
         link.setOnClickListener(more);

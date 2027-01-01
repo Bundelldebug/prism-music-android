@@ -13,8 +13,9 @@
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   function lerp(a, b, k) { return a + (b - a) * k; }
   function calm() { return calmQuery.matches; }
-  /** The A style (glass) has the continuous motion; G and Android styles keep their own. */
-  function fluid() { return root.getAttribute('data-style') === 'a' && root.getAttribute('data-e') !== '1'; }
+  /** The A and G styles have the continuous motion; the Android style keeps its own. */
+  function one() { return root.getAttribute('data-one') === '1'; }
+  function fluid() { return one() || root.getAttribute('data-style') === 'a' && root.getAttribute('data-e') !== '1'; }
 
   // ---------------------------------------------------------------- wide thumbnails
   var VIDEO_ART = /^https?:\/\/(?:i\d*\.ytimg\.com|img\.youtube\.com)\/vi(?:_webp)?\/([\w-]{11})\//;
@@ -248,7 +249,8 @@
       return {
         left: lerp(bar.left, 0, p), top: lerp(bar.top, 0, p),
         right: lerp(bar.right, screenW, p), bottom: lerp(bar.bottom, screenH, p),
-        corner: lerp(bar.height / 2, 0, clamp((p - 0.1) / 0.9, 0, 1))
+        // the G style stays a pill until the last fifth
+        corner: lerp(bar.height / 2, 0, one() ? clamp((p - 0.8) / 0.2, 0, 1) : clamp((p - 0.1) / 0.9, 0, 1))
       };
     }
 
@@ -309,7 +311,7 @@
       var spare = Math.max(0, target.height - target.width) / 2 * (1 - p);   // a tall cover starts as the bar's square one
       y -= spare * s;
       flight.style.clipPath = spare ? 'inset(' + spare.toFixed(1) + 'px 0)' : '';
-      var coverCorner = lerp(8, round * target.width / Math.max(1, art.offsetWidth), p);
+      var coverCorner = lerp(one() ? mini.width / 2 : 8, round * target.width / Math.max(1, art.offsetWidth), p);
       flight.style.width = target.width + 'px';
       flight.style.height = target.height + 'px';
       flight.style.borderRadius = (coverCorner / s).toFixed(2) + 'px';
@@ -491,7 +493,7 @@
     drag(document.querySelector('.np-left'), {
       can: function (e) {
         return hooks.isOpen() && !sheet.moving && !swipe.busy
-          && !e.target.closest('.np-seek-block, .np-transport, .np-g-toprow, .np-a-actions, .np-ad-overlay, input');
+          && !e.target.closest('.np-seek-block, .np-transport, .np-g-toprow, .np-a-actions, .np-one-options, .np-one-vol, .np-ad-overlay, input');
       },
       axis: function (dx, dy) {
         if ($('np-art-wrap').classList.contains('is-ov-lifting')) return 'none';

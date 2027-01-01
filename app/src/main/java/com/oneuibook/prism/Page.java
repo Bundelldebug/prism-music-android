@@ -249,7 +249,8 @@ abstract class Page extends FrameLayout {
 
     void applyInsets() {
         int topSafe = Math.max(Ui.statusInset, Ui.captionInset);
-        int top = Ui.desktopUi ? (topSafe + Ui.dp(62)) : (topSafe + Ui.dp(largeTop() ? 64 : 60));
+        int top = Ui.oneChrome() ? topSafe + Ui.dp(!back && !(this instanceof Pages.SearchPage) ? One.rootRoom() : One.BAR_DOWN + One.BAR + 4)
+                : Ui.desktopUi ? (topSafe + Ui.dp(62)) : (topSafe + Ui.dp(largeTop() ? 64 : 60));
         content.setPadding(0, top, main.sideInset(), main.bottomPadding());
     }
 
@@ -280,11 +281,14 @@ abstract class Page extends FrameLayout {
     /** Root pages on a wide foldable's unfolded screen or GoogleBook desktop UI: small title in top bar instead of large one. */
     boolean compactRoot() { return Ui.desktopUi || (!back && Dock.wideRailFor(Ui.screenW, Ui.screenH)); }
 
+    /** G style: an opened page's name stands small beside the way back (the other styles' long lists keep a large one). */
+    private boolean smallTitle() { return Ui.gStyle && back && (Ui.one() || !(this instanceof Pages.LocalListPage)); }
+
     void addBigTitle() {
         // G style sub-pages (except long-title detail lists like LocalListPage) show their title cleanly in the top bar
         boolean gRoot = Ui.gStyle && !back;
         // wide foldable unfolded (Apple Music-like): root pages keep their title small at the top
-        boolean gSubClean = (Ui.gStyle && back && !(this instanceof Pages.LocalListPage)) || compactRoot();
+        boolean gSubClean = Ui.one() || smallTitle() || compactRoot() || (Ui.oneChrome() && !back);
         bigTitle = Ui.text(getContext(), title, gRoot ? 34 : 36, Ui.bold, Ui.text());
         bigTitle.setLetterSpacing(Ui.gStyle ? -0.02f : -0.01f);
         if (gSubClean) {
@@ -359,7 +363,8 @@ abstract class Page extends FrameLayout {
         if (!started) {
             dirty = false;
             started = true;
-            if (Ui.gStyle && back && !(this instanceof Pages.LocalListPage) && bigTitle != null && bigTitle.getVisibility() == VISIBLE) {
+            if (back && Ui.oneChrome()) applyInsets();   // it was made before it was known to be an opened page
+            if (smallTitle() && bigTitle != null && bigTitle.getVisibility() == VISIBLE) {
                 bigTitle.setVisibility(GONE);
                 bigTitle.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
             }
@@ -393,10 +398,15 @@ abstract class Page extends FrameLayout {
     /** 0 → large title fully visible, 1 → small header title shown. */
     float titleProgress() {
         int y = scroll.getScrollY();
+        // G style: an opened page's name goes as its list does, and only the two floating buttons stay
+        if (Ui.oneChrome() && !heroTop()) {
+            boolean said = detail != null || (bigTitle != null && bigTitle.getVisibility() == VISIBLE);
+            return said ? 0f : One.nameSeen(y / (float) Ui.dp(20));
+        }
         if (detail != null) return detail.titleProgress(y);
         // the photo carries the artist's name itself: the small one comes when that has scrolled away
         if (heroTop()) return Ui.clamp((y - Ui.dp(140)) / (float) Ui.dp(24), 0f, 1f);
-        if (Ui.gStyle && back && !(this instanceof Pages.LocalListPage)) return 1f;
+        if (smallTitle()) return 1f;
         if (compactRoot()) return 1f;
         if (bigTitle == null) return Ui.clamp((y - Ui.dp(140)) / (float) Ui.dp(24), 0f, 1f);
         float start = bigTitle.getTop() - Ui.statusInset - Ui.dp(Ui.gStyle ? 24 : 40);

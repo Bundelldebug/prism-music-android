@@ -249,7 +249,7 @@
     <string name="dup_lossless">무손실</string>
     <string name="dup_lossy">손실 압축</string>
     <string name="search_my_playlists">내 플레이리스트</string>
-    <string name="style_note">A: 뒤 화면을 굴절하는 글래스. G: 블러가 있는 반투명 알약, 미디어 플레이어형 재생 화면과 웨이브 재생 바. 애니메이션은 둘 다 같아요.</string>
+    <string name="style_note">A: 뒤 화면을 굴절하는 글래스. G: 위쪽 탭이 있는 담백한 화면, 곡의 색을 입은 재생 알약, 커버의 색이 천천히 흐르는 재생 화면.</string>
     <string name="set_accent">강조 색상</string>
     <string name="accent_red">프리즘 레드</string>
     <string name="accent_blue">블루</string>
@@ -854,6 +854,7 @@
     <string name="tv_elsewhere">다른 기기에서 재생 중</string>
     <string name="tv_search">검색</string>
     <string name="tv_search_hint">곡, 아티스트, 앨범</string>
+    <string name="voice_search_missing">이 기기에 음성 검색 앱이 없어요</string>
     <string name="tv_videos">동영상</string>
     <string name="tv_previous">이전 곡</string>
     <string name="tv_next">다음 곡</string>
@@ -1202,4 +1203,7 @@
     <string name="bp_modes">BP %1$d모드</string>
     <string name="aod_time">h:mm</string>
     <string name="aod_date">M월 d일 (E)</string>
+    <string name="player_close">플레이어 닫기</string>
+    <string name="queue_order_own">순서대로</string>
+    <string name="queue_order_shuffled">섞어서</string>
 </resources>

@@ -849,7 +849,7 @@
       var x = Math.min(1, (performance.now() - t0) / (secs * 1000));
       var g = to > from ? Math.sin(x * Math.PI / 2) : Math.cos(x * Math.PI / 2);
       el.volume = Math.max(0, Math.min(1, g * base * level));
-      if (x < 1) requestAnimationFrame(step);
+      if (x < 1) setTimeout(step, 30);   // not in frames: a window out of sight has none
     })();
   }
 

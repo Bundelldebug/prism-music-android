@@ -8,6 +8,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="prism.css">
   <link rel="stylesheet" href="android.css">
+  <link rel="stylesheet" href="one.css">
 </head>
 <body>
   <svg id="glass-svg-defs" width="0" height="0" style="position:fixed;pointer-events:none;opacity:0" aria-hidden="true">
@@ -169,6 +170,11 @@
         </div>
         <button id="np-top-vol-mute" class="np-pill-btn" type="button" title="음소거 (M)" aria-label="음소거"></button>
       </div>
+
+      <div class="np-one-top one-only">
+        <button id="np-one-eq" class="one-btn" type="button" title="이퀄라이저"></button>
+        <button id="np-one-more" class="one-btn" type="button" title="더 보기"></button>
+      </div>
     </div>
 
     <div class="np-body">
@@ -224,6 +230,14 @@
           </div>
         </div>
 
+        <div class="np-one-options one-only">
+          <button id="np-one-queue" class="one-btn" type="button" title="대기열 (Q)"></button>
+          <button id="np-one-lyrics" class="one-btn" type="button" title="가사 (L)"></button>
+          <button id="np-one-like" class="one-btn" type="button" title="좋아요"></button>
+          <button id="np-one-device" class="one-btn" type="button" title="출력 기기"></button>
+          <button id="np-one-plus" class="one-btn" type="button" title="플레이리스트에 추가"></button>
+        </div>
+
         <div class="np-seek-block">
           <div id="np-wave-wrap" class="np-wave-wrap">
             <canvas id="np-wave-canvas" class="np-wave-canvas" height="40"></canvas>
@@ -243,6 +257,11 @@
           <button id="np-play" class="np-ctl-play" title="재생/일시정지 (Space)"></button>
           <button id="np-next" class="np-ctl-main" title="다음 곡 (Ctrl+→)"></button>
           <button id="np-repeat" class="np-ctl-sub" title="반복 (R)"></button>
+        </div>
+
+        <div class="np-one-vol one-only">
+          <button id="np-one-mute" class="one-btn" type="button" title="음소거 (M)" aria-label="음소거"></button>
+          <input id="np-one-vol-slider" class="np-glass-vol" type="range" min="0" max="100" value="85" aria-label="음량">
         </div>
       </div>
 
@@ -373,6 +392,7 @@
   <script src="rows.js"></script>
   <script src="motion.js"></script>
   <script src="calm.js"></script>
+  <script src="one.js"></script>
   <script src="player.js"></script>
   <script src="mini.js"></script>
   <script src="detail.js"></script>

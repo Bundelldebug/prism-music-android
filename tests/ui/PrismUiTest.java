@@ -6260,8 +6260,8 @@ public class PrismUiTest {
                 // Draw E-style stage, halftone, BlobDrawable, GFx rimLight/sharedShader, AiBar wavy
                 Ui.eStyle = true; Ui.gStyle = false; Ui.dark = true;
                 GFx.apply(a);
-                AiStyle.playerStage(canvas, box, 0xFF3186FF, true, 1.5f);
-                AiStyle.playerStage(canvas, box, 0xFF3186FF, true, 2.0f);
+                AiStyle.playerStage(canvas, box, 0xFF3186FF, true, 1.5f, 1f);
+                AiStyle.playerStage(canvas, box, 0xFF3186FF, true, 2.0f, 1f);
                 AiStyle.loader(canvas, 200, 200, 40, 1.2f);
                 AiStyle.sparkle(canvas, 200, 300, 24, 0.8f, 1f);
                 AiStyle.BlobDrawable blob = new AiStyle.BlobDrawable();
@@ -9069,7 +9069,13 @@ public class PrismUiTest {
                 MainActivity.prefs(a).edit().putBoolean("fullscreen_cover", true).putString("player_style", style).apply();
                 a.np.applyStyle(); a.np.open(); idle(1100);
                 RectF box = new RectF((RectF) b1e6Field(a.np, "artBig"));
-                assertEquals(0f, box.left, 0.5f);
+                // B1F5: the G style is laid out as OneMusic is - the open lyrics or queue at the left, the cover from there to the edge
+                if ("oneui".equals(style)) {
+                    boolean open = (int) b1e6Field(a.np, "panel") != 0;   // a foldable opens without them: the cover has the whole width
+                    assertEquals("lyrics or queue at the side", size.startsWith("w1280"), open);
+                    assertEquals(open ? ((RectF) b1e6Field(a.np, "panelRect")).right : 0f, box.left, 0.5f);
+                    assertEquals(a.root.getWidth(), box.right, 0.5f);
+                } else assertEquals(0f, box.left, 0.5f);
                 assertEquals(0f, box.top, 0.5f);
                 assertTrue("wider than the square slot", box.width() > (float) b1e6Field(a.np, "colW") + 10);
                 assertTrue(box.bottom <= (float) b1e6Field(a.np, "titleBigY"));

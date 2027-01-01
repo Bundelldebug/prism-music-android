@@ -249,7 +249,7 @@
     <string name="dup_lossless">ロスレス</string>
     <string name="dup_lossy">圧縮</string>
     <string name="search_my_playlists">自分のプレイリスト</string>
-    <string name="style_note">A：背景を屈折させるグラス。G：ぼかしのある半透明のピル、メディアプレーヤー風の再生画面とウェーブ再生バー。アニメーションはどちらも同じです。</string>
+    <string name="style_note">A：背景を屈折させるグラス。G：上部にタブがあるシンプルな画面、曲の色をまとった再生ピル、ジャケットの色がゆっくり流れる再生画面。</string>
     <string name="set_accent">アクセントカラー</string>
     <string name="accent_red">レッド</string>
     <string name="accent_blue">ブルー</string>
@@ -824,6 +824,7 @@
     <string name="tv_elsewhere">他の端末で再生中</string>
     <string name="tv_search">検索</string>
     <string name="tv_search_hint">曲、アーティスト、アルバム</string>
+    <string name="voice_search_missing">この端末には音声検索アプリがありません</string>
     <string name="tv_videos">動画</string>
     <string name="tv_previous">前の曲</string>
     <string name="tv_next">次の曲</string>
@@ -1202,4 +1203,7 @@
     <string name="bp_modes">BP %1$dモード</string>
     <string name="aod_time">H:mm</string>
     <string name="aod_date">M月d日(E)</string>
+    <string name="player_close">プレーヤーを閉じる</string>
+    <string name="queue_order_own">順番どおり</string>
+    <string name="queue_order_shuffled">シャッフル</string>
 </resources>

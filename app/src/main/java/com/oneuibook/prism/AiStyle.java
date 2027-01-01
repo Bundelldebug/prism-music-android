@@ -106,11 +106,12 @@ final class AiStyle {
      * The aurora: colour rising from the bottom edge. Dark stage = full spectrum drifting sideways; light stage = the
      * calm blue-to-lavender wash of a voice session.
      */
+    private static final float AURORA_TALL = 1.4f;
     static void aurora(Canvas c, float left, float right, float bottom, float height, float intensity, float t, boolean dark) {
         if (intensity <= 0.01f || height <= 1f || right - left <= 1f) return;
         float w = right - left;
         c.save();
-        c.clipRect(left, bottom - height * 1.4f, right, bottom);
+        c.clipRect(left, bottom - height * AURORA_TALL, right, bottom);
         if (dark) {
             for (int i = 0; i < AURORA.length; i++) {
                 float f = (i + 0.5f) / AURORA.length + 0.11f * (float) Math.sin(t * (0.21f + 0.05f * i) + i * 1.9f);
@@ -266,8 +267,8 @@ final class AiStyle {
     private static final Paint dots = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     /** Halftone wave: a field of dots whose size follows two slow interfering waves. */
-    static void halftone(Canvas c, float left, float top, float right, float bottom, int color, float strength, float t) {
-        if (strength <= 0.01f || right <= left || bottom <= top) return;
+    static void halftone(Canvas c, float left, float top, float right, float bottom, int color, float strength, float t, float alpha) {
+        if (strength * alpha <= 0.01f || right <= left || bottom <= top) return;
         float g = Ui.dpf(11);
         float halfG = g * 0.5f;
         float dotBase = Ui.dpf(1.7f);
@@ -310,15 +311,35 @@ final class AiStyle {
                 float w = sA[ci] + (cy * cB[ci] - sy * sB[ci]);
                 float k = Ui.clamp((w - 0.15f) / 1.6f, 0f, 1f) * vStr;
                 if (k < 0.06f) continue;
-                dots.setAlpha(Math.round(255 * 0.55f * k));
+                dots.setAlpha(Math.round(255 * 0.55f * k * alpha));
                 c.drawCircle(x, y, dotBase * (0.45f + 0.55f * k), dots);
             }
         }
         dots.setAlpha(255);
     }
 
+    private static final SoftLayer stageGround = new SoftLayer("ai-ground"), stageAurora = new SoftLayer("ai-aurora");
+    private static final RectF auroraAt = new RectF();
+
     /** Full-screen player backdrop: black (or white in light mode) stage, cover colour, halftone swell and aurora. */
-    static void playerStage(Canvas c, RectF r, int coverColor, boolean playing, float t) {
+    static void playerStage(Canvas c, RectF r, int coverColor, boolean playing, float t, float alpha) {
+        float breathe = playing ? 0.92f + 0.08f * (float) Math.sin(t * 2.4f) : 0.62f;
+        int dotColor = Ui.dark ? 0xFF9C8CFF : 0xFF5A7FFF;
+        float dotStrength = Ui.dark ? 0.65f : 0.24f, high = r.height() * 0.30f;
+        if (!c.isHardwareAccelerated()) {
+            stageGround(c, r, coverColor);
+            halftone(c, r.left, r.top + r.height() * 0.62f, r.right, r.bottom, dotColor, dotStrength, t, 1f);
+            aurora(c, r.left, r.right, r.bottom, high, breathe, t, Ui.dark);
+            return;
+        }
+        // the ground stays as it is until the song or the theme changes; only the glow at the bottom is drawn again
+        stageGround.draw(c, r, alpha, (((long) coverColor) << 1) | (Ui.dark ? 1 : 0), small -> stageGround(small, r, coverColor));
+        halftone(c, r.left, r.top + r.height() * 0.62f, r.right, r.bottom, dotColor, dotStrength, t, alpha);
+        auroraAt.set(r.left, r.bottom - high * AURORA_TALL, r.right, r.bottom);
+        stageAurora.draw(c, auroraAt, alpha, null, small -> aurora(small, r.left, r.right, r.bottom, high, breathe, t, Ui.dark));
+    }
+
+    private static void stageGround(Canvas c, RectF r, int coverColor) {
         fillPaint.setShader(null);
         fillPaint.setColor(Ui.dark ? 0xFF000000 : 0xFFFDFDFE);
         c.drawRect(r, fillPaint);
@@ -337,9 +358,6 @@ final class AiStyle {
         fillPaint.setShader(stageCoverGrad);
         c.drawRect(r, fillPaint);
         fillPaint.setShader(null);
-        halftone(c, r.left, r.top + r.height() * 0.62f, r.right, r.bottom, Ui.dark ? 0xFF9C8CFF : 0xFF5A7FFF, Ui.dark ? 0.65f : 0.24f, t);
-        float breathe = playing ? 0.92f + 0.08f * (float) Math.sin(t * 2.4f) : 0.62f;
-        aurora(c, r.left, r.right, r.bottom, r.height() * 0.30f, breathe, t, Ui.dark);
     }
 
     // ---------------------------------------------------------------- sparkle, greeting, ask pill

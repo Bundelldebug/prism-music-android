@@ -142,6 +142,7 @@
     var behind = playerOpen();
     live = live.filter(function (item) {
       if (!item.el.isConnected) return false;
+      if (item.kind.bars && root.getAttribute('data-one') === '1') { release(item); return false; }   // that style has dots (one.js)
       var on = item.kind.on(item.el);
       if (!on && !item.kind.holds) { release(item); return false; }   // a paused row keeps its bars where they are
       item.seen = on && shown(item.el, behind);

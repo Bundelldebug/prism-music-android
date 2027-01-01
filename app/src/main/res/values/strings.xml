@@ -249,7 +249,7 @@
     <string name="dup_lossless">Lossless</string>
     <string name="dup_lossy">Compressed</string>
     <string name="search_my_playlists">Your playlists</string>
-    <string name="style_note">A: glass that bends the light behind it. G: frosted, translucent pills with a media-player-style now playing screen and a wave seek bar. Animations are the same in both.</string>
+    <string name="style_note">A: glass that bends the light behind it. G: a plain page with the tabs at the top, a pill in the colour of the song and a player filled with the cover\'s drifting colours.</string>
     <string name="set_accent">Accent color</string>
     <string name="accent_red">Prism Red</string>
     <string name="accent_blue">Blue</string>
@@ -854,6 +854,7 @@
     <string name="tv_elsewhere">Playing on your other devices</string>
     <string name="tv_search">Search</string>
     <string name="tv_search_hint">Songs, artists, albums</string>
+    <string name="voice_search_missing">No voice search app on this device</string>
     <string name="tv_videos">Videos</string>
     <string name="tv_previous">Previous</string>
     <string name="tv_next">Next</string>
@@ -1202,4 +1203,7 @@
     <string name="bp_modes">BP modes: %1$d</string>
     <string name="aod_time">h:mm</string>
     <string name="aod_date">EEE, MMM d</string>
+    <string name="player_close">Close player</string>
+    <string name="queue_order_own">In order</string>
+    <string name="queue_order_shuffled">Shuffled</string>
 </resources>

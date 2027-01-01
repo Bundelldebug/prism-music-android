@@ -47,7 +47,7 @@ window.PRISM_TEXTS = {
   "90분 후 정지": ["Stop after 90 minutes", "90分後に停止"],
   "A 스타일 (글래스)": ["A style (glass)", "A スタイル（グラス）"],
   "A 스타일 (리퀴드 글래스)": ["A style (Liquid Glass)", "Aスタイル（リキッドグラス）"],
-  "A: 뒤 화면을 굴절하는 글래스. G: 블러가 있는 반투명 알약, 미디어 플레이어형 재생 화면과 웨이브 재생 바. 안드로이드: Material 3 Expressive 도형·움직임에 AI 그라데이션을 더한 톤 표면.": ["A: glass that bends what is behind it. G: translucent pills with blur, a media-player style player and a wavy seek bar. Android: Material 3 Expressive shapes and motion with gradients on tonal surfaces.", "A: 背景を屈折させるガラス。G: ぼかしのある半透明のピル、メディアプレーヤー風の再生画面と波形の再生バー。Android: Material 3 Expressiveの形と動きにグラデーションを加えたトーン表面。"],
+  "A: 뒤 화면을 굴절하는 글래스. G: 선으로 그린 담백한 화면, 곡의 색을 입은 재생 알약, 커버의 색이 천천히 흐르는 재생 화면. 안드로이드: Material 3 Expressive 도형·움직임에 그라데이션을 더한 톤 표면.": ["A: glass that bends what is behind it. G: a plain page, a pill in the colour of the song and a player filled with the cover's drifting colours. Android: Material 3 Expressive shapes and motion with gradients on tonal surfaces.", "A: 背景を屈折させるガラス。G: シンプルな画面、曲の色をまとった再生ピル、ジャケットの色がゆっくり流れる再生画面。Android: Material 3 Expressiveの形と動きにグラデーションを加えたトーン表面。"],
   "Android·PC 호환": ["Works with Android and PC", "Android・PC対応"],
   "Client ID 없음": ["No Client ID", "Client IDなし"],
   "Client ID 입력…": ["Enter Client ID…", "Client IDを入力…"],

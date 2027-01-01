@@ -73,8 +73,8 @@ final class NowPlaying extends FrameLayout {
     private float wideK, wideTo;
     private ValueAnimator wideAnim;
 
-    /** The A (glass) look; G and the Android style keep their own motion. */
-    boolean fluid() { return !oneui && !Ui.eStyle; }
+    /** A and G: the player is a sheet that grows out of the music bar; the Android style keeps its own motion. */
+    boolean fluid() { return !Ui.eStyle; }
 
     // layout slots (full-screen coordinates)
     private final RectF artBig = new RectF(), artSmall = new RectF(), panelRect = new RectF();
@@ -153,6 +153,23 @@ final class NowPlaying extends FrameLayout {
     private PickBar queuePickBar;
     private boolean showPlayingRow;   // the next layout of the queue brings the playing song into view
     private LinearLayout queueList;
+
+    // ---- G style: its own places, background colours and moving glyphs (see OnePlaces, OneStage, OneMotion) ----
+    private final OnePlaces onePlaces = new OnePlaces(), oneClosed = new OnePlaces(), oneOpen = new OnePlaces();
+    private final OnePlaces.Window oneWindow = new OnePlaces.Window();
+    private final OneStage stage = new OneStage();
+    private int oText = OneStage.TEXT_LIGHT, oSecond = oText, oIcon = oText, oSeek = oText, oBar = oText, oTime = oText;
+    private boolean oPale;
+    private Icons.IconView closeBtn, soundBtn, addBtn;
+    private OneMotion.Hearts hearts;
+    private OneMotion.Play playFace;
+    private OneMotion.Skip prevFace, nextFace;
+    private OneMotion.Shuffle shuffleFace;
+    private OneMotion.Repeat repeatFace;
+    /** 0 = playing, 1 = paused: the cover is small and the title stands right under it. */
+    private float pauseK;
+    private boolean pausedLook;
+    private ValueAnimator pauseAnim, stageAnim;
 
     private long lastElapsedSec = -1L, lastRemainSec = -1L;
     private String lastBadgeLabel = null;
@@ -273,10 +290,16 @@ final class NowPlaying extends FrameLayout {
         content.addView(sourceBadge);
 
         addTopButtons(m);
+        addOneButtons(m);
     }
 
     private void addTopButtons(MainActivity m) {
-        star = icon(Icons.HEART, 25, 0xFFFFFFFF, v -> { Ui.tick(v); Player.toggleLike(); });
+        star = icon(Icons.HEART, 25, 0xFFFFFFFF, v -> {
+            Ui.tick(v);
+            if (oneui && !railed) popButton(v);
+            if (oneui && !Player.liked) hearts.rise();
+            Player.toggleLike();
+        });
         more = icon(Icons.MORE, 24, 0xFFFFFFFF, v -> moreMenu(v));
         aodBtn = icon(Icons.AOD, 22, 0xE6FFFFFF, v -> main.openAod());
         aodBtn.setVisibility(GONE);
@@ -288,6 +311,25 @@ final class NowPlaying extends FrameLayout {
 
         seek = new Seek(m);
         content.addView(seek);
+    }
+
+    /** The buttons only the G style has; the other styles never show them. */
+    private void addOneButtons(MainActivity m) {
+        closeBtn = icon(0, 24, oIcon, v -> close());
+        closeBtn.face = OneGlyph::down;
+        closeBtn.setContentDescription(m.getString(R.string.player_close));
+        soundBtn = icon(0, 24, oIcon, v -> { close(); main.push(new Settings.EqPage(main)); });
+        soundBtn.face = OneGlyph::sound;
+        soundBtn.setContentDescription(m.getString(R.string.eq_title));
+        addBtn = icon(Icons.PLUS, 25, oIcon, v -> {
+            popButton(v);
+            if (Player.track != null) main.addToUnifiedPlaylistDialog(UnifiedPlaylist.Entry.fromTrack(Player.track));
+        });
+        addBtn.setContentDescription(m.getString(R.string.add_to_playlist_short));
+        hearts = new OneMotion.Hearts(m);
+        hearts.setVisibility(GONE);
+        content.addView(hearts);
+        for (Icons.IconView v : new Icons.IconView[]{closeBtn, soundBtn, addBtn}) { v.setVisibility(GONE); Ui.press(v, 0.96f); }
     }
 
     private void addDeviceChip(MainActivity m) {
@@ -315,9 +357,14 @@ final class NowPlaying extends FrameLayout {
 
     private void addTransportButtons(MainActivity m) {
 
-        prev = icon(Icons.PREV, 40, 0xFFFFFFFF, v -> { Ui.tick(v); Player.prev(); });
+        prev = icon(Icons.PREV, 40, 0xFFFFFFFF, v -> { Ui.tick(v); if (oneui) prevFace.go(); Player.prev(); });
         play = icon(Icons.PAUSE, 46, 0xFFFFFFFF, v -> { Ui.tick(v); Player.toggle(); });
-        next = icon(Icons.NEXT, 40, 0xFFFFFFFF, v -> { Ui.tick(v); Player.next(); });
+        next = icon(Icons.NEXT, 40, 0xFFFFFFFF, v -> { Ui.tick(v); if (oneui) nextFace.go(); Player.next(); });
+        playFace = new OneMotion.Play(play);
+        prevFace = new OneMotion.Skip(prev, true);
+        nextFace = new OneMotion.Skip(next, false);
+        prev.setOnLongClickListener(v -> wind(v, false));
+        next.setOnLongClickListener(v -> wind(v, true));
         actionPill = new GlassChip(m);
         actionPill.isActionPill = true;
         actionPill.setClickable(false);
@@ -349,18 +396,45 @@ final class NowPlaying extends FrameLayout {
             popButton(v);
             setPanel(panel == 2 ? 0 : 2);
         });
-        for (View v : new View[]{prev, play, next}) Ui.press(v, 0.82f);
-        for (View v : new View[]{lyricsBtn, shuffleBtn, repeatBtn, queueBtn}) Ui.press(v, 0.86f);
+        shuffleFace = new OneMotion.Shuffle(shuffleBtn);
+        repeatFace = new OneMotion.Repeat(repeatBtn);
         // One UI style: output-device button at the end of the device row
-        outBtn = icon(Icons.OUTPUT, 24, 0xE6FFFFFF, v -> deviceMenu(railed ? v : chip));
+        outBtn = icon(Icons.OUTPUT, 24, 0xE6FFFFFF, v -> { if (oneui && !railed) popButton(v); deviceMenu(railed ? v : chip); });
         outBtn.setVisibility(GONE);
-        Ui.press(outBtn, 0.86f);
+        pressScales();
         topPill = new GlassChip(getContext());
         topPill.railTop = true;
         topPill.setClickable(false);
         topPill.setFocusable(false);
         topPill.setVisibility(GONE);
         content.addView(topPill, content.indexOfChild(star));   // under the buttons it holds
+    }
+
+    private void pressScales() {
+        for (View v : new View[]{prev, play, next}) Ui.press(v, oneui ? 0.96f : 0.82f);
+        for (View v : new View[]{lyricsBtn, shuffleBtn, repeatBtn, queueBtn, outBtn}) Ui.press(v, oneui ? 0.96f : 0.86f);
+    }
+
+    /** G style: holding next or previous runs through the song, faster the longer it is held. */
+    private static final long WIND_EVERY_MS = 400L;
+    private static final int[] WIND_S = {2, 3, 4, 8, 16};
+    private boolean wind(View v, boolean ahead) {
+        if (!oneui || Player.track == null || Player.track.duration <= 0 || Player.adPlaying) return false;
+        v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        final int[] step = {0};
+        new Runnable() {
+            @Override public void run() {
+                if (!v.isPressed() || Player.track == null) return;
+                jump((ahead ? 1000L : -1000L) * WIND_S[Math.min(WIND_S.length - 1, step[0]++ / 2)]);
+                v.postDelayed(this, WIND_EVERY_MS);
+            }
+        }.run();
+        return true;
+    }
+
+    private void jump(long ms) {
+        Player.seek(Math.max(0L, Math.min(Player.track.duration - 1000L, Player.position() + ms)));
+        tick();
     }
 
     private void addPanels(MainActivity m) {
@@ -436,6 +510,11 @@ final class NowPlaying extends FrameLayout {
     private void popButton(View v) {
         if (v == null || !isAttachedToWindow()) return;
         v.animate().cancel();
+        if (oneui) {
+            v.animate().scaleX(0.75f).scaleY(0.75f).setDuration(150).setInterpolator(One.SOFT)
+                    .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f).setDuration(250).setInterpolator(One.SOFT).start()).start();
+            return;
+        }
         if (!fluid()) { v.setScaleX(0.92f); v.setScaleY(0.92f); }
         v.animate().scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(Ui.EMPHASIZED).start();
     }
@@ -475,7 +554,7 @@ final class NowPlaying extends FrameLayout {
         View host = (View) getParent();
         if (sideAnim != null) sideAnim.cancel();
         sideK = panel == 0 ? 0f : 1f;
-        if (host != null && host.getWidth() / Ui.density >= 600 && host.getHeight() / Ui.density >= 480 && panel == 0
+        if (host != null && host.getWidth() / Ui.density >= 600 && host.getHeight() / Ui.density >= 480 && panel == 0 && !oneui
                 && !Dock.wideRailFor(host.getWidth(), host.getHeight())) post(() -> setPanel(2));
         if (alreadyOpen) {
             // Item 8: crisp artwork arrival spring when Now Playing is already visible
@@ -576,7 +655,7 @@ final class NowPlaying extends FrameLayout {
         }
         sideK = panel == 0 ? 0f : 1f;
         if (hostWide && panel == 0 && rememberedPanel > 0) { final int rp = rememberedPanel; post(() -> setPanel(rp)); }
-        else if (hostWide && panel == 0 && !Dock.wideRailFor(host.getWidth(), host.getHeight())) post(() -> setPanel(2));
+        else if (!oneui && hostWide && panel == 0 && !Dock.wideRailFor(host.getWidth(), host.getHeight())) post(() -> setPanel(2));
         animateOpen(1f, 560, Ui.DECEL);
         stopTicker();
         ensureTicker();
@@ -642,7 +721,7 @@ final class NowPlaying extends FrameLayout {
         if (phase == Dock.PULL_START) {
             if (Player.track == null || !fluid()) return false;
             open();
-            sheet.halt();
+            haltSheet();
             grabP = openP;
         } else if (phase == Dock.PULL_MOVE) {
             setOpenP(Ui.clamp(grabP + v / H, 0f, 1f));
@@ -663,10 +742,26 @@ final class NowPlaying extends FrameLayout {
         animateOpen(0f, 460, new PathInterpolator(0.3f, 0f, 0.1f, 1f));
     }
 
+    /** A finger takes the sheet over where it is. */
+    private void haltSheet() {
+        sheet.halt();
+        if (openAnim != null) openAnim.cancel();
+    }
+
+    private static final long ONE_SHEET_MS = 350L, ONE_SHEET_LEAST_MS = 150L;
+    private static final android.animation.TimeInterpolator ONE_SHEET = t -> One.SOFT.getInterpolation(One.SOFT.getInterpolation(t));
+
     private void animateOpen(float to, long ms, android.animation.TimeInterpolator in) {
         if (openAnim != null) openAnim.cancel();
         openTarget = to;
-        if (fluid()) {
+        if (oneui) {
+            // the rest of the way, and a flick takes it no slower than the finger went
+            ms = Math.round(ONE_SHEET_MS * Math.sqrt(Math.abs(to - openP)));
+            if (flingV != 0f) { ms = Math.min(ms, Math.round(Math.abs(to - openP) / Math.abs(flingV) * 1000f)); in = One.QUICK; }
+            else in = ONE_SHEET;
+            ms = Math.max(ONE_SHEET_LEAST_MS, ms);
+            flingV = 0f;
+        } else if (fluid()) {
             if (!sheet.running) { sheet.value = openP; sheet.velocity = flingV; }
             flingV = 0f;
             sheet.to(to);
@@ -725,7 +820,7 @@ final class NowPlaying extends FrameLayout {
      */
     private float sideK = 1f;
     private ValueAnimator sideAnim;
-    private boolean centreWhenClosed(int W, int H) { return Dock.wideRailFor(W, H); }
+    private boolean centreWhenClosed(int W, int H) { return oneui || Dock.wideRailFor(W, H); }
 
     /**
      * B1B6: foldables with the right-hand safe column (the one the home screen keeps for its pills): the player keeps
@@ -750,8 +845,10 @@ final class NowPlaying extends FrameLayout {
         float top = Math.max(Ui.statusInset, Ui.captionInset);
         boolean wasWide = wide;
         wide = (W + railNow) / Ui.density >= 600 && H / Ui.density >= 480;
+        if (oneui && !wide && W > H) wide = true;   // a phone on its side: the cover beside the rest
         // shuffle / repeat leave the action pill in the two-pane layout: drop their pill highlights (else a stray ring stays)
         if (wasWide != wide) post(() -> { syncPanelForShape(); syncActionButtons(false); });
+        if (oneui) { computeOneSlots(W, H, top); return; }
         if (wide) {
             computeWideSlots(H, W, top);
             return;
@@ -759,14 +856,13 @@ final class NowPlaying extends FrameLayout {
         float side = Ui.dpf(28);
         // Keep >= 36dp center clearance above navInset on 16:10 cover screens so 44dp active circles & 54dp glass pill NEVER clip!
         bottomY = H - Ui.navInset - Ui.dpf(Ui.cover() ? 36 : 38);
-        if (computeOneUiSlots(W, H, top, side)) return;
         computeCardSlots(W, H, top, side);
     }
 
     private void computeWideSlots(int H, int W, float top) {
         bottomY = H - Ui.navInset - Ui.dpf(34);
-        colW = Math.min(W * 0.42f, H * (oneui ? 0.39f : 0.45f));
-        float extraH = Ui.dpf(oneui ? 336 : 314);
+        colW = Math.min(W * 0.42f, H * 0.45f);
+        float extraH = Ui.dpf(314);
         // leave room for the grabber above the cover
         colW = Math.max(Ui.dpf(160), Math.min(colW, H - Ui.navInset - Ui.dpf(8) - (top + Ui.dpf(32)) - extraH));
         colX = Math.max(Ui.dpf(32), W * 0.045f);
@@ -776,7 +872,7 @@ final class NowPlaying extends FrameLayout {
         artBig.set(colX, y0, colX + colW, y0 + colW);
         artSmall.set(artBig);
         slotBottom = artBig.bottom;
-        computeWideOneUiSlots();
+        computeWideStack();
         float px = colX + colW + Math.max(Ui.dpf(28), W * 0.04f);
         panelRect.set(px, top + Ui.dpf(30), W - Ui.dpf(28), bottomY - Ui.dpf(34));
         if (!fullscreenCover) return;
@@ -791,26 +887,15 @@ final class NowPlaying extends FrameLayout {
     /** The cover fills the top (or its side) of the screen right now; on a phone only while no lyrics / queue are open. */
     private boolean fsCover(float k, float until) { return fullscreenCover && (wide || k < until); }
 
-    private void computeWideOneUiSlots() {
-        if (oneui) {
-            float devY = artBig.bottom + Ui.dpf(18);
-            titleBigY = devY + Ui.dpf(22);
-            titleSmallY = titleBigY;
-            stripY = titleBigY + Ui.dpf(62);
-            seekY = titleBigY + Ui.dpf(112);
-            timesY = seekY + Ui.dpf(17);
-            underY = timesY + underGap();
-            ctrlY = underY + Ui.dpf(50);
-        } else {
-            titleBigY = artBig.bottom + Ui.dpf(40);
-            titleSmallY = titleBigY;
-            stripY = titleBigY + Ui.dpf(60);
-            seekY = titleBigY + Ui.dpf(108);
-            timesY = seekY + Ui.dpf(18);
-            underY = timesY + underGap();
-            // Keep comfortable breathing room between the output device pill (timesY..timesY+30) and play controls
-            ctrlY = underY + Ui.dpf(70);
-        }
+    private void computeWideStack() {
+        titleBigY = artBig.bottom + Ui.dpf(40);
+        titleSmallY = titleBigY;
+        stripY = titleBigY + Ui.dpf(60);
+        seekY = titleBigY + Ui.dpf(108);
+        timesY = seekY + Ui.dpf(18);
+        underY = timesY + underGap();
+        // Keep comfortable breathing room between the output device pill (timesY..timesY+30) and play controls
+        ctrlY = underY + Ui.dpf(70);
     }
 
     /**
@@ -822,45 +907,41 @@ final class NowPlaying extends FrameLayout {
 
     private boolean railedCover() { return railNow > 0 && Ui.cover() && !wide; }
 
-    private boolean computeOneUiSlots(int W, int H, float top, float side) {
-        // Reserve room for the bottom volume bar on bar-type phones (Item 1)
-        float volReserve = Ui.dpf(Ui.cover() ? 38 : 46);
-        float bottomRowTop = railedCover() ? bottomY + Ui.dpf(16) : bottomY - Ui.dpf(22);
-        if (oneui) {
-            // BitChord architecture: compute clamped non-overlapping control stack first, then run fullscreen banner strictly to titleBigY - 6dp
-            float s1 = Ui.dpf(Ui.cover() ? 22 : 28);
-            float maxH = H - top - Ui.navInset - Ui.dpf(Ui.cover() ? 318 : 352);
-            float size = Math.max(Ui.dpf(160), Math.min(W - s1 * 2, Math.min(H * (Ui.cover() ? 0.34f : 0.33f), maxH)));
-            if (railedCover()) size = Math.max(size, Math.min(W - Ui.dpf(20) * 2f, bottomRowTop - top - Ui.dpf(24 + 46 + 104 + 18 + 13 + 42 + 36 + 34)));
-            float topPad = top + Ui.dpf(Ui.cover() ? 24 : 38);
-            float cardBottom = topPad + size;
-            float devY = cardBottom + Ui.dpf(Ui.cover() ? 20 : 28);
-            titleBigY = devY + Ui.dpf(Ui.cover() ? 26 : 36);
-            float sm = Ui.dpf(64);
-            artSmall.set(side, top + Ui.dpf(42), side + sm, top + Ui.dpf(42) + sm);
-            titleSmallY = artSmall.centerY() - Ui.dpf(23);
-            if (fullscreenCover) {
-                float bannerBottom = Math.max(top + Ui.dpf(180), titleBigY - Ui.dpf(6));
-                artBig.set(0, 0, W, bannerBottom);
-                stripY = titleBigY + Ui.dpf(Ui.cover() ? 56 : 60);
-                seekY = stripY + Ui.dpf(Ui.cover() ? 38 : 44);
-                timesY = seekY + Ui.dpf(Ui.cover() ? 18 : 20);
-                underY = timesY + underGap();
-                ctrlY = Math.max(underY + Ui.dpf(Ui.cover() ? 42 : 48), (underY + Ui.dpf(8) + bottomRowTop - volReserve) / 2f - Ui.dpf(6));
-                panelRect.set(0, artSmall.bottom + Ui.dpf(20), W, stripY - Ui.dpf(2));
-                return true;
-            }
-            // G style: generous breathing room between cover, output chip, title/artist, wave, controls, and volume
-            artBig.set((W - size) / 2f, topPad, (W + size) / 2f, cardBottom);
-            stripY = titleBigY + Ui.dpf(60);
-            seekY = titleBigY + Ui.dpf(Ui.cover() ? 104 : 118);
-            timesY = seekY + Ui.dpf(Ui.cover() ? 18 : 22);
-            underY = timesY + underGap();
-            ctrlY = Math.max(underY + Ui.dpf(Ui.cover() ? 42 : 48), (underY + Ui.dpf(8) + bottomRowTop - volReserve) / 2f - Ui.dpf(10));
-            panelRect.set(0, artSmall.bottom + Ui.dpf(20), W, stripY - Ui.dpf(2));
-            return true;
+    /** G style: everything from {@link OnePlaces}; on a wide screen the pane's coming and going moves it all along. */
+    private void computeOneSlots(int W, int H, float top) {
+        OnePlaces.Window n = oneWindow;
+        n.w = W; n.h = H; n.top = top; n.bottom = Ui.navInset;
+        n.smallestDp = Math.min(W + railNow, H) / Ui.density;
+        n.large = wide && n.smallestDp >= 480;
+        n.land = W > H;
+        n.railed = railNow > 0;
+        n.fill = railedCover();
+        n.stacked = fullscreenCover;
+        n.paneOpen = false;
+        if (!wide) onePlaces.place(n);
+        else {
+            oneClosed.place(n);
+            n.paneOpen = true;
+            oneOpen.place(n);
+            onePlaces.between(oneClosed, oneOpen, sideK);
         }
-        return false;
+        OnePlaces p = onePlaces;
+        artBig.set(p.cover);
+        colX = p.info.left;
+        colW = p.info.width();
+        float s = Ui.dpf(OnePlaces.HEAD_COVER), t = p.head.top + (p.head.height() - s) / 2f;
+        artSmall.set(Ui.dpf(OnePlaces.HEAD_SIDE), t, Ui.dpf(OnePlaces.HEAD_SIDE) + s, t + s);
+        titleBigY = p.info.top;
+        titleSmallY = artSmall.centerY() - Ui.dpf(OnePlaces.INFO / 2f);
+        stripY = (p.info.bottom + p.options.top - Ui.dpf(34)) / 2f;
+        seekY = p.seek.centerY();
+        timesY = p.timesTop;
+        underY = p.timesTop + Ui.dpf(OnePlaces.TIMES);
+        ctrlY = p.transport.centerY();
+        bottomY = H - Ui.navInset - Ui.dpf(Ui.cover() ? 36 : 38);   // the safe column's pill goes by it
+        slotBottom = artBig.bottom;
+        panelRect.set(p.pane);
+        if (fullscreenCover) artBig.set(wide ? Ui.lerp(0f, panelRect.right, sideK) : 0f, 0f, W + (wide ? railNow : 0), titleBigY - Ui.dpf(6));
     }
 
     private void computeCardSlots(int W, int H, float top, float side) {
@@ -903,14 +984,21 @@ final class NowPlaying extends FrameLayout {
     /** Where the cover is for the current layout: square, or (videos) 16:9 across the content width, centred in the same slot. */
     private void coverBox(RectF out) {
         if (wide && fullscreenCover) { out.set(artBig); return; }
-        float bw = artBig.width(), bh = artBig.height();
+        float bw = artBig.width(), bh = artBig.height(), by = artBig.centerY(), bx = artBig.centerX();
+        if (oneui && !fullscreenCover && pauseK > 0f) {
+            RectF q = onePlaces.paused;
+            float k = pauseK * (1f - wideK);
+            bw = Ui.lerp(bw, q.width(), k);
+            bh = Ui.lerp(bh, q.height(), k);
+            by = Ui.lerp(by, q.centerY(), k);
+        }
         if (wideK > 0f) {
-            float full = wide ? colW : getWidth() - railW(getWidth(), getHeight()) - Ui.dpf(28) * 2f;
+            float full = wide && oneui ? Math.max(bw, colW) : wide ? colW : getWidth() - railW(getWidth(), getHeight()) - Ui.dpf(28) * 2f;
             float ww = Math.min(full, bh * Img.VIDEO_ASPECT);
             bw = Ui.lerp(bw, ww, wideK);
             bh = Ui.lerp(bh, ww / Img.VIDEO_ASPECT, wideK);
         }
-        float l = artBig.centerX() - bw / 2f, t = artBig.centerY() - bh / 2f;
+        float l = bx - bw / 2f, t = by - bh / 2f;
         if (wide) { out.set(l, t, l + bw, t + bh); return; }
         out.set(Ui.lerp(l, artSmall.left, mode), Ui.lerp(t, artSmall.top, mode),
                 Ui.lerp(l + bw, artSmall.left + smallArtW(), mode), Ui.lerp(t + bh, artSmall.bottom, mode));
@@ -948,25 +1036,26 @@ final class NowPlaying extends FrameLayout {
                 v.measure(MeasureSpec.makeMeasureSpec(W, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(H, MeasureSpec.AT_MOST));
             }
             int side = Ui.dp(28);
+            if (oneui) { measureOne(W, H); return; }
             int colWi = wide ? (int) colW : W - side * 2;
             exact(handle, Ui.dp(36), Ui.dp(5));
-            int titleW = (oneui && !(fullscreenCover && !wide && mode < 0.5f)) || railed ? colWi
-                    : Math.max(Ui.dp(80), colWi - Ui.dp(oneui ? 128 : 88));
+            for (View v : new View[]{closeBtn, soundBtn, addBtn, hearts}) exact(v, 0, 0);
+            int titleW = railed ? colWi : Math.max(Ui.dp(80), colWi - Ui.dp(88));
             baseTitleW = titleW;
             exact(title, titleW, Ui.dp(30));
             exact(sourceBadge, Ui.dp(19), Ui.dp(19));
             exact(strip, colWi, Ui.dp(34));
-            exact(artist, oneui ? titleW : Math.max(Ui.dp(60), titleW - Ui.dp(25)), Ui.dp(26));
+            exact(artist, Math.max(Ui.dp(60), titleW - Ui.dp(25)), Ui.dp(26));
             for (View v : new View[]{star, more, aodBtn}) exact(v, Ui.dp(38), Ui.dp(38));
             exact(seek, colWi + Ui.dp(16), Ui.dp(26));
-            int timeW = oneui ? Ui.dp(52) : Ui.dp(70);
+            int timeW = Ui.dp(70);
             exact(elapsed, timeW, Ui.dp(16));
             exact(remain, timeW, Ui.dp(16));
             exact(formatLine, Math.max(0, colWi - Ui.dp(40) * 2), Ui.dp(16));
             measureChip(Math.min(Ui.dp(200), Math.max(Ui.dp(32), colWi - timeW * 2 - Ui.dp(12))));
-            int badgeMaxW = oneui ? Math.max(Ui.dp(72), colWi - timeW * 2 - Ui.dp(12)) : Math.max(Ui.dp(140), colWi - Ui.dp(80));
+            int badgeMaxW = Math.max(Ui.dp(140), colWi - Ui.dp(80));
             audioBadge.measure(MeasureSpec.makeMeasureSpec(badgeMaxW, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(Ui.dp(22), MeasureSpec.EXACTLY));
-            measureOneUiControls(colWi);
+            measureTransport(colWi);
             measureActionButtons(colWi, W);
             if (railed) measureRail();
             else exact(topPill, 0, 0);
@@ -974,40 +1063,52 @@ final class NowPlaying extends FrameLayout {
             exact(panelHost, wide ? (int) panelRect.width() : W, (int) (panelRect.height() + immExtra));
         }
 
-        private void measureOneUiControls(int colWi) {
-            if (oneui) {
-                // round translucent buttons; scale down smoothly on narrower unfolded foldable columns so 5 buttons never collide
-                int btnS = wide ? Math.min(Ui.dp(54), Math.max(Ui.dp(40), (int) (colWi * 0.20f))) : Ui.dp(60);
-                int playS = wide ? Math.min(Ui.dp(62), Math.max(Ui.dp(46), (int) (colWi * 0.24f))) : Ui.dp(68);
-                exact(prev, btnS, btnS);
-                exact(play, playS, playS);
-                exact(next, btnS, btnS);
-                // the wave needs height above the line
-                exact(seek, colWi + Ui.dp(16), Ui.dp(40));
-                int rightBtnsW = Ui.dp(38) * (Player.local() ? 2 : 3) + Ui.dp(38);
-                measureChip(Math.max(Ui.dp(76), colWi - rightBtnsW));
-            } else {
-                int btnS = wide ? Math.min(Ui.dp(64), Math.max(Ui.dp(44), (int) (colWi * 0.22f))) : Ui.dp(72);
-                int playS = wide ? Math.min(Ui.dp(74), Math.max(Ui.dp(52), (int) (colWi * 0.26f))) : Ui.dp(84);
-                exact(prev, btnS, btnS);
-                exact(play, playS, playS);
-                exact(next, btnS, btnS);
-            }
+        private void measureOne(int W, int H) {
+            OnePlaces p = onePlaces;
+            int words = Math.round(p.info.width()), row = Math.round(p.seek.width()), btn = Ui.dp(56);
+            baseTitleW = words;
+            exact(handle, 0, 0);
+            exact(title, words, Ui.dp(28));
+            exact(artist, words, Ui.dp(20));
+            exact(sourceBadge, Ui.dp(19), Ui.dp(19));
+            exact(strip, words, Ui.dp(34));
+            exact(seek, row, Ui.dp(OnePlaces.SEEK));
+            int timeW = Ui.dp(64), ends = Ui.dp(OnePlaces.SEEK_SIDE);
+            exact(elapsed, timeW, Ui.dp(16));
+            exact(remain, timeW, Ui.dp(16));
+            int between = Math.max(0, row - 2 * (timeW + ends));
+            exact(formatLine, between, Ui.dp(16));
+            exact(chip, 0, 0);
+            exact(actionPill, 0, 0);
+            audioBadge.measure(MeasureSpec.makeMeasureSpec(between, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(Ui.dp(20), MeasureSpec.EXACTLY));
+            for (View v : new View[]{prev, play, next, shuffleBtn, repeatBtn, queueBtn, lyricsBtn, star, outBtn, addBtn}) exact(v, btn, btn);
+            for (View v : new View[]{closeBtn, soundBtn, more, aodBtn}) exact(v, Ui.dp(48), Ui.dp(48));
+            exact(desktopCloseBtn, 0, 0);
+            exact(hearts, Ui.dp(260), Ui.dp(260));
+            exact(vol, Math.round(p.volume.width()), Ui.dp(OnePlaces.VOLUME));
+            if (railed) measureRail();
+            else exact(topPill, 0, 0);
+            float immExtra = wide ? 0f : immK * Math.max(0f, H - Ui.navInset - Ui.dpf(10) - panelRect.bottom);
+            exact(panelHost, Math.round(panelRect.width()), Math.round(panelRect.height() + immExtra));
+        }
+
+        private void measureTransport(int colWi) {
+            int btnS = wide ? Math.min(Ui.dp(64), Math.max(Ui.dp(44), (int) (colWi * 0.22f))) : Ui.dp(72);
+            int playS = wide ? Math.min(Ui.dp(74), Math.max(Ui.dp(52), (int) (colWi * 0.26f))) : Ui.dp(84);
+            exact(prev, btnS, btnS);
+            exact(play, playS, playS);
+            exact(next, btnS, btnS);
         }
 
         private void measureActionButtons(int colWi, int W) {
             exact(outBtn, Ui.dp(40), Ui.dp(40));
             exact(desktopCloseBtn, Ui.dp(34), Ui.dp(34));
             exact(vol, colWi, Ui.dp(36));
-            int smallBtn = wide ? Math.min(Ui.dp(44), Math.max(Ui.dp(36), (int) (colWi * 0.16f))) : Ui.dp(oneui ? 44 : 42);
+            int smallBtn = wide ? Math.min(Ui.dp(44), Math.max(Ui.dp(36), (int) (colWi * 0.16f))) : Ui.dp(42);
             for (View v : new View[]{lyricsBtn, shuffleBtn, repeatBtn, queueBtn}) exact(v, smallBtn, smallBtn);
-            if (!oneui) {
-                int pillH = Ui.dp(50);
-                int pillW = wide ? (smallBtn * 2 + Ui.dp(28)) : Math.min(Ui.dp(324), W - Ui.dp(40));
-                exact(actionPill, pillW, pillH);
-            } else {
-                exact(actionPill, 0, 0);
-            }
+            int pillH = Ui.dp(50);
+            int pillW = wide ? (smallBtn * 2 + Ui.dp(28)) : Math.min(Ui.dp(324), W - Ui.dp(40));
+            exact(actionPill, pillW, pillH);
         }
 
         /** The vertical pill in the safe column: as thick as the home screen's pills there. */
@@ -1044,11 +1145,12 @@ final class NowPlaying extends FrameLayout {
             outBtn.setVisibility(GONE);
             topPill.setVisibility(GONE);
             aodBtn.setVisibility(oneui ? VISIBLE : GONE);
-            desktopCloseBtn.setVisibility(Ui.desktopUi ? VISIBLE : GONE);
-            if (wide) layoutWide(W);
-            else if (oneui) layoutOneUi(W);
+            desktopCloseBtn.setVisibility(Ui.desktopUi && !oneui ? VISIBLE : GONE);
+            if (oneui) layoutOne(W);
+            else if (wide) layoutWide(W);
             else layoutCardStyle(W);
             if (railed) placeRail(fullW, H);
+            if (oneui) place(hearts, (star.getLeft() + star.getRight() - hearts.getMeasuredWidth()) / 2, (star.getTop() + star.getBottom()) / 2 - hearts.getMeasuredHeight());
             applyMode();
         }
 
@@ -1089,16 +1191,6 @@ final class NowPlaying extends FrameLayout {
             if (Player.local()) place(star, px + (pw - btn) / 2, ty);   // invisible; kept out of the title's way
             chip.setVisibility(INVISIBLE);
             syncOutIcon(false);
-            if (oneui && !wide) {
-                int side = Ui.dp(28), W = fullW - railNow;
-                int devY = (int) (artBig.bottom + Ui.dpf(Ui.cover() ? 20 : 26));
-                place(sourceBadge, side, devY - Ui.dp(10));
-                place(aodBtn, W - side - aodBtn.getMeasuredWidth(), devY - aodBtn.getMeasuredHeight() / 2);
-            } else if (oneui) {
-                int devY = (int) (slotBottom + Ui.dpf(22));
-                place(sourceBadge, (int) colX, devY - Ui.dp(10));
-                place(aodBtn, (int) (colX + colW) - aodBtn.getMeasuredWidth(), devY - aodBtn.getMeasuredHeight() / 2);
-            }
         }
 
         /** Prism (A) look on a phone-shaped screen. */
@@ -1137,7 +1229,7 @@ final class NowPlaying extends FrameLayout {
             place(prev, W / 2 - gap - Ui.dp(36), cy - Ui.dp(36));
             place(play, W / 2 - Ui.dp(42), cy - Ui.dp(42));
             place(next, W / 2 + gap - Ui.dp(36), cy - Ui.dp(36));
-            actionPill.setVisibility(oneui ? GONE : VISIBLE);
+            actionPill.setVisibility(VISIBLE);
             int pillW = actionPill.getMeasuredWidth(), pillH = actionPill.getMeasuredHeight();
             int pillL = (W - pillW) / 2, pillT = (int) bottomY - pillH / 2;
             place(actionPill, pillL, pillT);
@@ -1167,62 +1259,57 @@ final class NowPlaying extends FrameLayout {
             place(vol, x, y);
         }
 
-        /** One UI 9.x (G style) media player: cover → device chip + AOD/star/more row → centred marquee title/artist → wave → controls → volume. */
-        private void layoutOneUi(int W) {
-            int side = Ui.dp(28);
-            place(handle, (W - handle.getMeasuredWidth()) / 2, Ui.statusInset + Ui.dp(Ui.cover() ? 7 : 14));
-            if (fullscreenCover && mode < 0.5f) {
-                // Photo 1 fullscreen layout in G-style too
-                place(title, side, (int) titleBigY);
-                place(sourceBadge, side, (int) titleBigY + Ui.dp(34));
-                place(artist, side + Ui.dp(25), (int) titleBigY + Ui.dp(30));
-                int rightX = W - side;
-                place(more, rightX - more.getMeasuredWidth(), (int) titleBigY + Ui.dp(6));
-                rightX -= more.getMeasuredWidth() + Ui.dp(4);
-                place(star, rightX - star.getMeasuredWidth(), (int) titleBigY + Ui.dp(6));
-                place(aodBtn, rightX - star.getMeasuredWidth() - aodBtn.getMeasuredWidth() - Ui.dp(4), (int) titleBigY + Ui.dp(6));
-                place(chip, (W - chip.getMeasuredWidth()) / 2, (int) bottomY - chip.getMeasuredHeight() / 2);
-                audioBadge.setVisibility(INVISIBLE);
-            } else {
-                // output-device pill + platform source badge on left, AOD / like / more on right
-                int devY = (int) (artBig.bottom + Ui.dpf(Ui.cover() ? 20 : 26));
-                place(chip, side, devY - chip.getMeasuredHeight() / 2);
-                place(sourceBadge, side + chip.getMeasuredWidth() + Ui.dp(6), devY - Ui.dp(10));
-                int rightX = W - side;
-                place(more, rightX - more.getMeasuredWidth(), devY - more.getMeasuredHeight() / 2);
-                rightX -= more.getMeasuredWidth() + Ui.dp(2);
-                if (!Player.local()) {
-                    place(star, rightX - star.getMeasuredWidth(), devY - star.getMeasuredHeight() / 2);
-                    rightX -= star.getMeasuredWidth() + Ui.dp(2);
-                } else {
-                    place(star, rightX - star.getMeasuredWidth(), devY - star.getMeasuredHeight() / 2);
-                }
-                place(aodBtn, rightX - aodBtn.getMeasuredWidth(), devY - aodBtn.getMeasuredHeight() / 2);
-                // centred full-width title & artist (with marquee auto-scroll for long strings)
-                place(title, side, (int) titleBigY);
-                place(artist, side, (int) titleBigY + Ui.dp(32));
-                audioBadge.setVisibility(VISIBLE);
-            }
-            place(strip, side, (int) stripY);
-            place(seek, side - Ui.dp(8), (int) seekY - seek.getMeasuredHeight() + Ui.dp(10));
-            place(elapsed, side, (int) timesY);
-            place(formatLine, (W - formatLine.getMeasuredWidth()) / 2, (int) timesY);
-            place(remain, W - side - remain.getMeasuredWidth(), (int) timesY);
-            place(audioBadge, (W - audioBadge.getMeasuredWidth()) / 2, (int) underY - Ui.dp(3));
-            int cy = (int) ctrlY, mid = W / 2;
-            int step = Math.min(Ui.dp(86), (W - side * 2) / 4);
-            place(shuffleBtn, side - Ui.dp(4), cy - shuffleBtn.getMeasuredHeight() / 2);
-            place(prev, mid - step - prev.getMeasuredWidth() / 2, cy - prev.getMeasuredHeight() / 2);
-            place(play, mid - play.getMeasuredWidth() / 2, cy - play.getMeasuredHeight() / 2);
-            place(next, mid + step - next.getMeasuredWidth() / 2, cy - next.getMeasuredHeight() / 2);
-            place(repeatBtn, W - side - repeatBtn.getMeasuredWidth() + Ui.dp(4), cy - repeatBtn.getMeasuredHeight() / 2);
+        private void centre(View v, float x, float y) { place(v, Math.round(x - v.getMeasuredWidth() / 2f), Math.round(y - v.getMeasuredHeight() / 2f)); }
+
+        /** G style, on every screen: bar, cover, words, small buttons, seek bar and times, big buttons, volume. */
+        private void layoutOne(int W) {
+            OnePlaces p = onePlaces;
+            place(handle, 0, 0);
+            float barY = p.bar.centerY(), half = Ui.dpf(24), x = W - Ui.dpf(4) - half;
+            centre(closeBtn, Ui.dpf(4) + half, barY);
+            View[] right = railed ? new View[]{addBtn, soundBtn, aodBtn} : new View[]{more, soundBtn, aodBtn};
+            for (View v : right) { centre(v, x, barY); x -= half * 2; }
+            centre(sourceBadge, (p.info.left + p.info.right) / 2f, barY);
+            place(title, Math.round(p.info.left), Math.round(p.info.top) - Ui.dp(2));
+            place(artist, Math.round(p.info.left), Math.round(p.info.top) + Ui.dp(27));
+            strip.setVisibility(p.options.top - p.info.bottom >= Ui.dpf(38) ? VISIBLE : INVISIBLE);
+            place(strip, Math.round(p.info.left), Math.round(stripY));
+            centre(seek, p.seek.centerX(), p.seek.centerY());
+            int ends = Ui.dp(OnePlaces.SEEK_SIDE), ty = Math.round(p.timesTop);
+            place(elapsed, Math.round(p.seek.left) + ends, ty);
+            place(remain, Math.round(p.seek.right) - ends - remain.getMeasuredWidth(), ty);
+            place(formatLine, Math.round(p.seek.centerX() - formatLine.getMeasuredWidth() / 2f), ty);
+            // without a row of its own the output's format takes the song's place between the times
+            boolean shares = !p.statusAlone && audioBadge.hasText() && audioBadge.getVisibility() == VISIBLE;
+            formatLine.setVisibility(shares ? INVISIBLE : VISIBLE);
+            place(audioBadge, Math.round(p.seek.centerX() - audioBadge.getMeasuredWidth() / 2f), shares ? ty - Ui.dp(2) : ty + Ui.dp(18));
+            place(chip, Math.round(p.seek.centerX()), ty);
+            chip.setVisibility(GONE);
             actionPill.setVisibility(GONE);
-            int btnS = lyricsBtn.getMeasuredHeight();
-            int by = (int) bottomY - btnS / 2;
-            place(lyricsBtn, side - Ui.dp(4), by);
-            place(queueBtn, W - side - queueBtn.getMeasuredWidth() + Ui.dp(4), by);
-            placeVolume(side, cy + play.getMeasuredHeight() / 2 + Ui.dp(railedCover() ? 4 : 10), railedCover() ? (int) bottomY + Ui.dp(16) : by);
-            place(panelHost, 0, (int) panelRect.top);
+            outBtn.setVisibility(VISIBLE);
+            addBtn.setVisibility(VISIBLE);
+            float ty2 = p.transport.centerY(), oy = p.options.centerY();
+            if (railed) {
+                // three buttons around the middle; the others are in the safe column
+                centre(prev, OnePlaces.fifth(p.transport, 1), ty2);
+                centre(play, OnePlaces.fifth(p.transport, 2), ty2);
+                centre(next, OnePlaces.fifth(p.transport, 3), ty2);
+            } else {
+                View[] big = {shuffleBtn, prev, play, next, repeatBtn}, small = {queueBtn, lyricsBtn, star, outBtn, addBtn};
+                for (int i = 0; i < 5; i++) centre(big[i], OnePlaces.fifth(p.transport, i), ty2);
+                // a song on this device has no like: the others share the row
+                boolean likes = star.getVisibility() == VISIBLE;
+                int n = likes ? 5 : 4, at = 0;
+                for (View v : small) {
+                    if (v == star && !likes) { place(star, Math.round(p.options.left), Math.round(oy) - star.getMeasuredHeight() / 2); continue; }
+                    centre(v, likes ? OnePlaces.fifth(p.options, at) : p.options.left + p.options.width() * (at + 0.5f) / n, oy);
+                    at++;
+                }
+            }
+            vol.setVisibility(VISIBLE);
+            place(vol, Math.round(p.volume.left), Math.round(p.volume.top));
+            place(panelHost, Math.round(panelRect.left), Math.round(panelRect.top));
+            place(hearts, 0, 0);
         }
 
         private void place(View v, int x, int y) { v.layout(x, y, x + v.getMeasuredWidth(), y + v.getMeasuredHeight()); }
@@ -1236,13 +1323,12 @@ final class NowPlaying extends FrameLayout {
             if (Ui.desktopUi) {
                 place(desktopCloseBtn, Ui.dp(20), topSafe + Ui.dp(10));
             }
-            placeWideOneUi(x, cw);
+            placeWideTitle(x, cw);
             place(strip, x, (int) stripY);
             place(elapsed, x, (int) timesY);
             place(formatLine, x + (cw - formatLine.getMeasuredWidth()) / 2, (int) timesY);
             place(remain, x + cw - remain.getMeasuredWidth(), (int) timesY);
-            if (oneui) place(audioBadge, x + (cw - audioBadge.getMeasuredWidth()) / 2, (int) underY - Ui.dp(3));
-            else place(audioBadge, x + (cw - audioBadge.getMeasuredWidth()) / 2, (int) (slotBottom + Ui.dpf(7)));
+            place(audioBadge, x + (cw - audioBadge.getMeasuredWidth()) / 2, (int) (slotBottom + Ui.dpf(7)));
             int cy = (int) ctrlY, mid = x + cw / 2;
             int step = Math.min(Ui.dp(88), Math.max(Ui.dp(46), (cw - Ui.dp(16)) / 4));
             place(shuffleBtn, Math.max(x - Ui.dp(4), mid - step * 2 - shuffleBtn.getMeasuredWidth() / 2), cy - shuffleBtn.getMeasuredHeight() / 2);
@@ -1257,50 +1343,25 @@ final class NowPlaying extends FrameLayout {
             place(panelHost, (int) panelRect.left, (int) panelRect.top);
         }
 
-        private void placeWideOneUi(int x, int cw) {
-            if (oneui) {
-                int devY = (int) (slotBottom + Ui.dpf(22));
-                place(chip, x, devY - chip.getMeasuredHeight() / 2);
-                place(sourceBadge, x + chip.getMeasuredWidth() + Ui.dp(6), devY - Ui.dp(10));
-                int rx = x + cw;
-                place(more, rx - more.getMeasuredWidth(), devY - more.getMeasuredHeight() / 2);
-                rx -= more.getMeasuredWidth() + Ui.dp(2);
-                if (!Player.local()) {
-                    place(star, rx - star.getMeasuredWidth(), devY - star.getMeasuredHeight() / 2);
-                    rx -= star.getMeasuredWidth() + Ui.dp(2);
-                } else {
-                    place(star, rx - star.getMeasuredWidth(), devY - star.getMeasuredHeight() / 2);
-                }
-                place(aodBtn, rx - aodBtn.getMeasuredWidth(), devY - aodBtn.getMeasuredHeight() / 2);
-                place(title, x, (int) titleBigY);
-                place(artist, x, (int) titleBigY + Ui.dp(32));
-                place(seek, x - Ui.dp(8), (int) seekY - seek.getMeasuredHeight() + Ui.dp(10));
-            } else {
-                place(title, x, (int) titleBigY);
-                place(sourceBadge, x, (int) titleBigY + Ui.dp(34));
-                place(artist, x + Ui.dp(25), (int) titleBigY + Ui.dp(30));
-                place(star, x + cw - Ui.dp(80), (int) titleBigY + Ui.dp(6));
-                place(more, x + cw - Ui.dp(38), (int) titleBigY + Ui.dp(6));
-                place(seek, x - Ui.dp(8), (int) seekY - seek.getMeasuredHeight() / 2);
-                place(chip, x + (cw - chip.getMeasuredWidth()) / 2, (int) underY - Ui.dp(2));
-            }
+        private void placeWideTitle(int x, int cw) {
+            place(title, x, (int) titleBigY);
+            place(sourceBadge, x, (int) titleBigY + Ui.dp(34));
+            place(artist, x + Ui.dp(25), (int) titleBigY + Ui.dp(30));
+            place(star, x + cw - Ui.dp(80), (int) titleBigY + Ui.dp(6));
+            place(more, x + cw - Ui.dp(38), (int) titleBigY + Ui.dp(6));
+            place(seek, x - Ui.dp(8), (int) seekY - seek.getMeasuredHeight() / 2);
+            place(chip, x + (cw - chip.getMeasuredWidth()) / 2, (int) underY - Ui.dp(2));
         }
 
         private void placeWideActionPill(int W, int btnS, int by) {
-            if (!oneui) {
-                actionPill.setVisibility(VISIBLE);
-                int pillW = actionPill.getMeasuredWidth(), pillH = actionPill.getMeasuredHeight();
-                int pillL = W - Ui.dp(30) - pillW;
-                place(actionPill, pillL, (int) bottomY - pillH / 2);
-                int gap = Math.max(Ui.dp(6), pillW - btnS * 2 - Ui.dp(18));
-                int lx = pillL + (pillW - btnS * 2 - gap) / 2;
-                place(lyricsBtn, lx, by);
-                place(queueBtn, lx + btnS + gap, by);
-            } else {
-                actionPill.setVisibility(GONE);
-                place(lyricsBtn, W - Ui.dp(36) - lyricsBtn.getMeasuredWidth() * 2 - Ui.dp(10), by);
-                place(queueBtn, W - Ui.dp(36) - queueBtn.getMeasuredWidth(), by);
-            }
+            actionPill.setVisibility(VISIBLE);
+            int pillW = actionPill.getMeasuredWidth(), pillH = actionPill.getMeasuredHeight();
+            int pillL = W - Ui.dp(30) - pillW;
+            place(actionPill, pillL, (int) bottomY - pillH / 2);
+            int gap = Math.max(Ui.dp(6), pillW - btnS * 2 - Ui.dp(18));
+            int lx = pillL + (pillW - btnS * 2 - gap) / 2;
+            place(lyricsBtn, lx, by);
+            place(queueBtn, lx + btnS + gap, by);
         }
 
         @Override protected void dispatchDraw(Canvas c) {
@@ -1360,29 +1421,68 @@ final class NowPlaying extends FrameLayout {
 
     /** Positions that interpolate between the artwork layout and the panel layout. */
     private void layoutMode() {
-        int wantGrav = oneui ? Gravity.CENTER : (Gravity.START | Gravity.CENTER_VERTICAL);
-        if (applyWideMode(wantGrav)) return;
+        if (oneui) { layoutOneMode(); return; }
+        if (applyWideMode(Gravity.START | Gravity.CENTER_VERTICAL)) return;
         float k = mode;
-        // G style: the device/action row under the cover steps aside while lyrics / the queue are open
-        float rowA = oneui ? 1f - Ui.clamp(k * 1.6f, 0f, 1f) : 1f;
-        fadeDeviceRow(rowA, k);
+        fadeDeviceRow(k);
         float tx = Ui.lerp(0, artSmall.left + smallArtW() + Ui.dpf(14) - Ui.dpf(28), k);
         float ty = Ui.lerp(0, titleSmallY - titleBigY, k);
-        float s = Ui.lerp(1f, oneui ? 0.84f : 0.82f, k);
+        float s = Ui.lerp(1f, 0.82f, k);
         int W = getWidth();
         fitTitleWidth(W, tx, s, k);
-        title.setPivotX(oneui && k < 0.35f ? title.getWidth() / 2f : 0); title.setPivotY(0);
-        artist.setPivotX(oneui && k < 0.35f ? artist.getWidth() / 2f : 0); artist.setPivotY(0);
+        title.setPivotX(0); title.setPivotY(0);
+        artist.setPivotX(0); artist.setPivotY(0);
         title.setScaleX(s); title.setScaleY(s);
         artist.setScaleX(s); artist.setScaleY(s);
         titleTy = ty;
         artistTy = ty - Ui.dpf(6) * k;
         title.setTranslationX(tx + titleSlideX); title.setTranslationY(titleTy + titleRise);
-        artist.setTranslationX((oneui ? tx : tx - Ui.dpf(25) * (1f - s)) + artistSlideX);
+        artist.setTranslationX(tx - Ui.dpf(25) * (1f - s) + artistSlideX);
         artist.setTranslationY(artistTy + artistRise);
-        applyPanelToControls(s, tx, ty, k, rowA);
+        applyPanelToControls(s, tx, ty, k);
         strip.setSourceMode(panel == 1 && k > 0.5f);
         applyImmersion();
+        invalidate();
+    }
+
+    /** How much of the title is there on its way between the page's middle and the row over the lyrics. */
+    private float headFade = 1f;
+    private static final float INFO_GONE = 0.4f, HEAD_FROM = 0.7f;
+
+    /** G style: the words leave the middle of the page and come back beside the small cover; the buttons stay. */
+    private void layoutOneMode() {
+        float k = wide ? 0f : mode;
+        boolean head = k >= (INFO_GONE + HEAD_FROM) / 2f;
+        RectF info = onePlaces.info;
+        float tx = head ? artSmall.left + smallArtW() + Ui.dpf(14) - info.left : 0f;
+        float ty = head ? titleSmallY - info.top : fullscreenCover ? 0f : (onePlaces.infoPaused - info.top) * pauseK * (1f - wideK);
+        applyTitleBoundsWidth(head ? Math.max(Ui.dp(80), Math.round(getWidth() - railNow - Ui.dpf(20) - info.left - tx)) : baseTitleW);
+        int grav = head ? Gravity.START | Gravity.CENTER_VERTICAL : Gravity.CENTER;
+        for (TextView v : new TextView[]{title, artist}) {
+            if (v.getGravity() != grav) v.setGravity(grav);
+            v.setScaleX(1f); v.setScaleY(1f);
+        }
+        float seen = k < INFO_GONE ? 1f - k / INFO_GONE : Ui.clamp((k - HEAD_FROM) / (1f - HEAD_FROM), 0f, 1f);
+        if (seen != headFade) {
+            headFade = seen;
+            title.setAlpha(seen);
+            artist.setAlpha(seen);
+        }
+        titleTy = artistTy = ty;
+        title.setTranslationX(tx + titleSlideX); title.setTranslationY(ty + titleRise);
+        artist.setTranslationX(tx + artistSlideX); artist.setTranslationY(ty + artistRise);
+        for (View v : new View[]{sourceBadge, star, more, aodBtn, outBtn}) {
+            v.setTranslationX(0f); v.setTranslationY(0f);
+            if (!GlassMenu.isSourceHidden(v)) { v.setScaleX(1f); v.setScaleY(1f); v.setAlpha(1f); }
+        }
+        sourceBadge.setVisibility(VISIBLE);
+        if (!GlassMenu.isSourceHidden(audioBadge) && audioBadge.hasText()) { audioBadge.setAlpha(1f); audioBadge.setVisibility(VISIBLE); }
+        if (wide) panelHost.setAlpha(sideK);
+        else panelHost.setAlpha(Ui.clamp((k - HEAD_FROM) / (1f - HEAD_FROM), 0f, 1f));
+        panelHost.setTranslationY(0f);
+        strip.setSourceMode(false);
+        applyImmersion();
+        if (immK <= 0f || wide) strip.setAlpha(1f - Ui.clamp(k / INFO_GONE, 0f, 1f));
         invalidate();
     }
 
@@ -1413,36 +1513,20 @@ final class NowPlaying extends FrameLayout {
         return false;
     }
 
-    private void fadeDeviceRow(float rowA, float k) {
+    private void fadeDeviceRow(float k) {
         boolean fsHidden = fullscreenCover && !wide && k < 0.5f;
         if (!railed && !GlassMenu.isSourceHidden(chip)) {
-            if (fsHidden && !oneui) {
-                chip.setAlpha(0f);
-                chip.setVisibility(INVISIBLE);
-            } else {
-                chip.setAlpha(rowA);
-                chip.setVisibility(rowA < 0.02f ? INVISIBLE : VISIBLE);
-            }
-        }
-        if (oneui) {
-            sourceBadge.setAlpha(rowA);
-            sourceBadge.setVisibility(rowA < 0.02f ? INVISIBLE : VISIBLE);
-            sourceBadge.setTranslationX(0); sourceBadge.setTranslationY(0);
-            sourceBadge.setScaleX(1f); sourceBadge.setScaleY(1f);
+            chip.setAlpha(fsHidden ? 0f : 1f);
+            chip.setVisibility(fsHidden ? INVISIBLE : VISIBLE);
         }
         if (!GlassMenu.isSourceHidden(audioBadge) && audioBadge.hasText()) {
-            if (fsHidden) {
-                audioBadge.setAlpha(0f);
-                audioBadge.setVisibility(INVISIBLE);
-            } else {
-                float badgeA = oneui ? 1f : (1f - Ui.clamp(k * 1.6f, 0f, 1f));
-                audioBadge.setAlpha(badgeA);
-                audioBadge.setVisibility(badgeA < 0.02f ? INVISIBLE : VISIBLE);
-            }
+            float badgeA = fsHidden ? 0f : 1f - Ui.clamp(k * 1.6f, 0f, 1f);
+            audioBadge.setAlpha(badgeA);
+            audioBadge.setVisibility(badgeA < 0.02f ? INVISIBLE : VISIBLE);
         }
-        outBtn.setAlpha(railed ? 1f : rowA);
-        if (!GlassMenu.isSourceHidden(aodBtn)) aodBtn.setAlpha(rowA);
-        int curGrav = (oneui && !fsHidden && k < 0.35f) ? Gravity.CENTER : (Gravity.START | Gravity.CENTER_VERTICAL);
+        outBtn.setAlpha(1f);
+        if (!GlassMenu.isSourceHidden(aodBtn)) aodBtn.setAlpha(1f);
+        int curGrav = Gravity.START | Gravity.CENTER_VERTICAL;
         if (title.getGravity() != curGrav) {
             title.setGravity(curGrav);
             artist.setGravity(curGrav);
@@ -1451,44 +1535,25 @@ final class NowPlaying extends FrameLayout {
 
     private void fitTitleWidth(int W, float tx, float s, float k) {
         if (baseTitleW > 0 && W > 0) {
-            int targetW = baseTitleW;
-            boolean fsOneUi = oneui && fullscreenCover && !wide && k < 0.5f;
-            if (!oneui || fsOneUi) {
-                float rightBtnLeft = railed ? W - railNow
-                        : (fsOneUi && aodBtn.getLeft() > 0) ? aodBtn.getLeft()
-                        : (!Player.local() && star.getLeft() > 0) ? star.getLeft()
-                        : (more.getLeft() > 0 ? more.getLeft() : (W - Ui.dpf(64)));
-                float rightLimit = rightBtnLeft - Ui.dpf(10);
-                float visLeft = title.getLeft() + tx;
-                float availVisW = Math.max(Ui.dpf(60), rightLimit - visLeft);
-                targetW = Math.min(baseTitleW, Math.max(Ui.dp(60), (int) Math.floor(availVisW / Math.max(0.5f, s))));
-            } else if (k >= 0.35f) {
-                float rightLimit = W - Ui.dpf(20);
-                float visLeft = title.getLeft() + tx;
-                float availVisW = Math.max(Ui.dpf(80), rightLimit - visLeft);
-                targetW = Math.min(baseTitleW, Math.max(Ui.dp(80), (int) Math.floor(availVisW / Math.max(0.5f, s))));
-            }
-            applyTitleBoundsWidth(targetW);
+            float rightBtnLeft = railed ? W - railNow
+                    : (!Player.local() && star.getLeft() > 0) ? star.getLeft()
+                    : (more.getLeft() > 0 ? more.getLeft() : (W - Ui.dpf(64)));
+            float rightLimit = rightBtnLeft - Ui.dpf(10);
+            float visLeft = title.getLeft() + tx;
+            float availVisW = Math.max(Ui.dpf(60), rightLimit - visLeft);
+            applyTitleBoundsWidth(Math.min(baseTitleW, Math.max(Ui.dp(60), (int) Math.floor(availVisW / Math.max(0.5f, s)))));
         }
     }
 
-    private void applyPanelToControls(float s, float tx, float ty, float k, float rowA) {
-        if (!oneui) {
-            sourceBadge.setVisibility(VISIBLE);
-            sourceBadge.setAlpha(1f);
-            sourceBadge.setPivotX(0); sourceBadge.setPivotY(0);
-            sourceBadge.setScaleX(s); sourceBadge.setScaleY(s);
-            sourceBadge.setTranslationX(tx);
-            sourceBadge.setTranslationY(ty - Ui.dpf(6) * k);
-            star.setTranslationY(railed ? 0f : ty + Ui.dpf(2) * k);
-            more.setTranslationY(railed ? 0f : ty + Ui.dpf(2) * k);
-        } else {
-            float a = railed ? 1f : rowA;
-            if (!GlassMenu.isSourceHidden(star)) star.setAlpha(a);
-            if (!GlassMenu.isSourceHidden(more)) more.setAlpha(a);
-            star.setTranslationY(0);
-            more.setTranslationY(0);
-        }
+    private void applyPanelToControls(float s, float tx, float ty, float k) {
+        sourceBadge.setVisibility(VISIBLE);
+        sourceBadge.setAlpha(1f);
+        sourceBadge.setPivotX(0); sourceBadge.setPivotY(0);
+        sourceBadge.setScaleX(s); sourceBadge.setScaleY(s);
+        sourceBadge.setTranslationX(tx);
+        sourceBadge.setTranslationY(ty - Ui.dpf(6) * k);
+        star.setTranslationY(railed ? 0f : ty + Ui.dpf(2) * k);
+        more.setTranslationY(railed ? 0f : ty + Ui.dpf(2) * k);
         if (fluid()) {
             // the list arrives once the cover has reached the header, and is gone before it leaves
             panelHost.setAlpha(Ui.clamp(panel == 0 ? (k - 0.88f) / 0.12f : (k - 0.8f) / 0.2f, 0f, 1f));
@@ -1503,6 +1568,7 @@ final class NowPlaying extends FrameLayout {
     /** Controls under the lyrics: slid down and faded together while the lyrics pane takes the whole screen. */
     private View[] immersiveViews() {
         if (railed) return new View[]{strip, seek, elapsed, remain, formatLine, prev, play, next, vol};   // the safe column stays put
+        if (oneui) return new View[]{strip, seek, elapsed, remain, formatLine, prev, play, next, vol, lyricsBtn, shuffleBtn, repeatBtn, queueBtn, star, outBtn, addBtn};
         return new View[]{strip, seek, elapsed, remain, formatLine, prev, play, next, vol, actionPill, lyricsBtn, shuffleBtn, repeatBtn, queueBtn};
     }
 
@@ -1526,7 +1592,7 @@ final class NowPlaying extends FrameLayout {
         }
         immOn = on;
         if (immAnim != null) immAnim.cancel();
-        immAnim = Ui.animate(immK, on ? 1f : 0f, on ? 620 : 460, Ui.EMPHASIZED, a -> {
+        immAnim = Ui.animate(immK, on ? 1f : 0f, oneui ? 300 : on ? 620 : 460, oneui ? One.SOFT : Ui.EMPHASIZED, a -> {
             immK = (float) a.getAnimatedValue();
             applyImmersion();
             content.requestLayout();
@@ -1557,7 +1623,7 @@ final class NowPlaying extends FrameLayout {
     }
 
     /** A style: how solid the controls are; the bar's own title and buttons have left before they show. */
-    private static float sheetAlpha(float p) { return Ui.clamp((p - 0.22f) / 0.6f, 0f, 1f); }
+    private float sheetAlpha(float p) { return oneui ? Ui.clamp((p - 0.6f) / 0.4f, 0f, 1f) : Ui.clamp((p - 0.22f) / 0.6f, 0f, 1f); }
 
     @Override protected void dispatchDraw(Canvas c) {
         int W = getWidth(), H = getHeight();
@@ -1573,13 +1639,13 @@ final class NowPlaying extends FrameLayout {
             clip.reset();
             clip.addRoundRect(rect, radius, radius, Path.Direction.CW);
         }
-        float bgMix = fl ? Ui.clamp((p - 0.06f) / 0.42f, 0f, 1f) : Ui.clamp((p - 0.12f) / 0.5f, 0f, 1f);
+        float bgMix = oneui ? One.EVEN.getInterpolation(Ui.clamp(p, 0f, 1f)) : fl ? Ui.clamp((p - 0.06f) / 0.42f, 0f, 1f) : Ui.clamp((p - 0.12f) / 0.5f, 0f, 1f);
         // not clipped: the glass has the card's shape itself, and its edge must look like the music bar's
         drawBarSurface(bgMix, radius, fl, c);
         int save = c.save();
         if (!whole) c.clipPath(clip);
         drawStageSurface(bgMix, fl, c, W, H, artRadius, whole);
-        if (fl && barCarried) dock.drawCarriedRow(c, rect.top - miniR.top, 1f - Ui.clamp(p / 0.1f, 0f, 1f));
+        if (fl && barCarried) dock.drawCarriedRow(c, rect.top - miniR.top, oneui ? 1f - One.SOFT.getInterpolation(Ui.clamp(p, 0f, 1f)) : 1f - Ui.clamp(p / 0.1f, 0f, 1f));
         c.restoreToCount(save);
         super.dispatchDraw(c);
         if (ovDockP > 0.01f || ovDragActive || ovSucking || ovEatActive) drawOverrideDragDock(c);
@@ -1600,6 +1666,7 @@ final class NowPlaying extends FrameLayout {
                 Ui.lerp(miniR.right, full.right, p), Ui.lerp(miniR.bottom, full.bottom, p));
         float endRadius = Ui.clamp(dragY / Ui.dpf(40), 0f, 1f) * Ui.dpf(38);
         float radius = Ui.lerp(miniR.height() / 2f, Math.max(endRadius, Ui.dpf(38) * (1f - p) * 1.4f), Ui.clamp(p * 1.2f, 0f, 1f));
+        if (oneui) radius = miniR.height() / 2f * (1f - Ui.clamp((p - 0.8f) / 0.2f, 0f, 1f));   // a pill all the way up, square only at the end
         if (p >= 0.999f) radius = endRadius;
         return radius;
     }
@@ -1612,10 +1679,10 @@ final class NowPlaying extends FrameLayout {
         float sc = W > 0 ? rect.width() / W : 1f;
         coverBox(tmp);
         // Exempt fullscreen cover from paused artScale shrink so top/side edges stay flush edge-to-edge
-        float ps = fullscreenCover ? 1f : Ui.lerp(artScale.value, 1f, Math.max(mode, wideK));   // a paused video's picture keeps its size
+        float ps = fullscreenCover || oneui ? 1f : Ui.lerp(artScale.value, 1f, Math.max(mode, wideK));   // a paused video's picture keeps its size
         float cx = tmp.centerX(), cy = tmp.centerY(), hw = tmp.width() / 2f * ps, hh = tmp.height() / 2f * ps;
         tmp.set(cx - hw, cy - hh, cx + hw, cy + hh);
-        tmp.offset(nudge.value, 0f);
+        if (!oneTravel()) tmp.offset(nudge.value, 0f);
         mapped.set(rect.left + tmp.left * sc, rect.top + tmp.top * sc, rect.left + tmp.right * sc, rect.top + tmp.bottom * sc);
         float ap = Ui.clamp(p * 1.08f, 0f, 1f);
         if (fl) {
@@ -1626,8 +1693,8 @@ final class NowPlaying extends FrameLayout {
         art.set(Ui.lerp(miniArt.left, mapped.left, ap), Ui.lerp(miniArt.top, mapped.top, ap),
                 Ui.lerp(miniArt.right, mapped.right, ap), Ui.lerp(miniArt.bottom, mapped.bottom, ap));
         float openRad = fullscreenCover ? (wide ? 0f : Ui.lerp(0f, Ui.dpf(8), mode))
-                : (fl ? Ui.lerp(Ui.dpf(12), Ui.dpf(8), mode) : Ui.dpf(mode > 0.5f ? 8 : (oneui && !wide ? 30 : 12)));
-        return Ui.lerp(Ui.dpf(7), openRad, ap);
+                : (fl ? Ui.lerp(Ui.dpf(12), Ui.dpf(8), mode) : Ui.dpf(mode > 0.5f ? 8 : 12));
+        return Ui.lerp(oneui ? dock.miniArtRadius() : Ui.dpf(7), openRad, ap);
     }
 
     private long bgFrameSeq;
@@ -1662,6 +1729,23 @@ final class NowPlaying extends FrameLayout {
 
     private void drawBarSurface(float bgMix, float radius, boolean fl, Canvas c) {
         if (bgMix >= 1f) return;
+        if (oneui) {
+            // the pill's own glass and colour first; within the first steps its colour closes over the page behind
+            float k = Ui.clamp(openP / 0.04f, 0f, 1f), ground = k * k * (3f - 2f * k);
+            if (ground < 1f) {
+                glass.shapes(rect, radius, null, 0, null, 0);
+                dock.miniMaterial(glass);
+                glass.shadowAlpha = 0f;   // the dock draws it
+                glass.alpha = 1f;
+                glass.draw(c, this, main.backdrop);
+                dock.bar().drawFill(c, rect, radius, 1f);
+            }
+            int fill = dock.bar().fillColor();
+            bgPaint.setShader(null);
+            bgPaint.setColor(Ui.alpha(Ui.mix(One.page(), fill | 0xFF000000, (fill >>> 24) / 255f), ground));
+            c.drawRoundRect(rect, radius, radius, bgPaint);
+            return;
+        }
         glass.shapes(rect, radius, null, 0, null, 0);
         // the music bar's own glass, thickening only as far as the player's background already covers it: what can
         // be seen of it changes evenly all the way and is the bar itself, to the last pixel, when the card lands
@@ -1800,10 +1884,24 @@ final class NowPlaying extends FrameLayout {
     private final Matrix bgBlobM = new Matrix();
 
     private void drawBackground(Canvas c, float alpha) {
+        if (oneui) { stage.draw(c, rect, bgClockMs() / 1000f, alpha); return; }
+        if (c.isHardwareAccelerated()) {
+            if (Ui.eStyle) {
+                AiStyle.playerStage(c, rect, Ui.mix(palFrom[1], pal[1], palMix) | 0xFF000000, Player.playing, bgClockMs() / 1000f, alpha);
+                if (palMix < 1f) palMix = Math.min(1f, palMix + 0.03f);
+            } else softBg.draw(c, rect, alpha, null, small -> drawLight(small, 1f));
+            return;
+        }
+        drawLight(c, alpha);
+    }
+
+    private final SoftLayer softBg = new SoftLayer("np-light");
+
+    private void drawLight(Canvas c, float alpha) {
         if (Ui.eStyle) {
             int es = alpha >= 0.999f ? c.save() : c.saveLayerAlpha(rect.left, rect.top, rect.right, rect.bottom, (int) (255 * alpha));
             c.clipRect(rect);
-            AiStyle.playerStage(c, rect, Ui.mix(palFrom[1], pal[1], palMix) | 0xFF000000, Player.playing, bgClockMs() / 1000f);
+            AiStyle.playerStage(c, rect, Ui.mix(palFrom[1], pal[1], palMix) | 0xFF000000, Player.playing, bgClockMs() / 1000f, 1f);
             c.restoreToCount(es);
             if (palMix < 1f) palMix = Math.min(1f, palMix + 0.03f);
             return;
@@ -1863,7 +1961,9 @@ final class NowPlaying extends FrameLayout {
         if (ovSucking) return;
         float bgMix = Ui.clamp((openP - 0.3f) / 0.5f, 0f, 1f);
         boolean fsActive = fsCover(mode, 0.85f);
-        if (bgMix > 0.01f && mode < 0.99f && !fsActive) {
+        if (oneui && bgMix > 0.01f && mode < 0.99f && !fsActive && hiResTier > AudioInfo.TIER_NONE && NpuAudio.glowEnabled(getContext())) {
+            drawHiResAura(c, radius, bgMix * (1f - mode));
+        } else if (!oneui && bgMix > 0.01f && mode < 0.99f && !fsActive) {
             if (hiResTier > AudioInfo.TIER_NONE && NpuAudio.glowEnabled(getContext())) {
                 drawHiResAura(c, radius, bgMix * (1f - mode));
             }
@@ -1894,7 +1994,7 @@ final class NowPlaying extends FrameLayout {
                 fsMaskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
             }
             fsMaskPaint.setShader(fsMaskGrad);
-            c.drawRect(art, fsMaskPaint);
+            c.drawRect(art.left, art.top, art.right, oneui ? art.bottom + 1f : art.bottom, fsMaskPaint);
             if (wide && getWidth() - art.right > 1f) {   // towards the lyrics as well
                 float start = art.left + art.width() * 0.62f;
                 if (fsSideGrad == null || start != fsSideStart || art.right != fsSideEnd) {
@@ -1919,7 +2019,7 @@ final class NowPlaying extends FrameLayout {
             bgPaint.setShader(fsTopGrad);
             c.drawRect(art.left, art.top, art.right, Math.min(art.bottom, art.top + scrimH), bgPaint);
             bgPaint.setShader(null);
-            if (openP > 0.85f && (wide || mode < 0.15f) && Player.track != null) {
+            if (!oneui && openP > 0.85f && (wide || mode < 0.15f) && Player.track != null) {
                 String srcLabel = Player.local() ? getContext().getString(R.string.source_local)
                         : Player.ytm() ? "YouTube Music" : Player.tidal() ? "TIDAL" : "Spotify";
                 String hint = getContext().getString(R.string.playing_from, srcLabel);
@@ -1936,20 +2036,72 @@ final class NowPlaying extends FrameLayout {
             drawCoverBitmap(c, radius);
         }
         drawCoverSpinner(c, radius);
-        // One UI card: a soft dark fade at the bottom of the cover so the title on it stays readable
-        float sh = 0f;   // G style: the title sits below the cover now, no shade on the art
-        if (sh > 0.01f) {
-            float top = art.top + art.height() * 0.5f;
-            bgPaint.setShader(new LinearGradient(0, top, 0, art.bottom, 0x00000000, Ui.alpha(0xB3000000, sh), Shader.TileMode.CLAMP));
-            c.save();
-            c.clipRect(art.left, top, art.right, art.bottom);
-            c.drawRoundRect(art, radius, radius, bgPaint);
-            c.restore();
-            bgPaint.setShader(null);
+        drawWindLabel(c);
+    }
+
+    private final Paint edgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /** G style: a hairline that keeps a pale cover apart from a pale page. */
+    private void drawCoverEdge(Canvas c, RectF r, float radius) {
+        float w = Ui.dpf(1);
+        edgePaint.setStyle(Paint.Style.STROKE);
+        edgePaint.setStrokeWidth(w);
+        edgePaint.setColor(Ui.dark ? 0x2BFFFFFF : 0x1A000000);
+        c.drawRoundRect(r.left + w / 2f, r.top + w / 2f, r.right - w / 2f, r.bottom - w / 2f, radius - w / 2f, radius - w / 2f, edgePaint);
+    }
+
+    /** G style, upright: the cover itself is pulled aside with the finger, and the next song's follows it in. */
+    private boolean oneTravel() { return oneui && !wide && !fullscreenCover && mode < 0.5f; }
+    private float travel() { return getWidth() - railNow; }
+
+    /** True when it has drawn the covers: one leaves the page while the other comes in beside it. */
+    private boolean drawCoverTravel(Canvas c, float radius) {
+        if (!oneTravel()) return false;
+        float way = travel();
+        if (skipX != 0f) {
+            float x = skipX / skipSpan() * way;
+            oneCover(c, artBmp, artPaint, x, radius);
+            if (skipTo != null) {
+                Bitmap b = Img.cached(skipTo.art);
+                if (b == null) b = Img.cached(skipTo.artSmall);
+                if (b != skipBmp) { skipBmp = b; skipPaint.setShader(b == null ? null : new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)); }
+                oneCover(c, b, skipPaint, x + (skipX < 0 ? way : -way), radius);
+            }
+            return true;
         }
+        if (swap < 1f && prevBmp != null && prevPaint.getShader() != null) {
+            float dir = swapDir == 0 ? 1f : swapDir;
+            oneCover(c, prevBmp, prevPaint, -dir * way * swap, radius);
+            oneCover(c, artBmp, artPaint, dir * way * (1f - swap), radius);
+            return true;
+        }
+        return false;
+    }
+    private Bitmap skipBmp;
+    private final Paint skipPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+
+    private void oneCover(Canvas c, Bitmap b, Paint p, float dx, float radius) {
+        if (Math.abs(dx) >= travel()) return;
+        if (b != null && p.getShader() != null) drawCover(c, b, p, 1f, dx, 1f, radius);
+        else {
+            tmp.set(art);
+            tmp.offset(dx, 0f);
+            One.emptyCover(c, tmp, radius, 1f, bgPaint);
+        }
+        drawCoverEdge(c, tmp, radius);
     }
 
     private void drawCoverBitmap(Canvas c, float radius) {
+        if (oneui) {
+            bgPaint.setShader(null);
+            if (drawCoverTravel(c, radius)) return;
+            if (artBmp == null) One.emptyCover(c, art, radius, 1f, bgPaint);
+            else if (swap < 1f && prevBmp != null && prevPaint.getShader() != null) {
+                drawCover(c, prevBmp, prevPaint, 1f, 0f, 1f, radius);
+                drawCover(c, artBmp, artPaint, 1f, 0f, swap, radius);
+            } else drawCover(c, artBmp, artPaint, 1f, 0f, 1f, radius);
+            if (!fsCover(mode, 0.85f)) drawCoverEdge(c, art, radius);
+            return;
+        }
         if (artBmp != null) {
             if (swap < 1f && prevBmp != null && prevPaint.getShader() != null) {
                 float pad = Ui.dpf(44);
@@ -2232,6 +2384,83 @@ final class NowPlaying extends FrameLayout {
         sourceBadge.setColor(UnifiedPlaylist.sourceColor(src));
     }
 
+    private Bitmap stageFor;
+    private boolean stageAsked, stageDark;
+
+    /** G style: works the background and its colours out of the cover, once per cover and theme. */
+    private void askStage() {
+        if (!oneui || stageAsked && stageFor == artBmp && stageDark == Ui.dark) return;
+        final Bitmap b = artBmp;
+        final boolean dark = Ui.dark;
+        stageAsked = true;
+        stageFor = b;
+        stageDark = dark;
+        if (b == null || stage.now == null) takeStage(OneStage.neutral(dark));
+        if (b != null) OneStage.make(b, dark, f -> { if (oneui && stageFor == b && stageDark == dark) takeStage(f); });
+    }
+
+    private void takeStage(OneStage.Frost f) {
+        boolean fade = stage.now != null && getVisibility() == VISIBLE && openP > 0.05f && !Power.saving();
+        final int[] from = {oText, oSecond, oIcon, oSeek, oBar, oTime}, to = {f.text, f.second, f.icon, f.seek, f.bar, f.time};
+        if (stageAnim != null) stageAnim.cancel();
+        stage.show(f, fade);
+        if (!fade) { stageColors(from, to, 1f, !f.dark); return; }
+        stageAnim = Ui.animate(0f, 1f, OneStage.CROSS_MS, One.TINT, a -> {
+            float k = (float) a.getAnimatedValue();
+            stage.cross(k);
+            stageColors(from, to, k, k < 0.5f ? oPale : !f.dark);
+        });
+    }
+
+    private void stageColors(int[] from, int[] to, float k, boolean pale) {
+        boolean turned = pale != oPale;
+        oText = Ui.mix(from[0], to[0], k); oSecond = Ui.mix(from[1], to[1], k); oIcon = Ui.mix(from[2], to[2], k);
+        oSeek = Ui.mix(from[3], to[3], k); oBar = Ui.mix(from[4], to[4], k); oTime = Ui.mix(from[5], to[5], k);
+        oPale = pale;
+        paintOne();
+        invalidate();
+        if (!turned) return;
+        tintLyricsTools();
+        if (panel == 2) loadQueue();
+        if (openP > 0.9f && main != null) main.onPlayerProgress(openP);
+    }
+
+    /** G style with a pale background: the phone's own status icons must be dark on it. */
+    boolean paleTop() { return oneui && oPale && !fullscreenCover; }
+
+    /** Everything on the page in the colours that go with its background. */
+    private void paintOne() {
+        int bar = fullscreenCover ? 0xFFFFFFFF : oBar;   // over the cover itself, under its own shade
+        title.setTextColor(oText);
+        boolean ad = Player.track != null && !Player.adStatusText(getContext()).isEmpty();
+        artist.setTextColor(ad ? (oPale ? 0xFFB06000 : 0xFFFFD56B) : oText);
+        for (TextView v : new TextView[]{elapsed, remain, formatLine}) v.setTextColor(oTime);
+        for (Icons.IconView v : new Icons.IconView[]{closeBtn, soundBtn, aodBtn}) v.setColor(bar);
+        for (Icons.IconView v : new Icons.IconView[]{prev, play, next, shuffleBtn, repeatBtn, queueBtn, lyricsBtn}) v.setColor(oIcon);
+        for (Icons.IconView v : new Icons.IconView[]{star, outBtn}) v.setColor(railed ? chipFg() : oIcon);
+        if (wide && panel != 0) closeBtn.setColor(oBar);   // over the lyrics or the queue, not the cover
+        more.setColor(railed ? chipFg() : bar);
+        addBtn.setColor(railed ? bar : oIcon);
+        if (panel == 1) lyricsBtn.setColor(oSeek);
+        if (panel == 2) queueBtn.setColor(oSeek);
+        if (hearts != null) hearts.color = oIcon;
+        seek.wave.colors(oSeek, oText);
+        if (vol != null) vol.invalidate();
+        strip.invalidate();
+        if (lyrics != null) lyrics.invalidate();
+        if (title2 != null) { title2.setTextColor(oText); artist2.setTextColor(oText); }
+    }
+
+    /** What the G style shows while the song plays, and while it does not. */
+    private void setPausedLook(boolean paused) {
+        if (paused == pausedLook) return;
+        pausedLook = paused;
+        if (pauseAnim != null) pauseAnim.cancel();
+        float to = paused ? 1f : 0f;
+        if (!oneui || getVisibility() != VISIBLE || openP < 0.5f) { pauseK = to; if (oneui) applyMode(); return; }
+        pauseAnim = Ui.animate(pauseK, to, 300, One.SOFT, a -> { pauseK = (float) a.getAnimatedValue(); applyMode(); });
+    }
+
     private void clearArt() {
         artTrackId = Player.track == null ? null : Player.track.id;
         artBmp = null;
@@ -2246,6 +2475,7 @@ final class NowPlaying extends FrameLayout {
         prevSoft = null;
         setWideArt(Img.isWide(artUrl));
         palMix = 0f;
+        askStage();
         invalidate();
     }
 
@@ -2302,11 +2532,12 @@ final class NowPlaying extends FrameLayout {
 
     private void animateTitleChange(Player.Track track, int dir, boolean slidByHand) {
         if (slidByHand) { cancelTextSlides(); return; }
-        boolean visible = getVisibility() == VISIBLE && openP >= 0.5f && !Power.saving();
+        boolean visible = !oneui && getVisibility() == VISIBLE && openP >= 0.5f && !Power.saving();   // G style: the words are there at once
         if (!visible) {
             cancelTextSlides();
-            title.setText(track.name); title.setAlpha(1f); title.setSelected(true);
-            artist.setText(track.artist); artist.setAlpha(1f); artist.setSelected(true);
+            float seen = oneui ? headFade : 1f;
+            title.setText(track.name); title.setAlpha(seen); title.setSelected(true);
+            artist.setText(track.artist); artist.setAlpha(seen); artist.setSelected(true);
             return;
         }
         if (Ui.eStyle && !track.name.contentEquals(title.getText())) {
@@ -2420,18 +2651,23 @@ final class NowPlaying extends FrameLayout {
     private void setArt(Bitmap b) {
         String id = Player.track == null ? null : Player.track.id;
         boolean newSong = artBmp != null && id != null && !id.equals(artTrackId);
-        if (newSong && getVisibility() == VISIBLE && openP > 0.5f && !Power.saving()) {
+        if (newSong && oneui && pendingTrackDir == 0 && !fullscreenCover && !wide && mode < 0.5f) {
+            // pulled over by hand: this cover is already where it belongs
+            if (swapAnim != null) swapAnim.cancel();
+            swap = 1f;
+            prevBmp = null;
+        } else if (newSong && getVisibility() == VISIBLE && openP > 0.5f && !Power.saving()) {
             prevBmp = artBmp;
             prevPaint.setShader(artPaint.getShader());
             if (swapAnim != null) swapAnim.cancel();
             boolean fl = fluid();
             swapDir = pendingTrackDir != 0 ? pendingTrackDir : 1;
             swap = 0f;
-            swapAnim = Ui.animate(0f, 1f, fl ? 420 : 440, fl ? Ui.FLUID : Ui.EMPHASIZED, a -> { swap = (float) a.getAnimatedValue(); invalidate(); });
+            swapAnim = Ui.animate(0f, 1f, oneui ? 350 : fl ? 420 : 440, oneui ? One.QUICK : fl ? Ui.FLUID : Ui.EMPHASIZED, a -> { swap = (float) a.getAnimatedValue(); invalidate(); });
             if (bgSwapAnim != null) bgSwapAnim.cancel();
-            prevSoft = fl ? soft() : null;
-            bgSwap = fl ? 0f : 1f;
-            if (fl) bgSwapAnim = Ui.animate(0f, 1f, 900, Ui.FLUID, a -> {
+            prevSoft = fl && !oneui ? soft() : null;
+            bgSwap = fl && !oneui ? 0f : 1f;
+            if (fl && !oneui) bgSwapAnim = Ui.animate(0f, 1f, 900, Ui.FLUID, a -> {
                 bgSwap = (float) a.getAnimatedValue();
                 if (bgSwap >= 1f) prevSoft = null;
                 invalidate();
@@ -2443,6 +2679,7 @@ final class NowPlaying extends FrameLayout {
         artTrackId = id;
         artBmp = b;
         setWideArt(Img.isWide(artUrl));
+        askStage();
         artPaint.setShader(new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
         invalidate();
     }
@@ -2467,11 +2704,19 @@ final class NowPlaying extends FrameLayout {
     private static boolean eLight() { return Ui.eStyle && !Ui.dark; }
 
     /** Lyrics text colour: the given white tint, or the same opacity in dark ink on the Android-style light stage. */
-    private static int lyricInk(int whiteArgb) { return eLight() ? (whiteArgb & 0xFF000000) | 0x1F1F1F : whiteArgb; }
+    private int lyricInk(int whiteArgb) {
+        if (oneui) return (whiteArgb & 0xFF000000) | (oText & 0xFFFFFF);
+        return eLight() ? (whiteArgb & 0xFF000000) | 0x1F1F1F : whiteArgb;
+    }
+
+    /** What lies under the controls is light: the Android style's white stage, or the G style's background from a pale cover. */
+    private boolean pale() { return oneui ? oPale : eLight(); }
+    private int deep() { return oneui ? oText : GFx.deep(); }
+    private int blue() { return oneui ? oSeek : GFx.base(GFx.BLUE); }
 
     /** Foreground colour on the liquid-glass device chip, keeping contrast across light/dark and glassT. */
     private int chipFg() {
-        if (eLight()) return 0xFF1F1F1F;
+        if (pale()) return 0xFF1F1F1F;
         if (Ui.dark || Ui.eStyle) return 0xF2FFFFFF;
         if (Ui.gStyle) return 0xF2FFFFFF;            // frosted styles use a smoked chip on the player
         return Ui.glassT < 0.72f ? 0xFF1C1C1E : 0xF2FFFFFF;
@@ -2485,7 +2730,8 @@ final class NowPlaying extends FrameLayout {
         outBtn.setTag(Boolean.TRUE);
         oneui = o;
         seek.oneui = o;
-        outBtn.setVisibility(GONE);
+        outBtn.setVisibility(o || railed ? VISIBLE : GONE);
+        for (View v : new View[]{closeBtn, soundBtn, addBtn, hearts}) v.setVisibility(o ? VISIBLE : GONE);
         aodBtn.setVisibility(o ? VISIBLE : GONE);
         actionPill.setVisibility(o && !railed ? GONE : VISIBLE);
         applyButtonLook(changed, o);
@@ -2495,10 +2741,15 @@ final class NowPlaying extends FrameLayout {
         chipIcon.setColor(cfg);
         chipText.setTextColor(cfg);
         chip.invalidate();
-        star.setColor(Player.liked ? Ui.ACCENT : (eLight() ? 0xFF1F1F1F : 0xFFFFFFFF));
+        star.setColor(Player.liked ? Ui.ACCENT : (pale() ? 0xFF1F1F1F : 0xFFFFFFFF));
         tintLyricsTools();
         if (lyrics != null) lyrics.invalidate();
         syncActionButtons(getVisibility() == VISIBLE && openP > 0.5f);
+        if (o) {
+            askStage();
+            paintOne();
+            if (railed) syncActionButtons(false);
+        }
         seek.invalidate();
         if (vol != null) vol.invalidate();
         invalidate();
@@ -2506,18 +2757,37 @@ final class NowPlaying extends FrameLayout {
 
     private void applyButtonLook(boolean changed, boolean o) {
         if (changed) {
-            // One UI 9.5: prominent play circle, softer prev/next circles, pill output chip, centred marquee title/artist
-            for (Icons.IconView v : new Icons.IconView[]{prev, next}) v.setBackground(o ? Ui.round(0x21FFFFFF, 100) : null);
-            play.setBackground(o ? Ui.round(0x3BFFFFFF, 100) : null);
-            prev.sizeDp = next.sizeDp = o ? 26 : 40;
-            play.sizeDp = o ? 32 : 46;
+            // G style: bare glyphs that move, and a press that only dips; the others have their icons
+            Icons.IconView[] moving = {prev, play, next, shuffleBtn, repeatBtn, queueBtn, lyricsBtn, outBtn};
+            OneMotion.Face[] faces = {prevFace, playFace, nextFace, shuffleFace, repeatFace, OneGlyph::queue, OneGlyph::lyrics, OneGlyph::output};
+            for (int i = 0; i < moving.length; i++) { moving[i].face = o ? faces[i] : null; moving[i].invalidate(); }
+            for (Icons.IconView v : new Icons.IconView[]{prev, next, play}) v.setBackground(null);
+            prev.sizeDp = next.sizeDp = o ? 25.5f : 40;
+            play.sizeDp = o ? 34 : 46;
+            for (Icons.IconView v : new Icons.IconView[]{shuffleBtn, repeatBtn, queueBtn, lyricsBtn}) v.sizeDp = o ? 24 : 23;
+            star.sizeDp = o ? 24 : 25;
+            more.icon = o ? Icons.MORE_VERT : Icons.MORE;
+            pressScales();
+            if (lyrics != null) { lyrics.laidW = -1; lyrics.current = -1; }
+            pauseK = o && pausedLook ? 1f : 0f;
+            headFade = 1f;
+            title.setAlpha(1f);
+            artist.setAlpha(1f);
+            strip.setAlpha(1f);
+            for (TextView v : new TextView[]{elapsed, remain}) {
+                v.setTextSize(o ? android.util.TypedValue.COMPLEX_UNIT_DIP : android.util.TypedValue.COMPLEX_UNIT_SP, o ? 11 : 12);
+                v.setTypeface(o ? Ui.regular : Ui.medium);
+                v.setFontFeatureSettings(o ? "tnum" : null);
+            }
+            if (!o) plainColors();
             chip.setBackground(null);
             chip.setPadding(Ui.dp(13), Ui.dp(5), Ui.dp(14), Ui.dp(5)); chipPadL = Ui.dp(13); chipPadR = Ui.dp(14);
             chip.getChildAt(0).setVisibility(VISIBLE);
-            chipText.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, o ? 13f : 12f);
-            chipText.setTypeface(o ? Ui.semibold : Ui.medium);
-            title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, o ? 22 : 21);
-            artist.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, o ? 16.5f : 19);
+            chipText.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f);
+            chipText.setTypeface(Ui.medium);
+            title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, o ? 20 : 21);
+            title.setTypeface(o ? Ui.regular : Ui.bold);
+            artist.setTextSize(o ? android.util.TypedValue.COMPLEX_UNIT_DIP : android.util.TypedValue.COMPLEX_UNIT_SP, o ? 13 : 19);
             artist.setTextColor(0xB3FFFFFF);
             for (TextView tv : new TextView[]{title, artist}) {
                 tv.setSingleLine(true);
@@ -2543,32 +2813,37 @@ final class NowPlaying extends FrameLayout {
                 play.sizeDp = 32;
                 play.invalidate();
             }
-            boolean el = eLight();
+            boolean el = pale();
             // prev / next: expressive tonal containers that widen and square off when pressed
             paintExpressiveControls(el);
             outBtn.setColor(el ? 0xE61F1F1F : 0xE6FFFFFF);
             seek.invalidate();
         } else if (play.getBackground() instanceof AiStyle.BlobDrawable) {
-            play.setBackground(o ? Ui.round(0x3BFFFFFF, 100) : null);
-            play.sizeDp = o ? 32 : 46;
+            play.setBackground(null);
+            play.sizeDp = o ? 34 : 46;
             play.invalidate();
             for (Icons.IconView v : new Icons.IconView[]{prev, next}) {
-                v.setBackground(o ? Ui.round(0x21FFFFFF, 100) : null);
-                v.sizeDp = o ? 26 : 40;
-                v.setColor(0xFFFFFFFF);
+                v.setBackground(null);
+                v.sizeDp = o ? 25.5f : 40;
                 v.invalidate();
             }
-            title.setTextColor(0xFFFFFFFF);
-            artist.setTextColor(0xB3FFFFFF);
-            elapsed.setTextColor(0x99FFFFFF);
-            remain.setTextColor(0x99FFFFFF);
-            formatLine.setTextColor(0x99FFFFFF);
-            handle.setBackground(Ui.round(0x66FFFFFF, 3));
-            more.setColor(0xFFFFFFFF);
-            aodBtn.setColor(0xE6FFFFFF);
-            outBtn.setColor(0xE6FFFFFF);
-            seek.invalidate();
+            plainColors();
         }
+    }
+
+    /** The glass look's own colours, after another style had its own. */
+    private void plainColors() {
+        for (Icons.IconView v : new Icons.IconView[]{prev, next, play, more}) v.setColor(0xFFFFFFFF);
+        title.setTextColor(0xFFFFFFFF);
+        artist.setTextColor(0xB3FFFFFF);
+        elapsed.setTextColor(0x99FFFFFF);
+        remain.setTextColor(0x99FFFFFF);
+        formatLine.setTextColor(0x99FFFFFF);
+        handle.setBackground(Ui.round(0x66FFFFFF, 3));
+        aodBtn.setColor(0xE6FFFFFF);
+        outBtn.setColor(0xE6FFFFFF);
+        if (title2 != null) { title2.setTextColor(0xFFFFFFFF); artist2.setTextColor(0xB3FFFFFF); }
+        seek.invalidate();
     }
 
     private void paintExpressiveControls(boolean el) {
@@ -2593,21 +2868,21 @@ final class NowPlaying extends FrameLayout {
      * Synchronizes colors & active backgrounds of the 4 action buttons (lyrics, shuffle, repeat, queue):
      * - In A-style (!oneui), buttons inside {@link #actionPill} share the exact {@link #chipFg()} palette of the output
      *   device pill, while {@link #actionPill} renders spring-animated morphing active capsules behind them.
-     * - In G-style (oneui) or wide-mode outer shuffle/repeat, buttons sit directly over the dark backdrop.
+     * - In G-style outside the safe column {@link #paintOne} has the say; in wide mode the outer shuffle/repeat sit directly over the dark backdrop.
      */
     private void syncActionButtons(boolean animate) {
-        boolean o = oneui;
-        boolean el = eLight();
+        if (oneui && !railed) { paintOne(); return; }
+        boolean el = pale();
         // actionPill is crystal-clear glass over dark blurred album art — except E light mode which sits on a white stage
-        int pillActiveFg = el ? GFx.deep() : 0xFFFFFFFF;
+        int pillActiveFg = el ? deep() : 0xFFFFFFFF;
         int pillInactiveFg = el ? 0x991F1F1F : 0xA6FFFFFF;
-        int bgActiveTint = o ? Ui.alpha(Ui.ACCENT, 0.34f) : (el ? Ui.alpha(GFx.base(GFx.BLUE), 0.16f) : 0x38FFFFFF);
-        int bgActiveFg = o ? Ui.mix(Ui.ACCENT, 0xFFFFFFFF, 0.45f) : (el ? GFx.deep() : 0xFFFFFFFF);
+        int bgActiveTint = el ? Ui.alpha(blue(), 0.16f) : 0x38FFFFFF;
+        int bgActiveFg = el ? deep() : 0xFFFFFFFF;
         int bgInactiveFg = el ? 0xB81F1F1F : 0xB8FFFFFF;
 
         boolean rep = !"off".equals(Player.repeat);
-        boolean shufInPill = railed || (!o && !wide);
-        boolean lyrInPill = railed || !o;
+        boolean shufInPill = railed || !wide;
+        boolean lyrInPill = true;
 
         tintShuffleAndRepeat(shufInPill, pillActiveFg, pillInactiveFg, rep, bgActiveFg, bgInactiveFg, bgActiveTint);
 
@@ -2662,12 +2937,13 @@ final class NowPlaying extends FrameLayout {
         // sent to another device: nothing plays here any more, and the folding player must not turn into a Spotify one
         boolean gone = Player.track == null;
         if (!gone) star.setVisibility(Player.local() ? INVISIBLE : VISIBLE);
+        if (!gone && oneui && !railed && railLocal != Player.local()) { railLocal = Player.local(); content.requestLayout(); }
         if (!gone && railed && railLocal != Player.local()) { railLocal = Player.local(); content.requestLayout(); }   // 2 or 3 buttons up top
         if (!wide && mode > 0.01f) applyMode();
         if (Player.track != null) {
             String adLbl = Player.adStatusText(getContext());
             artist.setText(!adLbl.isEmpty() ? adLbl : Player.track.artist);
-            artist.setTextColor(!adLbl.isEmpty() ? (eLight() ? 0xFFB06000 : 0xFFFFD56B) : (eLight() ? 0xFF5E6166 : 0xB3FFFFFF));
+            if (!oneui) artist.setTextColor(!adLbl.isEmpty() ? (pale() ? 0xFFB06000 : 0xFFFFD56B) : (pale() ? 0xFF5E6166 : 0xB3FFFFFF));
             title.setSelected(true);
             artist.setSelected(true);
         }
@@ -2679,9 +2955,15 @@ final class NowPlaying extends FrameLayout {
         artScale.stiffness = fluid() ? 200f : 260f;
         artScale.damping = fluid() ? 0.75f : 0.62f;
         artScale.to(Player.playing || !shrink ? 1f : 0.86f);
+        setPausedLook(!Player.playing && shrink);
+        boolean moves = getVisibility() == VISIBLE;
+        playFace.set(Player.playing, moves);
+        shuffleFace.set(Player.shuffle, moves);
+        repeatFace.set(Player.repeat, moves);
         lastElapsedSec = -1L;
         lastRemainSec = -1L;
         if (activeQueueWave != null) activeQueueWave.syncPlaying();
+        if (queueDots != null) queueDots.sync();
         tick();
         ensureTicker();
     }
@@ -2726,6 +3008,7 @@ final class NowPlaying extends FrameLayout {
     /** B1B7: in the safe column the output button stands in for the chip, so it shows that device; elsewhere the generic output icon. */
     private void syncOutIcon(boolean animate) {
         int want = railed && devIcon >= 0 ? devIcon : Icons.OUTPUT;
+        outBtn.face = oneui && !railed ? OneGlyph::output : null;
         outBtn.set(want, animate && getVisibility() == VISIBLE);
     }
 
@@ -3010,23 +3293,27 @@ final class NowPlaying extends FrameLayout {
         TextView tv = Ui.text(c, label, 12f, Ui.semibold, 0xFFFFFFFF);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(Ui.dp(12), Ui.dp(6), Ui.dp(12), Ui.dp(6));
-        android.graphics.drawable.GradientDrawable bg = Ui.round(accent ? Ui.alpha(Ui.ACCENT, 0.34f) : 0x26FFFFFF, 100);
-        bg.setStroke(Math.max(1, Ui.dp(0.8f)), accent ? Ui.alpha(Ui.ACCENT, 0.72f) : 0x33FFFFFF);
-        tv.setBackground(Ui.eStyle && accent ? Expressive.filled(100) : bg);
+        tv.setBackground(toolPillGround(accent, false));
         tv.setOnClickListener(click);
         Ui.press(tv, 0.92f);
         return tv;
     }
 
+    private android.graphics.drawable.Drawable toolPillGround(boolean accent, boolean light) {
+        if (Ui.eStyle && accent) return Expressive.filled(100);
+        android.graphics.drawable.GradientDrawable bg = Ui.round(accent ? Ui.alpha(Ui.ACCENT, 0.34f) : light ? 0x141F1F1F : 0x26FFFFFF, 100);
+        if (!oneui) bg.setStroke(Math.max(1, Ui.dp(0.8f)), accent ? Ui.alpha(Ui.ACCENT, 0.72f) : light ? 0x261F1F1F : 0x33FFFFFF);
+        return bg;
+    }
+
     /** Android style on a light theme puts the lyrics toolbar on a white stage: switch the plain pills to dark ink. */
     private void tintLyricsTools() {
-        boolean el = eLight();
-        for (TextView tv : new TextView[]{lyricsTplChip, lyricsMinusChip, lyricsPlusChip}) {
+        boolean el = pale();
+        for (TextView tv : new TextView[]{lyricsTplChip, lyricsMinusChip, lyricsPlusChip, lyricsEditChip}) {
             if (tv == null) continue;
-            tv.setTextColor(el ? 0xFF1F1F1F : 0xFFFFFFFF);
-            android.graphics.drawable.GradientDrawable bg = Ui.round(el ? 0x141F1F1F : 0x26FFFFFF, 100);
-            bg.setStroke(Math.max(1, Ui.dp(0.8f)), el ? 0x261F1F1F : 0x33FFFFFF);
-            tv.setBackground(bg);
+            boolean edit = tv == lyricsEditChip && !oneui;   // the other styles mark it with their accent
+            tv.setTextColor(edit ? 0xFFFFFFFF : oneui ? oText : el ? 0xFF1F1F1F : 0xFFFFFFFF);
+            tv.setBackground(toolPillGround(edit, el));
         }
         if (lyricsOffChip != null) lyricsOffChip.setTextColor(el ? 0xCC1F1F1F : 0xCCFFFFFF);
     }
@@ -3480,6 +3767,7 @@ final class NowPlaying extends FrameLayout {
     }
 
     private QueueWaveView activeQueueWave;
+    private OneMotion.Dots queueDots;
 
     /** Live animated 4-bar white equalizer shown at the right edge of the currently playing queue row. */
     private static final class QueueWaveView extends View {
@@ -3594,18 +3882,35 @@ final class NowPlaying extends FrameLayout {
                           Player.Track track) {
         LinearLayout row = new LinearLayout(c);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(10), Ui.dp(8));
+        row.setPadding(Ui.dp(oneui ? 24 : 14), Ui.dp(oneui ? 11 : 8), Ui.dp(oneui ? 16 : 10), Ui.dp(oneui ? 11 : 8));
         row.setTag(absIdx);
         if (isCurrent) queuePlayingRow = row;
-        Img.ArtView a = new Img.ArtView(c, 7);
+        Img.ArtView a = new Img.ArtView(c, oneui ? One.ROW_COVER_RADIUS : 7);
         a.setUrl(art);
-        row.addView(a, new LinearLayout.LayoutParams(Img.thumbW(art, Ui.dp(44)), Ui.dp(44)));
+        if (oneui) {
+            FrameLayout box = new FrameLayout(c);
+            box.addView(a);
+            if (isCurrent) {
+                OneMotion.Dots dots = new OneMotion.Dots(c, 0xFFFFFFFF);
+                FrameLayout dim = new FrameLayout(c);
+                dim.setBackground(Ui.round(0x66000000, One.ROW_COVER_RADIUS));
+                dim.addView(dots, new FrameLayout.LayoutParams(Ui.dp(24), Ui.dp(24), Gravity.CENTER));
+                box.addView(dim);
+                queueDots = dots;
+            }
+            row.addView(box, new LinearLayout.LayoutParams(Img.thumbW(art, Ui.dp(48)), Ui.dp(48)));
+        } else row.addView(a, new LinearLayout.LayoutParams(Img.thumbW(art, Ui.dp(44)), Ui.dp(44)));
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(Ui.dp(12), 0, Ui.dp(6), 0);
-        boolean el = eLight();
+        col.setPadding(Ui.dp(oneui ? 16 : 12), 0, Ui.dp(6), 0);
+        boolean el = pale();
+        if (oneui) {
+            col.addView(Ui.text(c, name, 17, Ui.regular, oText), Widgets.MW);
+            col.addView(Ui.text(c, artist, 13, Ui.regular, oSecond), Widgets.MW);
+        } else {
         col.addView(Ui.text(c, name, 15, isCurrent ? Ui.bold : Ui.medium, isCurrent && el ? GFx.deep() : (el ? 0xFF1F1F1F : 0xFFFFFFFF)), Widgets.MW);
         col.addView(Ui.text(c, artist, 13, isCurrent ? Ui.medium : Ui.regular, el ? (isCurrent ? 0xCC1F1F1F : 0xFF5E6166) : (isCurrent ? 0xDDFFFFFF : 0x99FFFFFF)), Widgets.MW);
+        }
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         boolean choosing = queuePicks != null;
         if (choosing && !isCurrent && absIdx >= 0) {
@@ -3626,7 +3931,9 @@ final class NowPlaying extends FrameLayout {
             });
             row.addView(addPl, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(28)));
         }
-        if (isCurrent) {
+        if (isCurrent && oneui) {
+            activeQueueWave = null;
+        } else if (isCurrent) {
             QueueWaveView wave = new QueueWaveView(c);
             activeQueueWave = wave;
             row.addView(wave, new LinearLayout.LayoutParams(Ui.dp(26), Ui.dp(26)));
@@ -3643,9 +3950,9 @@ final class NowPlaying extends FrameLayout {
             row.addView(handle, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(28)));
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(Ui.dp(16), Ui.dp(2), Ui.dp(16), Ui.dp(2));
+        if (!oneui) lp.setMargins(Ui.dp(16), Ui.dp(2), Ui.dp(16), Ui.dp(2));
         row.setLayoutParams(lp);
-        if (isCurrent) {
+        if (isCurrent && !oneui) {
             android.graphics.drawable.GradientDrawable border = Ui.round(el ? Ui.alpha(GFx.base(GFx.BLUE), 0.10f) : 0x1FFFFFFF, 14);
             border.setStroke(Math.max(2, Ui.dp(1.5f)), el ? GFx.base(GFx.BLUE) : 0xEEFFFFFF);
             row.setBackground(border);
@@ -3961,7 +4268,8 @@ final class NowPlaying extends FrameLayout {
         queuePlayingRow = null;
         queueList.removeAllViews();
         // row of wide translucent toggle capsules (shuffle / repeat / autoplay) queue view
-        addQueueToggles(c);
+        if (oneui) addQueueTop(c);
+        else addQueueToggles(c);
 
         // Unified header: "계속 재생" + source subtitle on left, "현재 재생목록으로 이동" pill on right (no separate Now Playing card!)
         Player.Track current = addQueueHeader(c);
@@ -4039,6 +4347,32 @@ final class NowPlaying extends FrameLayout {
         }
     }
 
+    /** G style: the order the songs come in, which a tap changes, and which of how many plays now. */
+    private void addQueueTop(Context c) {
+        LinearLayout row = new LinearLayout(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(24), 0, Ui.dp(24), 0);
+        LinearLayout order = new LinearLayout(c);
+        order.setGravity(Gravity.CENTER_VERTICAL);
+        Icons.IconView sort = new Icons.IconView(c, 0, 20, oSecond);
+        sort.face = OneGlyph::sort;
+        order.addView(sort, new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(48)));
+        TextView word = Ui.text(c, c.getString(Player.shuffle ? R.string.queue_order_shuffled : R.string.queue_order_own), 13, Ui.semibold, oSecond);
+        word.setPadding(Ui.dp(6), 0, Ui.dp(6), 0);
+        order.addView(word);
+        order.setOnClickListener(v -> { Ui.tick(v); Player.toggleShuffle(); loadQueue(); onPlayer(); });
+        Ui.press(order, 0.96f);
+        row.addView(order);
+        row.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1f));
+        List<Player.Track> all = Player.wholeQueue();
+        for (int i = 0; i < all.size(); i++) {
+            if (!sameTrack(all.get(i), Player.track)) continue;
+            row.addView(Ui.text(c, (i + 1) + " / " + all.size(), 13, Ui.regular, oText));
+            break;
+        }
+        queueList.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(48)));
+    }
+
     private void addQueueToggles(Context c) {
         LinearLayout toggles = new LinearLayout(c);
         toggles.setPadding(Ui.dp(24), 0, Ui.dp(24), Ui.dp(14));
@@ -4047,8 +4381,8 @@ final class NowPlaying extends FrameLayout {
         int[][] spec = {{Icons.SHUFFLE, Player.shuffle ? 1 : 0}, {"track".equals(Player.repeat) ? Icons.REPEAT_ONE : Icons.REPEAT, rep ? 1 : 0}, {Icons.INFINITY, auto ? 1 : 0}};
         for (int i = 0; i < spec.length; i++) {
             final int which = i;
-            Icons.IconView b = new Icons.IconView(c, spec[i][0], 20, spec[i][1] == 1 ? (eLight() ? 0xFFFFFFFF : 0xFF1C1C1E) : lyricInk(0xFFFFFFFF));
-            b.setBackground(Ui.round(spec[i][1] == 1 ? (eLight() ? GFx.deep() : 0xE6FFFFFF) : (eLight() ? 0x141F1F1F : 0x29FFFFFF), 100));
+            Icons.IconView b = new Icons.IconView(c, spec[i][0], 20, spec[i][1] == 1 ? (pale() ? 0xFFFFFFFF : 0xFF1C1C1E) : lyricInk(0xFFFFFFFF));
+            b.setBackground(Ui.round(spec[i][1] == 1 ? (pale() ? deep() : 0xE6FFFFFF) : (pale() ? 0x141F1F1F : 0x29FFFFFF), 100));
             b.setOnClickListener(v -> {
                 Ui.tick(v);
                 if (which == 0) Player.toggleShuffle();
@@ -4088,6 +4422,14 @@ final class NowPlaying extends FrameLayout {
         headRow.addView(head, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         if (queuePicks == null) {
+            if (oneui) {   // shuffle and repeat are among the big buttons; this one is only here
+                boolean auto = Settings.pref(c, "autoplay", true);
+                View b = addQueueHeadButton(c, headRow, Icons.INFINITY, R.string.autoplay, () -> {
+                    MainActivity.prefs(c).edit().putBoolean("autoplay", !auto).apply();
+                    loadQueue();
+                });
+                if (auto) { b.setBackground(Ui.round(oText, 100)); ((Icons.IconView) b).setColor(oPale ? 0xFFFFFFFF : 0xFF1C1C1E); }
+            }
             addSaveQueueButton(c, headRow);
             addClearQueueButton(c, headRow);
             addOpenSourceButton(current, c, headRow);
@@ -4128,17 +4470,18 @@ final class NowPlaying extends FrameLayout {
         return songs + " · " + (minutes < 60 ? c.getString(R.string.n_minutes, minutes) : c.getString(R.string.n_hours_minutes, minutes / 60, minutes % 60));
     }
 
-    private void addQueueHeadButton(Context c, LinearLayout headRow, int icon, int label, Runnable onClick) {
+    private View addQueueHeadButton(Context c, LinearLayout headRow, int icon, int label, Runnable onClick) {
         View b = new Icons.IconView(c, icon, 15, lyricInk(0xFFFFFFFF));
         b.setContentDescription(c.getString(label));
-        android.graphics.drawable.GradientDrawable bg = Ui.round((eLight() ? 0x141F1F1F : 0x2EFFFFFF), 100);
-        bg.setStroke(Math.max(1, Ui.dp(0.75f)), (eLight() ? 0x141F1F1F : 0x44FFFFFF));
+        android.graphics.drawable.GradientDrawable bg = Ui.round((pale() ? 0x141F1F1F : 0x2EFFFFFF), 100);
+        bg.setStroke(Math.max(1, Ui.dp(0.75f)), (pale() ? 0x141F1F1F : 0x44FFFFFF));
         b.setBackground(bg);
         b.setOnClickListener(v -> onClick.run());
         Ui.press(b, 0.9f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(32), Ui.dp(32));
         lp.rightMargin = Ui.dp(8);
         headRow.addView(b, lp);
+        return b;
     }
 
     private void addOpenSourceButton(Player.Track current, Context c, LinearLayout headRow) {
@@ -4149,8 +4492,8 @@ final class NowPlaying extends FrameLayout {
             goBtn.setOrientation(LinearLayout.HORIZONTAL);
             goBtn.setGravity(Gravity.CENTER_VERTICAL);
             goBtn.setPadding(Ui.dp(11), Ui.dp(6), Ui.dp(12), Ui.dp(6));
-            android.graphics.drawable.GradientDrawable gbg = Ui.round((eLight() ? 0x141F1F1F : 0x2EFFFFFF), 100);
-            gbg.setStroke(Math.max(1, Ui.dp(0.75f)), (eLight() ? 0x141F1F1F : 0x44FFFFFF));
+            android.graphics.drawable.GradientDrawable gbg = Ui.round((pale() ? 0x141F1F1F : 0x2EFFFFFF), 100);
+            gbg.setStroke(Math.max(1, Ui.dp(0.75f)), (pale() ? 0x141F1F1F : 0x44FFFFFF));
             goBtn.setBackground(gbg);
             goBtn.addView(new Icons.IconView(c, Icons.PLAYLIST_GO, 14, lyricInk(0xFFFFFFFF)), new LinearLayout.LayoutParams(Ui.dp(16), Ui.dp(16)));
             TextView goTxt = Ui.text(c, c.getString(isPl ? R.string.go_current_playlist : R.string.go_current_album), 12f, Ui.semibold, lyricInk(0xFFFFFFFF));
@@ -5429,7 +5772,7 @@ final class NowPlaying extends FrameLayout {
                 if (openP > 0.95f && (panel == 0 || wide) && art.contains(downX, downY) && OverrideService.enabled(getContext())) {
                     postDelayed(ovLongPressRun, 320L);
                 }
-                return false;
+                return tapsOn(downX, downY);
             case MotionEvent.ACTION_POINTER_DOWN:
                 removeCallbacks(ovLongPressRun);
                 return false;
@@ -5511,6 +5854,58 @@ final class NowPlaying extends FrameLayout {
         return false;
     }
 
+    // G style: a tap opens the lyrics; a second one right after it takes that back and goes ten seconds on (or back)
+    private static final long SECOND_TAP_MS = 300, MORE_TAPS_MS = 1200, LABEL_MS = 350, LABEL_GOES_MS = 250;
+    private static final int TAP_JUMP_S = 10;
+    private final RectF tapBox = new RectF();
+    private long tapAt, jumpAt;
+    private int tapPanel, jumped;
+
+    private boolean tapsOn(float x, float y) {
+        long now = SystemClock.uptimeMillis();
+        return oneui && tapBox.contains(x, y) && (now - tapAt < SECOND_TAP_MS || now - jumpAt < MORE_TAPS_MS) && !Player.adPlaying
+                && Player.track != null && Player.track.duration > 0;
+    }
+
+    private void coverTap(float x, float y) {
+        if (tapsOn(x, y)) {
+            if (jumped == 0) setPanel(tapPanel);
+            int way = x < tapBox.centerX() ? -1 : 1;
+            jumped = jumped * way > 0 ? jumped + way * TAP_JUMP_S : way * TAP_JUMP_S;
+            jumpAt = SystemClock.uptimeMillis();
+            tapAt = 0;
+            jump(way * TAP_JUMP_S * 1000L);
+            invalidate();
+            return;
+        }
+        tapBox.set(art);
+        tapPanel = panel;
+        tapAt = SystemClock.uptimeMillis();
+        jumped = 0;
+        int lyricsOrQueue = Settings.pref(getContext(), "lyrics", true) ? 1 : 2;
+        setPanel(wide ? (panel == lyricsOrQueue ? 0 : lyricsOrQueue) : panel == 0 ? lyricsOrQueue : 0);
+    }
+
+    private final TextPaint windText = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    /** "+10s" on the side of the cover that was tapped. */
+    private void drawWindLabel(Canvas c) {
+        long gone = SystemClock.uptimeMillis() - jumpAt;
+        if (jumped == 0 || gone > LABEL_MS + LABEL_GOES_MS) return;
+        float a = 1f - Ui.clamp((gone - LABEL_MS) / (float) LABEL_GOES_MS, 0f, 1f);
+        String s = (jumped > 0 ? "+" : "\u2212") + getContext().getString(R.string.filter_seconds, Math.abs(jumped));
+        windText.setTypeface(Ui.medium);
+        windText.setTextSize(Ui.sp(16));
+        windText.setTextAlign(Paint.Align.CENTER);
+        windText.setColor(Ui.alpha(0xFFFFFFFF, a));
+        Paint.FontMetrics m = windText.getFontMetrics();
+        float x = tapBox.centerX() + Math.signum(jumped) * tapBox.width() / 4f, y = tapBox.centerY(), w = windText.measureText(s) / 2f + Ui.dpf(16), h = (m.descent - m.ascent) / 2f + Ui.dpf(8);
+        bgPaint.setShader(null);
+        bgPaint.setColor(Ui.alpha(0xFF000000, 0.35f * a));
+        c.drawRoundRect(x - w, y - h, x + w, y + h, h, h, bgPaint);
+        c.drawText(s, x, y - (m.ascent + m.descent) / 2f, windText);
+        postInvalidateOnAnimation();
+    }
+
     private boolean onFingerUp(MotionEvent e) {
         removeCallbacks(ovLongPressRun);
         if (ovDragActive) {
@@ -5525,7 +5920,7 @@ final class NowPlaying extends FrameLayout {
             if (vt != null) { vt.computeCurrentVelocity(1000); vy = vt.getYVelocity(); }
             dragging = false;
             if (fluid()) {
-                boolean down = Math.abs(vy) > Ui.dpf(FLICK) ? vy > 0 : (1f - openP) * getHeight() > Ui.dpf(56);
+                boolean down = Math.abs(vy) > Ui.dpf(FLICK) ? vy > 0 : oneui ? openP < 0.75f : (1f - openP) * getHeight() > Ui.dpf(56);
                 flingV = -vy / getHeight();
                 if (down) close();
                 else animateOpen(1f, 0, null);
@@ -5535,6 +5930,9 @@ final class NowPlaying extends FrameLayout {
                 dragAnim = Ui.animate(dragY, 0f, 380, Ui.EMPHASIZED, a -> { dragY = (float) a.getAnimatedValue(); main.onPlayerProgress(openP); invalidate(); content.invalidate(); });
             }
         } else if (e.getActionMasked() == MotionEvent.ACTION_UP && openP > 0.9f
+                && Math.hypot(e.getX() - downX, e.getY() - downY) < slop && (oneui && art.contains(downX, downY) || tapsOn(downX, downY))) {
+            coverTap(downX, downY);
+        } else if (e.getActionMasked() == MotionEvent.ACTION_UP && !oneui && openP > 0.9f
                 && Math.hypot(e.getX() - downX, e.getY() - downY) < slop
                 && art.contains(downX, downY) && art.contains(e.getX(), e.getY())) {
             // Tap album cover: open lyrics (or queue if lyrics are disabled); tap again to return, or toggle on wide screens
@@ -5553,7 +5951,7 @@ final class NowPlaying extends FrameLayout {
     private void startDismiss(MotionEvent e) {
         dragging = true;
         downY = e.getY();
-        if (fluid()) { sheet.halt(); grabP = openP; }
+        if (fluid()) { haltSheet(); grabP = openP; }
     }
 
     // ---------------------------------------------------------------- swipe the title sideways: next / previous song
@@ -5634,6 +6032,7 @@ final class NowPlaying extends FrameLayout {
         if (t == skipTo) return;
         skipTo = t;
         if (t == null) return;
+        if (oneui && t.art != null) Img.load(t.art, b -> invalidate());
         title2.setText(t.name);
         artist2.setText(t.artist);
         String src = UnifiedPlaylist.sourceOf(t);
@@ -5653,7 +6052,7 @@ final class NowPlaying extends FrameLayout {
             return;
         }
         skipState = SKIP_SETTLE;
-        skipAnim = Ui.animate(skipX, next ? -skipSpan() : skipSpan(), 280, Ui.FLUID_OUT, a -> { skipX = (float) a.getAnimatedValue(); applyMode(); });
+        skipAnim = Ui.animate(skipX, next ? -skipSpan() : skipSpan(), oneui ? 350 : 280, oneui ? One.QUICK : Ui.FLUID_OUT, a -> { skipX = (float) a.getAnimatedValue(); applyMode(); });
         skipAnim.addListener(new android.animation.AnimatorListenerAdapter() {
             boolean canceled;
             @Override public void onAnimationCancel(android.animation.Animator a) { canceled = true; }
@@ -5672,7 +6071,7 @@ final class NowPlaying extends FrameLayout {
     private void skipBack() {
         removeCallbacks(skipTimeout);
         skipState = SKIP_BACK;
-        skipAnim = Ui.animate(skipX, 0f, 280, Ui.FLUID_OUT, a -> { skipX = (float) a.getAnimatedValue(); applyMode(); });
+        skipAnim = Ui.animate(skipX, 0f, oneui ? 350 : 280, oneui ? One.QUICK : Ui.FLUID_OUT, a -> { skipX = (float) a.getAnimatedValue(); applyMode(); });
         skipAnim.addListener(new android.animation.AnimatorListenerAdapter() {
             boolean canceled;
             @Override public void onAnimationCancel(android.animation.Animator a) { canceled = true; }
@@ -6002,7 +6401,7 @@ final class NowPlaying extends FrameLayout {
             float p = isActionPill ? Ui.clamp(pulse.value, 0f, 1f) : 0f;
             pill.shapes(bounds, r, null, 0, null, 0);
             tintActionPill(p);
-            pill.onStage = lens.onStage = !eLight();
+            pill.onStage = lens.onStage = !pale();
             pill.pressX = pulseX;
             pill.pressY = pulseY;
             pill.pressR = Ui.dpf(48);
@@ -6022,7 +6421,7 @@ final class NowPlaying extends FrameLayout {
                 // Crystal-clear transparent Liquid Glass over the vivid blurred player backdrop
                 pill.tint = Ui.alpha(0xFFFFFFFF, Ui.dark ? 0.06f : 0.12f);
                 pill.blurDp = 5.5f;
-                pill.strokeColor = eLight() ? 0x1A1F1F1F : 0x58FFFFFF;
+                pill.strokeColor = pale() ? 0x1A1F1F1F : 0x58FFFFFF;
                 pill.refractDp = 16f + 4.5f * p;
                 pill.edgeDp = 18f + 2.5f * p;
                 pill.rim = 0.46f + 0.22f * p;
@@ -6030,7 +6429,7 @@ final class NowPlaying extends FrameLayout {
             } else {
                 pill.tint = Ui.barTint();
                 pill.blurDp = Ui.barBlur();
-                pill.strokeColor = eLight() ? 0x1A1F1F1F : Ui.glassStroke();
+                pill.strokeColor = pale() ? 0x1A1F1F1F : Ui.glassStroke();
                 pill.refractDp = 12f + 4.5f * p;
                 pill.edgeDp = 14f + 2.5f * p;
                 pill.rim = 0.28f + 0.20f * p;
@@ -6070,8 +6469,8 @@ final class NowPlaying extends FrameLayout {
             View[] btns = {lyricsBtn, shuffleBtn, repeatBtn, queueBtn};
             int visCount = 0;
             for (View b : btns) if (b != null && b.getVisibility() == VISIBLE) visCount++;
-            int baseFill = eLight() ? Ui.alpha(GFx.base(GFx.BLUE), 0.16f) : 0x34FFFFFF;
-            int baseRim = eLight() ? Ui.alpha(GFx.deep(), 0.25f) : 0x72FFFFFF;
+            int baseFill = pale() ? Ui.alpha(blue(), 0.16f) : 0x34FFFFFF;
+            int baseRim = pale() ? Ui.alpha(deep(), 0.25f) : 0x72FFFFFF;
             float insetY = Ui.dpf(5.5f);
             boolean v = vertical();
             float capH = Math.max(Ui.dpf(32), (v ? w : h) - insetY * 2f);
@@ -6160,14 +6559,16 @@ final class NowPlaying extends FrameLayout {
         }
 
         boolean oneui;
+        final OneWave wave = new OneWave(this);
+        private float pad() { return Ui.dpf(oneui ? OnePlaces.SEEK_SIDE : 8); }
 
         /** The repeated part, over whichever bar the style draws. */
         @Override protected void dispatchDraw(Canvas c) {
             super.dispatchDraw(c);
             if (!AbRepeat.started() || Player.track.duration <= 0) return;
-            float pad = Ui.dpf(oneui ? 10 : 8), w = getWidth() - pad * 2, cy = getHeight() / 2f, hh = Ui.dpf(9), hw = Ui.dpf(1.5f);
+            float pad = pad(), w = getWidth() - pad * 2, cy = getHeight() / 2f, hh = Ui.dpf(9), hw = Ui.dpf(1.5f);
             p.setShader(null);
-            p.setColor(eLight() ? GFx.deep() : 0xFFFFFFFF);
+            p.setColor(oneui ? wave.text() : eLight() ? GFx.deep() : 0xFFFFFFFF);
             for (long at : new long[]{AbRepeat.a, AbRepeat.b}) {
                 if (at < 0) continue;
                 float x = pad + w * Ui.clamp(at / (float) Player.track.duration, 0f, 1f);
@@ -6191,7 +6592,7 @@ final class NowPlaying extends FrameLayout {
                     postInvalidateDelayed(Power.smooth(this));
                 return;
             }
-            if (oneui) { drawOneUi(c); return; }
+            if (oneui) { wave.draw(c, pad(), frac, Player.playing && !scrubbing, thick.value); return; }
             float k = thick.value;
             float pad = Ui.dpf(8) - Ui.dpf(6) * k;
             float h = Ui.lerp(Ui.dpf(6), Ui.dpf(11), k);
@@ -6207,7 +6608,7 @@ final class NowPlaying extends FrameLayout {
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
-            float pad = Ui.dpf(oneui ? 10 : 8);
+            float pad = pad();
             float f = Ui.clamp((e.getX() - pad) / (getWidth() - pad * 2), 0f, 1f);
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
@@ -6230,107 +6631,6 @@ final class NowPlaying extends FrameLayout {
                     return true;
             }
             return true;
-        }
-
-        // ---- G style: wave seek bar (port of OneTaskBar 9.0 MediaWave) ----
-        private float waveK;                 // wave strength 0..1, eases with play / pause (0.26 s)
-        private long waveLast;
-        private final long waveT0 = Power.motionMs();
-        private final Path wavePath = new Path();
-        private final float[] waveSlope = new float[1];
-        private final int[] waveCols = new int[3];
-
-        /** Height of one wave layer at t (0..1 along the played part) and its slope, as in MediaWave.Height. */
-        private static float waveHeight(double t, double phase, int layer, float[] slope) {
-            double angle = Math.PI * t, frequency = Math.PI * (4.2 + layer * .6);
-            double osc = frequency * t - phase * (1 + layer * .12) + layer * 1.8;
-            double env = Math.sin(angle), level = .71 + .29 * Math.sin(osc);
-            slope[0] = (float) (Math.PI * Math.sin(2 * angle) * level + env * env * .29 * frequency * Math.cos(osc));
-            return (float) (env * env * level);
-        }
-
-        /** Closed wave shape over [x0, x0+length], rising from the baseline, cubic segments keeping tangents. */
-        private void waveShape(Path out, float x0, float length, float base, float amp, double phase, int layer) {
-            out.reset();
-            int samples = Math.max(16, Math.min(64, (int) Math.ceil(length / Ui.dpf(20))));
-            float step = 1f / samples;
-            float[] s = waveSlope;
-            waveHeight(0, phase, layer, s);
-            float prevSlope = s[0], px = x0, py = base;
-            out.moveTo(px, py);
-            for (int i = 1; i <= samples; i++) {
-                float t = i * step;
-                float lv = waveHeight(t, phase, layer, s);
-                float nx = x0 + length * t, ny = base - amp * lv;
-                float c1x = px + length * step / 3f, c1y = Ui.clamp(py - amp * prevSlope * step / 3f, base - amp, base);
-                float c2x = nx - length * step / 3f, c2y = Ui.clamp(ny + amp * s[0] * step / 3f, base - amp, base);
-                out.cubicTo(c1x, c1y, c2x, c2y, nx, ny);
-                px = nx; py = ny; prevSlope = s[0];
-            }
-            out.close();
-        }
-
-        /** G style bar: grey track, accent played part with three rolling translucent waves, glowing round thumb. */
-        private void drawOneUi(Canvas c) {
-            long now = SystemClock.uptimeMillis();
-            float dt = waveLast == 0 ? 0 : (now - waveLast) / 1000f;
-            waveLast = now;
-            float target = Player.playing && !scrubbing ? 1f : 0f;
-            waveK += (target - waveK) * Math.min(1f, dt / 0.26f * 1.6f);
-            if (Math.abs(target - waveK) < 0.002f) waveK = target;
-            float pad = Ui.dpf(10);
-            float span = Math.max(0, getWidth() - pad * 2);
-            float y = Math.max(Ui.dpf(6), getHeight() - Ui.dpf(7));
-            float len = span * Ui.clamp(frac, 0f, 1f), x = pad + len;
-            int acc = Ui.ACCENT;
-            int light = Ui.mix(acc, 0xFFFFFFFF, 0.5f);
-            // track
-            p.setColor(0x608E9695);
-            r.set(pad, y - Ui.dpf(1.6f), pad + span, y + Ui.dpf(1.6f));
-            c.drawRoundRect(r, Ui.dpf(1.6f), Ui.dpf(1.6f), p);
-            // waves over the played part
-            drawWave(len, Power.motionMs(), light, acc, y, pad, c);
-            if (len > 0) {
-                p.setColor(acc);
-                r.set(pad, y - Ui.dpf(1.8f), x, y + Ui.dpf(1.8f));
-                c.drawRoundRect(r, Ui.dpf(1.8f), Ui.dpf(1.8f), p);
-            }
-            // thumb: soft glow rings, white disc, accent core
-            float grow = 1f + 0.25f * thick.value;
-            drawThumb(acc, c, x, y, grow);
-            // keep rolling while playing (or while the waves settle), only when on screen
-            if ((waveK > 0.001f || target > 0) && isShown()) {
-                // settling in or out runs at the panel's rate, the steady roll at 60 in the frames all motion shares
-                if (waveK != target) postInvalidateOnAnimation();
-                else if (!Power.saving()) postInvalidateDelayed(Power.smooth(this));
-                else waveLast = 0;
-            } else waveLast = 0;
-        }
-
-        private void drawWave(float len, long now, int light, int acc, float y, float pad, Canvas c) {
-            if (waveK > 0.001f && len > 0) {
-                double phase = (now - waveT0) / 1000.0 * 2.7;
-                waveCols[0] = Ui.alpha(light, 112 / 255f);
-                waveCols[1] = Ui.alpha(0xFFFFFFFF, 144 / 255f);
-                waveCols[2] = Ui.alpha(acc, 144 / 255f);
-                for (int layer = 0; layer < 3; layer++) {
-                    float amp = Math.max(0, y - Ui.dpf(3)) * (1 - layer * .14f) * waveK;
-                    waveShape(wavePath, pad, len, y, amp, phase, layer);
-                    p.setColor(waveCols[layer]);
-                    c.drawPath(wavePath, p);
-                }
-            }
-        }
-
-        private void drawThumb(int acc, Canvas c, float x, float y, float grow) {
-            for (int i = 0; i < 3; i++) {
-                p.setColor(Ui.alpha(acc, (i == 0 ? 15 : i == 1 ? 36 : 64) / 255f));
-                c.drawCircle(x, y, Ui.dpf(10 - i * 2) * grow, p);
-            }
-            p.setColor(0xFFFFFFFF);
-            c.drawCircle(x, y, Ui.dpf(6) * grow, p);
-            p.setColor(acc);
-            c.drawCircle(x, y, Ui.dpf(4.4f) * grow, p);
         }
 
         private void updateTimes() {
@@ -6359,39 +6659,111 @@ final class NowPlaying extends FrameLayout {
         void sync() {
             if (dragging) return;
             float v = Player.volume01(getContext());
-            if (v != value) { value = v; invalidate(); }
+            if (v != value) { value = v; glideTo(v, !oneui); }
         }
 
         private float left() { return Ui.dpf(34); }
         private float right() { return getWidth() - Ui.dpf(34); }
 
+        // G style: the level glides to where it was set, and a speaker at either end takes it one step
+        private float shown = -1f;
+        private ValueAnimator glide;
+        private float downAt;
+        private boolean moved;
+
+        private void glideTo(float v, boolean at) {
+            if (glide != null) glide.cancel();
+            if (at || shown < 0f || !isShown()) { shown = v; invalidate(); return; }
+            glide = Ui.animate(shown, v, 200, One.QUICK, a -> { shown = (float) a.getAnimatedValue(); invalidate(); });
+        }
+
+        private void drawOne(Canvas c) {
+            float cy = getHeight() / 2f, h = Ui.dpf(6);
+            int ink = value >= 0 ? oSecond : Ui.alpha(oSecond, 0.3f);
+            Icons.draw(c, Icons.VOLUME_LOW, Ui.dpf(10), cy, Ui.dpf(20), ink);
+            if (value == 0f) {   // silent: crossed out
+                p.setColor(ink);
+                p.setStrokeWidth(Ui.dpf(1.6f));
+                p.setStrokeCap(Paint.Cap.ROUND);
+                c.drawLine(Ui.dpf(2.5f), cy - Ui.dpf(7.5f), Ui.dpf(17.5f), cy + Ui.dpf(7.5f), p);
+            }
+            Icons.draw(c, Icons.VOLUME, getWidth() - Ui.dpf(10), cy, Ui.dpf(20), ink);
+            r.set(left(), cy - h / 2, right(), cy + h / 2);
+            p.setColor(ink & 0xFFFFFF | 46 << 24);
+            c.drawRoundRect(r, h / 2, h / 2, p);
+            if (value < 0) return;
+            if (shown < 0f) shown = value;
+            r.right = left() + Math.max(shown <= 0.001f ? 0f : h, (right() - left()) * shown);
+            p.setColor(ink);
+            c.drawRoundRect(r, h / 2, h / 2, p);
+        }
+
+        private boolean touchOne(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downAt = e.getX();
+                    moved = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (!moved && Math.abs(e.getX() - downAt) < slop) return true;
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                    moved = dragging = true;
+                    set(e.getX(), false);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (moved) set(e.getX(), true);
+                    else if (downAt < left() || downAt > right()) {
+                        value = Ui.clamp(value + (downAt < left() ? -1f : 1f) * Player.volumeStep(getContext()), 0f, 1f);
+                        Player.setVolume01(getContext(), value, true);
+                        glideTo(value, false);
+                    } else {
+                        value = Ui.clamp((downAt - left()) / (right() - left()), 0f, 1f);
+                        Player.setVolume01(getContext(), value, true);
+                        glideTo(value, false);
+                    }
+                    // fall through
+                case MotionEvent.ACTION_CANCEL:
+                    dragging = false;
+                    return true;
+            }
+            return true;
+        }
+
+        private void set(float x, boolean last) {
+            value = Ui.clamp((x - left()) / (right() - left()), 0f, 1f);
+            Player.setVolume01(getContext(), value, last);
+            glideTo(value, true);
+        }
+
         @Override protected void onDraw(Canvas c) {
+            if (oneui) { drawOne(c); return; }
             float cy = getHeight() / 2f;
             boolean known = value >= 0;
-            int dim = eLight() ? (known ? 0xB31F1F1F : 0x4D1F1F1F) : (known ? 0xB3FFFFFF : 0x4DFFFFFF);
+            int dim = pale() ? (known ? 0xB31F1F1F : 0x4D1F1F1F) : (known ? 0xB3FFFFFF : 0x4DFFFFFF);
             Icons.draw(c, Icons.VOLUME_LOW, Ui.dpf(12), cy, Ui.dpf(18), dim);
             Icons.draw(c, Icons.VOLUME, getWidth() - Ui.dpf(12), cy, Ui.dpf(20), dim);
             if (Ui.eStyle && known) {
                 Expressive.drawSlider(c, left(), right(), cy, value, dragging ? 1f : 0f, Ui.dpf(12),
-                        Math.min(getHeight() - Ui.dpf(2), Ui.dpf(28)), eLight() ? 0x241F1F1F : 0x3DFFFFFF, eLight() ? GFx.deep() : 0xFFFFFFFF);
+                        Math.min(getHeight() - Ui.dpf(2), Ui.dpf(28)), pale() ? 0x241F1F1F : 0x3DFFFFFF, pale() ? deep() : 0xFFFFFFFF);
                 return;
             }
             float h = Ui.dpf(dragging ? 7 : 5);
             r.set(left(), cy - h / 2, right(), cy + h / 2);
-            p.setColor(eLight() ? 0x241F1F1F : 0x3DFFFFFF);
+            p.setColor(pale() ? 0x241F1F1F : 0x3DFFFFFF);
             c.drawRoundRect(r, h / 2, h / 2, p);
             if (!known) return;
             r.right = left() + (right() - left()) * value;
-            p.setColor(oneui ? Ui.ACCENT : 0xD9FFFFFF);
+            p.setColor(0xD9FFFFFF);
             c.drawRoundRect(r, h / 2, h / 2, p);
-            if (oneui || dragging) {
+            if (dragging) {
                 p.setColor(0xFFFFFFFF);
-                c.drawCircle(r.right, cy, Ui.dpf(dragging ? 10 : 8), p);
+                c.drawCircle(r.right, cy, Ui.dpf(10), p);
             }
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
             if (value < 0) return false;
+            if (oneui) return touchOne(e);
             float v = Ui.clamp((e.getX() - left()) / (right() - left()), 0f, 1f);
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
@@ -6770,7 +7142,7 @@ final class NowPlaying extends FrameLayout {
             p.setStyle(Paint.Style.FILL);
             p.setColor(active ? Ui.alpha(ink, 0.92f) : Ui.alpha(ink, 0.14f));
             c.drawCircle(cx, cy, rad, p);
-            int textColor = active ? (eLight() ? 0xFFFFFFFF : 0xFF111111) : Ui.alpha(ink, 0.9f);
+            int textColor = active ? (pale() ? 0xFFFFFFFF : 0xFF111111) : Ui.alpha(ink, 0.9f);
             if (loading) {
                 float s = rad * 1.1f;
                 r.set(cx - s / 2f, cy - s / 2f, cx + s / 2f, cy + s / 2f);
@@ -6831,7 +7203,128 @@ final class NowPlaying extends FrameLayout {
         private final Matrix fillM = new Matrix();
         private float[] blockHeights = new float[0];
         private float[] blockTops = new float[0];
-        private final float gap = Ui.dpf(22);
+        private float gap = Ui.dpf(22);
+
+        // ---- G style: how far a line is from the one that is sung says how strong and how sharp it is ----
+        private final float[] near = {1f, 0.86f, 0.76f, 0.66f, 0.58f, 0.52f}, blurDp = {0f, 1f, 1f, 1.7f, 2.4f};
+        private static final float READING = 0.8f, PLAIN = 0.95f, SMALL = 0.98f, STEP_LATER = 0.06f;
+        private static final int STEPS = 3;
+        private static final long SETTLE_MS = 400L;
+        private final android.animation.TimeInterpolator settle = new android.view.animation.PathInterpolator(0.41f, 0f, 0.12f, 0.99f);
+        private ValueAnimator gliding;
+        private float glideFrom, glideT = 1f, turn = 1f;
+        private int before = -1;
+        private final java.util.ArrayList<BlurLine> blurred = new java.util.ArrayList<>();
+
+        /** One line that is out of focus: drawn and blurred once, then only moved. */
+        private final class BlurLine {
+            final android.graphics.RenderNode node = new android.graphics.RenderNode("np-line");
+            float blur = -1f;
+            int ink;
+            StaticLayout of, roman, trans;
+        }
+
+        /** To the line that is sung now: each row starts a little after the one over it. */
+        private void glide() {
+            if (!oneui) { offset.to(targetOffset()); return; }
+            if (gliding != null) gliding.cancel();
+            offset.halt();
+            glideFrom = offset.value;
+            offset.target = targetOffset();
+            if (!isShown() || !ValueAnimator.areAnimatorsEnabled()) { offset.value = offset.target; glideT = turn = 1f; invalidate(); return; }
+            glideT = turn = 0f;
+            gliding = Ui.animate(0f, 1f, SETTLE_MS, new android.view.animation.LinearInterpolator(), a -> {
+                glideT = turn = (float) a.getAnimatedValue();
+                offset.value = Ui.lerp(glideFrom, offset.target, settle.getInterpolation(glideT));
+                invalidate();
+            });
+        }
+
+        private float rowOffset(int i) {
+            if (!oneui || glideT >= 1f) return offset.value;
+            int step = Math.max(0, Math.min(STEPS, i - current));
+            float t = Ui.clamp((glideT - STEP_LATER * step) / (1f - STEP_LATER * STEPS), 0f, 1f);
+            return Ui.lerp(glideFrom, offset.target, settle.getInterpolation(t));
+        }
+
+        private float from(float[] table, int line, int i) { return table[Math.min(table.length - 1, line < 0 ? i + 1 : Math.abs(i - line))]; }
+
+        private void drawOneBlock(int i, float y, Canvas c, long pos) {
+            StaticLayout l = layouts.get(i), rl = romanLayouts.get(i), tl = transLayouts.get(i);
+            boolean reading = SystemClock.uptimeMillis() < manualUntil, on = res.synced && i == current;
+            float k = settle.getInterpolation(turn);
+            float seen = !res.synced ? PLAIN : reading && !on ? READING : Ui.lerp(from(near, before, i), from(near, current, i), k);
+            float blur = !res.synced || reading ? 0f : Ui.lerp(from(blurDp, before, i), from(blurDp, current, i), k);
+            blur = Math.round(blur * 2f) / 2f;   // a few steps are enough, and a line at rest is not blurred again
+            float size = !res.synced || on ? Ui.lerp(SMALL, 1f, on ? k : 1f) : i == before ? Ui.lerp(1f, SMALL, k) : SMALL;
+            int quiet = Ui.alpha(oText, oPale ? 0.6f : 0.45f);
+            c.save();
+            c.translate(Ui.dpf(24), y);
+            c.scale(size, size, 0f, blockHeight(i) / 2f);
+            if (on && !interlude(i, pos)) {
+                drawFillingLine(c, l, lineProgress(res.lines.get(i), i, pos));
+                drawUnder(c, l, rl, tl, Ui.alpha(oText, 0.85f));
+            } else {
+                int ink = Ui.alpha(res.synced ? quiet : oText, seen);
+                if (blur > 0f && c.isHardwareAccelerated() && !Power.saving()) c.drawRenderNode(blurred(i, blur, ink, l, rl, tl));
+                else drawPlain(c, l, rl, tl, ink);
+            }
+            c.restore();
+        }
+
+        private void drawPlain(Canvas c, StaticLayout l, StaticLayout rl, StaticLayout tl, int ink) {
+            tp.setShader(null);
+            tp.setColor(ink);
+            l.draw(c);
+            drawUnder(c, l, rl, tl, Ui.alpha(ink, 0.85f));
+        }
+
+        private void drawUnder(Canvas c, StaticLayout l, StaticLayout rl, StaticLayout tl, int ink) {
+            float below = l.getHeight() + transGap;
+            for (StaticLayout u : new StaticLayout[]{rl, tl}) {
+                if (u == null) continue;
+                u.getPaint().setColor(ink);
+                c.save();
+                c.translate(0f, below);
+                u.draw(c);
+                c.restore();
+                below += u.getHeight() + transGap;
+            }
+        }
+
+        private android.graphics.RenderNode blurred(int i, float blur, int ink, StaticLayout l, StaticLayout rl, StaticLayout tl) {
+            while (blurred.size() <= i) blurred.add(null);
+            BlurLine b = blurred.get(i);
+            if (b == null) { b = new BlurLine(); blurred.set(i, b); }
+            if (b.blur != blur) {
+                b.blur = blur;
+                float r = Ui.dpf(blur);
+                b.node.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(r, r, Shader.TileMode.DECAL));
+            }
+            if (!b.node.hasDisplayList() || b.ink != ink || b.of != l || b.roman != rl || b.trans != tl) {
+                b.ink = ink; b.of = l; b.roman = rl; b.trans = tl;
+                int pad = Ui.dp(8), w = laidW + pad * 2, h = (int) Math.ceil(blockHeight(i)) + pad * 2;
+                b.node.setPosition(-pad, -pad, w - pad, h - pad);
+                android.graphics.RecordingCanvas rc = b.node.beginRecording(w, h);
+                try {
+                    rc.translate(pad, pad);
+                    drawPlain(rc, l, rl, tl, ink);
+                } finally { b.node.endRecording(); }
+            }
+            return b.node;
+        }
+
+        private boolean interlude(int i, long pos) {
+            if (i + 1 >= res.lines.size()) return false;
+            Lyrics.Line l = res.lines.get(i);
+            return l.endTime > l.time && pos > l.endTime + 150L && res.lines.get(i + 1).time - l.endTime >= 1800L;
+        }
+
+        private float side() { return Ui.dpf(oneui ? 24 : 28); }
+        private float lineSp() { return !oneui ? 26 : res.synced ? 34 : 30; }
+        private float underSp(float others) { return oneui ? 20 : others; }
+        private float top() { return Ui.dpf(oneui ? 30 : 16); }
+
         private final float transGap = Ui.dpf(4);
 
         LyricsView(Context c) {
@@ -6856,7 +7349,7 @@ final class NowPlaying extends FrameLayout {
             exShowTrans = showTrans;
             laidW = -1;
             if (strip != null) strip.reset();
-            if (current >= 0 && SystemClock.uptimeMillis() > manualUntil) { ensureLayouts(); offset.to(targetOffset()); }
+            if (current >= 0 && SystemClock.uptimeMillis() > manualUntil) { ensureLayouts(); glide(); }
             invalidate();
         }
 
@@ -6866,6 +7359,10 @@ final class NowPlaying extends FrameLayout {
             laidW = -1;
             current = -1;
             manual = 0;
+            before = -1;
+            if (gliding != null) gliding.cancel();
+            glideT = turn = 1f;
+            blurred.clear();
             offset.snap(0);
             invalidate();
         }
@@ -6900,9 +7397,10 @@ final class NowPlaying extends FrameLayout {
             long pos = effectivePos(rawPos);
             int idx = findLineIndex(pos);
             if (idx != current) {
+                before = current;
                 current = idx;
                 ensureLayouts();
-                if (SystemClock.uptimeMillis() > manualUntil) { manual = 0; offset.to(targetOffset()); }
+                if (SystemClock.uptimeMillis() > manualUntil) { takeUpManual(); glide(); }
                 invalidate();
             }
             // the filling line and the interlude dots ask for their own frames while they move (see frameDelay)
@@ -6963,8 +7461,8 @@ final class NowPlaying extends FrameLayout {
         private void drawFillingLine(Canvas c, StaticLayout l, float progress) {
             // Base unfilled layer
             tp.setShader(null);
-            boolean light = eLight();
-            tp.setColor(light ? 0x481F1F1F : 0x54FFFFFF);
+            boolean light = pale();
+            tp.setColor(oneui ? Ui.alpha(oText, oPale ? 0.6f : 0.45f) : light ? 0x481F1F1F : 0x54FFFFFF);
             l.draw(c);
             if (progress <= 0.001f) return;
 
@@ -6972,8 +7470,8 @@ final class NowPlaying extends FrameLayout {
             float totalW = 0f;
             for (int r = 0; r < rows; r++) totalW += Math.max(1f, l.getLineWidth(r));
             float filledW = totalW * Ui.clamp(progress, 0f, 1f);
-            float feather = Ui.dpf(20);
-            int actSolid = light ? 0xFF1F1F1F : 0xFFFFFFFF;
+            float feather = Ui.dpf(oneui ? 30 : 20);
+            int actSolid = oneui ? oText : light ? 0xFF1F1F1F : 0xFFFFFFFF;
             fillRow(rows, l, filledW, 0f, c, actSolid, light, feather);
         }
 
@@ -7034,13 +7532,16 @@ final class NowPlaying extends FrameLayout {
         }
 
         private void ensureLayouts() {
-            int w = getWidth() - Ui.dp(56);
+            int w = getWidth() - Math.round(side() * 2);
             if (w <= 0 || w == laidW || res == null) return;
             laidW = w;
             float k = lyricsScale(getContext());
-            tp.setTextSize(Ui.sp(26) * k);
-            transTp.setTextSize(Ui.sp(14.5f) * k);
-            romanTp.setTextSize(Ui.sp(15.5f) * k);
+            tp.setTextSize(Ui.sp(lineSp()) * k);
+            tp.setLetterSpacing(oneui ? -0.7f / 34f : 0f);
+            transTp.setTextSize(Ui.sp(underSp(14.5f)) * k);
+            romanTp.setTextSize(Ui.sp(underSp(15.5f)) * k);
+            gap = Ui.dpf(oneui ? 24 : 22);
+            blurred.clear();
             int n = res.lines.size();
             layouts.clear();
             transLayouts.clear();
@@ -7078,9 +7579,15 @@ final class NowPlaying extends FrameLayout {
             return i >= 0 && i < blockHeights.length ? blockHeights[i] : 0f;
         }
 
+        /** Scrolled by hand before: G goes on from there, the other styles start from the line before as they did. */
+        private void takeUpManual() {
+            if (oneui) offset.value += manual;
+            manual = 0;
+        }
+
         private float targetOffset() {
             float y = (current > 0 && current < blockTops.length) ? blockTops[current] : 0f;
-            return y - getHeight() * 0.22f;
+            return oneui ? y : y - getHeight() * 0.22f;
         }
 
         @Override protected void onDraw(Canvas c) {
@@ -7090,11 +7597,11 @@ final class NowPlaying extends FrameLayout {
                 String head = (res != null && res.instrumental) ? getContext().getString(R.string.lyrics_strip_interlude) : message;
                 tp.setTextSize(Ui.sp(20));
                 tp.setColor(lyricInk(loading ? 0xDDFFFFFF : 0xAAFFFFFF));
-                c.drawText(head, Ui.dpf(28), Ui.dpf(54), tp);
+                c.drawText(head, side(), Ui.dpf(54), tp);
                 if (loading) {
                     transTp.setTextSize(Ui.sp(14));
                     transTp.setColor(lyricInk(0x77FFFFFF));
-                    c.drawText(getContext().getString(R.string.lyrics_loading_sub), Ui.dpf(28), Ui.dpf(82), transTp);
+                    c.drawText(getContext().getString(R.string.lyrics_loading_sub), side(), Ui.dpf(82), transTp);
                     postInvalidateDelayed(220);
                 }
                 return;   // ensureLayouts sets the size of the lines again
@@ -7104,13 +7611,14 @@ final class NowPlaying extends FrameLayout {
             if (res.synced) {
                 int idx = findLineIndex(pos);
                 if (idx != current) {
+                    before = current;
                     current = idx;
-                    if (SystemClock.uptimeMillis() > manualUntil) { manual = 0; offset.to(targetOffset()); }
+                    if (SystemClock.uptimeMillis() > manualUntil) { takeUpManual(); glide(); }
                 }
             }
             int h = getHeight();
             int sc = c.saveLayer(0, 0, getWidth(), h, null);
-            float y = -offset.value - manual + Ui.dpf(16);
+            float y = top();
             drawBlocks(y, c, pos);
             if (fadeGrad == null || fadeH != h) {
                 fadeH = h;
@@ -7128,8 +7636,9 @@ final class NowPlaying extends FrameLayout {
         private void drawBlocks(float y, Canvas c, long pos) {
             float limit = getHeight() + gap;
             for (int i = 0; i < layouts.size(); i++) {
-                y = drawBlock(i, y, c, pos);
-                if (y > limit) break;
+                float up = rowOffset(i) + manual;
+                y = drawBlock(i, y - up, c, pos) + up;
+                if (y - up > limit) break;
             }
         }
 
@@ -7137,9 +7646,10 @@ final class NowPlaying extends FrameLayout {
             StaticLayout l = layouts.get(i);
             StaticLayout tl = i < transLayouts.size() ? transLayouts.get(i) : null;
             float bh = blockHeight(i);
-            if (y + bh > 0 && y < getHeight()) {
+            if (oneui && y + bh > 0 && y < getHeight()) drawOneBlock(i, y, c, pos);
+            else if (y + bh > 0 && y < getHeight()) {
                 c.save();
-                c.translate(Ui.dpf(28), y);
+                c.translate(side(), y);
                 drawMainText(l, c, i, pos);
                 StaticLayout rl = i < romanLayouts.size() ? romanLayouts.get(i) : null;
                 float below = l.getHeight();
@@ -7207,7 +7717,7 @@ final class NowPlaying extends FrameLayout {
                         float rad = Ui.dpf(3.6f + 1.6f * seg) * breathe;
                         int alpha = Math.round(Ui.lerp(72f, 240f, seg));
                         tp.setColor(lyricInk((alpha << 24) | 0xFFFFFF));
-                        c.drawCircle(Ui.dpf(34 + d * 15), dotY, rad, tp);
+                        c.drawCircle(side() + Ui.dpf(6 + d * 15), dotY, rad, tp);
                     }
                 }
             }
@@ -7229,7 +7739,8 @@ final class NowPlaying extends FrameLayout {
                     float d = lastY - e.getY();
                     manual += d;
                     lastY = e.getY();
-                    manualUntil = SystemClock.uptimeMillis() + 3000;
+                    if (oneui && glideT < 1f) { if (gliding != null) gliding.cancel(); glideT = turn = 1f; }
+                    manualUntil = SystemClock.uptimeMillis() + (oneui ? 5000 : 3000);
                     lyricActivity();
                     // reading on (finger up) hands the screen to the lyrics; scrolling back (finger down) brings the player back
                     dragAcc = (dragAcc > 0) == (d > 0) ? dragAcc + d : d;
@@ -7260,7 +7771,7 @@ final class NowPlaying extends FrameLayout {
         };
 
         private int lineAt(float touchY) {
-            float y = -offset.value - manual + Ui.dpf(16);
+            float y = -offset.value - manual + top();
             for (int i = 0; i < layouts.size(); i++) {
                 float h = blockHeight(i);
                 if (touchY >= y && touchY <= y + h) return i;

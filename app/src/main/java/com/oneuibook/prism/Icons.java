@@ -64,6 +64,7 @@ final class Icons {
     private static final RectF R = new RectF();
 
     static void draw(Canvas c, int id, float cx, float cy, float size, int color) {
+        if (Ui.one() && drawOne(c, id, cx, cy, size, color)) return;
         c.save();
         c.translate(cx - size / 2f, cy - size / 2f);
         c.scale(size / 24f, size / 24f);
@@ -74,6 +75,21 @@ final class Icons {
         P.setStrokeJoin(Paint.Join.ROUND);
         render(c, id);
         c.restore();
+    }
+
+    /** The G style has its own shapes for what its player and lists show. */
+    private static boolean drawOne(Canvas c, int id, float cx, float cy, float size, int color) {
+        switch (id) {
+            case NEXT: case PREV: OneGlyph.skip(c, cx, cy, size, 0f, id == PREV, color); return true;
+            case LIST: OneGlyph.queue(c, cx, cy, size, color); return true;
+            case LYRICS: OneGlyph.lyrics(c, cx, cy, size, color); return true;
+            case OUTPUT: OneGlyph.output(c, cx, cy, size, color); return true;
+            case SHUFFLE: OneGlyph.shuffle(c, cx, cy, size, 1f, color); return true;
+            case REPEAT: OneGlyph.repeat(c, cx, cy, size, OneGlyph.ALL, OneGlyph.ALL, 1f, color); return true;
+            case REPEAT_ONE: OneGlyph.repeat(c, cx, cy, size, OneGlyph.THIS, OneGlyph.THIS, 1f, color); return true;
+            case SORT: OneGlyph.sort(c, cx, cy, size, color); return true;
+            default: return false;
+        }
     }
 
     private static void stroke(float w) { P.setStyle(Paint.Style.STROKE); P.setStrokeWidth(w); P.setPathEffect(null); }
@@ -2567,6 +2583,8 @@ final class Icons {
     static final class IconView extends View {
         int icon, color;
         float sizeDp;
+        /** Draws in place of the icon (the G style's moving glyphs). */
+        OneMotion.Face face;
         private int pendingIcon = -1;
         private float swap = 1f;
 
@@ -2589,10 +2607,11 @@ final class Icons {
             });
         }
 
-        void setColor(int c) { color = c; invalidate(); }
+        void setColor(int c) { if (c == color) return; color = c; invalidate(); }
 
         @Override protected void onDraw(Canvas c) {
             float s = Ui.dpf(sizeDp) * swap;
+            if (face != null) { face.draw(c, getWidth() / 2f, getHeight() / 2f, Ui.dpf(sizeDp), color); return; }
             Icons.draw(c, icon, getWidth() / 2f, getHeight() / 2f, s, color);
         }
     }

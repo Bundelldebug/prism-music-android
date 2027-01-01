@@ -2,6 +2,18 @@
 
 [README](../README.md) · [한국어](CHANGELOG-ko.md) · [Downloads](https://github.com/Bundelldebug/prism-music-android/releases)
 
+## 9.5 B1F5
+
+- **The G style is new**: it follows the screens and the motion of [OneMusic](https://github.com/fahadalijaved/OneMusic) (Android, Windows, Linux). The A style and the Android style stay as they were.
+  - A player filled with the slowly drifting colors of the cover, a seek bar that ripples with the music, and play, shuffle and repeat buttons that change shape
+  - A playback pill in the color of the song with a progress ring, and moving dots on the song that is playing
+  - On Android the tabs are now at the top of the screen.
+- **It rests when you cannot see it** (Windows): playback and moving on to the next song work as before.
+  - When other windows cover it completely, it stops drawing. With the player open, processor use dropped by about 88%.
+  - Minimized, processor use dropped by about 60% and memory by about 90 MB.
+- **Linux**: hiding or minimizing the window gives back the memory of pictures that are not in use.
+- **Android**: the player in the G style uses about 22% less processor time (measured on an emulator; phones may differ).
+
 ## 9.5 B1F4
 
 - **Getting ready for your NAS**: Settings → Content has a new Prism NAS page (Android). Prism NAS, the part you install on the NAS, is not released yet, so you cannot connect for now.

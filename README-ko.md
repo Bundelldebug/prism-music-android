@@ -93,7 +93,7 @@
 </tr>
 </table>
 
-리퀴드 글래스, 반투명 스타일, Material 3 Expressive 기반 스타일 중에서 고를 수 있습니다. Android에는 Android Auto, 상시 표시 화면, 리모컨용 TV 화면도 있습니다. 워치는 휴대폰을 조작하거나 혼자서 재생합니다.
+리퀴드 글래스, [OneMusic](https://github.com/fahadalijaved/OneMusic)을 따른 담백한 스타일, Material 3 Expressive 기반 스타일 중에서 고를 수 있습니다. Android에는 Android Auto, 상시 표시 화면, 리모컨용 TV 화면도 있습니다. 워치는 휴대폰을 조작하거나 혼자서 재생합니다.
 
 ### 그 밖에
 

@@ -358,6 +358,14 @@ namespace PrismPC
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wp, IntPtr lp);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
         [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr hWnd);
+        [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT point);
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hWnd, uint flags);
+        [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(POINT point, uint flags);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong(IntPtr hWnd, int index);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, out int value, int size);
+        const uint GA_ROOT = 2, MONITOR_DEFAULTTONULL = 0;
+        const int GWL_EXSTYLE = -20, WS_EX_LAYERED = 0x80000, DWMWA_CLOAKED = 14;
 
         string resizeEdge = "";
         Rectangle resizeStartBounds;
@@ -440,6 +448,9 @@ namespace PrismPC
                 SyncWindowVisibility();
             };
             VisibleChanged += delegate { SyncWindowVisibility(); };
+            Activated += delegate { SyncWindowVisibility(); };
+            coverTimer = new System.Windows.Forms.Timer { Interval = COVER_LOOK_MS, Enabled = true };
+            coverTimer.Tick += delegate { SyncWindowVisibility(); };
             FormClosing += delegate(object sender, FormClosingEventArgs e)
             {
                 SaveBounds();
@@ -475,6 +486,7 @@ namespace PrismPC
 
         void StopServices()
         {
+            if (coverTimer != null) { coverTimer.Dispose(); coverTimer = null; }
             if (trayIcon != null) { try { trayIcon.Visible = false; trayIcon.Dispose(); } catch { } trayIcon = null; }
             OverrideService.Stop();
             AudioDevice.StopMonitor();
@@ -725,18 +737,63 @@ namespace PrismPC
             catch { }
         }
 
-        bool lastUiVisible = true;
+        const int COVER_LOOK_MS = 500, COVER_GRID = 5;
+        System.Windows.Forms.Timer coverTimer;
+        bool lastUiVisible = true, lastUiSeen = true;
         void SyncWindowVisibility()
         {
-            bool visible = Visible && WindowState != FormWindowState.Minimized;
+            bool visible = Visible && WindowState != FormWindowState.Minimized, seen = visible && !IsCovered();
             OverrideService.SetUiForeground(visible);
+            if (seen != lastUiSeen)
+            {
+                lastUiSeen = seen;
+                try { EmitEvent("window.visibility", new Dictionary<string, object> { { "hidden", !seen } }); } catch { }
+            }
             if (visible == lastUiVisible) return;
             lastUiVisible = visible;
-            try { EmitEvent("window.visibility", new Dictionary<string, object> { { "hidden", !visible } }); } catch { }
+            RestUiPage(!visible);
             try
             {
                 if (ytmWeb != null && ytmWeb.CoreWebView2 != null)
                     ytmWeb.CoreWebView2.ExecuteScriptAsync("window.__pWinBg=" + (visible ? "false" : "true") + ";");
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// Whether other windows lie over all of this one, or it is on another desktop: nothing needs to move then. A window that may be
+        /// see-through does not count, and the last picture stays, so a corner that comes free is never empty.
+        /// </summary>
+        bool IsCovered()
+        {
+            int cloaked;
+            if (DwmGetWindowAttribute(Handle, DWMWA_CLOAKED, out cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
+            Rectangle box = Bounds;
+            bool onScreen = false;
+            for (int i = 0; i < COVER_GRID * COVER_GRID; i++)
+            {
+                POINT at;
+                at.X = box.Left + (box.Width - 1) * (2 * (i % COVER_GRID) + 1) / (2 * COVER_GRID);
+                at.Y = box.Top + (box.Height - 1) * (2 * (i / COVER_GRID) + 1) / (2 * COVER_GRID);
+                if (MonitorFromPoint(at, MONITOR_DEFAULTTONULL) == IntPtr.Zero) continue;
+                onScreen = true;
+                IntPtr top = GetAncestor(WindowFromPoint(at), GA_ROOT);
+                if (top == IntPtr.Zero || top == Handle || (GetWindowLong(top, GWL_EXSTYLE) & WS_EX_LAYERED) != 0) return false;
+            }
+            return onScreen;
+        }
+
+        /// <summary>
+        /// A page nobody sees draws nothing, gives its pictures back and is asked to hold less memory. Its scripts and the sound go on.
+        /// </summary>
+        void RestUiPage(bool rest)
+        {
+            if (uiWeb == null || uiWeb.CoreWebView2 == null) return;
+            try
+            {
+                uiWeb.Visible = !rest;
+                uiWeb.CoreWebView2.MemoryUsageTargetLevel = rest ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+                if (!rest) BeginInvoke((Action)delegate { if (!IsDisposed && Form.ActiveForm == this) uiWeb.Focus(); });   // the keys belong to the page again
             }
             catch { }
         }

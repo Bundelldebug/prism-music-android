@@ -51,13 +51,22 @@ final class LocalGroupsPage extends Page {
     private SharedPreferences prefs() { return MainActivity.prefs(main); }
     private String sortKey() { return album ? "lib_sort_album" : "lib_sort_artist"; }
     private String gridKey() { return album ? "lib_grid_album" : "lib_grid_artist"; }
-    private boolean grid() { return prefs().getBoolean(gridKey(), false); }
+    private boolean grid() { return prefs().getBoolean(gridKey(), Ui.one() && album); }
 
     @Override void build() {
         LinearLayout body = slot();
         if (Pages.localBlocked(this, body)) return;
         all = entries(album);
-        body.addView(searchField(), Widgets.MW);
+        View search = searchField();
+        body.addView(search, Widgets.MW);
+        if (Ui.one()) {
+            search.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
+            bar = new FrameLayout(main);
+            body.addView(bar, Widgets.MW);
+            oneBar(search);
+            addList(body);
+            return;
+        }
         String[] sorts = album ? ALBUM_SORTS : ARTIST_SORTS;
         String[] names = new String[sorts.length];
         for (int i = 0; i < sorts.length; i++) names[i] = main.getString(nameOf(sorts[i]));
@@ -65,10 +74,55 @@ final class LocalGroupsPage extends Page {
         chips.set(Math.max(0, Arrays.asList(sorts).indexOf(prefs().getString(sortKey(), "title"))), false);
         body.addView(chips, Widgets.MW);
         body.addView(countRow(), Widgets.MW);
+        addList(body);
+    }
+
+    private void addList(LinearLayout body) {
         list = new LinearLayout(main);
         list.setOrientation(LinearLayout.VERTICAL);
         body.addView(list, Widgets.MW);
         fill();
+    }
+
+    private FrameLayout bar;
+
+    /** G style: the order, the search, list or covers, and everything played. */
+    private void oneBar(View search) {
+        bar.removeAllViews();
+        bar.addView(OneList.bar(main, main.getString(nameOf(prefs().getString(sortKey(), "title"))), v -> {
+                    List<GlassMenu.Entry> e = new ArrayList<>();
+                    for (String s : album ? ALBUM_SORTS : ARTIST_SORTS) {
+                        boolean on = s.equals(prefs().getString(sortKey(), "title"));
+                        e.add(new GlassMenu.Entry(main.getString(nameOf(s)), on ? Icons.CHECK : 0, on, () -> {
+                            prefs().edit().putString(sortKey(), s).apply();
+                            oneBar(search);
+                            fill();
+                        }));
+                    }
+                    GlassMenu.show(main, OneList.at(v), e);
+                },
+                OneList.circle(main, Icons.SEARCH, main.getString(R.string.search), v -> {
+                    boolean show = search.getVisibility() != View.VISIBLE;
+                    EditText field = (EditText) ((FrameLayout) search).getChildAt(0);
+                    InputMethodManager keys = main.getSystemService(InputMethodManager.class);
+                    search.setVisibility(show ? View.VISIBLE : View.GONE);
+                    if (show) { field.requestFocus(); keys.showSoftInput(field, 0); }
+                    else { field.setText(""); keys.hideSoftInputFromWindow(field.getWindowToken(), 0); }
+                }),
+                OneList.circle(main, grid() ? Icons.QUEUE : Icons.ALBUM_STACK, main.getString(grid() ? R.string.view_list : R.string.view_grid), v -> {
+                    prefs().edit().putBoolean(gridKey(), !grid()).apply();
+                    oneBar(search);
+                    fill();
+                }),
+                OneList.shuffle(main, () -> { List<Widgets.Item> l = songs(); if (!l.isEmpty()) main.shuffleList(l); }),
+                OneList.play(main, () -> { List<Widgets.Item> l = songs(); if (!l.isEmpty()) main.playList(l, 0, null); })), Widgets.MW);
+    }
+
+    /** The songs of every album or artist shown, in the order shown. */
+    private List<Widgets.Item> songs() {
+        List<Widgets.Item> out = new ArrayList<>();
+        for (Entry e : arrange(all, query, prefs().getString(sortKey(), "title"))) out.addAll(LocalHome.albumSongs(e.item.uri));
+        return out;
     }
 
     private int nameOf(String sort) {
@@ -159,31 +213,37 @@ final class LocalGroupsPage extends Page {
 
     private void fill() {
         List<Entry> shown = arrange(all, query, prefs().getString(sortKey(), "title"));
-        count.setText(main.getString(album ? R.string.n_albums : R.string.n_artists, shown.size()));
+        if (count != null) count.setText(main.getString(album ? R.string.n_albums : R.string.n_artists, shown.size()));
         window = null;   // a list that is gone must not be asked for its place while scrolling
         list.removeAllViews();
         if (shown.isEmpty()) { list.addView(Widgets.caption(main, main.getString(R.string.no_results))); return; }
         if (!grid()) {
-            window = new RowWindow(main, this, Ui.dp(ROW_DP));
+            window = new RowWindow(main, this, Ui.dp(Ui.one() ? OneList.ROW : ROW_DP));
             window.show(shown.size(), i -> Pages.entityRow(main, shown.get(i).item));
+        } else if (Ui.one()) {
+            float wide = Widgets.contentW(main) / Ui.density;
+            int side = OneList.tileSide(wide), gap = OneList.tileGap(wide), columns = OneList.columns(wide, !album);
+            int cell = (Widgets.contentW(main) - Ui.dp(2 * side) - (columns - 1) * Ui.dp(gap)) / columns;
+            window = new RowWindow(main, this, cell + Ui.dp(OneList.TILE_WORDS + OneList.tileUnder(wide)));
+            window.show((shown.size() + columns - 1) / columns, i -> cards(shown, i * columns, columns, cell, side, gap));
         } else {
             int width = Widgets.contentW(main) - Ui.dp(2 * SIDE_DP);
             int columns = Math.max(3, width / Ui.dp(150));
             int cell = (width - (columns - 1) * Ui.dp(GAP_DP)) / columns;
             window = new RowWindow(main, this, cell + Ui.dp(CARD_TEXT_DP));
-            window.show((shown.size() + columns - 1) / columns, i -> cards(shown, i * columns, columns, cell));
+            window.show((shown.size() + columns - 1) / columns, i -> cards(shown, i * columns, columns, cell, SIDE_DP, GAP_DP));
         }
         list.addView(window, Widgets.MW);
     }
 
-    private View cards(List<Entry> shown, int from, int columns, int cell) {
+    private View cards(List<Entry> shown, int from, int columns, int cell, int sideDp, int gapDp) {
         LinearLayout row = new LinearLayout(main);
-        row.setPadding(Ui.dp(SIDE_DP), 0, 0, 0);
+        row.setPadding(Ui.dp(sideDp), 0, 0, 0);
         row.setClipToPadding(false);
         for (int i = from; i < Math.min(shown.size(), from + columns); i++) {
             Widgets.Item it = shown.get(i).item;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cell, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = Ui.dp(GAP_DP);
+            lp.rightMargin = Ui.dp(gapDp);
             row.addView(Widgets.squareCard(main, it, Math.round(cell / Ui.density), v -> main.openItem(it)), lp);
         }
         return row;

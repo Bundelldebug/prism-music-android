@@ -36,6 +36,8 @@ import android.widget.FrameLayout;
 final class Dock extends FrameLayout implements Energy.Quiet {
     interface Listener {
         void onTab(int index, boolean reselect);
+        /** G style: the microphone beside the search field. */
+        default void onVoiceSearch() {}
         void onMini();
         void onSearch();
         void onExitSearch();
@@ -147,7 +149,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     // touch
     private static final int T_NONE = 0, T_TAB = 1, T_SEARCH = 2, T_MINI = 3, T_MINI_PLAY = 4, T_MINI_NEXT = 5, T_HOME_CIRCLE = 6,
             T_MINI_PREV = 7, T_MINI_SHUF = 8, T_MINI_REP = 9, T_SIDE = 10, T_MINI_MORE = 11, T_MINI_LYR = 12, T_MINI_QUEUE = 13,
-            T_REMOTE_CD = 14, T_MINI_DEVICE = 15, T_MINI_VOLUME = 16, T_MINI_SEEK = 17;
+            T_REMOTE_CD = 14, T_MINI_DEVICE = 15, T_MINI_VOLUME = 16, T_MINI_SEEK = 17, T_SEARCH_KEY = 18;
     private int touch = T_NONE;
     private int hoverTouch = T_NONE;
     private float hoverX, hoverY;
@@ -156,7 +158,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     private final Energy.Pulse energyPulse = new Energy.Pulse(this::invalidate);
 
     // ---- the folded player's transport buttons: press squash, burst, glyph morph and track slide ----
-    private static final int B_SHUF = 0, B_PREV = 1, B_PLAY = 2, B_NEXT = 3, B_REP = 4;
+    static final int B_SHUF = 0, B_PREV = 1, B_PLAY = 2, B_NEXT = 3, B_REP = 4;
     private final GFx.Tap[] taps = {new GFx.Tap(this::invalidate), new GFx.Tap(this::invalidate), new GFx.Tap(this::invalidate),
             new GFx.Tap(this::invalidate), new GFx.Tap(this::invalidate)};
     /** 0 = the play triangle, 1 = the pause bars. */
@@ -346,7 +348,39 @@ final class Dock extends FrameLayout implements Energy.Quiet {
                 || artPop < 1f || (aiBar != null && aiBar.animating());
     }
 
-    private boolean unifiedG() { return Ui.gStyle && !Ui.eStyle && !rail && !tablet; }
+    // ---- G style: the song's pill and the search field under it; the tabs stand at the top of the screen (OneHeader) ----
+    private boolean one;
+    private OneBar oneBar;
+    OneBar bar() {
+        if (oneBar == null) { oneBar = new OneBar(this); oneBar.queueTap = new GFx.Tap(this::invalidate); }
+        return oneBar;
+    }
+    private static final long SEARCH_IN_MS = 350, SEARCH_OUT_MS = 250;
+
+    private void layoutOne(float W) {
+        float left = contentLeft(), rise = Ui.dpf(OneBar.SEARCH_HIGH);
+        float bottom = getHeight() - Math.max(Ui.navInset + Ui.dpf(OneBar.GAP) + Math.max(0f, raise() - Ui.dpf(RAISE_DEFAULT)), imeOffset + Ui.dpf(OneBar.GAP));
+        if (search > 0.001f) {
+            OneBar.place(pill, left, W, bottom, rise);
+            pill.offset(0, rise * (1f - search));
+        } else pill.setEmpty();
+        circle.setEmpty();
+        OneBar.place(mini, left, W, bottom - (rise + Ui.dpf(OneBar.GAP)) * search, Ui.dpf(OneBar.HIGH));
+        float s = Ui.dpf(56);
+        cdRect.set(mini.right - s, mini.bottom - s, mini.right, mini.bottom);
+    }
+
+    private void drawOne(Canvas c) {
+        drawMini(c);
+        drawRemoteCd(c);
+        if (pill.isEmpty()) return;
+        barGlass.shapes(pill, pill.height() / 2f, null, 0, null, 0);
+        barGlass.smoothK = 0f;
+        drawBarGlass(Ui.clamp(search * 2f, 0f, 1f), c);
+        bar().drawSearch(c, pill, Ui.clamp((search - 0.4f) / 0.6f, 0f, 1f), field.length() > 0, searchKey, searchPress.value);
+    }
+    /** The search field's key under the finger. */
+    private int searchKey = -1;
 
     // ---- E style: Material 3 Expressive chrome on this dock's geometry and gestures ----
     private AiBar aiBar;
@@ -360,11 +394,11 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         ai().sync(touch == T_TAB && dragging ? under : selected, under, getWidth() > 0 && isAttachedToWindow());
         ai().layout(axisStart(), axisLen(), Ui.dpf(5), slotCount(), rail);
     }
-    private int slotCount() { return unifiedG() ? 5 : 4; }
+    private int slotCount() { return 4; }
 
     void setCollapsed(boolean c) {
         // the remote-device CD is not playback on this device: scrolling must not fold the bar for it
-        float target = (c && remoteCdPeer == null && (miniVisible || unifiedG()) && !rail && !tablet && !Settings.pref(getContext(), "keep_expanded", false)) ? 1f : 0f;
+        float target = (c && remoteCdPeer == null && miniVisible && !one && !rail && !tablet && !Settings.pref(getContext(), "keep_expanded", false)) ? 1f : 0f;
         // slow scrolls call this on every scroll event: never restart an animation already heading there
         if (target == collapseTarget && (collapseAnim != null && collapseAnim.isRunning() || Math.abs(collapse - target) < 0.001f)) return;
         collapseTarget = target;
@@ -384,8 +418,9 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             hideIme();
             field.setText("");
         }
-        searchAnim = Ui.animate(search, on ? 1f : 0f, 480, Ui.EMPHASIZED, a -> {
+        searchAnim = Ui.animate(search, on ? 1f : 0f, one ? (on ? SEARCH_IN_MS : SEARCH_OUT_MS) : 480, one ? One.QUICK : Ui.EMPHASIZED, a -> {
             search = (float) a.getAnimatedValue();
+            if (one) layoutGeometry();   // a tap between two frames finds the pills where they are
             // only hide the field once the closing morph has finished (not on the opening's first frame)
             if (!on && search <= 0.001f) field.setVisibility(GONE);
             invalidate();
@@ -453,6 +488,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             miniShowAnim = Ui.animate(miniShow, vis ? 1f : 0f, 420, Ui.EMPHASIZED, a -> { miniShow = (float) a.getAnimatedValue(); invalidate(); });
             if (!vis) setCollapsed(false);
         }
+        if (Ui.one() && artBmp != null) bar().cover(artBmp, false);
         String u = Player.track == null ? null : Player.track.artSmall;
         if (u != null && !u.equals(artUrl)) {
             artUrl = u;
@@ -462,6 +498,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
                     // brief scale-through so the mini cover visibly changes with the song
                     Ui.animate(0f, 1f, 360, Ui.EMPHASIZED, an -> { artPop = (float) an.getAnimatedValue(); invalidate(); });
                 }
+                if (Ui.one()) bar().cover(b, artBmp != null && isShown());
                 setArtWide(!Ui.eStyle && Img.isWide(u), artBmp != null && isShown());
                 artBmp = b;
                 if (b != null) art.setShader(new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
@@ -481,10 +518,13 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     }
 
     /** Width of the music bar's cover, {@code h} tall. */
-    private float miniArtW(float h) { return Ui.eStyle ? h : h * Ui.lerp(1f, Img.VIDEO_ASPECT, artWide); }
+    private float miniArtW(float h) { return Ui.eStyle || one ? h : h * Ui.lerp(1f, Img.VIDEO_ASPECT, artWide); }
 
     /** Height of the chrome above the bottom edge, for page bottom padding. */
-    int chromeHeight() { return Ui.navInset + (int) raise() + Ui.dp(64 + 7 + 50 + 16); }
+    int chromeHeight() {
+        if (Ui.oneChrome()) return Ui.navInset + Ui.dp(OneBar.GAP + OneBar.HIGH) + (int) Math.max(0f, raise() - Ui.dpf(RAISE_DEFAULT));
+        return Ui.navInset + (int) raise() + Ui.dp(64 + 7 + 50 + 16);
+    }
 
     // ---- geometry (proportions tuned by hand) ----
     /** Foldable inner screens: tabs + search stand vertically on the right; the music bar stays at the bottom. */
@@ -517,6 +557,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     static boolean railFor(int wPx, int hPx) {
         if (Ui.desktopUi) return false;
         if (coverRailFor(wPx, hPx)) return true;
+        if (Ui.one()) return false;     // the G style keeps its tabs at the top on every screen
         float wd = wPx / Ui.density, hd = hPx / Ui.density;
         float aspect = Math.max(wd, hd) / Math.max(1f, Math.min(wd, hd));
         return !Ui.unfoldTablet && wd >= 600 && aspect < 1.35f;
@@ -579,6 +620,8 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     private void layoutGeometry0() {
         float W = getWidth(), H = getHeight();
         if (W <= 0) return;
+        one = Ui.oneChrome();
+        if (one) { rail = tablet = wideRail = false; layoutOne(W); return; }
         rail = railFor((int) W, (int) H);
         tablet = tabletFor((int) W, (int) H);
         wideRail = wideRailFor((int) W, (int) H);
@@ -592,7 +635,6 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         float bottom = bottomY();
         float mh = Ui.dpf(50);
         if (layoutRail(coverRail, W, m, bottom, gap, H)) return;
-        if (layoutUnified(W, cp, bottom, gap)) return;
         float h = barH();
         bottom += Ui.dpf(4) * cp; // the minimised row sits a little lower
         float top = bottom - h;
@@ -682,29 +724,8 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         return false;
     }
 
-    private boolean layoutUnified(float W, float cp, float bottom, float gap) {
-        if (unifiedG()) {
-            // One UI 8.5/9.0: floating translucent pill holding 4 tabs + search; hides down smoothly on scroll
-            float barW = Math.min(W - Ui.dpf(32), Ui.dpf(420));
-            float h = Ui.lerp(Ui.dpf(64), Ui.dpf(54), search);
-            float gHideY = cp * (1f - search) * (h + Ui.navInset + Ui.dpf(28));
-            float left = (W - barW) / 2f, top = bottom - h + gHideY;
-            pill.set(left, top, left + barW, bottom + gHideY);
-            circle.setEmpty();
-            float gmh = Ui.dpf(54);
-            float miniBot = Ui.lerp(bottom - h - Ui.dpf(8), bottom, cp * (1f - search));
-            mini.set(left, miniBot - gmh, left + barW, miniBot);
-            float cds = Ui.dpf(56);
-            float searchSlotCx = left + Ui.dpf(5f) + ((barW - Ui.dpf(10f)) / 5f) * 4.5f;
-            float cdBot = Ui.lerp(bottom - h - gap, bottom - Ui.dpf(2), cp);
-            cdRect.set(searchSlotCx - cds * 0.5f, cdBot - cds, searchSlotCx + cds * 0.5f, cdBot);
-            return true;
-        }
-        return false;
-    }
-
     private static final float SLOT_PAD = 14f;
-    private float slotPadPx() { return Ui.dpf(unifiedG() ? 5f : SLOT_PAD); }
+    private float slotPadPx() { return Ui.dpf(SLOT_PAD); }
     private float axisStart() { return rail ? pill.top : pill.left + lead(); }
     private float axisLen() { return rail ? pill.height() : pill.width() - lead(); }
     private float slotW() { return (axisLen() - slotPadPx() * 2f) / (float) slotCount(); }
@@ -732,10 +753,9 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         float l = lift.value;
         float thick = rail ? pill.width() : pill.height();
         float stretch = Math.min(Math.abs(lensVel) / 5000f, 0.22f) * l;
-        // G style unified bar: capsule matches one exact slot width so every tab sits dead-centre with symmetric margins
-        float restLen = unifiedG() ? sw : Math.min(sw * 1.32f, sw + Ui.dpf(22));
+        float restLen = Math.min(sw * 1.32f, sw + Ui.dpf(22));
         float restThick = thick - Ui.dpf(10);
-        float len = Ui.lerp(restLen, unifiedG() ? sw + Ui.dpf(6) : Math.min(sw * 1.62f, sw + Ui.dpf(46)), l) * (1f + stretch);
+        float len = Ui.lerp(restLen, Math.min(sw * 1.62f, sw + Ui.dpf(46)), l) * (1f + stretch);
         float th = Ui.lerp(restThick, thick + Ui.dpf(16), l) * (1f - stretch * 0.35f);
         // the selection rides along with the morphing bar
         float a = morph < 1f && lift.value < 0.01f ? slotCenter(selected) : lensX.value;
@@ -769,20 +789,15 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     /** Search field geometry for the fully-morphed search bubble. */
     private int sideMargin(int W, int H) { return railFor(W, H) ? Ui.dp(20) : Math.max(Ui.dp(20), (W - Ui.dp(560)) / 2); }
     private static int tabletFieldSpan(int W) { return (int) (Math.min(W * 0.42f, Ui.dpf(440)) + Ui.dpf(8 + 46)); }
+    private final RectF fieldAt = new RectF();
     private int fieldLeft(int W, int H) {
+        if (Ui.oneChrome()) { OneBar.place(fieldAt, 0, W, H, 0); return Math.round(OneBar.fieldLeft(fieldAt)); }
         if (tabletFor(W, H)) return (W - tabletFieldSpan(W)) / 2 + Ui.dp(46);
-        if (Ui.gStyle && !Ui.eStyle && !railFor(W, H)) {
-            int barW = Math.min(W - Ui.dp(32), Ui.dp(420));
-            return (W - barW) / 2 + Ui.dp(46);
-        }
         return sideMargin(W, H) + Ui.dp(railFor(W, H) ? 44 : 48 + 8 + 44);
     }
     private int fieldWidth(int W, int H) {
+        if (Ui.oneChrome()) { OneBar.place(fieldAt, 0, W, H, 0); return Math.max(1, Math.round(OneBar.fieldRoom(fieldAt.width()))); }
         if (tabletFor(W, H)) return Math.max(1, tabletFieldSpan(W) - Ui.dp(46 + 18));
-        if (Ui.gStyle && !Ui.eStyle && !railFor(W, H)) {
-            int barW = Math.min(W - Ui.dp(32), Ui.dp(420));
-            return Math.max(1, barW - Ui.dp(46 + 44));
-        }
         int w = W - sideMargin(W, H) - fieldLeft(W, H) - Ui.dp(18);
         if (wideRailFor(W, H)) w -= Ui.dp(60 + 8);   // room for the tab pill column at the right
         return Math.max(1, w);
@@ -811,13 +826,15 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         float k = rail ? search : Math.max(pillK(), search);
         // field follows the morphing bubble (or the unified pill in G style)
         if (field.getVisibility() == VISIBLE) {
-            RectF host = unifiedG() ? pill : circle;
+            RectF host = one ? pill : circle;
             field.setTranslationY(host.centerY() - (field.getTop() + field.getHeight() / 2f));
-            if (tablet || unifiedG()) field.setTranslationX(host.left + Ui.dpf(46) - field.getLeft());
+            if (one) field.setTranslationX(OneBar.fieldLeft(host) - field.getLeft());
+            else if (tablet) field.setTranslationX(host.left + Ui.dpf(46) - field.getLeft());
             else field.setTranslationX(0f);
             field.setAlpha(Ui.clamp((search - 0.4f) / 0.6f, 0f, 1f));
         }
 
+        if (one) { drawOne(canvas); super.dispatchDraw(canvas); return; }
         if (Ui.eStyle) {
             // energy stays out of the way: it rises while a query is being asked, and glimmers while music plays
             float ambTop = Math.max(0f, Math.min(mini.isEmpty() ? pill.top : mini.top, pill.top) - Ui.dpf(86));
@@ -900,8 +917,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
 
     private void drawBar(Canvas c, float k, float l) {
         // glass: pill + search bubble (+ lens bulge while lifted), smooth-unioned only while lifted
-        float gAlpha = unifiedG() ? 1f - Ui.clamp(pillK() * (1f - search) * 1.35f, 0f, 1f) : 1f;
-        if (gAlpha <= 0.01f) return;
+        float gAlpha = 1f;
         RectF second = circle.isEmpty() ? null : circle;
         barGlass.shapes(pill, pill.height() / 2f, second, second == null ? 0 : circle.height() / 2f, l > 0.02f && !Ui.gStyle ? lens : null, lens.height() / 2f);
         barGlass.smoothK = Ui.dpf(16) * l;
@@ -924,28 +940,17 @@ final class Dock extends FrameLayout implements Energy.Quiet {
 
         // tablet: sidebar button at the start of the tab pill
         float ld = lead();
-        if (drawSearchLead(ld, c)) return;
+        drawSearchLead(ld, c);
 
         // search bubble glyph (A style / rail / tablet); the wide-foldable pill holds search itself, no bubble at rest
         drawSearchGlyph(c);
     }
 
-    private boolean drawSearchLead(float ld, Canvas c) {
+    private void drawSearchLead(float ld, Canvas c) {
         if (ld > Ui.dpf(4)) {
             float a = Ui.clamp(1f - search * 2.2f, 0f, 1f);
             Icons.draw(c, Icons.SIDEBAR, pill.left + Ui.dpf(8) + ld / 2f, pill.centerY(), Ui.dpf(21), Ui.alpha(Ui.text(), a));
         }
-
-        if (unifiedG()) {
-            // G style search mode: search icon on the left + close (X) on the right inside the unified pill
-            float sa = Ui.clamp((search - 0.25f) / 0.75f, 0f, 1f);
-            if (sa > 0.01f) {
-                Icons.draw(c, Icons.SEARCH, pill.left + Ui.dpf(25), pill.centerY(), Ui.dpf(20), Ui.alpha(Ui.text2(), sa));
-                Icons.draw(c, Icons.CLOSE, pill.right - Ui.dpf(24), pill.centerY(), Ui.dpf(18), Ui.alpha(Ui.text2(), sa));
-            }
-            return true;
-        }
-        return false;
     }
 
     private void drawBarGlass(float gAlpha, Canvas c) {
@@ -984,23 +989,20 @@ final class Dock extends FrameLayout implements Energy.Quiet {
     }
 
     private void drawTabs(Canvas c, float k, int color, boolean accentPass) {
-        boolean ug = unifiedG();
         int count = slotCount();
-        float iconSize = Ui.dpf(ug ? 23 : 27);
+        float iconSize = Ui.dpf(27);
         float labelA = Ui.clamp(1f - k * 2.2f, 0f, 1f);
         for (int i = 0; i < count; i++) {
-            drawTab(i, ug, k, color, accentPass, c, iconSize, labelA);
+            drawTab(i, k, color, accentPass, c, iconSize, labelA);
         }
     }
 
-    private void drawTab(int i, boolean ug, float k, int color, boolean accentPass, Canvas c, float iconSize, float labelA) {
+    private void drawTab(int i, float k, int color, boolean accentPass, Canvas c, float iconSize, float labelA) {
         float s = slotCenter(i);
         float cx = rail ? pill.centerX() : s;
         float cy = rail ? s : pill.centerY();
         float a;
-        if (ug) {
-            a = Ui.clamp(1f - search * 2.4f, 0f, 1f);
-        } else if (rail) {
+        if (rail) {
             a = 1f;
         } else if (i == selected) {
             cx = Ui.lerp(cx, pill.centerX(), k);
@@ -1021,17 +1023,16 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             c.drawText(labels[i], cx, cy + tabLabel.getTextSize() * 0.36f, tabLabel);
             return;
         }
-        int iconId = i < 4 ? TAB_ICONS[i] : Icons.SEARCH;
-        String text = i < 4 ? labels[i] : getContext().getString(R.string.search);
+        int iconId = TAB_ICONS[i];
+        String text = labels[i];
         float lab = wideRail ? Ui.clamp(lift.value, 0f, 1f) : 0f;   // labels show while pressed / dragged
-        float iy = wideRail ? cy - Ui.dpf(7f) * lab : rail ? cy : cy - Ui.dpf(ug ? 7.5f : 7f) * (1f - k);
+        float iy = wideRail ? cy - Ui.dpf(7f) * lab : rail ? cy : cy - Ui.dpf(7f) * (1f - k);
         int col = Ui.alpha(color, a);
         Icons.draw(c, iconId, cx, iy, (wideRail ? Ui.lerp(iconSize, Ui.dpf(23), lab) : iconSize) * Ui.lerp(1f, 0.92f, k), col);
-        drawRailLabel(lab, color, a, accentPass, c, text, cx, cy, labelA, ug);
+        drawRailLabel(lab, color, a, accentPass, c, text, cx, cy, labelA);
     }
 
-    private void drawRailLabel(float lab, int color, float a, boolean accentPass, Canvas c, String text, float cx, float cy, float labelA,
-            boolean ug) {
+    private void drawRailLabel(float lab, int color, float a, boolean accentPass, Canvas c, String text, float cx, float cy, float labelA) {
         if (wideRail) {
             if (lab > 0.01f) {
             label.setColor(Ui.alpha(color, a * lab));
@@ -1041,7 +1042,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         } else if (labelA > 0.01f && !rail) {
             label.setColor(Ui.alpha(color, a * labelA));
             label.setTypeface(accentPass ? Ui.bold : Ui.medium);
-            c.drawText(text, cx, cy + Ui.dpf(ug ? 18.5f : 19.5f), label);
+            c.drawText(text, cx, cy + Ui.dpf(19.5f), label);
         }
     }
 
@@ -1058,7 +1059,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         return mini.width() >= Ui.dpf(600) ? 3 : 1;
     }
     /** Left edge of the cover in the music bar — the player opens out of / closes into exactly this square. */
-    private float miniArtX() { return wideBar() ? tabletBtn(4) + Ui.dpf(34) : mini.left + Ui.dpf(15); }
+    private float miniArtX() { return wideBar() ? tabletBtn(4) + Ui.dpf(34) : mini.left + Ui.dpf(one ? OneBar.START : 15); }
 
     private void drawRemoteCd(Canvas c) {
         float k = remoteCdShow;
@@ -1214,6 +1215,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             miniGlass.alpha = show;
             miniMaterial(miniGlass);
             miniGlass.draw(c, this, backdrop);
+            if (one) bar().drawFill(c, mini, show);
         }
     }
 
@@ -1229,18 +1231,21 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             art.getShader().setLocalMatrix(artM);
             art.setAlpha((int) (255 * show * Math.min(1f, 0.3f + artPop)));
             if (e) c.drawPath(ai().coverShape(tmp, playK), art);
-            else c.drawRoundRect(tmp, Ui.dpf(7), Ui.dpf(7), art);
+            else c.drawRoundRect(tmp, miniArtRadius(), miniArtRadius(), art);
         } else {
             fill.setColor(Ui.alpha(e ? Ui.primaryContainer() : Ui.placeholder(), show));
             tmp.set(ax, ay, ax + artW, ay + artS);
             if (e) c.drawPath(ai().coverShape(tmp, playK), fill);
-            else c.drawRoundRect(tmp, Ui.dpf(7), Ui.dpf(7), fill);
+            else c.drawRoundRect(tmp, miniArtRadius(), miniArtRadius(), fill);
             Icons.draw(c, Icons.NOTE, tmp.centerX(), tmp.centerY(), artS * 0.5f, Ui.alpha(Ui.text3(), show));
         }
         drawMiniSpinner(c, tmp, e, show);
     }
 
+    float miniArtRadius() { return Ui.dpf(one ? OneBar.COVER / 2f : 7f); }
+
     private void drawMiniRow(Canvas c, float show) {
+        if (one) { bar().drawRow(c, mini, show, playK, taps); return; }
         float textLeft = miniArtX() + miniArtW(mini.height() - Ui.dpf(20)) + Ui.dpf(10);
         if (wideBar()) {
             drawWideHover(c, show);
@@ -1424,6 +1429,8 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         if (touch == T_TAB || touch == T_SEARCH || touch == T_HOME_CIRCLE) barPress.to(1f);
         if (Ui.eStyle) energyPulse.gather();
         if (tapOf(touch) >= 0) taps[tapOf(touch)].down();
+        if (one && touch == T_MINI_QUEUE) bar().queueTap.down();
+        if (touch == T_SEARCH_KEY) { searchKey = bar().keyAt(pill, x, field.length() > 0); searchPress.to(1f); }
         if (vt != null) vt.recycle();
         vt = VelocityTracker.obtain();
         vt.addMovement(e);
@@ -1449,6 +1456,10 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             invalidate();
         } else if (touch == T_MINI_SEEK && Ui.desktopUi && Player.track != null && Player.track.duration > 0) {
             seekMiniAt(x);
+        } else if (touch == T_MINI && !pulling && one && (bar().sideways() || Math.abs(x - downX) > Ui.dpf(8)
+                && Math.abs(x - downX) > Math.abs(y - downY) && bar().onWords(downX))) {
+            miniPress.to(0f);
+            bar().pull(x - downX);
         } else if (touch == T_MINI && pulling) {
             listener.onMiniPull(PULL_MOVE, downY - y);
         } else if (touch == T_MINI && listener != null && downY - y > Ui.dpf(8) && downY - y > Math.abs(x - downX)
@@ -1489,7 +1500,30 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         return true;
     }
 
+    private void finishSearchKey(boolean up, float x) {
+        searchPress.to(0f);
+        boolean same = up && searchKey >= 0 && bar().keyAt(pill, x, field.length() > 0) == searchKey;
+        if (!same || listener == null) return;
+        if (searchKey == OneBar.BACK) listener.onExitSearch();
+        else if (searchKey == OneBar.CLEAR) field.setText("");
+        else listener.onVoiceSearch();
+    }
+
+    /** What was said, as if it had been typed. */
+    void searchFor(String words) {
+        field.setText(words);
+        field.setSelection(field.length());
+        if (listener != null) listener.onQuery(words, true);
+    }
+
     private void finishTabTouch(int t, boolean up, float x, float y) {
+        if (t == T_SEARCH_KEY) { finishSearchKey(up, x); return; }
+        if (one && t == T_MINI && bar().sideways()) { trackDir = x < downX ? 1 : -1; bar().letGo(x - downX, up); return; }
+        if (one && t == T_MINI_QUEUE) {
+            bar().queueTap.release();
+            if (up && listener != null) listener.onMiniAction(MINI_QUEUE, bar().buttonRect(mini, OneBar.QUEUE));
+            return;
+        }
         if (t == T_TAB) {
             finishTabSelection(up, x, y);
         } else if (t == T_MINI && pulling) {
@@ -1548,17 +1582,11 @@ final class Dock extends FrameLayout implements Energy.Quiet {
 
     private void finishTabSelection(boolean up, float x, float y) {
         int target = up ? slotAt(dragging ? lensX.value : axisOf(x, y)) : selected;
-        if (unifiedG() && target == 4) {
-            lensX.to(slotCenter(selected));
-            postDelayed(() -> lift.to(0f), 120);
-            if (up && listener != null) listener.onSearch();
-        } else {
-            boolean re = target == selected;
-            selected = target;
-            lensX.to(slotCenter(target));
-            postDelayed(() -> lift.to(0f), dragging ? 60 : 200);
-            if (up && listener != null) listener.onTab(target, re);
-        }
+        boolean re = target == selected;
+        selected = target;
+        lensX.to(slotCenter(target));
+        postDelayed(() -> lift.to(0f), dragging ? 60 : 200);
+        if (up && listener != null) listener.onTab(target, re);
     }
 
     private float clampLens(float x) {
@@ -1573,6 +1601,10 @@ final class Dock extends FrameLayout implements Energy.Quiet {
             return T_REMOTE_CD;
         }
         if (miniShow > 0.5f && remoteCdShow <= 0.5f && !miniHidden && x >= mini.left - slop && x <= mini.right + slop && y >= mini.top - slop && y <= mini.bottom + slop) {
+            if (one) {
+                int b = bar().buttonAt(mini, x);
+                return b == OneBar.PREV ? T_MINI_PREV : b == OneBar.PLAY ? T_MINI_PLAY : b == OneBar.NEXT ? T_MINI_NEXT : b == OneBar.QUEUE ? T_MINI_QUEUE : T_MINI;
+            }
             if (wideBar()) {
                 return hitWideBar(y, x);
             }
@@ -1586,12 +1618,10 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         }
         // tablet with the sidebar open: the top pill is hidden, so it takes no touches
         if (Ui.desktopUi || pill.isEmpty()) return T_NONE;
+        if (one) return inSearch() && pill.contains(x, y) && bar().keyAt(pill, x, field.length() > 0) >= 0 ? T_SEARCH_KEY : T_NONE;
         if (tablet && sideP > 0.5f) return T_NONE;
         if (tablet && !inSearch() && y >= pill.top - slop && y <= pill.bottom + slop && x >= pill.left && x < pill.left + lead() + Ui.dpf(6))
             return T_SIDE;
-        if (unifiedG() && inSearch() && (pill.contains(x, y) || (y >= pill.top - slop && y <= pill.bottom + slop && x >= pill.left && x <= pill.right))) {
-            return x >= pill.right - Ui.dpf(48) ? T_HOME_CIRCLE : T_NONE;
-        }
         if (!circle.isEmpty() && circle.contains(x, y) && !inSearch()) return T_SEARCH;
         if (!circle.isEmpty() && inSearch() && circle.contains(x, y)) return T_NONE;
         if (pill.contains(x, y) || (y >= pill.top - slop && y <= pill.bottom + slop && x >= pill.left && x <= pill.right)) {
@@ -1679,7 +1709,7 @@ final class Dock extends FrameLayout implements Energy.Quiet {
         spinP.setStyle(Paint.Style.FILL);
         spinP.setColor(Ui.alpha(0xFF000000, 0.38f * a));
         if (e) c.drawPath(ai().coverShape(r, playK), spinP);
-        else c.drawRoundRect(r, Ui.dpf(7), Ui.dpf(7), spinP);
+        else c.drawRoundRect(r, miniArtRadius(), miniArtRadius(), spinP);
         float sz = Math.min(r.width(), r.height()) * 0.5f;
         spinR.set(r.centerX() - sz / 2f, r.centerY() - sz / 2f, r.centerX() + sz / 2f, r.centerY() + sz / 2f);
         spinP.setStyle(Paint.Style.STROKE);
